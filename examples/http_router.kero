@@ -1,0 +1,47 @@
+import stdlib.net.http
+import stdlib.collections.map
+
+# The 'pub' keyword makes this accessible outside the 'net/router' directory
+@derive[Debug]
+pub struct Router:
+    routes: Map[Str, fn(req: Request) -> Response]
+
+extend Router:
+
+    pub fn new() -> Router:
+        Router { routes: Map.new() }
+
+    # 'self: mut' because adding a route changes the internal map state.
+    # Other params borrowed by default; call sites need no annotation.
+    pub fn get(self: mut, path: Str, handler: fn(req: Request) -> Response):
+        self.routes.insert(path, handler)
+
+    # Parameters are borrowed by default
+    pub fn handle(self, req: Request) -> Response:
+        match self.routes.get(req.path):
+            Some(h) => h(req)
+            None => Response.new(404, "Not Found")
+
+# ----- Usage Example -----
+
+fn main() async -> ()!HttpError:
+    var router = Router.new()
+
+    # Trailing closure syntax reads like control flow
+    router.get("/health") fn(req) =>
+        Response.new(200, "OK")
+
+    router.get("/metrics") fn(req):
+        let stats = get_system_stats()
+        Response.json(200, stats)
+
+    # Struct instantiation uses {}
+    let server = Server {
+        port: 8080,
+        handler: router,
+    }
+
+    print("Starting server on port 8080...")
+    server.listen()?
+
+    Ok(())

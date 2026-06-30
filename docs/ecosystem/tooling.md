@@ -1,0 +1,182 @@
+# Tooling
+
+## Guiding principle
+
+The language must ship as a product, not just a compiler.
+
+## Integrated CLI
+
+The project should provide one obvious command-line workflow via the `kero` binary:
+
+```bash
+kero new
+kero init
+kero add
+kero remove
+kero build
+kero run
+kero test
+kero bench
+kero fmt
+kero lint
+kero check
+kero doc
+kero publish
+kero upgrade
+kero fix
+kero repl
+kero doctor
+```
+
+## Required first-party tooling
+
+1. Package/build tool
+   - lockfile
+   - workspaces/monorepos
+   - target profiles
+   - reproducible builds
+   - cross-compilation
+2. Formatter
+   - mandatory
+   - first-party
+   - canonical style
+3. Linter
+   - correctness
+   - performance
+   - allocation (reports actual allocations; `@no_alloc` scopes are *guaranteed* allocation-free by the type system)
+   - concurrency
+   - unsafe
+   - style
+   - semantic clarity rules
+4. Language server
+   - jump to definition
+   - rename
+   - hover
+   - fix-its
+   - ownership/effect explanations
+5. Documentation generator
+   - API docs
+   - runnable examples
+   - versioned docs
+   - source links
+6. Test runner
+   - unit tests
+   - doc tests (runnable examples in doc comments)
+   - snapshot tests — inline style: expected values live next to assertions in source, updated via `kero test --update` (inspired by Jest/`insta`). Prefer inline over file-based snapshots for the common case.
+   - property tests later
+   - fuzz integration later
+7. Benchmark/profiling integration
+   - allocation profiling
+   - region lifetime visualization
+   - flamegraphs
+   - parallel/GPU diagnostics
+8. Unsafe checker / memory debugger
+   - move/borrow visualization
+   - aliasing diagnostics
+   - region leak detection
+   - unsafe boundary auditing
+9. Installer / version manager
+   - compiler
+   - stdlib
+   - formatter
+   - linter
+   - language server
+   - optional backend components
+10. REPL / notebook mode
+
+- important for research adoption
+- scratch evaluation
+- exploratory workflow
+
+## Tooling UX principles
+
+- one obvious workflow
+- fast feedback loops
+- minimal configuration burden
+- excellent defaults
+- official formatter and linter
+- stable diagnostics
+- coherent docs
+
+## Diagnostics principles
+
+Compiler UX should be explicit and productized.
+
+Define:
+
+- error message tone
+- fix-it format
+- diagnostic codes
+- ownership visualization
+- refactor support goals
+
+### Diagnostic message format
+
+Error messages follow the Elm/Rust model:
+
+1. **Location + severity + code + title** on one line
+2. **Description** — the compiler's perspective ("I expected X but found Y")
+3. **Code span** — the problematic code with highlighting
+4. **Advice** — quick fix and explanation to prevent the same mistake
+
+Example:
+
+```
+error[E0301]: cannot borrow `buf` as mutable more than once
+  --> src/main.kero:12:5
+   |
+10 |     let a = buf
+   |             --- first mutable borrow occurs here
+11 |     let b = buf
+   |             --- second mutable borrow occurs here
+12 |     a.push(b)
+   |     ^^^^^^^^^
+   |
+   help: `buf` was already moved to `a`. Use `a` directly or create a new binding.
+```
+
+### Stable diagnostic codes
+
+Diagnostic codes must be stable and category-tagged from day one so CI pipelines can pin specific categories:
+
+```bash
+kero check --deny=alloc   # treat allocation warnings as errors
+kero check --deny=unsafe  # treat unsafe boundary warnings as errors
+kero check --deny-warn    # treat all warnings as errors
+```
+
+Category namespaces (provisional):
+
+| Category | Examples                                    |
+| -------- | ------------------------------------------- |
+| `alloc`  | unexpected heap allocation (guaranteed-absent inside `@no_alloc`), region escape |
+| `unsafe` | unsafe boundary violations, raw pointer use |
+| `async`  | unawaited tasks, async in wrong context     |
+| `move`   | use-after-move, double-move                  |
+| `style`  | naming, formatting deviations               |
+
+The `kero check` and `kero lint` commands are user-facing names but should route to the same diagnostic engine.
+
+### Doc comments and doc-tests
+
+`##` denotes a doc comment (see [syntax.md](../spec/syntax.md#doc-comments)). Doc comments support embedded runnable examples using fenced code blocks. The test runner executes them as part of `kero test`.
+
+````text
+## Example
+
+```kero test
+let x = Buffer.with_capacity(4)
+x.push(1)
+assert x.len == 1
+```
+````
+
+### Terminal doc querying
+
+`kero doc TypeName` queries method lists and signatures directly in the terminal without a browser. Inspired by `go doc`.
+
+```bash
+kero doc Buffer           # list all methods on Buffer
+kero doc Buffer.push      # show signature and doc comment for push
+kero doc net.http.Server  # qualified path lookup
+```
