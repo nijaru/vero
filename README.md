@@ -1,6 +1,6 @@
 # kero
 
-A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, typed errors, and structured concurrency. Planned backend path: Mojo → MLIR.
+A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, typed errors, and structured concurrency. Kero begins as a semantic frontend for Mojo/MLIR, then gains a self-hosted frontend and optional direct MLIR lowering.
 
 ## Design thesis
 
@@ -11,18 +11,23 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 **Language spec**
 - [Constitution](docs/constitution.md) — identity, principles, bets, tour, influence map
 - [Syntax](docs/spec/syntax.md) — bindings, functions, closures, types
+- [Grammar](docs/grammar.md) — normative tokens, layout, productions, and recovery
 - [Memory](docs/spec/memory.md) — ownership, borrows, regions, safety defaults
 - [Errors & Effects](docs/spec/errors-and-effects.md) — Result, ?, capability passing
-- [Concurrency](docs/spec/concurrency.md) — TaskGroups, channels
+- [Concurrency](docs/spec/concurrency.md) — scoped TaskGroups, cancellation, channels
+- [Hardware](docs/spec/hardware.md) — SIMD, data parallelism, device-kernel boundary
 - [Roadmap](docs/roadmap.md) — committed surface and future candidates
+- [Design review matrix](docs/design-review.md) — cross-language and hardware decisions
 
 **Ecosystem**
 - [Tooling](docs/ecosystem/tooling.md) — CLI, diagnostics, test runner
 - [Modules](docs/ecosystem/modules.md) — packages, imports, visibility, stdlib philosophy
 
 **Implementation**
-- [Backend](docs/backend.md) — Mojo pipeline, phases, roadmap
+- [Compiler and backend](docs/backend.md) — Mojo frontend path, bootstrap, independence, and interop
 
 ## Current state
 
-These docs are a provisional design set. They separate stable design bets from open questions so the language can evolve without one giant outline drifting out of sync.
+The initial reference design is closed for frontend prototyping. Grammar,
+fixtures, and the Kero-to-Mojo semantic boundary are the active proof gates;
+implementation waits for evaluation of the opened Mojo compiler surface.

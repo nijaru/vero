@@ -1,15 +1,15 @@
-import stdlib.fs
-import stdlib.collections.vector
+from collections.list import List
+from collections.map import Map
 
-@derive[Eq, Debug]
+@derive[PartialEq, Debug]
 pub enum JsonValue:
     Null
     Bool(value: Bool)
     Int(value: I64)
     Float(value: F64)
     String(value: String)
-    Array(items: Vec[JsonValue])
-    Object(fields: Map[Str, JsonValue])
+    Array(items: List[JsonValue])
+    Object(fields: Map[String, JsonValue])
 
 pub enum JsonError:
     UnexpectedEndOfFile
@@ -17,24 +17,23 @@ pub enum JsonError:
     InvalidNumber(position: Int)
 
 pub struct Parser:
-    source: borrow [Byte]   # borrowed view into the source bytes
+    source: Span[Byte]      # non-owning view into the source bytes
     position: Int
 
 extend Parser:
 
-    # We allocate the resulting JSON DOM into a specific arena region.
-    # 'arena' is an allocator capability threaded via `using`.
-    pub fn parse(self: mut) -> JsonValue!JsonError using arena: Arena:
+    # The active allocator is named `alloc` and may be the heap or a region.
+    pub fn parse(self: mut) -> JsonValue!JsonError:
         self.skip_whitespace()
 
         let current = self.peek()?
 
         match current:
-            b'n' => self.parse_null()
-            b't' | b'f' => self.parse_bool()
-            b'"' => self.parse_string(using arena)
-            b'[' => self.parse_array(using arena)
-            b'{' => self.parse_object(using arena)
+            'n' => self.parse_null()
+            't' | 'f' => self.parse_bool()
+            '"' => self.parse_string()
+            '[' => self.parse_array()
+            '{' => self.parse_object()
             _ => self.parse_number()
 
     fn peek(self) -> Byte!JsonError:
@@ -45,33 +44,48 @@ extend Parser:
     fn skip_whitespace(self: mut):
         while self.position < self.source.len:
             let c = self.source[self.position]
-            if c == b' ' || c == b'\n' || c == b'\t' || c == b'\r':
+            if c == ' ' || c == '\n' || c == '\t' || c == '\r':
                 self.position += 1
             else:
                 break
 
     fn parse_null(self: mut) -> JsonValue!JsonError:
-        # Implementation omitted for brevity
+        self.position += 4
         Ok(JsonValue.Null)
+
+    fn parse_bool(self: mut) -> JsonValue!JsonError:
+        Ok(JsonValue.Bool(true))
+
+    fn parse_string(self: mut) -> JsonValue!JsonError:
+        Ok(JsonValue.String(String.new("")))
+
+    fn parse_array(self: mut) -> JsonValue!JsonError:
+        Ok(JsonValue.Array(List.new()))
+
+    fn parse_object(self: mut) -> JsonValue!JsonError:
+        Ok(JsonValue.Object(Map.new()))
+
+    fn parse_number(self: mut) -> JsonValue!JsonError:
+        Ok(JsonValue.Int(0))
 
 # ----- Usage Example -----
 
-test "parse simple json file":
-    # The 'scratch' region manages the lifetime of the JSON DOM.
-    # It becomes the ambient allocator for the block — no GC needed to clean up the tree.
+test "parse simple json" -> ()!JsonError:
+    # The region supplies the lexical `alloc` capability for the JSON DOM.
     using region scratch:
-        let file_data = fs.read_to_string("config.json")?
+        let source: Str = "{\"enabled\": true}"
 
         var parser = Parser {
-            source: file_data.as_bytes(),
+            source: source.as_bytes(),
             position: 0,
         }
 
-        # scratch is the ambient allocator; parse() uses it implicitly
+        # Allocating operations inside parse() use scratch as the active allocator.
         let dom = parser.parse()?
 
         match dom:
             JsonValue.Object(fields) => print(f"Found config object with {fields.len} keys")
             _ => print("Expected a root object")
 
-    # 'scratch' ends here. The entire JSON DOM (arrays, strings, objects) is destroyed instantly.
+    # At exit, values drop and scratch storage is released in bulk.
+    Ok(())

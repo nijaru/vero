@@ -1,0 +1,513 @@
+# Kero lexical grammar and concrete syntax
+
+Status: normative for the frontend prototype. Static and dynamic semantics live
+in `docs/spec/`; this document decides tokenization and parsing. If prose and a
+production disagree, the mismatch is a specification defect rather than parser
+license to guess.
+
+The notation is EBNF: quoted text is literal, `A B` is sequence, `A | B` is a
+choice, `[A]` is optional, `{A}` repeats zero or more times, and `(A)` groups.
+UPPERCASE names are lexer tokens or virtual layout tokens. Lowercase names are
+parser productions. Whitespace is omitted except where layout is explicit.
+
+## Source and lexical model
+
+A source file is UTF-8. A byte-order mark is rejected. Line endings are LF or
+CRLF and normalize to one logical newline while retaining original byte spans.
+NUL and malformed UTF-8 are lexical errors. Identifiers use Unicode XID_Start
+and XID_Continue plus `_`; keywords are recognized only after a complete
+identifier is scanned. Unicode normalization is not implicit: two differently
+encoded identifiers are distinct and tooling warns when NFC normalization
+would collide.
+
+```ebnf
+source_file   = { NEWLINE }, { item, { NEWLINE } }, EOF ;
+
+identifier    = IDENT ;
+type_name     = IDENT ;
+value_name    = IDENT ;
+module_name   = IDENT, { ".", IDENT } ;
+
+line_comment  = "#", comment_text ;
+doc_comment   = "##", comment_text ;
+```
+
+`##` is recognized before `#`. Comments run to the physical line ending and do
+not consume `NEWLINE`. A comment-only or blank physical line never changes the
+indentation stack. Nested block comments do not exist in v0.
+
+The reserved words are:
+
+```text
+as assert async await break catch comptime const consume continue debug_assert
+borrow defer dyn else enum errdefer export extend extern false fn for from if
+import in is let match mut nobreak owned priv protocol pub region return Self
+self static struct test true try type unsafe using var where while with
+```
+
+`Ok`, `Err`, and `Some` are ordinary prelude variant names, not keywords.
+
+### Literals
+
+```ebnf
+literal       = integer_literal | float_literal | string_literal
+              | rune_literal | byte_literal | "true" | "false" ;
+
+integer_literal = INT_LITERAL ;
+float_literal   = FLOAT_LITERAL ;
+string_literal  = STRING_LITERAL | RAW_STRING_LITERAL
+                | MULTILINE_STRING_LITERAL | FORMAT_STRING_LITERAL ;
+rune_literal    = RUNE_LITERAL ;
+byte_literal    = BYTE_LITERAL ;
+```
+
+Numeric suffixes are part of the literal token. Radix prefixes and separators
+follow `docs/spec/syntax.md`; separators must occur between digits and cannot be
+repeated. `r'…'`, `'…'`, `b'…'`, ordinary strings, triple strings, and `f"…"`
+are recognized before identifier tokenization. Interpolation contents are
+lexed as nested expression token streams with balanced delimiters; format
+specifiers remain literal-token payload for the formatter and later checker.
+
+## Layout and logical lines
+
+The lexer maintains a delimiter-depth counter and a stack of indentation
+columns beginning with zero. Tabs advance to the next multiple of eight only
+for diagnosing input; canonical output uses four spaces. Mixing tabs and spaces
+in one indentation prefix is an error. Two prefixes that reach the same column
+with different bytes are an ambiguity error until formatted.
+
+At delimiter depth zero, a physical newline normally emits `NEWLINE`. Before
+the first significant token of the next logical line, increased indentation
+emits `INDENT`; decreased indentation emits one or more `DEDENT` tokens and must
+land exactly on a prior stack entry.
+
+A physical newline is suppressed when:
+
+1. `(`, `[`, or `{` is open;
+2. the previous significant token requires a following operand or item
+   (`OPERATOR`, `,`, `=`, `=>`, `:`, `->`, or a keyword whose production is
+   incomplete); or
+3. the next nonblank line is more indented and begins with `.` or `?.`.
+
+Rule 3 forms one postfix chain. Every continuation line uses the same
+indentation column, and no blank or comment-only line may separate the base
+from its first continuation. Mere indentation never suppresses a newline.
+There is no backslash continuation and no semicolon token.
+
+```ebnf
+suite         = NEWLINE, INDENT, block_item, { NEWLINE, block_item },
+                [ NEWLINE ], DEDENT ;
+block_item    = statement | expression ;
+```
+
+An empty source-level suite is invalid. A semantic empty block, when required
+by generated code, is represented explicitly by `()`.
+
+## Names, paths, and attributes
+
+```ebnf
+path          = identifier, { ".", identifier } ;
+attribute     = "@", identifier,
+                [ "[", generic_argument,
+                  { ",", generic_argument }, [ "," ], "]" ], NEWLINE ;
+attributes    = { attribute } ;
+visibility    = [ "pub" | "priv" ] ;
+
+loop_label    = "@", identifier ;
+```
+
+An `@name` immediately followed on the same logical line by `for` or `while` is
+a loop label. Other `@name` forms must occur on their own logical line directly
+before a declaration and are attributes. Attributes cannot attach to arbitrary
+expressions or statements.
+
+## Top-level items
+
+```ebnf
+item          = import_item | from_import_item | declaration ;
+
+import_item   = "import", module_name ;
+from_import_item
+              = "from", module_name, "import", import_name,
+                { ",", import_name }, [ "," ] ;
+import_name   = identifier, [ "as", identifier ] ;
+
+declaration   = attributes, visibility,
+                ( function_decl | struct_decl | enum_decl | protocol_decl
+                | extension_decl | type_alias | const_decl | static_decl
+                | foreign_decl | export_decl | test_decl ) ;
+```
+
+Imports precede non-import items in canonical source. Wildcard and relative
+imports are not grammar forms. Top-level executable statements are invalid.
+
+## Bindings and stored declarations
+
+```ebnf
+let_stmt      = "let", irrefutable_pattern, [ ":", type ], "=", expression ;
+var_stmt      = "var", irrefutable_pattern, [ ":", type ], "=", expression ;
+const_decl    = "const", identifier, ":", type, "=", expression ;
+static_decl   = "static", identifier, ":", type, "=", expression ;
+type_alias    = "type", type_name, [ generic_params ], "=", type ;
+```
+
+There is no declaration without an initializer and no comma-separated binding
+statement. Whether a pattern is irrefutable is checked after name resolution.
+
+## Functions, methods, closures, and tests
+
+```ebnf
+function_decl = "fn", function_name, [ generic_params ], parameter_clause,
+                [ "async" ], [ "->", type ], [ capability_clause ],
+                [ where_clause ], ":", suite ;
+
+function_name = identifier | type_path, ".", identifier ;
+type_path     = identifier, [ generic_args ], { ".", identifier, [ generic_args ] } ;
+
+parameter_clause
+              = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
+parameter     = parameter_pattern, ":", [ ownership ], type,
+                [ "=", expression ]
+              | "self", [ ":", ( "mut" | "owned" ) ] ;
+parameter_pattern = identifier | tuple_pattern | struct_pattern | "_" ;
+
+capability_clause
+              = "using", capability, { ",", capability } ;
+capability    = identifier, ":", type ;
+
+where_clause  = "where", constraint, { ",", constraint }, [ "," ] ;
+constraint    = type, ":", type_path, { "+", type_path } ;
+
+closure       = "fn", [ capture_list ], [ generic_params ], parameter_clause,
+                [ "async" ], [ "->", type ], [ capability_clause ],
+                ( "=>", expression | ":", suite ) ;
+capture_list  = "[", [ capture, { ",", capture }, [ "," ] ], "]" ;
+capture       = [ "owned" | "mut" ], identifier ;
+
+test_decl     = "test", STRING_LITERAL, [ "async" ], [ "->", type ],
+                [ capability_clause ], ":", suite ;
+```
+
+Header elements have exactly the order shown. A multiline header continues
+only under the logical-line rules. Closure parameter types may be omitted only
+when contextual typing can supply them; this syntactic omission is represented
+by `parameter = identifier` in closure parsing, never in named declarations.
+
+A completed call followed immediately by `fn` parses as a trailing-closure
+candidate:
+
+```ebnf
+trailing_closure = closure ;
+```
+
+Type checking confirms that the selected callable has a final callable
+parameter. The parser does not perform signature lookup.
+
+## Aggregate and protocol declarations
+
+```ebnf
+struct_decl   = "struct", type_name, [ generic_params ], ":", struct_suite ;
+struct_suite  = NEWLINE, INDENT, struct_member,
+                { NEWLINE, struct_member }, [ NEWLINE ], DEDENT ;
+struct_member = attributes, visibility, identifier, ":", type,
+                [ "=", expression ] ;
+
+enum_decl     = "enum", type_name, [ generic_params ], ":", enum_suite ;
+enum_suite    = NEWLINE, INDENT, enum_variant,
+                { NEWLINE, enum_variant }, [ NEWLINE ], DEDENT ;
+enum_variant  = identifier,
+                [ "(", [ variant_field, { ",", variant_field }, [ "," ] ], ")" ] ;
+variant_field = [ identifier, ":" ], type ;
+
+protocol_decl = "protocol", type_name, [ generic_params ],
+                [ ":", type_path, { ",", type_path } ], ":", protocol_suite ;
+protocol_suite
+              = NEWLINE, INDENT, protocol_member,
+                { NEWLINE, protocol_member }, [ NEWLINE ], DEDENT ;
+protocol_member
+              = attributes, "fn", identifier, [ generic_params ],
+                parameter_clause, [ "async" ], [ "->", type ],
+                [ capability_clause ], [ where_clause ], [ ":", suite ]
+              | "type", identifier, [ ":", type_path, { "+", type_path } ] ;
+
+extension_decl
+              = "extend", type, [ ":", type_path ], [ where_clause ],
+                ":", extension_suite ;
+extension_suite
+              = NEWLINE, INDENT, declaration,
+                { NEWLINE, declaration }, [ NEWLINE ], DEDENT ;
+
+generic_params = "[", generic_param, { ",", generic_param }, [ "," ], "]" ;
+generic_param = identifier, [ ":", type_path, { "+", type_path } ]
+              | "const", identifier, ":", type ;
+generic_args  = "[", generic_argument,
+                { ",", generic_argument }, [ "," ], "]" ;
+generic_argument = type | expression ;
+```
+
+Protocol members without a suite are requirements. Extension suites accept
+functions, associated type bindings, and compiler-recognized attributes; other
+declaration shapes receive a local syntax diagnostic.
+
+## Foreign declarations and exports
+
+```ebnf
+foreign_decl  = "extern", STRING_LITERAL, "fn", identifier,
+                [ generic_params ], parameter_clause, [ "async" ],
+                [ "->", type ], [ capability_clause ] ;
+
+export_decl   = "export", STRING_LITERAL, "fn", identifier,
+                parameter_clause, [ "->", type ], ":", suite ;
+```
+
+The grammar permits a shared function-header shape so semantic diagnostics can
+explain forbidden generic, async, capability, or ABI types at the declaration.
+Canonical C exports omit all forbidden forms.
+
+## Types
+
+```ebnf
+type          = result_type ;
+result_type   = optional_type, [ "!", result_type ] ;
+optional_type = owned_type, { "?" } ;
+owned_type    = [ ownership ], atomic_type ;
+ownership     = "borrow" | "mut" | "owned" ;
+
+atomic_type   = "!" | "()" | "Self"
+              | type_path
+              | tuple_type
+              | array_type
+              | function_type
+              | dyn_type
+              | "(", type, ")" ;
+
+tuple_type    = "(", type, ",", [ type, { ",", type }, [ "," ] ], ")" ;
+array_type    = "[", type, [ ";", expression ], "]" ;
+function_type = "fn", [ generic_params ], parameter_type_clause,
+                [ "async" ], [ "->", type ], [ capability_clause ] ;
+parameter_type_clause
+              = "(", [ type, { ",", type }, [ "," ] ], ")" ;
+dyn_type      = "dyn", type_path ;
+```
+
+`T!E` is right-associative in the grammar but nested error results should be
+parenthesized for readability. Postfix `?` applies to the complete ownership-
+modified type to its left. `[T]` and `[T; N]` are syntactically distinct; static
+semantics decides whether the former names a valid view/container type.
+
+## Statements and control flow
+
+```ebnf
+statement     = let_stmt | var_stmt | assignment | defer_stmt | return_stmt
+              | break_stmt | continue_stmt | for_stmt | while_stmt
+              | region_stmt | unsafe_stmt | with_stmt
+              | assert_stmt | comptime_stmt ;
+
+assignment    = place, assignment_op, expression ;
+assignment_op = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+place         = postfix_expression ;
+
+defer_stmt    = ( "defer" | "errdefer" ), expression ;
+return_stmt   = "return", [ expression ] ;
+break_stmt    = "break", [ loop_label ] ;
+continue_stmt = "continue", [ loop_label ] ;
+
+for_stmt      = [ loop_label ], "for", pattern, "in", expression,
+                ":", suite, [ NEWLINE, "nobreak", ":", suite ] ;
+while_stmt    = [ loop_label ], "while", expression,
+                ":", suite, [ NEWLINE, "nobreak", ":", suite ] ;
+
+region_stmt   = "using", "region", identifier, ":", suite ;
+unsafe_stmt   = "unsafe", ":", suite ;
+with_stmt     = "with", provider_binding, { ",", provider_binding },
+                ":", suite ;
+provider_binding = identifier, "=", expression ;
+
+assert_stmt   = ( "assert" | "debug_assert" ), expression,
+                [ ",", expression ] ;
+comptime_stmt = "comptime", ( if_expression | for_stmt | assert_stmt ) ;
+```
+
+The parser accepts a general postfix expression as an assignment place; the
+place checker rejects calls, optionals, temporaries, and other non-places.
+`nobreak` aligns with its loop and is consumed by the loop production rather
+than parsed as an independent statement.
+
+## Expressions
+
+```ebnf
+expression    = assignment_expression ;
+assignment_expression
+              = coalesce_expression, [ assignment_op, assignment_expression ] ;
+coalesce_expression
+              = or_expression, { "??", or_expression } ;
+or_expression = and_expression, { "||", and_expression } ;
+and_expression = comparison_expression, { "&&", comparison_expression } ;
+comparison_expression
+              = range_expression,
+                [ comparison_op, range_expression ] ;
+comparison_op = "==" | "!=" | "<" | ">" | "<=" | ">=" | "is" ;
+range_expression
+              = additive_expression,
+                [ ( ".." | "..=" ), additive_expression ] ;
+additive_expression
+              = multiplicative_expression,
+                { ( "+" | "-" ), multiplicative_expression } ;
+multiplicative_expression
+              = unary_expression,
+                { ( "*" | "/" | "%" ), unary_expression } ;
+unary_expression
+              = ( "-" | "!" | "await" | "consume" ), unary_expression
+              | postfix_expression ;
+
+postfix_expression
+              = primary_expression, { postfix_part }, [ trailing_closure ] ;
+postfix_part  = call_suffix | bracket_suffix | member_suffix
+              | optional_member_suffix | "?" ;
+call_suffix   = "(", [ call_argument, { ",", call_argument }, [ "," ] ], ")" ;
+call_argument = [ identifier, ":" ], expression
+              | "using", identifier, "=", expression ;
+bracket_suffix = "[", generic_argument,
+                 { ",", generic_argument }, [ "," ], "]" ;
+member_suffix = ".", identifier ;
+optional_member_suffix = "?.", identifier ;
+
+primary_expression
+              = literal | path | tuple_expression | list_expression
+              | struct_expression | if_expression | if_let_expression
+              | match_expression | closure | try_expression
+              | "(", expression, ")" ;
+```
+
+Comparison and range productions deliberately allow at most one operator.
+Chained comparisons and chained ranges are syntax errors with a fix suggesting
+`&&` or parentheses. Assignment remains a statement-oriented expression with
+type `()`; its right associativity only permits explicit chained assignment
+when every left side is a valid mutable place.
+
+`consume` is parsed as a prefix operator and canonical formatting requires
+parentheses when its operand is not a simple place: `consume(value)`.
+
+### Bracket application
+
+Postfix `[...]` always parses as one neutral bracket-application syntax node.
+Name and type resolution classify it as compile-time arguments on a generic
+declaration or runtime indexing on a value. This is necessary because `f[T]()`
+and `items[i]` have the same token shape once const generic arguments are
+allowed. Zero valid classifications is an invalid-application error; multiple
+valid classifications is an ambiguity error requiring qualification or an
+intermediate typed binding. The lossless tree, recovery, and formatter preserve
+the neutral node and therefore never consult a symbol table.
+
+## Primary expression forms
+
+```ebnf
+tuple_expression
+              = "()" | "(", expression, ",",
+                [ expression, { ",", expression }, [ "," ] ], ")" ;
+list_expression
+              = "[", [ expression, { ",", expression }, [ "," ] ], "]"
+              | "[", expression, ";", expression, "]" ;
+
+struct_expression
+              = type_path, "{", [ struct_entry, { ",", struct_entry }, [ "," ] ], "}" ;
+struct_entry  = identifier, ":", expression | "..", expression ;
+
+if_expression = "if", expression, ":", suite,
+                { NEWLINE, "else", "if", expression, ":", suite },
+                [ NEWLINE, "else", ":", suite ] ;
+if_let_expression
+              = "if", "let", pattern, "=", expression, ":", suite,
+                [ NEWLINE, "else", ":", suite ] ;
+
+match_expression
+              = "match", expression, ":", NEWLINE, INDENT,
+                match_arm, { NEWLINE, match_arm }, [ NEWLINE ], DEDENT ;
+match_arm     = pattern, [ "if", expression ], "=>",
+                ( expression | suite ) ;
+
+try_expression
+              = "try", ":", suite, NEWLINE, "catch", identifier,
+                ":", suite ;
+```
+
+`try/catch` is syntactically reserved for explicit foreign-boundary code; the
+effect checker rejects it elsewhere. A struct update `..base` must be the first
+entry and may occur once. Array literals at primary-expression position cannot
+be confused with postfix indexing.
+
+## Patterns
+
+```ebnf
+pattern       = or_pattern ;
+or_pattern    = as_pattern, { "|", as_pattern } ;
+as_pattern    = atomic_pattern, [ "as", identifier ] ;
+atomic_pattern
+              = "_" | literal | identifier | variant_pattern
+              | tuple_pattern | struct_pattern | range_pattern
+              | "(", pattern, ")" ;
+
+variant_pattern
+              = path, [ "(", [ pattern_field, { ",", pattern_field }, [ "," ] ], ")" ] ;
+pattern_field = [ identifier, ":" ], pattern ;
+tuple_pattern = "(", pattern, ",",
+                [ pattern, { ",", pattern }, [ "," ] ], ")" ;
+struct_pattern
+              = type_path, "{", [ struct_pattern_entry,
+                { ",", struct_pattern_entry }, [ "," ] ], "}" ;
+struct_pattern_entry
+              = identifier, [ ":", pattern ] | ".." ;
+range_pattern = literal, ( ".." | "..=" ), literal ;
+
+irrefutable_pattern = pattern ;
+```
+
+Name resolution distinguishes a binding identifier from a unit enum variant.
+Or-pattern binding agreement, guard ownership, exhaustiveness, refutability,
+and destructive matching are semantic checks. List/slice rest patterns are not
+grammar forms in v0.
+
+## Parser recovery and diagnostics
+
+Recovery is deterministic and never changes accepted syntax:
+
+1. At top level, synchronize at `NEWLINE` followed by a declaration/import
+   starter at indentation zero.
+2. In a suite, synchronize at `NEWLINE` at the current indentation or `DEDENT`.
+3. In delimited lists, synchronize at `,` or the matching closing delimiter;
+   a mismatched closer reports both opener and closer spans.
+4. In a match suite, synchronize at `NEWLINE` followed by a token that can
+   begin a pattern at the arm indentation.
+5. A missing `:` before a suite and missing comma between same-line list items
+   receive targeted insertions. The parser does not broadly invent identifiers,
+   expressions, delimiters, or indentation.
+
+Every lexical or parse diagnostic has a stable category code, primary byte
+span, optional related spans, and at least one recovery action. The first
+prototype fixture IDs use `Lxxxx` for lexical/layout errors and `Pxxxx` for
+parser errors; exact numbers are assigned with the fixture corpus and then
+remain stable.
+
+## Canonical syntax-fixture map
+
+The initial corpus must provide at least one accepted and one rejected case for
+each row:
+
+| Area | Required boundaries |
+| :-- | :-- |
+| UTF-8 and identifiers | invalid encoding, keyword prefix, normalization collision |
+| Layout | indent/dedent, blank comments, mixed prefixes, bad dedent, continuation chain |
+| Delimiters | nesting, mismatch, trailing commas, multiline calls and aggregates |
+| Declarations | every item, header ordering, attributes versus labels, no top-level execution |
+| Types | ownership, optional/result precedence, tuples, arrays, function and `dyn` types |
+| Expressions | every precedence boundary, short circuit, one comparison/range, assignment place |
+| Calls | positional/named order, capability overrides, compile-time args, trailing closures |
+| Control flow | expression suites, missing branch, loops, labels, `nobreak`, region/unsafe/with |
+| Patterns | tuple/struct/variant/or/as/guard/range, refutable versus irrefutable |
+| Literals | radix/separators/suffixes, escapes, multiline indentation, interpolation nesting |
+| Recovery | declaration, suite, delimiter, match-arm, and missing-colon synchronization |
+| Whole files | all `examples/*.kero`, shuffled declaration files, formatter round trips |
+
+Fixture filenames and diagnostic numbers become normative when the corpus is
+created; until then this table is the acceptance contract for `kero-nhpv` and
+its dependent fixture task.

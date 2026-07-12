@@ -1,108 +1,128 @@
 # Roadmap
 
-This document separates the committed surface from future candidates. The goal is to keep the initial scope small enough to implement while preserving the language bets that make Kero distinct.
+Kero ships a coherent safe core before broader language experiments. It uses a
+complexity budget, not a feature-count budget: high-leverage surface features
+remain when they have a canonical expansion and reduce recurring boilerplate.
+A feature is committed only when it has a grammar rule, static contract,
+lowering story, diagnostic plan, and executable examples. See the
+[feature scorecard](design-review.md#complexity-discipline).
 
-## Block syntax decision
+## Committed v0 core
 
-Kero uses one block style: **colon + indentation**.
+### Surface
 
-```text
-fn parse(path: Str) -> Config!ConfigError using fs: FileSystem:
-    using region scratch:
-        let data = fs.read(path)?
-        let ast = parse(data)?
-        lower(ast)
-```
-
-Braces were considered and remain the strongest alternative for parser and LSP recovery, but Kero keeps indentation because readable, low-punctuation systems code is a core product goal. The choice is frontend-only: after parsing, indentation and braces lower to the same AST and have no binary or optimization impact.
-
-`end` syntax is rejected: it is more explicit than indentation, but nested `end`s are noisier than either indentation or braces and do not fit Kero's ergonomics as well.
-
-## Committed surface
-
-### Syntax and core types
-
-- colon + indentation blocks; no brace blocks, no `end`
-- expression-oriented blocks and functions; trailing expression is the result
-- `Never` / `!` bottom type
-- `let` immutable bindings and `var` mutable bindings
-- `fn` functions and closures
-- structs, tuples, enums / ADTs
-- exhaustive `match`, guards, or-patterns, destructuring
-- `if let`, `is` narrowing
-- generics with `[]`; runtime calls with `()`
-- associated types in protocols
-- `extend Type:` for methods and `extend Type: Protocol` for conformance
-- `@derive[Eq, Ord, Hash, Debug, Clone, Default]` fixed compiler-recognized set
-- `String` / `Str` / `[Byte]`; `f""` eager strings and `t""` templates
-- `T?` as `Optional[T]`
-- `T!E` as preferred sugar for `Result[T, E]`
+- colon + indentation blocks; braces for data; no brace blocks or `end`
+- expression-oriented blocks and functions; `return` is early exit
+- `let` / `var` / `const` / immutable `static`, structs, enums, tuples,
+  exhaustive borrow-by-default `match`, protocols, and explicit `dyn` protocol
+  values
+- `[]` compile-time parameters and `()` runtime arguments
+- `T?`, `T!E`, explicit `await`, and no user-defined operators
+- `assert` in every profile; explicitly elided, side-effect-free `debug_assert`
+- one statement per line; canonical formatter; explicit named-argument order
+- `fn` pointers are non-capturing; captured closures use inferred callable types
 
 ### Ownership and memory
 
-- ownership + borrowing, no tracing GC, no refcounting fallback
-- parameters borrowed by default
-- `name: mut Type` for exclusive mutable borrows
-- `name: owned Type` for ownership transfer
-- receiver shorthand: `self`, `self: mut`, `self: owned`
-- `consume(x)` for explicit moves
-- lifetimes never user-visible
-- first-class, non-escaping regions with `using region name:`
-- allocation as a tracked capability
-- `@no_alloc` compile-time allocation ban
-- `defer` and `errdefer`
-- `unsafe:` blocks for explicit safety escape hatches
+- affine ownership: shared borrow by default, explicit `mut` and `owned`
+- no user-visible lifetimes; constrained borrowed-return anchors
+- `String` / `Str` / `Rune` / `[Byte]`, `Span[T]`, `List[T]`, `Box[T]`,
+  `Shared[T]`, `Weak[T]`, and fixed arrays
+- keyed unordered `Map`/`Set` plus deterministic `OrderedMap`/`OrderedSet`
+- explicit ordinary-allocation aborts plus `try_*` APIs returning `AllocError`
+- lexical regions: run drops, then bulk-release storage
+- one reserved lexical `alloc` provider, explicit allocation effects, and
+  verified `@no_alloc`
+- explicit unsafe and foreign-contract boundaries
 
-### Errors and effects
+### Errors, APIs, and modules
 
-- typed recoverable errors via `Result[T, E]` / `T!E`
-- postfix `?` propagation for `Result` and `Optional`
-- traps for unrecoverable bugs; propagated errors run cleanup
-- capability passing via trailing `using` clauses
-- `try/catch` only for Mojo interop
+- typed `Result`/`Optional`; `?` with same-error or explicit `From` conversion
+- `defer` and normal-error-only `errdefer`
+- named lexical capabilities: `using` requirements, `with` providers
+- private fields by default and orphan-plus-overlap protocol coherence
+- compatibility-checked public APIs and `@non_exhaustive` evolving ADTs
+- explicit C and Mojo foreign wrappers
 
 ### Concurrency
 
-- `async` after parameter list: `fn fetch() async -> T`
-- explicit `await`
-- structured concurrency with `TaskGroup`
-- `async let` sugar
-- channels for cross-task communication
-- region data cannot cross task/channel boundaries unless cloned or promoted to owned data
+- explicit `async` and `await`
+- scoped `TaskGroup[E]` with explicit `join()?`; no safe detached spawn
+- cooperative cancellation and join-before-exit cleanup
+- structural `Send`/`Sync` checks
+- MPSC ownership-transfer channels
+- `async let` as explicit scoped tasks
 
-### Surface simplification
+### Tooling and implementation
 
-- UFCS retained: `a.f(b)` == `f(a, b)`
-- trailing closures retained
-- pipe operator `|>` deferred
-- Gleam-style `use` continuations deferred
-- no user-defined operators
-- no wildcard imports
+- parser, formatter, AST, name resolution, type checker, and ownership checker
+- effect summaries and machine-readable public API output
+- stable diagnostics with ownership, allocation, and task-transfer explanations
+- a minimal Kero-owned semantic boundary over Mojo/MLIR, preserving only facts
+  Mojo cannot represent faithfully and avoiding a duplicate general-purpose IR
+- source-mapped diagnostics and `kero build --explain-lower`
 
-### Tooling
+The first implementation is Mojo-native and uses the opened Mojo compiler after
+an explicit integration gate. A later self-hosted frontend and direct MLIR
+backend make Mojo optional; Mojo remains a supported backend and interop target.
 
-- integrated CLI: build, run, test, fmt, check, doc
-- mandatory formatter with canonical spaces
-- stable diagnostic codes and fix-its
-- doc tests in `##` comments
-- basic package/module system
+## Validation gates before implementation phases
 
-## Future candidates
+1. A normative grammar and desugaring tests for every committed syntax form.
+2. Compile/pass-fail examples for moves, borrowed returns, regions, callbacks,
+   error conversions, task captures, cancellation, and channels.
+3. Golden diagnostics for each safety boundary.
+4. Lowering tests proving that `@no_alloc`, no-alias spans, and source locations
+   survive backend translation.
+5. Compile/pass-fail tests for `TaskGroup.join`, `async let` awaits, pattern
+   ownership, `errdefer` on `None`, float comparison laws, and map iteration.
+6. ABI tests for C imports and exports, plus allocation-failure and
+   Unicode-scalar/grapheme behavior tests, including `@align`, `@c_layout`, and
+   packed-record rejection, UTF-8 slice-boundary checks, and unsafe reconstruction.
+7. Executor-portability tests proving `TaskGroup.spawn` requires `Send`/`Sync`
+   while executor-local `async let` does not, plus address-stable started task
+   frames, async-callable-only `spawn`, and cancellation-provenance arbitration.
+8. Channel tests for bounded/rendezvous backpressure, cancellation commit
+   points, explicit sender cloning, last-sender/receiver shutdown, draining, and
+   ownership return on failed or cancelled sends, plus `try_spawn`/`try_new`
+   allocation-failure ownership.
+9. FFI lowering tests for shared versus mutable spans and no-capture promises;
+   fresh loop-binding capture tests; non-null `dyn` representation tests; and
+   parse/typecheck tests for every checked-in example, with source versus C-ABI
+   compatibility reports kept distinct.
+10. Explicit-success tests rejecting an unwrapped `T` at a `T!E` boundary,
+    fallible/async test-header elaboration, and callable zero/one/many-argument
+    adapters, plus observable left-to-right evaluation-order goldens.
+11. Consuming-pattern guard tests proving moves occur only after guard success,
+    plus destructive `if let` failure and or-pattern ownership diagnostics.
+12. Exit-order tests proving structured async epilogues finish before
+    synchronous cleanup and region release, including capability `Send`/`Sync`
+    checks, returned active-allocator provenance, and allocation instrumentation
+    for inline tasks versus task groups.
+13. Definite-initialization, `MaybeUninit`, FFI out-pointer, field drop-order,
+    nominal `@derive[Copy]`, authority-token non-copyability, and
+    `Copy`-versus-custom-`Drop` and direct-recursive-layout compile/pass-fail tests.
+14. Unsafe-operation tests proving ordinary borrow/move/init checks remain
+    active, with obligation diagnostics for provenance, retention, and safe
+    wrapper boundaries.
+15. Call-boundary transfer tests requiring `consume` for named affine owned
+    arguments while accepting temporaries and structurally visible moves.
+16. Edition-selection, mixed-edition dependency, and automated migration tests
+    proving a toolchain/backend update cannot silently change source meaning.
 
-These are intentionally deferred.
+## Deferred until real programs demand them
 
-- pipe operator `|>` if examples show UFCS is insufficient
-- `use pattern <- call` continuation sugar for callback-heavy APIs
-- region isolation / `sending` to move disconnected region data across concurrency boundaries
-- actors and supervision libraries
-- effect handlers as an advanced library/runtime feature
-- user-defined derives and attribute macros
-- richer comptime metaprogramming
-- higher-kinded types
-- default type parameters and variadic generics
-- bit-pattern matching for binary protocols
-- typestate via revocable capabilities
-- reachability types or other ownership relaxations if they preserve invisible lifetimes
-- GPU/kernel type-system features such as typed thread granularity
-- refinement/verification-oriented features
-- automatic parallelization research
+- user-defined borrowed-field types and more general borrow-return relations
+- list/slice rest patterns beyond fixed tuple/struct/enum destructuring
+- runtime type identity and downcasting from `dyn`
+- structured `t"..."` templates pending ownership, storage, and typed-consumer contracts
+- transfer/disconnection analysis beyond `Send`/`Sync`
+- actors, supervision, detached/distributed tasks, and automatic parallelism
+- algebraic effect handlers, macros, richer comptime, HKTs, and variadics
+- explicit `Simd[T, N]`, deterministic `parallel.map`/`reduce`/`scan`, and GPU kernels
+- typed GPU execution granularity, device address spaces, and tensor layouts
+- refinement types and verification-oriented extensions
+
+The bar for a deferred feature is strict: it must reduce a demonstrated v0
+pain without weakening source readability, local reasoning, compiler
+diagnostics, or backend portability.

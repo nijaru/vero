@@ -53,7 +53,8 @@ kero doctor
    - rename
    - hover
    - fix-its
-   - ownership/effect explanations
+   - ownership/effect explanations, including host-thread blocking versus suspension
+   - machine-readable API and effect summaries (`kero api --json`)
 5. Documentation generator
    - API docs
    - runnable examples
@@ -61,6 +62,8 @@ kero doctor
    - source links
 6. Test runner
    - unit tests
+   - explicit bare, fallible, and async test headers; no inferred error union
+   - fixture capability providers matched by lexical name
    - doc tests (runnable examples in doc comments)
    - snapshot tests — inline style: expected values live next to assertions in source, updated via `kero test --update` (inspired by Jest/`insta`). Prefer inline over file-based snapshots for the common case.
    - property tests later
@@ -70,6 +73,7 @@ kero doctor
    - region lifetime visualization
    - flamegraphs
    - parallel/GPU diagnostics
+   - lowering explanations (`kero build --explain-lower`)
 8. Unsafe checker / memory debugger
    - move/borrow visualization
    - aliasing diagnostics
@@ -82,7 +86,11 @@ kero doctor
    - linter
    - language server
    - optional backend components
-10. REPL / notebook mode
+10. Specification-test runner
+   - grammar and desugaring tests
+   - compile-pass and compile-fail semantic examples
+   - golden diagnostics and lowering checks
+11. REPL / notebook mode
 
 - important for research adoption
 - scratch evaluation
@@ -149,9 +157,9 @@ Category namespaces (provisional):
 
 | Category | Examples                                    |
 | -------- | ------------------------------------------- |
-| `alloc`  | unexpected heap allocation (guaranteed-absent inside `@no_alloc`), region escape |
+| `alloc`  | unexpected allocation, verified/assumed contract violation, region escape |
 | `unsafe` | unsafe boundary violations, raw pointer use |
-| `async`  | unawaited tasks, async in wrong context     |
+| `async`  | unawaited task, invalid scoped capture, cancellation boundary, blocking executor call |
 | `move`   | use-after-move, double-move                  |
 | `style`  | naming, formatting deviations               |
 

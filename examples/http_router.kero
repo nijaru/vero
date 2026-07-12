@@ -1,10 +1,9 @@
-import stdlib.net.http
-import stdlib.collections.map
+from net.http import HttpError, Request, Response, Server
+from collections.map import Map
 
 # The 'pub' keyword makes this accessible outside the 'net/router' directory
-@derive[Debug]
 pub struct Router:
-    routes: Map[Str, fn(req: Request) -> Response]
+    routes: Map[String, Closure[Request, Response]]
 
 extend Router:
 
@@ -13,8 +12,14 @@ extend Router:
 
     # 'self: mut' because adding a route changes the internal map state.
     # Other params borrowed by default; call sites need no annotation.
-    pub fn get(self: mut, path: Str, handler: fn(req: Request) -> Response):
-        self.routes.insert(path, handler)
+    pub fn get[F](self: mut, path: Str, handler: owned F)
+        where F: Callable[Request, Response]:
+        let owned_path = String.new(path)
+        let stored_handler = Closure.new(consume(handler))
+        let _ = self.routes.insert(
+            consume(owned_path),
+            consume(stored_handler),
+        )
 
     # Parameters are borrowed by default
     pub fn handle(self, req: Request) -> Response:
@@ -31,14 +36,14 @@ fn main() async -> ()!HttpError:
     router.get("/health") fn(req) =>
         Response.new(200, "OK")
 
-    router.get("/metrics") fn(req):
-        let stats = get_system_stats()
-        Response.json(200, stats)
+    let handler = Closure.new(fn[owned router](req: Request) =>
+        router.handle(req)
+    )
 
     # Struct instantiation uses {}
     let server = Server {
         port: 8080,
-        handler: router,
+        handler: handler,
     }
 
     print("Starting server on port 8080...")

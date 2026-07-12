@@ -1,286 +1,356 @@
 # Memory
 
-## Core philosophy
+## Model
 
-Kero uses a hybrid memory model for high-performance systems and research. It combines affine ownership (like Rust) with first-class regions (arenas) and deterministic destruction (RAII).
+Kero is an affine, ownership-based language with deterministic destruction and
+lexically scoped allocation regions. Safe code has no tracing GC, no implicit
+reference counting, and no runtime use-after-move checks.
 
-**The goal:** eliminate tracing garbage collection (GC) and avoid the mental overhead of pervasive lifetime annotations by relying on structured regions, strong local inference, and **allocation as a tracked capability**.
+The model has three ownership conventions:
 
-## 0. Lifetimes are never user-visible
+- a parameter is a shared borrow by default;
+- `mut` is an exclusive borrow;
+- `owned` transfers ownership.
 
-Lifetimes are an *internal* compiler concept. **There is no `'a` syntax in Kero, and there never will be.** The compiler either infers a borrow's lifetime from the program structure, or it emits an actionable error. Users reason about ownership and regions; they never annotate lifetimes.
+`Copy` values duplicate implicitly. Every other value moves when assigned or
+passed to an `owned` parameter. `consume(value)` makes a move explicit at a
+call boundary.
 
-This is a hard design bet, justified by two things: (1) agent-assisted development absorbs the borrow-checker tax, and (2) modern inference (the Morphic-style borrow/lifetime inference tracked in `ai/research/ownership.md` and `ai/research/regions-deep-dive.md`) eliminates the vast majority of annotations. The goal is Rust-style safety without user-facing lifetime syntax.
-
-## 1. Allocation is a capability
-
-Allocation requires an **allocator capability** in scope. This turns memory behavior from a linter *hint* into a compile-time *guarantee*.
-
-- A **default heap allocator** is always present in ambient context.
-- A `region` block **shadows** the ambient allocator for its scope (see [§4](#4-regions-arenas)).
-- An explicit `using arena: Arena` threads a custom allocator down a call stack.
-- A `@no_alloc` annotation on a function **removes** the allocator from scope — any allocation (direct or transitive) is a **compile error**.
-
-```text
-# Default heap allocator is ambient — ordinary allocation is invisible
-let s = String.new("hello")
-
-# A region overrides the ambient allocator for its block
-using region scratch:
-    let s = String.new("hello")          # allocates into scratch
-
-# A custom allocator threaded explicitly
-fn build(using arena: Arena) -> Node:
-    Node.new(in arena)                    # explicit target still allowed
-
-# @no_alloc makes allocation a compile error in this function (and its callees)
-@no_alloc
-fn hot_loop(state: borrow State) -> F32:
-    # String.new("x") here would be a compile error — no allocator in scope
-    compute(state)
-```
-
-This composes with the capability model in [errors-and-effects.md](errors-and-effects.md): allocation visibility is just one capability among many, made enforceable rather than advisory. The linter's `alloc` category now reports *guaranteed-absent* allocations for `@no_alloc` scopes, not just stylistic warnings.
-
-## 2. Move vs. copy semantics
-
-By default, types are **move-only**. Assigning or passing a value transfers ownership and invalidates the original binding.
+A named non-`Copy` place passed to an `owned` parameter or owned receiver must
+use `consume(place)` at the call site. Fresh temporaries move directly. Plain
+assignment, return, struct/enum assembly, and `[owned capture]` are already
+syntactically visible transfer sites and do not add another marker. This keeps
+destructive calls readable without putting ownership sigils on every value use.
 
 ```text
-let a = File.open("data.txt")
-let b = a                 # ownership moves to b
-# a.read()                # ERROR: a has been moved
-```
-
-**Trivial types (`Copy`):** small, flat data (`I32`, `F64`, `Bool`, raw pointers) implicitly implement `Copy` and are duplicated instead of moved.
-
-```text
-let x: I32 = 10
-let y = x                 # x is copied
-print(x)                  # OK
-```
-
-**`consume(x)`** forces a move and ends `x`'s lifetime explicitly — useful for non-`Copy` values where inference would otherwise copy, or to make a transfer visible at the call site.
-
-```text
-let last = consume(items).pop()
-```
-
-## 3. Safety defaults
-
-### Non-null pointers
-
-Pointers are non-null by default. Nullability is expressed with `Optional`:
-
-```text
-let ptr: RawPtr[Byte] = ...                  # always valid
-let maybe: RawPtr[Byte]? = None              # explicitly nullable
-```
-
-`Optional` shares the layout of its inner type (niche optimization), so nullable pointers remain zero-overhead and FFI-safe.
-
-### Bounds checking
-
-Collection accesses are bounds-checked by default on CPU; out-of-bounds access reports the caller's source location and **traps**.
-
-Bounds checking is off by default on GPU for performance. Enable with `kero build -D ASSERT=all`.
-
-### No negative indexing
-
-Negative indexing is a compile error. Use explicit length arithmetic:
-
-```text
-let last = items[items.len - 1]
-# let last = items[-1]      # compile error
-```
-
-## 4. Borrowing rules
-
-To use a value without moving it, you borrow it. Kero enforces the classic rule: **multiple readers XOR one writer.**
-
-### Borrowed by default
-
-Function parameters are **borrowed by default** — no annotation needed. This is the most common convention and eliminates boilerplate. The compiler inserts the borrow implicitly; no call-site sigil is required.
-
-```text
-fn read_data(data: Buffer):
+fn inspect(data: Buffer):              # shared borrow
     print(data.len)
 
-let buf = Buffer.with_capacity(10)
-read_data(buf)              # borrowed, not moved
-read_data(buf)              # OK — still accessible
-```
-
-Borrowed values grant read-only access; infinitely many may coexist.
-
-**Note:** borrow-by-default applies to **function parameters only**. Return types and struct fields still require explicit `borrow` when they reference data they don't own:
-
-```text
-fn User.get_view(self) -> borrow Str:
-    self.name               # trailing value = return
-
-struct View:
-    data: borrow [Byte]
-```
-
-### Mutable borrows (`mut`)
-
-- Grants exclusive, in-place mutation rights.
-- If a `mut` borrow is active, **no other borrow** (shared or mutable) can exist.
-- The original binding must be declared `var`.
-- `mut` is explicit at the **declaration** because it signals side effects. At the **call site**, no annotation is needed — the compiler checks the argument is a mutable place.
-- Method receivers may use shorthand (`self`, `self: mut`, `self: owned`) because the receiver type is already named by `fn Type.method`.
-
-```text
-fn scramble(data: mut Buffer):
+fn clear(data: mut Buffer):            # exclusive borrow
     data.clear()
 
-var buf = Buffer.with_capacity(10)
-scramble(buf)               # call site needs no annotation
-buf.push(5)                 # method calls likewise need no annotation
+fn into_bytes(file: owned File) -> List[Byte]!IoError:
+    file.read_all()
 ```
 
-### Owned parameters (`owned`)
+## Invisible lifetimes, explicit API contracts
 
-When a function consumes a value, use `owned`:
+Lifetimes are compiler-internal. Kero has no lifetime syntax and will not add
+one. The compiler infers local borrow lifetimes and explains failed proofs with
+the borrow origin, last use, and blocking use.
+
+That does not permit ambiguous public APIs. In v0, a borrowed return may be
+anchored only to `self` or to the sole borrowed input. A function with multiple
+borrowed inputs must return an owned value, select an input before the API
+boundary, or wait for a later, explicit transfer feature.
 
 ```text
-fn consume(data: owned Buffer):
-    process(data)
+fn first(items: Span[T]) -> borrow T?:
+    items.get(0)
+
+fn User.name(self) -> borrow Str:
+    self.name.as_str()
+
+# Invalid in v0: the returned borrow could come from either argument.
+# fn choose(a: Str, b: Str) -> borrow Str:
 ```
 
-`owned` is the rarest convention.
+User-defined stored `borrow` fields are deferred. `Str` and `Span[T]` are
+standard-library view types with compiler-known hidden lifetime relationships.
+This keeps ordinary APIs readable while avoiding unnameable, cross-module
+borrow contracts.
 
-## 5. Regions (arenas)
+## Allocation
 
-Regions are Kero's signature memory-management feature: bump-allocate in bulk, drop it all instantly, with no GC or reference counting. A region is bound to a lexical block and **set as the ambient allocator** for that block, so allocations within default into it.
+Allocation uses the reserved, lexically active `alloc: Alloc` provider. The
+default heap provider is active in ordinary code, so allocating functions do
+not repeat `using alloc: Alloc` in every signature. Allocation remains visible
+in the compiler's effect summary, and `@no_alloc` turns that summary into a
+checked public guarantee.
+
+`with alloc = provider:` temporarily replaces the active allocator, while
+`using region name:` creates a bounded provider and installs it for that block.
+This reserved allocation slot is the only implicit provider in Kero; ordinary
+capabilities still require a named `using` clause. A function that needs two
+allocators or requires a particular allocator identity accepts an explicit
+`Alloc` value under a non-reserved parameter or capability name.
+
+Owning values remember the allocator provenance of storage they contain. A
+public function's effect summary records whether each returned owning component
+may contain storage from the active `alloc` provider. Calling that function
+under `using region scratch` therefore produces a result tied to `scratch`, even
+though no lifetime or allocator parameter appears in source. The escape checker
+propagates this hidden provenance through structs, enums, containers, boxes,
+closures, and shared owners. A value becomes independent only by constructing
+or cloning it under a provider whose lifetime is sufficient; changing a binding
+or return annotation never promotes storage.
+
+```text
+fn build() -> Node:
+    Node.new()
+
+using region scratch:
+    let node = build()
+    inspect(node)
+```
+
+`@no_alloc` is a verified effect contract, not a lint preference. It forbids
+all heap or region allocation in the function and in checked transitive callees,
+including container growth, boxing, formatted strings, escaping `Closure`
+environments, and runtime-allocated async storage. Inline opaque task frames do
+not count as allocation. Unknown foreign calls are
+rejected in such a scope. An `@assume_no_alloc` foreign declaration marks an unsafe promise; calls
+still require an `unsafe` boundary and it is not a verified guarantee.
+
+```text
+@no_alloc
+fn dot(a: Span[F32], b: Span[F32]) -> F32:
+    var sum = 0.0
+    for i in 0..a.len:
+        sum += a[i] * b[i]
+    sum
+```
+
+The compiler emits an effect summary for every public function. Tooling can
+therefore distinguish `verified no allocation`, `may allocate`, and `assumed
+foreign contract`, and can show which result components may carry active-
+allocator provenance rather than guessing from source spelling.
+
+Calling a statically known async function produces an opaque, concrete task
+frame whose storage can remain inline in the caller or parent async frame.
+Ordinary `await` and `async let` therefore do not semantically require heap
+allocation. `TaskGroup.spawn` may allocate child storage and bookkeeping through
+the active allocator; it is rejected in `@no_alloc` code. A future bounded task
+group may provide a separately proved allocation-free form, but v0 does not
+make allocation freedom depend on optimizer success.
+
+### Allocation failure
+
+Ordinary allocating constructors such as `String.new`, `List.with_capacity`,
+`Box.new`, and `Shared.new` are infallible APIs: allocation failure traps and
+the process aborts according to the selected runtime policy. They never return
+null, silently retry, or introduce an undeclared error path.
+
+Code that must recover from resource exhaustion uses the corresponding
+`try_*` operation, which returns `T!AllocError` and uses the active `Alloc`:
+
+```text
+fn cache_entry(data: Span[Byte]) -> Box[Entry]!AllocError:
+    Ok(Box.try_new(Entry.from(data))?)
+```
+
+The standard library provides fallible capacity-growth and construction forms
+for every owning container. A region exhaustion is the same `AllocError` on a
+fallible call and an abort on an infallible call. `@no_alloc` rejects both
+forms; it is a proof that neither allocation nor allocation failure occurs.
+
+### Owned indirection: `Box[T]`
+
+`Box[T]` is the standard single-owner indirection type. `Box.new(value)`
+allocates through the active `alloc` capability and owns both the allocation
+and its contained `T`; dropping the box drops `T` and releases that individual
+allocation when its allocator supports deallocation. It is the ordinary tool
+for recursive data, stable-address objects, and explicitly heap-allocated
+values—not a second ownership model.
+
+```text
+enum Tree:
+    Leaf(value: I64)
+    Branch(left: Box[Tree], right: Box[Tree])
+
+let node = Box.new(Tree.Leaf(42))
+let value: borrow Tree = node[]
+let tree: Tree = consume(node).into_inner()  # consumes the Box
+```
+
+`Box[T]` is affine when `T` is affine. A borrowed dereference never transfers
+the element; `into_inner` makes that transfer explicit. A `Box` allocated in a
+region remains region-bound and therefore cannot escape that region.
+
+### Explicit shared ownership: `Shared[T]` and `Weak[T]`
+
+`Shared[T]` is Kero's opt-in atomic reference-counted owner. It is not an
+implicit fallback for affine ownership: creating it allocates through the
+active `Alloc`, and cloning it explicitly increments a count. It is useful when
+one immutable value must outlive and be owned by several independently scoped
+tasks or objects.
+
+```text
+let config = Shared.new(load_config()?)
+let worker_config = config.clone()
+let node = Shared.new(Node.root())
+let parent: Weak[Node] = node.downgrade()
+
+match parent.upgrade():
+    Some(owner) => inspect(owner)
+    None => ()
+```
+
+`Shared` supplies shared access only; mutable shared state requires `Mutex` or
+an atomic type. `Shared[T]` is `Send` and `Sync` only when `T` is both `Send`
+and `Sync`: atomic ownership accounting does not make the contained data safe.
+`Weak[T]` does not keep `T` alive and `upgrade()` returns `Shared[T]?`, which
+breaks ownership cycles explicitly. `Shared` requires a target atomic pointer
+capability and is unavailable where that capability is absent; Kero never
+silently substitutes non-atomic reference counting. Region-allocated `Shared`
+and `Weak` values obey the usual non-escape rule.
+
+## Regions
+
+`using region` creates a lexical bump allocator, makes it the active `alloc`,
+and releases its storage in bulk at block exit.
+
+```text
+let heap = Alloc.system()
+using region scratch:
+    let ast = parse(source)
+    let ir = lower(ast)
+    optimize(ir)
+# live values are dropped, then scratch storage is released in bulk
+```
+
+Regions are allocation regions, not destructor-elision regions. On ordinary
+block exit Kero first completes any nested structured async epilogue, then runs
+live values' `Drop` implementations in reverse initialization order, and only
+then releases the region's storage. A region allocator's individual
+deallocation operation is a no-op. This preserves RAII for files, locks, GPU
+handles, and values that own storage outside the region.
+
+An optimization that skips drops is permitted only when the compiler proves
+that every reachable value is `TrivialDrop`; it is not a user-visible v0 mode.
+
+Region ownership never escapes its block:
+
+1. a region-allocated value cannot be returned or stored outside the block;
+2. a borrow of region storage cannot outlive the block;
+3. region ownership cannot be sent through a channel or to a detached task.
+
+A scoped child task may temporarily capture an immutable borrow of parent or
+region data. The borrow remains reserved until that child is joined. It may not
+capture a mutable borrow, and it may not send the borrow onward. See
+[Concurrency](concurrency.md) for the task rules.
 
 ```text
 using region scratch:
-    let buf = Buffer.new()       # allocates into scratch
-    buf.push(10)
-    let ast = parse(source)      # allocates into scratch
+    let message = build_message()
+    async with TaskGroup[ProcessError]() as group:
+        group.spawn(fn[borrow message]() async -> ()!ProcessError:
+            inspect(message)
+            Ok(())
+        )
+        group.join()?
 
-# scratch ends here — buf and ast destroyed instantly, no individual drops
+    with alloc = heap:
+        let owned = message.clone()      # owns heap storage, not scratch storage
+        await sender.send(consume(owned))?  # ownership transfer
 ```
 
-### Allocation visibility
+Allocation provenance is part of the value's hidden region relationship.
+Merely calling `clone` does not promote a value: it uses the active allocator.
+To send a clone beyond a region, source must explicitly install an allocator
+whose storage outlives the send, as above, and the cloned value must contain no
+borrow of the region.
 
-Standard allocation is **invisible** (uses the ambient allocator). Region and custom-allocator allocation are **explicit** when you want to target something other than the ambient one:
+## Views, pointers, and aliases
+
+`Span[T]` is a borrowed view. A `mut Span[T]` is exclusive access to the
+elements it denotes, not merely exclusive access to the span header. Safe code
+therefore cannot pass overlapping shared and mutable spans to the same call.
+This gives optimizers a sound no-alias fact for ordinary numeric loops.
+
+The standard library exposes structural ways to prove disjointness. For
+example, `split_at_mut` consumes one mutable view for the duration of the call
+and returns two non-overlapping mutable views. This is the safe building block
+for independent vector loops and scoped parallel work.
 
 ```text
-# Ambient allocator (invisible)
-let x = String.new("hello")
-
-# Explicit region target
-using region scratch:
-    let x = String.new("hello", in scratch)
-
-# Custom allocator capability
-fn build(using arena: Arena) -> Node:
-    Node.new(in arena)
+let (left, right) = samples.split_at_mut(mid)?
+process_left(left)
+process_right(right)
 ```
 
-### The non-escaping rule
+Only compiler-known view operations may manufacture multiple mutable views
+from one. User APIs cannot assert disjointness without `unsafe`.
 
-To guarantee soundness without lifetime annotations, regions are strictly non-escaping. The compiler enforces:
+`RawPtr[T]` is non-null by default. Nullable pointers use `RawPtr[T]?`.
+Pointer arithmetic, conversion from raw storage, and unverified foreign
+contracts require `unsafe:`. An unsafe block does not disable the borrow checker
+or create a second set of ordinary-reference semantics. It permits only
+operations whose local proof obligation the compiler cannot discharge: raw
+pointer dereference/arithmetic, foreign calls, unsafe protocol conformance, and
+explicit layout/provenance assertions. Safe references, moves, initialization,
+and types remain checked inside the block.
 
-1. A value allocated in a region cannot be returned out of its parent block.
-2. A borrowed reference to a region-allocated value cannot escape.
-3. A region-allocated value or borrow cannot cross a task/channel boundary (`spawn`).
+Unsafe obligations can outlive the block—for example, a raw pointer must not be
+retained past its allocation—so leaving `unsafe` does not automatically restore
+an invariant. A safe wrapper must validate inputs, constrain outputs, and ensure
+that every reachable safe value again satisfies Kero's alias, lifetime, and
+initialization rules. Tooling lists the specific obligation introduced by each
+unsafe operation.
+
+`RawPtr.read_volatile()` and `RawPtr.write_volatile(value)` are explicit unsafe
+operations for MMIO and device registers. They preserve volatile access, not
+atomicity or synchronization; ordinary shared-memory coordination uses the
+atomic types and memory orders in [Concurrency](concurrency.md#atomics-and-memory-order).
+
+### Bounds and indexing
+
+Built-in `List[T]`, `Span[T]`, and `[T; N]` indexing is bounds-checked in safe
+host code. An out-of-bounds indexing operation traps with the caller's source
+location; `get` is the non-trapping alternative and returns `T?` or
+`borrow T?` as appropriate. Negative indices have no Python-style meaning: a
+negative literal used to index a built-in collection is a compile error, and a
+negative runtime signed index fails the ordinary bounds check.
 
 ```text
-fn get_view() -> borrow Str:
-    using region temp:
-        let s = String.new("hello", in temp)
-        return s              # ERROR: s does not live long enough
+let first = values[0]              # traps if values is empty
+let last = values.get(values.len - 1)
+# values[-1]                       # compile error
 ```
 
-To cross a concurrency boundary, region data must be explicitly cloned/promoted to an independently owned type:
+The future kernel domain may provide an explicitly unchecked access operation
+when its launch contract proves bounds; ordinary `[]` never silently changes
+from checked host indexing to unchecked device indexing.
+
+## Failure and destruction
+
+Recoverable errors are ordinary returns. `?`, `return Err(...)`, and
+cancellation-aware APIs use normal scope exit. A structured async epilogue joins
+children first when present; `defer`, `errdefer`, and `Drop` then run
+synchronously. Traps abort and make no cleanup guarantee.
+
+Use-after-move is always a compile-time error in safe Kero. It is not a
+recoverable runtime trap.
+
+## String and collection ownership
+
+`String` owns validated UTF-8 storage, `Str` is a borrowed validated view,
+`Rune` is one Unicode scalar value, and `[Byte]` is raw bytes. `String`
+automatically borrows to `Str`. `List[T]` is an owning growable collection;
+`[T; N]` is a fixed-size inline array. `Box[T]` is the owning indirection type
+described above. `Shared[T]` and `Weak[T]` are the explicit shared-ownership
+types.
 
 ```text
-using region scratch:
-    let temp = build_message(in scratch)
-    let owned_msg = temp.clone()      # promotes to heap
-
-    spawn fn():
-        process(owned_msg)            # OK: not tied to scratch
-```
-
-**Roadmap (v1):** Swift 6's region-based isolation / `sending` shows a production path beyond strict non-escaping: a value can cross an isolation boundary once the compiler proves nothing else references it ("disconnection"). Combined with the Spegion and reachability-type research, this is the target for relaxing v0's rule without exposing lifetime syntax. See [concurrency.md](concurrency.md) and `ai/research/regions-deep-dive.md`.
-
-## 6. Protocol bounds and destructibility
-
-`protocol` declarations do not automatically assume `Copy` or implicit destructibility, so generic library code works with linear (move-only, explicitly destroyed) types by default. A protocol that requires copyability or destructibility must declare it:
-
-```text
-protocol Clone:
-    fn clone(self) -> Self
-
-protocol Pooled: Drop:
-    fn release(self: mut Self)
-```
-
-Struct declarations continue to default to implicitly destructible (RAII).
-
-## 7. Unsafe & manual memory
-
-For allocators, drivers, or FFI wrappers, an `unsafe` block disables the borrow checker for the **entire** block (matches Rust/Mojo; simpler than per-statement checking).
-
-```text
-var x: I32 = 10
-unsafe:
-    let ptr = RawPtr[I32].from_var(mut x)
-    ptr[] = 42
-# borrow checker re-enables here
-print(x)
-```
-
-## 8. Box and Span
-
-`Box[T]` is a heap-allocated, single-owner container. `Span[T]` is a borrowed fat pointer (`RawPtr[T]` + `Int` length).
-
-```text
-let x: Box[I32] = Box.new(42)
-let val: I32 = x[]                  # dereference
-
-let items = List[I32].new()
-let view: Span[I32] = items.as_span()
-
-fn process() -> Config!Box[Error]:
+fn List[T].get(self, index: Int) -> borrow T?:
     ...
 
-unsafe:
-    let span = Span[Byte].from_raw_parts(ptr, len)
+fn List[T].pop(self: mut) -> T?:
+    ...
 ```
 
-## 9. Trap vs. propagation semantics
+`get` is a view operation; `pop` transfers ownership. This distinction keeps
+generic containers correct for move-only elements.
 
-Two distinct failure paths, with different cleanup behavior:
+Owning collection mutators consume inserted values: `List.push(value: owned
+T)`, `Map.insert(key: owned K, value: owned V)`, and indexing assignment all
+transfer ownership on success. A fallible API declares what happens to each
+owned input on failure. Retry-oriented mutators such as `try_push` and
+`try_insert` return uncommitted values inside their error; constructors such as
+`Box.try_new(value)` may consume and deterministically drop `value` on allocation
+failure. No path leaks a destructor obligation or leaves ownership ambiguous.
 
-- **Traps** (bounds-check failure, `assert` failure, integer overflow in debug, `.cast()` overflow, use-after-move caught at runtime) **abort**. `defer`/`errdefer`/`drop` are **not** guaranteed to run. Traps signal invariant violations (bugs); cleanup is best-effort.
-- **Propagated errors** (`?` on `Result`/`Optional`, explicit `return Err(...)`) are **normal returns**. `defer`, `errdefer`, and `drop` **all run** as the stack unwinds normally.
-
-This makes `errdefer` sound: it fires exactly on the error-return path, never on success, never on trap.
-
-## 10. String model
-
-All strings are UTF-8. Three concepts:
-
-| Type | Description | Ownership |
-|------|-------------|----------|
-| `String` | Owned, growable, heap-allocated | Yes |
-| `Str` | Borrowed, validated UTF-8 view | No |
-| `[Byte]` | Raw byte buffer | depends |
-
-```text
-let name = String.new("Alice")        # owned
-
-fn greet(name: Str):                  # borrowed view
-    print(f"Hello, {name}")
-
-greet(name)                           # String auto-borrows to Str
-greet("literal")                      # literal is Str
-```
-
-String literals are compile-time constants typed `Str`. `String` is **not** FFI-safe — use `Str` or `[Byte]` for C interop. See [syntax.md](syntax.md#strings).
+`Map.insert(key: owned K, value: owned V) -> V?` returns ownership of a replaced
+value, and `Map.remove(key) -> V?` returns ownership of a removed value. Ignoring
+either optional result explicitly drops the old value at the statement
+boundary; replacement never leaks or silently aliases it.

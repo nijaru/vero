@@ -2,16 +2,22 @@
 
 ## Core Philosophy
 
-Kero uses a **Directory = Module** architecture (similar to Go). 
+Kero uses a **Directory = Module** architecture (similar to Go).
 
 **The Goal:** Eliminate `__init__.kero` or `mod.rs` boilerplate entirely, allow large modules to be split across multiple files without breaking public APIs, and provide predictable, file-system-based path resolution.
 
 ## Modules (Directories)
 
-In Kero, **a directory is exactly one module**. 
+In Kero, **a directory is exactly one module**.
 All `.kero` files inside a directory are automatically compiled together as if they were a single logical file.
 
 You can freely split your code across as many files as you want within a directory. They implicitly share the same namespace and can access each other's private internal functions without needing to import them.
+
+Top-level declaration order and file order do not affect name resolution or
+initialization. Duplicate item names in one namespace are errors unless they are
+valid non-overlapping protocol extensions. Modules contain declarations,
+`const`/`static` definitions, and tests—not executable initialization
+statements. Runtime setup begins in `main` or an explicitly called function.
 
 ### Import Syntax
 
@@ -70,6 +76,69 @@ from serde.json import parse
 ### No Circular Imports
 
 To guarantee fast compilation and enforce clean architectural layers, Kero strictly forbids circular imports between modules (directories). If Module A imports Module B, Module B cannot import Module A.
+
+## Public API evolution
+
+Kero treats public signatures as contracts, not merely names. A package's API
+fingerprint includes public item names, types, protocol bounds, ownership
+conventions, `async`, declared errors, named capabilities, and declared effect
+guarantees such as `@no_alloc`. Caller-visible allocator provenance on returned
+values and normalized default arguments are also fingerprinted. The full inferred effect summary remains in API
+metadata for tooling, but implementation-only changes to that summary are not
+source-compatibility changes unless they violate a declared guarantee or add a
+new caller obligation.
+`kero api --compat <previous-api.json>` reports compatibility changes before
+publishing.
+
+Compatibility has two separate reports. Source compatibility covers Kero
+callers and the contracts above. Binary compatibility is promised only for
+explicit `export "C"` symbols and public `@c_layout` types under the same target
+ABI. Kero's native calling convention, generic instantiations, vtables, task
+frames, and ordinary type layouts are toolchain-versioned implementation
+details; packages rebuild from source or compatible IR. The tool must not label
+a native-layout change as breaking a stable ABI Kero never promised.
+
+Public enums are closed by default: adding a variant is a breaking release
+because downstream `match` expressions may be exhaustive. A library that needs
+to add cases compatibly declares its intent up front:
+
+```text
+@non_exhaustive
+pub enum Event:
+    Connected
+    Disconnected
+```
+
+Outside the defining package, a match on `@non_exhaustive` enum requires a
+catch-all arm. `@non_exhaustive pub struct` similarly prevents external brace
+construction and `..base` updates, so future fields do not break callers;
+publish a constructor or builder instead. The attribute does not make a type
+open to downstream extension—coherence still applies.
+
+`@non_exhaustive` cannot be combined with `@c_layout` or used to claim a stable
+foreign layout: adding a variant or field necessarily changes that ABI unless
+the foreign representation is an explicitly versioned opaque handle.
+
+Adding a required protocol method, narrowing a public ownership/effect
+contract, or changing a public `@c_layout` type is breaking. Adding a
+non-required extension method or widening an internal implementation is not.
+
+## Language evolution
+
+The package manifest declares its Kero language edition. An edition may change
+grammar, defaults, or static diagnostics only when preserving the old meaning
+would block a materially better rule. Dependencies compiled under different
+supported editions interoperate through versioned typed module interfaces and
+explicit public contracts; an edition is not a package ecosystem fork. Those
+interfaces are Kero-owned even when their implementation maps directly into a
+compatible Mojo compiler representation.
+
+`kero upgrade --edition <name>` first runs compatibility checks, then applies
+machine-readable migrations through `kero fix`, formats the result, and leaves
+ambiguous changes as diagnostics. A compiler never silently assigns new
+semantics to a package because the toolchain was upgraded. Backend adapter and
+target-profile versions are separate build inputs and cannot select source
+language meaning.
 
 ## Standard Library Philosophy
 

@@ -1,181 +1,197 @@
-# Errors and Effects
+# Errors and capabilities
 
-## Error model
+## Recoverable failure
 
-Kero uses typed error handling for all recoverable failures.
-
-- `Result[T, E]` is the standard container for success or failure.
-- `T!E` is preferred surface sugar for `Result[T, E]`; the canonical generic spelling remains valid.
-- `?` is the postfix operator that unwraps success or early-returns the error. It also propagates `None` from `Optional` (early-returns `None`).
-- Panics/traps are reserved for unrecoverable invariant violations (index out of bounds, overflow in debug, failed `assert`).
-
-### Core types
+Kero uses typed values for recoverable failure.
 
 ```text
-# Result — success or failure
 enum Result[T, E]:
     Ok(value: T)
     Err(error: E)
 
-# Optional — value or nothing. T? is sugar for Optional[T].
 enum Optional[T]:
     Some(value: T)
     None
-
-# () — unit type (alias Void). Functions with no return value return ().
-# Never (!) — bottom type, for diverging computations.
-
-# Ordering — returned by Ord.cmp
-enum Ordering:
-    Less
-    Equal
-    Greater
-
-# Box — heap-allocated, single-owner
-struct Box[T]:
-    ptr: RawPtr[T]
-
-# Span — borrowed fat pointer
-struct Span[T]:
-    ptr: RawPtr[T]
-    len: Int
 ```
 
-Example:
+`T!E` is `Result[T, E]` sugar and `T?` is `Optional[T]` sugar. `?` unwraps
+one layer and performs an early normal return on `Err` or `None`.
+
+Success is never inserted implicitly. A function returning `T!E` must produce
+`Ok(value)` on a successful path, just as an optional-returning function must
+produce `Some(value)` or `None`. This keeps the function body's type equal to
+its declared return type and prevents refactors from silently adding a failure
+context.
+
+`?` is deliberately type-directed but not magical:
+
+- `Result[T, E]?` may appear in a function returning `U!E`;
+- it may also appear if the enclosing error type implements `From[E]`;
+- `Optional[T]?` may appear only in a function returning an `Optional`;
+- Kero never implicitly converts between `Optional` and `Result`.
 
 ```text
-fn parse_config(path: Str) -> Config!Error using fs: FileSystem:
-    let data = fs.read(path)?
-    let config = json.parse(data)?
-    config
-```
+protocol From[T]:
+    fn from(value: owned T) -> Self
 
-### `?` on both `Result` and `Optional`
-
-`?` unwraps a successful `Result` (early-returning the error) **and** unwraps a `Some` (early-returning `None`). The target type of the enclosing function determines which.
-
-```text
-fn find(items: List[I32], target: I32) -> I32?:
-    for i in 0..items.len:
-        if items[i] == target:
-            return Some(items[i])
-    None
-
-fn first_match(items: List[I32]) -> I32?:
-    find(items, 42)?            # if find returns None, first_match returns None
-    Some(0)
-```
-
-### Error type composition
-
-When a function calls functions with different error types, use a concrete error enum with auto-conversion:
-
-```text
 enum ConfigError:
     Io(IoError)
     Json(JsonError)
 
-protocol ErrorConvertible:
-    fn into_error(self) -> E
+extend ConfigError: From[IoError]:
+    fn from(error: owned IoError) -> ConfigError:
+        ConfigError.Io(error)
 
-# ? auto-converts via ErrorConvertible
 fn process(path: Str) -> Config!ConfigError using fs: FileSystem:
-    let data = fs.read(path)?            # IoError auto-wraps to ConfigError.Io
-    let config = json.parse(data)?       # JsonError auto-wraps to ConfigError.Json
-    config
-```
-
-For applications where convenience matters more than type specificity:
-
-```text
-fn process(path: Str) -> Config!Box[Error] using fs: FileSystem:
     let data = fs.read(path)?
-    let config = json.parse(data)?
-    config
+    Ok(json.parse(data)?)
 ```
 
-### Matching on Result/Optional
+`From` replaces an unconstrained, target-ambiguous error conversion protocol.
+`?` consumes the source error when invoking `From`; conversion never stores a
+borrow of a temporary error.
+Library APIs should keep error enums small and domain-specific; applications
+may use `Box[dyn Error]` at an explicit boundary when that tradeoff is
+worthwhile.
+
+`Error` is a small dyn-compatible standard protocol for presentation at that
+boundary. It does not replace typed error enums in library APIs:
 
 ```text
-match result:
-    Ok(value) => process(value)
-    Err(error) => handle_error(error)
-
-if let Ok(cfg) = parse(data):
-    run(cfg)
+protocol Error:
+    fn message(self) -> Str
 ```
 
-`?` is sugar for:
+## Traps and cleanup
+
+Traps signal bugs: failed `assert`, checked bounds failure, integer overflow, and
+failed `.cast()`. They abort and make no cleanup guarantee.
+
+Errors, `None` propagation, and cooperative cancellation are normal returns.
+They run `defer`, `errdefer`, and `Drop`. `errdefer` runs only for this normal
+non-success return path—including `Err`, `None` propagated by `?`, and an
+explicit `return None`—and it does not run on a trap.
+
+`Drop.drop` and the actions registered by `defer`/`errdefer` are synchronous
+and non-fallible: they return `()`, may not use `await` or `?`, and may not
+start a task. A cleanup action that traps still aborts, but cleanup cannot
+silently suspend or replace the in-flight error with another recoverable error.
+This makes region teardown, cancellation, and error unwinding locally
+reasoned about.
+
+Structured async scopes have a distinct compiler-generated epilogue that may
+suspend while cancelling and joining children. That epilogue completes before
+the synchronous `defer`/`errdefer`/`Drop` phase begins; user cleanup actions do
+not gain suspension merely because the surrounding function is async.
+
+## Capabilities
+
+Kero uses named lexical capabilities instead of a generalized effect runtime.
+A function lists required capabilities in a trailing `using` clause. A caller
+installs providers with `with`; an individual call may override named
+capabilities. Resolution is by the nearest lexical binding with the requested
+name. The compiler never searches for an arbitrary value of matching type.
 
 ```text
-match result:
-    Ok(value) => value
-    Err(error) => return Err(error)      # (or `return None` for Optional)
-```
-
-## Effects: explicit markers + capability passing
-
-Kero avoids a generalized algebraic effect system to minimize cognitive load and "function coloring" boilerplate.
-
-### Explicit markers
-
-Only markers that fundamentally alter control flow or memory invariants appear:
-
-- **`async`** — a yielding function that must be `await`ed. Placed after the parameter list, before the return arrow: `fn serve() async -> T`.
-- **`unsafe`** — demarcates code that may bypass Kero's safety guarantees (FFI, pointer arithmetic).
-- **`extern "C"`** — marks FFI functions (implicitly unsafe).
-
-### Capability passing via `using`
-
-Other "effects" — IO, allocation, logging, randomness, network — are handled via **implicit context parameters** declared in a trailing `using` clause. This is kero's spelling of the pattern proven by Odin's `context`, Scala 3's `given`/`using`, and Kotlin's context parameters: capabilities are **visible in the signature** and **threaded automatically down the call stack**, without being repeated at every call site and without a runtime effect system.
-
-```text
-# A function declares which capabilities it needs
-fn write(path: Str, data: [Byte]) -> ()!IoError
-    using fs: FileSystem:
+fn write(path: Str, data: Span[Byte]) -> ()!IoError using fs: FileSystem:
     fs.write(path, data)?
     Ok(())
 
-# It uses others transitively — they flow down from enclosing scope
-fn sync() -> ()!IoError using fs: FileSystem, log: Logger:
-    write("/tmp/a", data)?        # fs injected automatically
-    log.write("done")             # log injected automatically
+fn sync(data: Span[Byte]) -> ()!IoError using fs: FileSystem, log: Logger:
+    write("/tmp/a", data)?
+    log.write("done")
     Ok(())
 
-# At the top of a stack, provide them explicitly once
-fn main() async -> ()!Error:
-    using fs = fs.system(), log = Logger.stdout():
-        await sync()
+with fs = FileSystem.system(), log = Logger.stdout():
+    sync(data)?
 
-# Explicit override at a specific call site when needed
-sync(using other_fs, using other_log)
+sync(data, using fs: test_fs, log: test_log)?
 ```
 
-This keeps side effects visible in the function signature (kero's goal) while removing the per-call boilerplate that pure positional capability parameters would impose. Allocation is the canonical capability — see [memory.md](memory.md#1-allocation-is-a-capability): a function with no allocator in scope literally cannot allocate, and `@no_alloc` turns that into a compile-time guarantee.
+Capabilities are ordinary, statically passed values after lowering. They are
+visible in API signatures, have no dynamic lookup, and can be supplied by
+tests. They are appropriate for filesystems, clocks, randomness, logging,
+cancellation, and device contexts. The reserved active `alloc` provider is the
+one signature-level exception: allocation appears in the effect summary rather
+than as repeated parameter text, and lexical `with alloc` or `using region`
+selects its provider. Capabilities are not a substitute for
+ownership or for the `Send`/`Sync` rules.
 
-### Why not effect handlers?
+### Dependency versus authority
 
-Effect handlers (Koka, OCaml 5) are more powerful than capability passing: no function coloring, composable effects, typed effect signatures, structured concurrency built in. But they require runtime support (continuations, fiber management) and impose a learning curve incompatible with a v0 systems language. Capability passing provides ~80% of the benefit at ~20% of the complexity.
+Named `using` values are dependencies, not unforgeable security authority. A
+filesystem used for testing may be replaced lexically; the active allocator may
+serve many calls. Do not infer that a function has exclusive permission
+merely because it receives a capability.
 
-**Plan:** Effect handlers are deferred to v1+ as a library feature, backward-compatible with explicit `await` and `using`-based capability passing. See `ai/research/effect-handlers-deep-dive.md`.
+An exclusive or revocable right—such as a transaction, a device command queue,
+or a privileged permit—is an affine value passed as `owned`. It is returned,
+consumed, or dropped explicitly and is never supplied by implicit capability
+resolution. This keeps dependency injection convenient without weakening the
+meaning of authority.
 
-## Trap vs. propagation (recap)
+`using region scratch:` creates a lexical region and installs its allocator in
+the reserved active `alloc` slot for the block; it does not participate in
+type-directed capability search.
 
-- **Traps** (`assert`, bounds, overflow in debug, `.cast()` overflow) **abort**. Cleanup (`defer`/`errdefer`/`drop`) is not guaranteed. These signal bugs.
-- **Propagated errors** (`?`, explicit `return Err(...)`) are normal returns; `defer`/`errdefer`/`drop` run. See [memory.md](memory.md#9-trap-vs-propagation-semantics).
+## Effect summary
 
-## Mojo interop: `try/catch`
+The compiler computes a closed summary for checked Kero functions:
 
-Kero uses `Result` + `?` for its own code. Mojo uses exceptions. When calling Mojo libraries that may raise, use `try/catch` to bridge the boundary.
+- may allocate / verified `@no_alloc`;
+- result components that may carry active-allocator provenance;
+- may suspend (`async`);
+- may block a host thread;
+- contains audited unsafe/foreign operations;
+- requires the caller to enter `unsafe` (raw foreign imports and any future
+  explicitly unsafe callable declarations only);
+- named capabilities;
+- `Send` and `Sync` requirements for callable values.
+
+The two unsafe facts are distinct: a safe wrapper may contain a locally audited
+unsafe operation without imposing `unsafe` on its callers. Only a callable
+whose public contract leaves an obligation to the caller has the second fact.
+The summary powers diagnostics, API documentation, optimization, and a
+machine-readable `kero api --json` output. Only declared guarantees and caller
+obligations participate in source-compatibility checking; inferred facts such
+as `may allocate` or `may block` remain inspectable implementation metadata.
+The standard library marks blocking
+operations such as `Mutex.with_lock`; unknown foreign calls are conservatively
+blocking unless a checked wrapper restores a stronger contract. Tooling can
+therefore flag a host-thread-blocking call on an executor separately from an
+ordinary `await`. Foreign declarations are opaque unless they carry explicit
+contracts; assumed contracts remain visibly unverified.
+
+## Foreign boundaries
+
+Kero code uses `Result` and `?`. `try/catch` exists only inside an explicit
+Mojo boundary wrapper because Mojo exceptions are foreign behavior.
 
 ```text
-try:
-    let result = mojo_library.parse(data)
-    process(result)
-catch err:
-    return Err(err.to_string())
+extern "mojo" fn parse_raw(data: Span[Byte]) -> RawTree
+
+fn parse(data: Span[Byte]) -> Tree!MojoError:
+    try:
+        unsafe:
+            Ok(lower(parse_raw(data)))
+    catch err:
+        return Err(MojoError.from_exception(err))
 ```
 
-Mojo interop is a foreign boundary. Imported Mojo code may not have Kero's typed-error, allocation, region, or capability guarantees unless those contracts are explicitly declared for the import. That is acceptable: Kero should preserve practical access to Mojo libraries while making the boundary visible in docs, tooling, and optional stricter lint modes. Later tooling may use Mojo metadata or compiler support to verify declared contracts, but ordinary Mojo imports should remain usable even when Kero cannot prove stronger facts about them.
+Foreign imports may not satisfy Kero's allocation, cancellation, ownership, or
+thread-safety contracts. Safe wrappers restore those guarantees at the boundary.
+An import used from `@no_alloc`, a task transfer, or an unsafe-sensitive API
+must state a verified compiler-known contract or be rejected.
 
-`try/catch` is not a general Kero error-handling mechanism. Do not use it for kero-to-kero calls.
+No foreign exception, panic, `longjmp`, or backend unwind may cross a Kero
+frame unless the specific foreign boundary has an explicit catch-and-translate
+construct such as the Mojo wrapper above. Plain `extern "C"` declarations are
+an unsafe no-unwind promise. A violation aborts; it is never converted into a
+Kero `Result` implicitly. Likewise, a Kero trap reached through a foreign
+callback aborts before unwinding into foreign frames.
+
+## Deferred effects
+
+Algebraic effect handlers remain deferred. Capability passing covers resource
+provision without continuations or hidden control flow; `async`, `unsafe`, and
+foreign calls remain explicit language markers.
