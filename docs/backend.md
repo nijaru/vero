@@ -64,7 +64,8 @@ The Kero boundary is a set of semantic facts, not a duplicate general-purpose
 SSA stack. Kero defines stable source IDs, syntax nodes, symbols, types,
 ownership/effect facts, diagnostics, and only those IR operations Mojo cannot
 represent faithfully. It should reuse Mojo control-flow, generic, layout, and
-hardware representations when their documented contracts fit.
+hardware representations when their documented contracts fit. The detailed
+pass boundary is specified in [Compiler semantic boundary](compiler-semantics.md).
 
 Compiler data uses indexed arenas, explicit tags, stable IDs, deterministic
 serialization, and pass invariants. No public Kero artifact exposes a
@@ -133,6 +134,9 @@ wrapper restores invariants.
 - specify Mojo/C-ABI shim contracts and bootstrap reproducibility criteria;
 - prepare small probes for the opened compiler rather than production adapter
   code against assumptions.
+
+Fixture organization, diagnostic stability, backend preservation, and
+bootstrap evidence are specified in [Conformance corpus](conformance.md).
 
 ## Backend capability boundary
 

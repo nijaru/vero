@@ -234,8 +234,11 @@ extension_decl
               = "extend", type, [ ":", type_path ], [ where_clause ],
                 ":", extension_suite ;
 extension_suite
-              = NEWLINE, INDENT, declaration,
-                { NEWLINE, declaration }, [ NEWLINE ], DEDENT ;
+              = NEWLINE, INDENT, extension_member,
+                { NEWLINE, extension_member }, [ NEWLINE ], DEDENT ;
+extension_member
+              = attributes, visibility, function_decl
+              | "type", identifier, "=", type ;
 
 generic_params = "[", generic_param, { ",", generic_param }, [ "," ], "]" ;
 generic_param = identifier, [ ":", type_path, { "+", type_path } ]
@@ -491,23 +494,42 @@ remain stable.
 ## Canonical syntax-fixture map
 
 The initial corpus must provide at least one accepted and one rejected case for
-each row:
+each suite below. The listed productions are the manifest rule IDs that suite
+must cover; one case may cover several productions.
 
-| Area | Required boundaries |
-| :-- | :-- |
-| UTF-8 and identifiers | invalid encoding, keyword prefix, normalization collision |
-| Layout | indent/dedent, blank comments, mixed prefixes, bad dedent, continuation chain |
-| Delimiters | nesting, mismatch, trailing commas, multiline calls and aggregates |
-| Declarations | every item, header ordering, attributes versus labels, no top-level execution |
-| Types | ownership, optional/result precedence, tuples, arrays, function and `dyn` types |
-| Expressions | every precedence boundary, short circuit, one comparison/range, assignment place |
-| Calls | positional/named order, capability overrides, compile-time args, trailing closures |
-| Control flow | expression suites, missing branch, loops, labels, `nobreak`, region/unsafe/with |
-| Patterns | tuple/struct/variant/or/as/guard/range, refutable versus irrefutable |
-| Literals | radix/separators/suffixes, escapes, multiline indentation, interpolation nesting |
-| Recovery | declaration, suite, delimiter, match-arm, and missing-colon synchronization |
-| Whole files | all `examples/*.kero`, shuffled declaration files, formatter round trips |
+| Suite | Productions | Required boundaries |
+| :-- | :-- | :-- |
+| `G-SOURCE-001` | `source_file`, `identifier`, `type_name`, `value_name`, `module_name`, `path` | invalid UTF-8, keyword prefix, normalization collision, empty/blank files |
+| `G-COMMENT-001` | `line_comment`, `doc_comment` | `##` priority, comment-only layout lines, EOF comment |
+| `G-LITERAL-001` | `literal`, `integer_literal`, `float_literal`, `string_literal`, `rune_literal`, `byte_literal` | radix/separators/suffixes, escapes, multiline indentation, interpolation nesting |
+| `G-LAYOUT-001` | `suite`, `block_item` | indent/dedent, blank comments, mixed prefixes, bad dedent, continuation chain, no empty suite |
+| `G-ATTR-001` | `attribute`, `attributes`, `visibility`, `loop_label` | attributes versus labels, attachment newline, invalid expression attribute |
+| `G-IMPORT-001` | `item`, `import_item`, `from_import_item`, `import_name`, `declaration` | import ordering, aliases, no wildcard/relative import, no top-level execution |
+| `G-BIND-001` | `let_stmt`, `var_stmt`, `const_decl`, `static_decl`, `type_alias` | required initialization/types, destructuring, one binding per statement |
+| `G-FN-001` | `function_decl`, `function_name`, `parameter_clause`, `parameter`, `parameter_pattern`, `capability_clause`, `capability`, `where_clause`, `constraint` | exact header order, receiver forms, defaults, multiline header |
+| `G-CLOSURE-001` | `closure`, `capture_list`, `capture`, `trailing_closure` | inferred parameters, capture modes, expression/suite body, candidate recovery |
+| `G-TEST-001` | `test_decl` | bare, fallible, async, capability, header-order errors |
+| `G-STRUCT-001` | `struct_decl`, `struct_suite`, `struct_member`, `struct_expression`, `struct_entry` | defaults, visibility, update-first rule, trailing commas, missing fields syntactically accepted |
+| `G-ENUM-001` | `enum_decl`, `enum_suite`, `enum_variant`, `variant_field` | unit/tuple/named fields and malformed mixed fields |
+| `G-PROTOCOL-001` | `protocol_decl`, `protocol_suite`, `protocol_member`, `extension_decl`, `extension_suite`, `extension_member` | requirements/defaults, associated type, inheritance, conformance and inherent extension |
+| `G-GENERIC-001` | `generic_params`, `generic_param`, `generic_args`, `generic_argument` | type/const parameters, bounds, trailing comma, nested type/expression ambiguity |
+| `G-FOREIGN-001` | `foreign_decl`, `export_decl` | ABI literal, body/no-body boundary, syntactically accepted semantic restrictions |
+| `G-TYPE-001` | `type`, `result_type`, `optional_type`, `owned_type`, `ownership`, `atomic_type`, `type_path` | `!` positions, optional/result precedence, ownership binding, grouping |
+| `G-TYPE-002` | `tuple_type`, `array_type`, `function_type`, `parameter_type_clause`, `dyn_type` | unit/one tuple, view/fixed array, async/capability function, `dyn` |
+| `G-STMT-001` | `statement`, `assignment`, `assignment_op`, `place`, `defer_stmt`, `return_stmt`, `break_stmt`, `continue_stmt` | assignment associativity, invalid place deferred to semantics, optional values and labels |
+| `G-LOOP-001` | `for_stmt`, `while_stmt`, `region_stmt`, `unsafe_stmt`, `with_stmt`, `provider_binding`, `comptime_stmt`, `assert_stmt` | `nobreak` alignment, label placement, provider list, suite recovery, comptime forms |
+| `G-EXPR-001` | `expression`, `assignment_expression`, `coalesce_expression`, `or_expression`, `and_expression`, `comparison_expression`, `comparison_op` | assignment/coalesce/boolean precedence, short circuit, no comparison chains |
+| `G-EXPR-002` | `range_expression`, `additive_expression`, `multiplicative_expression`, `unary_expression` | every precedence boundary, no range chains, prefix association |
+| `G-POSTFIX-001` | `postfix_expression`, `postfix_part`, `call_suffix`, `call_argument`, `bracket_suffix`, `member_suffix`, `optional_member_suffix` | receiver-first chain, named/capability arguments, neutral brackets, postfix `?` |
+| `G-PRIMARY-001` | `primary_expression`, `tuple_expression`, `list_expression` | grouping versus tuple, unit, repeated list, delimiter recovery |
+| `G-BRANCH-001` | `if_expression`, `if_let_expression`, `match_expression`, `match_arm`, `try_expression` | else alignment, guard, expression/suite arms, catch alignment, missing colon |
+| `G-PATTERN-001` | `pattern`, `or_pattern`, `as_pattern`, `atomic_pattern`, `variant_pattern`, `pattern_field` | binding/variant ambiguity retained, or/as precedence, nested variants |
+| `G-PATTERN-002` | `tuple_pattern`, `struct_pattern`, `struct_pattern_entry`, `range_pattern`, `irrefutable_pattern` | one tuple, rest marker, range bounds, refutability deferred to semantics |
+| `G-RECOVERY-001` | all declaration and statement starters | top-level, suite, delimiter, match-arm, missing-colon synchronization |
+| `G-WHOLE-001` | `source_file` and all reachable productions | every `examples/*.kero`, shuffled declarations, formatter round trips |
 
-Fixture filenames and diagnostic numbers become normative when the corpus is
-created; until then this table is the acceptance contract for `kero-nhpv` and
-its dependent fixture task.
+The corpus structure and manifest are specified in `docs/conformance.md`.
+Diagnostic numbers become normative when their first failing fixtures are
+reviewed. This catalog is the acceptance contract for `kero-nhpv`; the
+dependent corpus task creates the files and binds each manifest rule to the
+productions above.

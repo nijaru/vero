@@ -1,0 +1,184 @@
+# Conformance corpus
+
+This document defines how Kero turns language claims into executable evidence.
+It is normative for fixture organization, diagnostic stability, and acceptance
+of compiler changes. The language rules remain in `docs/spec/` and
+`docs/grammar.md`; fixtures prove those rules rather than redefining them.
+
+## Corpus layout
+
+The implementation creates this tree when compiler work begins:
+
+```text
+tests/conformance/
+  manifest.toml
+  syntax/
+    pass/
+    fail/
+    format/
+    expand/
+  semantics/
+    pass/
+    fail/
+    diagnostics/
+  ownership/
+  effects/
+  concurrency/
+  ffi/
+  lowering/
+  compatibility/
+  workloads/
+```
+
+Each case has one `.kero` input and, where applicable, adjacent expected
+artifacts:
+
+| Suffix | Meaning |
+| :-- | :-- |
+| `.tokens` | layout/token stream with byte spans |
+| `.tree` | normalized lossless syntax tree |
+| `.fmt.kero` | canonical formatted source |
+| `.expand.kero` | source-mapped canonical elaboration |
+| `.diag.json` | ordered diagnostics and fix-its |
+| `.facts.json` | Kero semantic facts at a named pass boundary |
+| `.lower.json` | backend-independent lowering assertions |
+| `.run.txt` | deterministic stdout/stderr/exit result |
+
+Generated artifacts are checked in only when humans need to review them. Large
+or backend-version-specific dumps are reduced to stable assertions rather than
+snapshotted wholesale.
+
+## Manifest
+
+`manifest.toml` contains one record per case:
+
+```toml
+[[case]]
+id = "G-EXPR-001"
+source = "syntax/pass/expression-precedence.kero"
+phase = "parse"
+expect = "pass"
+artifacts = ["tree", "format"]
+rules = ["expression", "additive_expression", "multiplicative_expression"]
+```
+
+Required fields are stable case ID, source, earliest phase under test, expected
+outcome, reviewed artifacts, and normative grammar/spec rules. Optional fields
+name target requirements, backend adapters, runtime schedule seeds, related
+cases, and a reason for intentional nondeterminism.
+
+Every normative grammar production appears in at least one manifest `rules`
+entry. Every semantic-composition row in `docs/design-review.md` maps to at
+least one passing and one failing case. A manifest validator rejects unknown
+rules, duplicate IDs, missing artifacts, and orphan fixtures before invoking
+the compiler.
+
+## Stable identifiers
+
+Case IDs use these namespaces:
+
+| Prefix | Domain |
+| :-- | :-- |
+| `G-` | lexical, layout, grammar, recovery, formatting |
+| `N-` | modules, names, visibility, coherence |
+| `T-` | types, inference, patterns, generics |
+| `O-` | ownership, initialization, borrows, destruction |
+| `E-` | errors, effects, allocation, capabilities, regions |
+| `C-` | tasks, cancellation, channels, atomics |
+| `U-` | unsafe obligations and provenance |
+| `F-` | foreign ABI and interoperability |
+| `B-` | lowering, target, source-map, bootstrap, compatibility |
+| `W-` | representative whole-program workloads |
+
+Diagnostic codes use `Lxxxx` for lexical/layout errors, `Pxxxx` for parsing,
+then the corresponding semantic domain letter (`N`, `T`, `O`, `E`, `C`, `U`,
+`F`, or `B`) plus four digits. A code denotes one invariant violation, not one
+wording template. Message prose may improve compatibly; code, primary-span
+selection, related-span roles, and machine-readable fix kind are stable.
+
+## Fixture contract
+
+A failing case declares exactly which diagnostics are required and which
+additional diagnostic categories are forbidden. Cascaded errors are permitted
+only when their parent diagnostic ID is recorded. Ordering is deterministic by
+source file, primary byte offset, diagnostic severity, then diagnostic code.
+
+A passing case must also state what it proves. Compilation success alone is not
+evidence for evaluation order, ownership transfer, allocation, or lowering.
+Those cases inspect expansion, facts, runtime traces, or lowering assertions.
+
+Formatter cases must satisfy:
+
+1. formatting is idempotent;
+2. formatted text reparses without diagnostics;
+3. its lossless tree differs only in trivia and normalized literal spelling;
+4. comments retain attachment and relative order;
+5. formatting never requires name or type resolution.
+
+Expansion cases preserve a source-origin chain for every generated node. A
+diagnostic produced after expansion points to Kero source and may display the
+expanded form as related information; it never reports generated Mojo as the
+primary location.
+
+## Determinism and schedules
+
+All compiler artifacts are byte-for-byte deterministic for fixed source,
+manifest, target, edition, and pinned toolchain inputs. Paths are workspace-
+relative and timestamps, addresses, thread IDs, hash seeds, host features, and
+environment iteration order cannot enter goldens.
+
+Concurrency cases enumerate or seed adversarial schedules at semantic commit
+points. A case passes only when every required schedule preserves ownership,
+causal-error precedence, cancellation provenance, and cleanup order. A random
+stress run may supplement but never replace the deterministic schedule set.
+
+## Backend conformance
+
+Kero semantic cases run before backend selection. A backend adapter then runs a
+shared lowering suite proving preservation of:
+
+- source-origin chains;
+- ownership and destruction order;
+- no-alias and access facts for spans;
+- allocation/effect summaries and `@no_alloc` guarantees;
+- strict scalar numerical semantics;
+- task transfer and synchronization facts;
+- C layout and calling conventions;
+- explicit hardware operations and fallback explanations.
+
+The Mojo adapter and later direct-MLIR adapter must pass the same shared cases.
+A backend-specific extension may add cases but cannot weaken the common suite.
+
+## Compatibility and bootstrap
+
+Compatibility fixtures compile a producer and consumer under specified
+editions/toolchains and compare typed public interfaces, migration diagnostics,
+and C ABI reports separately. A backend version may alter lowering but cannot
+alter Kero source meaning.
+
+Self-hosting fixtures retain the seed toolchain manifest and verify:
+
+1. the archived seed builds the stage-2 Kero compiler;
+2. stage 2 builds stage 3;
+3. stage-2 and stage-3 observable compiler artifacts satisfy the declared
+   reproducibility policy;
+4. both compilers pass the same conformance manifest;
+5. the direct-MLIR path can build a minimal program without invoking Mojo.
+
+## Updating evidence
+
+Golden updates are never blind bulk rewrites. A change must name the language
+rule or diagnostic contract that changed, show the reviewed before/after
+artifact, and update compatibility/migration evidence when public meaning
+changes. Formatter-only changes cannot update semantic facts; backend-only
+changes cannot update Kero diagnostics.
+
+Before a feature becomes stable, it needs:
+
+- at least one representative positive case;
+- one boundary or negative case;
+- one stable diagnostic when rejection is possible;
+- one expansion case for surface sugar;
+- one lowering assertion when cost, layout, aliasing, or hardware behavior is
+  part of the contract;
+- a whole-program workload when interactions cannot be proved locally.

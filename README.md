@@ -18,6 +18,7 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 - [Hardware](docs/spec/hardware.md) — SIMD, data parallelism, device-kernel boundary
 - [Roadmap](docs/roadmap.md) — committed surface and future candidates
 - [Design review matrix](docs/design-review.md) — cross-language and hardware decisions
+- [Conformance](docs/conformance.md) — fixtures, diagnostics, lowering, and bootstrap evidence
 
 **Ecosystem**
 - [Tooling](docs/ecosystem/tooling.md) — CLI, diagnostics, test runner
@@ -25,6 +26,7 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 
 **Implementation**
 - [Compiler and backend](docs/backend.md) — Mojo frontend path, bootstrap, independence, and interop
+- [Compiler semantic boundary](docs/compiler-semantics.md) — Kero-owned facts and pass contracts
 
 ## Current state
 

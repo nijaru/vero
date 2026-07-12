@@ -65,6 +65,9 @@ lowering story, diagnostic plan, and executable examples. See the
 The first implementation is Mojo-native and uses the opened Mojo compiler after
 an explicit integration gate. A later self-hosted frontend and direct MLIR
 backend make Mojo optional; Mojo remains a supported backend and interop target.
+The pass contracts and executable evidence format are fixed by
+[compiler-semantics.md](compiler-semantics.md) and
+[conformance.md](conformance.md).
 
 ## Validation gates before implementation phases
 
