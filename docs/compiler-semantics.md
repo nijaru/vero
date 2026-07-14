@@ -107,6 +107,15 @@ Postfix `[...]` remains a neutral bracket-application syntax node until name
 and type resolution classifies it as generic arguments or indexing. Recovery
 nodes never silently become valid semantic constructs.
 
+The source-only Mojo checkpoint materializes this boundary as a token-preserving
+`SyntaxLexResult` plus a `SyntaxTree`. Physical tokens retain their exact text
+and UTF-8 byte spans, virtual layout tokens are interleaved by source offset,
+and each node records its parent and token range. Layout and parser diagnostics
+remain in the same ordered bag so later passes can preserve recovery provenance.
+This representation is deliberately compiler-independent; it is a seed for
+the full grammar parser and formatter, not a replacement for the eventual
+opened Mojo/MLIR integration boundary.
+
 ## Semantic facts
 
 Kero owns these facts even when their final representation is a Mojo compiler
