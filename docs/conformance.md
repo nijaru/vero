@@ -7,7 +7,7 @@ of compiler changes. The language rules remain in `docs/spec/` and
 
 ## Corpus layout
 
-The implementation creates this tree when compiler work begins:
+The source-only frontend creates this tree as conformance work begins:
 
 ```text
 tests/conformance/

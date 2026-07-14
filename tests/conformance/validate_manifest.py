@@ -123,8 +123,12 @@ def main() -> int:
         if "expand" in case.get("artifacts", []) and source.is_file():
             if not source.with_suffix(".expand.kero").is_file():
                 fail(f"{prefix}: missing expansion artifact for {source}", errors)
+        if "run" in case.get("artifacts", []) and source.is_file():
+            if not source.with_suffix(".run.txt").is_file():
+                fail(f"{prefix}: missing run artifact for {source}", errors)
 
     fixture_dirs = [root / "syntax" / name for name in ("pass", "fail", "format", "expand")]
+    fixture_dirs.append(root / "workloads")
     for directory in fixture_dirs:
         for source in (*directory.glob("*.kero"), *directory.glob("*.hex")):
             if source.name.endswith((".fmt.kero", ".expand.kero")):

@@ -37,6 +37,11 @@ The malformed-UTF-8 boundary is represented by a `.hex` fixture containing
 the exact input bytes. The runner decodes that file to bytes before invoking
 the lexer; all ordinary source fixtures remain UTF-8 `.kero` files.
 
+Workload cases use a compact adjacent `.run.txt` result contract. It records
+the expected exit status and normalized stdout/stderr without claiming that
+the source is executable before the corresponding semantic and runtime passes
+exist.
+
 Before invoking a compiler runner, validate the source corpus with:
 
 ```text

@@ -1,0 +1,19 @@
+enum ServiceError:
+    Disconnected
+    HandlerFailed
+
+struct Request:
+    id: I64
+    payload: Str
+
+fn handle(request: owned Request) async -> ()!ServiceError:
+    print(request.id, ":", request.payload)
+    Ok(())
+
+fn serve(requests: Channel[Request]) async -> ()!ServiceError:
+    let group = TaskGroup[ServiceError].new()
+    let task = group.spawn(fn(request: owned Request) async -> ()!ServiceError:
+        handle(consume(request))
+    )
+    group.join()?
+    Ok(())

@@ -1,0 +1,14 @@
+struct Image:
+    width: Int
+    height: Int
+    pixels: [F32; 4]
+
+fn blend(left: Span[F32], right: Span[F32], output: mut Span[F32]): ()!MathError:
+    if left.len != right.len:
+        return Err(MathError.SizeMismatch)
+    for index in 0..left.len:
+        output[index] = (left[index] + right[index]) / 2.0F32
+    Ok(())
+
+enum MathError:
+    SizeMismatch

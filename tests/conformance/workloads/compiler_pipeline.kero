@@ -1,0 +1,28 @@
+enum Token:
+    Identifier(name: Str)
+    Number(value: I64)
+    End
+
+enum ParseError:
+    UnexpectedEnd
+    InvalidToken
+
+struct Parser:
+    source: Span[Byte]
+    position: Int
+
+extend Parser:
+    fn next(self: mut) -> Token!ParseError:
+        if self.position >= self.source.len:
+            return Err(ParseError.UnexpectedEnd)
+        let byte = self.source[self.position]
+        self.position += 1
+        if byte == b'0':
+            Ok(Token.Number(0))
+        else:
+            Err(ParseError.InvalidToken)
+
+test "parser token" -> ()!ParseError:
+    var parser = Parser { source: Span.empty(), position: 0 }
+    let _ = parser.next()?
+    Ok(())
