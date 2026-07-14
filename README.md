@@ -31,5 +31,6 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 ## Current state
 
 The initial reference design is closed for frontend prototyping. Grammar,
-fixtures, and the Kero-to-Mojo semantic boundary are the active proof gates;
-implementation waits for evaluation of the opened Mojo compiler surface.
+fixtures, the Kero-to-Mojo semantic boundary, and a source-only Mojo frontend
+are active proof gates. Compiler-private Mojo/MLIR integration waits for the
+opened compiler surface.

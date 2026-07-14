@@ -211,3 +211,7 @@ __marimo__/
 AGENTS.md
 CLAUDE.md
 ai/
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+.kero-build/

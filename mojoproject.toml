@@ -1,0 +1,14 @@
+[workspace]
+authors = ["Nick Russo <nijaru7@gmail.com>"]
+channels = ["https://conda.modular.com/max", "conda-forge"]
+name = "kero"
+platforms = ["osx-arm64", "linux-64"]
+version = "0.1.0"
+
+[tasks]
+build = { cmd = "mkdir -p .kero-build && mojo build -I src src/main.mojo -o .kero-build/kero", description = "Build the source-only Kero frontend executable" }
+test = { cmd = "mojo -I src tests/mojo/source_model_test.mojo && mojo -I src tests/mojo/layout_test.mojo", description = "Run source-model and layout tests" }
+check = { cmd = "pixi run build && pixi run test", description = "Run the source-only frontend checks" }
+
+[dependencies]
+mojo = "==1.0.0b2"

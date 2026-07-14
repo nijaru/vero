@@ -1,2 +1,4 @@
 # This fixture intentionally contains a space-before-tab to exercise L1001.
 tests/conformance/syntax/fail/layout.kero whitespace=-space-before-tab
+# SCM syntax highlighting & preventing 3-way merges
+pixi.lock merge=binary linguist-language=YAML linguist-generated=true -diff

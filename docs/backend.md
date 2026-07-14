@@ -14,9 +14,10 @@ This document covers:
 
 ## Initial architecture
 
-- **First implementation:** A Mojo-native Kero semantic frontend layered over
-  the opened Mojo compiler and its MLIR pipeline. There is no disposable Rust
-  frontend by default.
+- **First implementation:** A source-only Mojo-native Kero frontend can begin
+  against pinned Mojo language facilities. Its compiler-private integration
+  with the opened Mojo compiler and MLIR pipeline is a separate gate. There is
+  no disposable Rust frontend by default.
 - **Kero-owned layer:** Layout parsing, Kero types, ownership, regions, effects,
   structured concurrency, diagnostics, and source compatibility.
 - **Delegated layer:** Reuse Mojo elaboration and compiler IR where contracts
@@ -75,7 +76,7 @@ premature large Kero IR that merely recreates Mojo.
 
 ### Integration gate after compiler opening
 
-Before production compiler code:
+Before production compiler-integration code:
 
 1. inventory stable parser, elaborator, diagnostic, package, compiler-IR, MLIR,
    embedding, and output APIs;
@@ -89,6 +90,11 @@ Before production compiler code:
 Generated Mojo is the fallback, not the assumed permanent architecture. Direct
 integration is accepted only when it preserves Kero facts and source locations
 without binding language evolution to unstable Mojo internals.
+
+The source-only frontend is intentionally allowed before this gate. It may
+compile Kero-owned source, syntax, arenas, diagnostics, and semantic facts with
+the pinned Mojo language/runtime, but it must not depend on guessed parser,
+elaborator, package, or compiler-IR APIs.
 
 ### Bootstrap and independence
 
