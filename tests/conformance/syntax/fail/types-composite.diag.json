@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":16,"end":17},"message":"fixed array requires a length expression","recovery":{"kind":"insert","text":"0"}}]}

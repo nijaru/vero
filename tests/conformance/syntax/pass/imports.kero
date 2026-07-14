@@ -1,0 +1,6 @@
+import app.core
+import app.core.tools
+from collections.map import Map, Entry as MapEntry,
+
+pub fn imports():
+    let _ = MapEntry

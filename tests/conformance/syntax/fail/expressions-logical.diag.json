@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1005","severity":"error","primary_span":{"start":35,"end":40},"message":"comparison expressions cannot be chained","recovery":{"kind":"insert","text":" && "}}]}

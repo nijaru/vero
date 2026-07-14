@@ -1,0 +1,7 @@
+fn arithmetic(value: Int):
+    let range = 0..value
+    let inclusive = 0..=value
+    let result = -value * 2 + 3 / 4 % 5
+    let awaited = await next()
+    let consumed = consume(value)
+    (range, inclusive, result, awaited, consumed)

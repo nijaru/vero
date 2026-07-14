@@ -1,0 +1,8 @@
+## A documentation comment stays attached to the declaration.
+@inline
+pub fn documented():
+    # A comment-only line does not change indentation.
+    let value = 1 # trailing comment
+    value
+
+# EOF comments do not require a final newline.

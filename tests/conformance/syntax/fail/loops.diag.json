@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1003","severity":"error","primary_span":{"start":28,"end":28},"message":"loop header requires ':' before its suite","recovery":{"kind":"insert","text":":"}}]}

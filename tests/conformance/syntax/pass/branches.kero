@@ -1,0 +1,23 @@
+fn branches(value: Int):
+    let a = if value > 0:
+        "positive"
+    else if value == 0:
+        "zero"
+    else:
+        "negative"
+
+    let b = if let Some(item) = maybe(value):
+        item
+    else:
+        0
+
+    let c = match value:
+        0 => "zero"
+        n if n > 0 => n
+        _ => -1
+
+    let d = try:
+        foreign_call()
+    catch error:
+        recover(error)
+    (a, b, c, d)

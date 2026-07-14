@@ -73,6 +73,15 @@ least one passing and one failing case. A manifest validator rejects unknown
 rules, duplicate IDs, missing artifacts, and orphan fixtures before invoking
 the compiler.
 
+Manifest `source` paths are relative to `tests/conformance/`. Checked-in
+examples use `../../examples/…`; this keeps the manifest portable when the
+corpus is invoked from a package or workspace runner. A failing `.kero` case
+has an adjacent `.diag.json` artifact, a formatter case has `.fmt.kero`, and
+an expansion case has `.expand.kero`. Byte-level lexical boundaries may use a
+`.hex` source fixture; the runner decodes its bytes before lexing. The
+source-first validator is available at
+`tests/conformance/validate_manifest.py` and has no compiler dependency.
+
 ## Stable identifiers
 
 Case IDs use these namespaces:

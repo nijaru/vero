@@ -1,0 +1,21 @@
+fn loops(value: Int):
+    @items for item in value.items:
+        assert item >= 0
+    nobreak:
+        print("finished")
+
+    @count while value > 0:
+        break @count
+    nobreak:
+        print("not broken")
+
+    using region scratch:
+        let value = allocate(scratch)
+    unsafe:
+        raw_call()
+    with file = open("data"), lock = acquire():
+        use(file, lock)
+    comptime if true:
+        assert true
+    comptime for item in [1]:
+        assert item == 1

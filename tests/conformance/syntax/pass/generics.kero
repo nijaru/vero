@@ -1,0 +1,8 @@
+type Table[T: Key + Hash, const N: Int] = [T; N]
+
+fn generic_value[T, const N: Int](value: T) -> [T; N]:
+    make[T, N](value)
+
+fn nested():
+    let value = factory[Map[Str, List[Int]], 4]()
+    value

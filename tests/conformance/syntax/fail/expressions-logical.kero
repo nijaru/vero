@@ -1,0 +1,3 @@
+fn bad(a: Bool, b: Bool, c: Bool):
+    let value = a == b == c
+    value

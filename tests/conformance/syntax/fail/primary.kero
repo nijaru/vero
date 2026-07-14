@@ -1,0 +1,3 @@
+fn bad(value: Int):
+    let values = [value value]
+    values

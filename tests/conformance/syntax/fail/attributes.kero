@@ -1,0 +1,3 @@
+@inline(value)
+fn bad():
+    return

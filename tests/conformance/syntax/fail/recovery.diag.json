@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1001","severity":"error","primary_span":{"start":30,"end":55},"message":"expected a declaration or import at top level","recovery":{"kind":"skip","text":"this is not a declaration"}}]}

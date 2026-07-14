@@ -1,0 +1,4 @@
+fn sugar(value: Int!Error?, items: List[Int]):
+    let first = items[0]
+    let result = value?
+    result

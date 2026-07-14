@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"L1001","severity":"error","primary_span":{"start":12,"end":27},"message":"indentation prefix mixes tabs and spaces","recovery":{"kind":"replace","text":"    "}}]}

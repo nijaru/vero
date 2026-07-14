@@ -1,0 +1,2 @@
+fn bad():
+    let closure = fn(value: Int) value

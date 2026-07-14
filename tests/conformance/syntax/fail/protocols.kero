@@ -1,0 +1,3 @@
+protocol Bad:
+    fn missing(value: Int) -> Int
+    let not_a_member: Int = 0

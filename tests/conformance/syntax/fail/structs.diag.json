@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1003","severity":"error","primary_span":{"start":17,"end":21},"message":"struct member requires ':' before its type","recovery":{"kind":"insert","text":":"}}]}

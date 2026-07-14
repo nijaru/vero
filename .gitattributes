@@ -1,0 +1,2 @@
+# This fixture intentionally contains a space-before-tab to exercise L1001.
+tests/conformance/syntax/fail/layout.kero whitespace=-space-before-tab

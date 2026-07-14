@@ -1,0 +1,2 @@
+## documentation is valid only when followed by a declaration
+fn empty():

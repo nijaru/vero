@@ -1,0 +1,9 @@
+test "bare":
+    assert true
+
+test "fallible" -> ()!TestError:
+    assert true
+    Ok(())
+
+test "async" async using clock: Clock:
+    await clock.tick()

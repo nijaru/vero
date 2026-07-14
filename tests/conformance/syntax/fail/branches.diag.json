@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1003","severity":"error","primary_span":{"start":49,"end":49},"message":"conditional expression requires ':' before its suite","recovery":{"kind":"insert","text":":"}}]}

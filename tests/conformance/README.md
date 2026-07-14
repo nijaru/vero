@@ -1,0 +1,44 @@
+# Conformance corpus
+
+The corpus is the executable index of the normative grammar. Each manifest
+case names the earliest phase it exercises, the grammar productions it covers,
+and the artifacts that must remain deterministic once the frontend exists.
+Manifest source paths are relative to `tests/conformance/`; paths that reach
+the checked-in examples use `../../examples/...`.
+
+The initial corpus is intentionally source-first: `.kero` files are reviewed
+now, while `.tokens`, `.tree`, and other generated artifacts are added only
+when their producing pass is implemented. Hand-authored `.diag.json` files
+define the first stable diagnostic codes and byte spans for rejected syntax.
+
+Diagnostic artifacts use this shape:
+
+```json
+{
+  "diagnostics": [
+    {
+      "code": "P1001",
+      "severity": "error",
+      "primary_span": {"start": 0, "end": 1},
+      "message": "...",
+      "recovery": {"kind": "insert", "text": ":"}
+    }
+  ]
+}
+```
+
+Offsets are UTF-8 byte offsets, the end is exclusive, and diagnostic ordering
+follows `docs/conformance.md`. Messages are reviewable guidance; codes,
+primary spans, related-span roles, and recovery kinds are the compatibility
+contract. A passing case may include a `.diag.json` artifact when it proves a
+stable warning, such as the NFC-normalization collision warning.
+
+The malformed-UTF-8 boundary is represented by a `.hex` fixture containing
+the exact input bytes. The runner decodes that file to bytes before invoking
+the lexer; all ordinary source fixtures remain UTF-8 `.kero` files.
+
+Before invoking a compiler runner, validate the source corpus with:
+
+```text
+python3 tests/conformance/validate_manifest.py
+```

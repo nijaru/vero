@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1006","severity":"error","primary_span":{"start":37,"end":40},"message":"range expressions cannot be chained","recovery":{"kind":"insert","text":"("}}]}

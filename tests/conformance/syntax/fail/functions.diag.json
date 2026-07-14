@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1011","severity":"error","primary_span":{"start":9,"end":14},"message":"function modifiers must follow the parameter clause","recovery":{"kind":"move","text":"async"}}]}

@@ -1,0 +1,10 @@
+enum Token:
+    End
+    Number(Int)
+    Named(name: Str, value: Int)
+
+fn enum_demo(token: Token):
+    match token:
+        End => 0
+        Number(value) => value
+        Named(name, value) => value

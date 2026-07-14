@@ -1,0 +1,9 @@
+import app.core
+
+fn first():
+    let value = 1
+    value
+
+fn second():
+    let value = 2
+    value

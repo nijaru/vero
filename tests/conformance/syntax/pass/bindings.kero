@@ -1,0 +1,9 @@
+type Pair = (Int, Int)
+const answer: Int = 42
+static greeting: Str = "hello"
+
+fn bindings():
+    let (left, right): Pair = (1, 2)
+    var mutable: Int = left
+    mutable += right
+    mutable

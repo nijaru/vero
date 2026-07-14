@@ -1,0 +1,8 @@
+fn primary(value: Int):
+    let unit = ()
+    let grouped = (value)
+    let tuple = (value, value + 1,)
+    let empty = []
+    let list = [value, value + 1,]
+    let repeated = [value; 4]
+    (unit, grouped, tuple, empty, list, repeated)

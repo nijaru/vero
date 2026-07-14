@@ -1,0 +1,11 @@
+protocol Renderable[Context]: Base:
+    type Output: Display
+    fn render(self, context: Context) -> Self.Output
+    fn debug(self):
+        print("debug")
+
+extend Widget: Renderable[Console]:
+    type Output = Str
+    @inline
+    pub fn render(self, context: Console) -> Str:
+        "widget"

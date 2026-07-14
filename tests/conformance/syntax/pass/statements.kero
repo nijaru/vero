@@ -1,0 +1,12 @@
+fn statements(value: mut Int):
+    value = value + 1
+    value += 2
+    defer cleanup(value)
+    errdefer rollback(value)
+    if value > 10:
+        return value
+    @loop for item in [1]:
+        if item == 1:
+            continue @loop
+        break @loop
+    return

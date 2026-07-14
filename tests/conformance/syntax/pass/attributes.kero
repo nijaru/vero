@@ -1,0 +1,12 @@
+@derive[Debug, PartialEq]
+pub struct Item:
+    pub value: Int
+
+@inline
+fn make() -> Item:
+    Item { value: 1 }
+
+fn loops():
+    @outer for item in [1, 2]:
+        @inner while item > 0:
+            break @outer

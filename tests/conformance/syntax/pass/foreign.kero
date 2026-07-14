@@ -1,0 +1,4 @@
+extern "C" fn strlen(value: Span[Byte]) -> Int
+
+export "C" fn add(left: Int, right: Int) -> Int:
+    left + right

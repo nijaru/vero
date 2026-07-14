@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Validate the source-first conformance manifest without a compiler."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+
+ARTIFACTS = {"tokens", "tree", "format", "expand", "diag", "facts", "lower", "run"}
+
+
+def grammar_productions(grammar: Path) -> set[str]:
+    lines = grammar.read_text(encoding="utf-8").splitlines()
+    productions: set[str] = set()
+    in_ebnf = False
+    for index, line in enumerate(lines):
+        if line.strip() == "```ebnf":
+            in_ebnf = True
+            continue
+        if in_ebnf and line.strip() == "```":
+            in_ebnf = False
+            continue
+        if not in_ebnf:
+            continue
+        direct = re.match(r"^\s*([a-z][a-z_0-9]*)\s*=", line)
+        if direct:
+            productions.add(direct.group(1))
+            continue
+        continuation = re.match(r"^\s*([a-z][a-z_0-9]*)\s*$", line)
+        if continuation and index + 1 < len(lines) and lines[index + 1].lstrip().startswith("="):
+            productions.add(continuation.group(1))
+    return productions
+
+
+def fail(message: str, errors: list[str]) -> None:
+    errors.append(message)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--root", type=Path, default=Path(__file__).parent)
+    parser.add_argument("--grammar", type=Path, default=Path("docs/grammar.md"))
+    args = parser.parse_args()
+
+    root = args.root.resolve()
+    manifest_path = root / "manifest.toml"
+    grammar = args.grammar.resolve()
+    errors: list[str] = []
+    try:
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        print(f"manifest error: {error}", file=sys.stderr)
+        return 1
+
+    cases = manifest.get("case")
+    if not isinstance(cases, list):
+        print("manifest error: expected [[case]] records", file=sys.stderr)
+        return 1
+
+    known_rules = grammar_productions(grammar)
+    ids: set[str] = set()
+    referenced: set[Path] = set()
+    required = {"id", "source", "phase", "expect", "artifacts", "rules"}
+
+    for index, case in enumerate(cases, start=1):
+        prefix = f"case {index}"
+        missing = required - case.keys()
+        if missing:
+            fail(f"{prefix}: missing fields {sorted(missing)}", errors)
+        case_id = case.get("id")
+        if not isinstance(case_id, str) or not case_id:
+            fail(f"{prefix}: id must be a non-empty string", errors)
+        elif case_id in ids:
+            fail(f"{prefix}: duplicate id {case_id}", errors)
+        else:
+            ids.add(case_id)
+
+        source_value = case.get("source")
+        if not isinstance(source_value, str):
+            fail(f"{prefix}: source must be a string", errors)
+            continue
+        source = (root / source_value).resolve()
+        try:
+            source.relative_to(root.parent.parent)
+        except ValueError:
+            fail(f"{prefix}: source escapes the workspace: {source_value}", errors)
+        if not source.is_file():
+            fail(f"{prefix}: missing source {source_value}", errors)
+        referenced.add(source)
+
+        if case.get("expect") not in {"pass", "fail"}:
+            fail(f"{prefix}: expect must be pass or fail", errors)
+        artifacts = case.get("artifacts")
+        if not isinstance(artifacts, list) or not artifacts:
+            fail(f"{prefix}: artifacts must be a non-empty list", errors)
+        else:
+            unknown_artifacts = set(artifacts) - ARTIFACTS
+            if unknown_artifacts:
+                fail(f"{prefix}: unknown artifacts {sorted(unknown_artifacts)}", errors)
+        rules = case.get("rules")
+        if not isinstance(rules, list) or not rules:
+            fail(f"{prefix}: rules must be a non-empty list", errors)
+        else:
+            unknown_rules = set(rules) - known_rules
+            if unknown_rules:
+                fail(f"{prefix}: unknown grammar rules {sorted(unknown_rules)}", errors)
+
+        if case.get("expect") == "fail" and source.is_file():
+            diagnostic = source.with_suffix(".diag.json")
+            if not diagnostic.is_file():
+                fail(f"{prefix}: missing diagnostic artifact {diagnostic}", errors)
+        if "diag" in case.get("artifacts", []) and source.is_file():
+            diagnostic = source.with_suffix(".diag.json")
+            if not diagnostic.is_file():
+                fail(f"{prefix}: missing diagnostic artifact {diagnostic}", errors)
+        if "format" in case.get("artifacts", []) and source.is_file():
+            if not source.with_suffix(".fmt.kero").is_file():
+                fail(f"{prefix}: missing formatter artifact for {source}", errors)
+        if "expand" in case.get("artifacts", []) and source.is_file():
+            if not source.with_suffix(".expand.kero").is_file():
+                fail(f"{prefix}: missing expansion artifact for {source}", errors)
+
+    fixture_dirs = [root / "syntax" / name for name in ("pass", "fail", "format", "expand")]
+    for directory in fixture_dirs:
+        for source in (*directory.glob("*.kero"), *directory.glob("*.hex")):
+            if source.name.endswith((".fmt.kero", ".expand.kero")):
+                continue
+            if source.resolve() not in referenced:
+                fail(f"orphan fixture {source}", errors)
+
+    if errors:
+        for error in errors:
+            print(f"manifest error: {error}", file=sys.stderr)
+        return 1
+    print(f"validated {len(cases)} conformance cases; {len(known_rules)} grammar productions covered")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

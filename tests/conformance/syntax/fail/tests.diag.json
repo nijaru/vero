@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1011","severity":"error","primary_span":{"start":5,"end":10},"message":"test name must precede async","recovery":{"kind":"move","text":"async"}}]}

@@ -1,0 +1,9 @@
+fn plain(value: Int) -> Int:
+    value
+
+fn generic[T: Number](value: T, fallback: T = 0) async -> T using alloc: Alloc where T: Add + Copy:
+    value
+
+fn receiver(self: mut, value: owned Buffer):
+    defer value.release()
+    return

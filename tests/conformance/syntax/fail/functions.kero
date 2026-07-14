@@ -1,0 +1,2 @@
+fn wrong async(value: Int):
+    value

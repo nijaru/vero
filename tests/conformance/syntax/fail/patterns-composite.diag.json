@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":35,"end":37},"message":"range pattern requires an upper bound","recovery":{"kind":"insert","text":"0"}}]}

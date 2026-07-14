@@ -1,0 +1,3 @@
+fn bad(value: Token):
+    match value:
+        Number(value => value

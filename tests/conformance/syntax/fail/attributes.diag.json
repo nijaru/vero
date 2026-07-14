@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":0,"end":14},"message":"attribute arguments require square brackets","recovery":{"kind":"replace","text":"@inline"}}]}

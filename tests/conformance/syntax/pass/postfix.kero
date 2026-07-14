@@ -1,0 +1,6 @@
+fn postfix(items: List[Int], value: Int):
+    let a = call(value, label: "x", using alloc = heap)
+    let b = items[value]
+    let c = items[value].next()?.value?
+    let d = factory[Value, 4]()
+    (a, b, c, d)

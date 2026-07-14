@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":7,"end":8},"message":"foreign ABI must be a string literal","recovery":{"kind":"replace","text":"\"C\""}}]}
