@@ -49,6 +49,39 @@ Serialized public artifacts use stable declaration keys rather than ephemeral
 dense numbers. Compiler caches include schema, edition, target, toolchain, and
 backend-adapter versions in their key.
 
+## Representation and indexed arenas
+
+The seed compiler stores each entity kind in its own typed, append-only arena.
+`Arena[T]` returns an `Id[T]` whose type tag prevents a syntax ID from being
+passed where a type or definition ID is expected. An ID is a dense index valid
+only within one immutable compilation graph; slots are never reused inside
+that graph. A changed source revision creates a new graph and may structurally
+share unchanged green syntax subtrees by content hash.
+
+Arena records contain values and typed IDs, never raw pointers, host addresses,
+or backend objects. Interners are deterministic: the first occurrence in
+source/package order wins, and equal canonical values share one ID. Facts that
+cannot be computed after recovery are retained as `poisoned` records carrying
+the originating diagnostic; later passes must not reinterpret poison as a
+valid value.
+
+The minimum record shapes are:
+
+| Record | Required fields |
+| :-- | :-- |
+| `Module` | stable module key, package/edition, imports, visibility map, origin |
+| `Def` | stable definition key, parent module/owner, name, kind, signature, origin |
+| `Scope` | parent scope, ordered declarations, lookup policy, origin |
+| `Type` | canonical type form, generic arguments, layout/trait conclusions, origin |
+| `Place` | base definition, projection list, initialization and access state, origin |
+| `Region` | lexical owner, parent region, allocation/borrow bounds, escape result |
+| `Effect` | sorted requirements, allocation/suspension/unsafe summaries, origin |
+| `ProtocolImpl` | protocol/type keys, witness members, coherence proof, origin |
+
+The records are deliberately semantic. A backend may store equivalent data in
+native types, attributes, or side tables, but public Kero artifacts cannot
+expose those private representations.
+
 ## Source and origin model
 
 A source span is `(SourceId, start_byte, end_byte)` over normalized UTF-8 source
@@ -136,6 +169,20 @@ Each pass is deterministic and total over recovered input: it may emit
 diagnostics and poison dependent facts, but it does not crash or read invalid
 state. Poison facts retain the originating diagnostic to suppress cascades.
 
+Pass boundaries obey these additional invariants:
+
+| Boundary | Required invariant |
+| :-- | :-- |
+| Source ingest → lex/layout | normalized bytes and byte spans are preserved; no host locale, newline, or environment choice changes tokens |
+| Lex/layout → parse | layout tokens are ordered and balanced; every token has one source span |
+| Parse → AST | the lossless tree is total over recovered input; every canonical node points back to syntax and an origin |
+| AST → names | definition and scope keys are deterministic; lookup never depends on file traversal order |
+| Names → types | public signatures have no unresolved or inferred-only boundary types; protocol selection is coherent |
+| Types → ownership | places are typed and initialization state is explicit; no move or borrow is invented by recovery |
+| Ownership → effects | destruction, region escape, allocator provenance, and task transfer are explicit before summaries are emitted |
+| Effects → elaboration | canonical form preserves all source-visible cost, error, ownership, and origin facts |
+| Elaboration → backend | the adapter either preserves each required fact or rejects the target; it may not silently weaken a guarantee |
+
 ## Diagnostics
 
 A diagnostic record contains:
@@ -151,6 +198,59 @@ A diagnostic record contains:
 The compiler sorts diagnostics according to `docs/conformance.md`. Mojo or MLIR
 diagnostics are translated through origin maps; untranslated generated-source
 locations are a backend integration failure, not user-facing output.
+
+## Deterministic serialization
+
+Versioned machine artifacts use canonical UTF-8 JSON in v0. This is an
+inspectability choice, not a requirement that the compiler use JSON internally;
+private caches may use a binary encoding only when they round-trip to the same
+canonical form. Object keys are lexicographically sorted, arrays use the
+declared semantic order, integers are decimal, floating values are represented
+as exact strings when needed, paths are workspace-relative, and hashes are
+lower-case hexadecimal. Timestamps, addresses, thread IDs, host features,
+unordered map iteration, and environment values are forbidden.
+
+Every facts or lowering artifact starts with an envelope equivalent to:
+
+```json
+{
+  "schema": "kero.facts.v0",
+  "edition": "0",
+  "target": "declared-target-triple",
+  "toolchain": "pinned-toolchain-key",
+  "adapter": "backend-adapter-version",
+  "sources": [{"key": "package/module", "sha256": "..."}],
+  "facts": []
+}
+```
+
+Dense arena IDs are not serialized as public identity. References use stable
+keys (or a deterministic local table whose order is explicitly part of the
+artifact), and every artifact declares its schema version. An incompatible
+schema, edition, target, or adapter is a cache miss rather than an implicit
+migration.
+
+## Minimal Kero lowering boundary
+
+Kero does not define a second general-purpose control-flow or SSA IR. It emits
+the following boundary operations only when the selected Mojo/MLIR
+representation cannot preserve the Kero contract directly. Adapters may map
+each operation to native operations or metadata; the names and invariants are
+the stable Kero side of the interface.
+
+| Operation | Meaning | Required preservation |
+| :-- | :-- | :-- |
+| `origin.anchor` | attach a Kero origin chain to a generated operation/value | diagnostics and debug locations resolve to Kero spans |
+| `region.enter` / `region.exit` | establish and close lexical storage/borrow scope | nesting, escape result, allocator provenance, and cleanup order |
+| `drop` | perform a specific deterministic destruction edge | exactly-once execution on every normal and error exit |
+| `effect.require` | record a caller obligation such as allocation, suspension, or unsafe use | summaries and `@no_alloc`/capability checks cannot be weakened |
+| `task.transfer` / `task.join` | transfer affine captures and join a structured task | `Send`/`Sync`, cancellation provenance, and join-before-scope-exit |
+| `channel.commit` | mark the ownership handoff point of a channel send/receive | pre-commit cancellation returns ownership; post-commit cancellation does not |
+| `foreign.call` | invoke an opaque ABI boundary with its declared contract | layout, access/no-capture promises, no-unwind behavior, and origin |
+
+These operations are assertions and semantic boundaries, not permission to
+smuggle unsupported behavior through a backend. A target that cannot preserve
+one must produce a backend diagnostic naming the lost invariant.
 
 ## Inspectability
 
