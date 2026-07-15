@@ -131,6 +131,10 @@ Match-arm nodes are recognized only beneath a `match_expression` suite, so
 closure arrows and ordinary `=>` expressions remain neutral outside that
 context. Pattern binding, guards, and exhaustiveness remain later semantic
 responsibilities.
+The source-only parser corpus test runs every positive syntax fixture and
+checked-in example, and asserts the committed diagnostic code for every
+negative syntax fixture. This is an executable recovery boundary; exact
+semantic typing and ownership checks remain later passes.
 
 ## Semantic facts
 

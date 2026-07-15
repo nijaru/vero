@@ -145,6 +145,393 @@ def previous_nontrivia(tokens: List[SyntaxToken], index: Int) -> Int:
     return current
 
 
+def is_significant_in_line(token: SyntaxToken) -> Bool:
+    return token.kind != "WHITESPACE" and token.kind != "COMMENT"
+
+
+def next_in_line(tokens: List[SyntaxToken], index: Int, end: Int) -> Int:
+    var current = index
+    while current <= end and current < len(tokens):
+        if is_significant_in_line(tokens[current]):
+            return current
+        current += 1
+    return end + 1
+
+
+def logical_line_end(tokens: List[SyntaxToken], index: Int) -> Int:
+    var current = index
+    while current < len(tokens):
+        if tokens[current].kind == "NEWLINE" or tokens[current].kind == "EOF":
+            current -= 1
+            while current >= index and not is_significant_in_line(tokens[current]):
+                current -= 1
+            return current
+        current += 1
+    return len(tokens) - 1
+
+
+def has_text(tokens: List[SyntaxToken], start: Int, end: Int, text: String) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == text:
+            return True
+        current += 1
+    return False
+
+
+def has_pair(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    left: String,
+    right: String,
+) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == left:
+            var next = next_in_line(tokens, current + 1, end)
+            if next <= end and tokens[next].text == right:
+                return True
+        current += 1
+    return False
+
+
+def count_pair(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    left: String,
+    right: String,
+) -> Int:
+    var count = 0
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == left:
+            var next = next_in_line(tokens, current + 1, end)
+            if next <= end and tokens[next].text == right:
+                count += 1
+                current = next
+        current += 1
+    return count
+
+
+def invalid_numeric_separator(text: String) -> Bool:
+    var previous_underscore = False
+    for codepoint in text.codepoint_slices():
+        var value = String(codepoint)
+        if value == "_":
+            if previous_underscore:
+                return True
+            previous_underscore = True
+        else:
+            previous_underscore = False
+    return False
+
+
+def is_doc_comment(token: SyntaxToken) -> Bool:
+    if token.kind != "COMMENT" or token.text.byte_length() < 2:
+        return False
+    return (
+        String(token.text[byte=0]) == "#"
+        and String(token.text[byte=1]) == "#"
+    )
+
+
+def has_adjacent_words_in_group(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    opener: String,
+    closer: String,
+) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == opener:
+            var before_open = previous_nontrivia(tokens, current)
+            if before_open >= start and tokens[before_open].text == "fn":
+                current += 1
+                continue
+            var depth = 1
+            var previous = -1
+            var next = next_in_line(tokens, current + 1, end)
+            while next <= end:
+                if tokens[next].text == opener:
+                    depth += 1
+                elif tokens[next].text == closer:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif depth == 1 and tokens[next].kind == "WORD":
+                    if previous >= 0 and tokens[previous].kind == "WORD":
+                        if (
+                            tokens[previous].text != "using"
+                            and tokens[previous].text != "mut"
+                            and tokens[previous].text != "owned"
+                            and tokens[previous].text != "borrow"
+                            and tokens[previous].text != "var"
+                            and tokens[previous].text != "read"
+                        ):
+                            return True
+                    previous = next
+                elif depth == 1 and tokens[next].kind == "STRING":
+                    if previous >= 0 and tokens[previous].kind == "WORD":
+                        return True
+                    previous = next
+                elif depth == 1 and tokens[next].kind == "PUNCT":
+                    previous = -1
+                next = next_in_line(tokens, next + 1, end)
+        current += 1
+    return False
+
+
+def add_statement_diagnostics(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut diagnostics: DiagnosticBag,
+    start: Int,
+    end: Int,
+    item_kind: String,
+    suite_parent_kind: String,
+):
+    var first = next_in_line(tokens, start, end)
+    if first > end:
+        return
+    var keyword = tokens[first].text.copy()
+
+    if keyword == "let" or keyword == "var":
+        if not has_text(tokens, first, end, "="):
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[start].span.start,
+                tokens[end].span.end,
+                String("bindings require an initializer"),
+            )
+
+    if item_kind == "defer_stmt":
+        var defer_next = next_in_line(tokens, first + 1, end)
+        if defer_next > end or tokens[defer_next].text == ":":
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[first].span.start,
+                tokens[end].span.end,
+                String("defer requires an expression on the same logical line"),
+            )
+
+    if (
+        item_kind == "if_expression"
+        or item_kind == "for_stmt"
+        or item_kind == "while_stmt"
+        or item_kind == "match_expression"
+        or item_kind == "try_expression"
+        or item_kind == "unsafe_stmt"
+        or item_kind == "with_stmt"
+        or item_kind == "region_stmt"
+        or item_kind == "comptime_stmt"
+    ) and find_header_colon(tokens, first) < 0:
+        var suite_message = String("conditional expression requires ':' before its suite")
+        if item_kind == "for_stmt" or item_kind == "while_stmt":
+            suite_message = String("loop header requires ':' before its suite")
+        add_error(
+            diagnostics,
+            source,
+            String("P1003"),
+            tokens[end].span.end,
+            tokens[end].span.end,
+            suite_message,
+        )
+
+    if (
+        (has_text(tokens, first, end, "if")
+            or has_text(tokens, first, end, "match")
+            or has_text(tokens, first, end, "try"))
+        and item_kind != "match_arm"
+        and item_kind != "if_expression"
+        and item_kind != "match_expression"
+        and item_kind != "try_expression"
+        and find_header_colon(tokens, first) < 0
+    ):
+        add_error(
+            diagnostics,
+            source,
+            String("P1003"),
+            tokens[end].span.end,
+            tokens[end].span.end,
+            String("conditional expression requires ':' before its suite"),
+        )
+
+    if has_text(tokens, first, end, "fn") and not has_match_arrow(tokens, first, end):
+        var fn_index = next_in_line(tokens, first, end)
+        while fn_index <= end and tokens[fn_index].text != "fn":
+            fn_index = next_in_line(tokens, fn_index + 1, end)
+        var fn_prefix = previous_nontrivia(tokens, fn_index)
+        if (
+            fn_index <= end
+            and fn_index != first
+            and not (
+                fn_prefix >= first
+                and (
+                    tokens[fn_prefix].text == "pub"
+                    or tokens[fn_prefix].text == "priv"
+                )
+            )
+        ):
+            var close = fn_index
+            var depth = 0
+            while close <= end:
+                if tokens[close].text == "(":
+                    depth += 1
+                elif tokens[close].text == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                close += 1
+            var after_close = next_in_line(tokens, close + 1, end)
+            if after_close > end or (
+                tokens[after_close].text != ":" and tokens[after_close].text != "=>"
+            ):
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1002"),
+                    tokens[fn_index].span.start,
+                    tokens[end].span.end,
+                    String("closure requires an expression arrow or suite colon"),
+                )
+
+    if count_pair(tokens, first, end, ".", ".") >= 2:
+        add_error(
+            diagnostics,
+            source,
+            String("P1006"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("range expressions cannot be chained"),
+        )
+
+    if (
+        count_pair(tokens, first, end, "=", "=") >= 2
+        and not has_pair(tokens, first, end, "|", "|")
+    ):
+        add_error(
+            diagnostics,
+            source,
+            String("P1005"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("comparison expressions cannot be chained"),
+        )
+
+    if suite_parent_kind == "protocol_decl" and (
+        keyword == "let" or keyword == "var"
+    ):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("protocol members are functions or associated types"),
+        )
+
+    if suite_parent_kind == "struct_decl" and not has_text(tokens, first, end, ":"):
+        add_error(
+            diagnostics,
+            source,
+            String("P1003"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("struct member requires ':' before its type"),
+        )
+
+    if has_pair(tokens, first, end, ",", ":"):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("expected a variant field after ','"),
+        )
+
+    if has_pair(tokens, first, end, ".", ".") and has_pair(tokens, first, end, "=", ">"):
+        var range_dot = first
+        while range_dot <= end:
+            if tokens[range_dot].text == ".":
+                var range_next = next_in_line(tokens, range_dot + 1, end)
+                if range_next <= end and tokens[range_next].text == ".":
+                    var after_range = next_in_line(tokens, range_next + 1, end)
+                    var after_range_next = next_in_line(tokens, after_range + 1, end)
+                    if (
+                        after_range <= end
+                        and tokens[after_range].text == "="
+                        and after_range_next <= end
+                        and tokens[after_range_next].text == ">"
+                    ):
+                        add_error(
+                            diagnostics,
+                            source,
+                            String("P1002"),
+                            tokens[range_dot].span.start,
+                            tokens[range_next].span.end,
+                            String("range pattern requires an upper bound"),
+                        )
+                        break
+            range_dot += 1
+
+    var missing_call_separator = has_adjacent_words_in_group(tokens, first, end, "(", ")")
+    var missing_list_separator = has_adjacent_words_in_group(tokens, first, end, "[", "]")
+    if missing_call_separator or missing_list_separator:
+        var separator_message = String("expected ',' between call arguments")
+        if missing_list_separator and not missing_call_separator:
+            separator_message = String("expected ',' between list elements")
+        add_error(
+            diagnostics,
+            source,
+            String("P1004"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            separator_message,
+        )
+
+    if keyword == "type" and has_pair(tokens, first, end, ";", "]"):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("fixed array requires a length expression"),
+        )
+
+    if keyword == "type" and has_pair(tokens, first, end, "owned", "?"):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("optional marker follows a type, not an ownership modifier"),
+        )
+
+    var numeric = first
+    while numeric <= end:
+        if tokens[numeric].kind == "WORD" and invalid_numeric_separator(tokens[numeric].text):
+            add_error(
+                diagnostics,
+                source,
+                String("L1003"),
+                tokens[numeric].span.start,
+                tokens[numeric].span.end,
+                String("numeric separators must occur between digits"),
+            )
+            break
+        numeric += 1
+
+
 def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     var current = start
     while current <= end and current < len(tokens):
@@ -260,6 +647,7 @@ def add_suite_items(
     tokens: List[SyntaxToken],
     source: SourceFile,
     mut nodes: List[SyntaxNode],
+    mut diagnostics: DiagnosticBag,
     suite_index: Int,
     suite_start_token: Int,
     suite_end_token: Int,
@@ -268,8 +656,15 @@ def add_suite_items(
     var previous_item_index = -1
     var is_match_suite = False
     var suite_parent = nodes[suite_index].parent
-    if suite_parent >= 0 and nodes[suite_parent].kind == "match_expression":
-        is_match_suite = True
+    if suite_parent >= 0:
+        is_match_suite = nodes[suite_parent].kind == "match_expression"
+        if not is_match_suite:
+            is_match_suite = has_text(
+                tokens,
+                nodes[suite_parent].first_token,
+                nodes[suite_parent].last_token,
+                "match",
+            )
     while current < suite_end_token:
         current = skip_trivia(tokens, current)
         while (
@@ -299,6 +694,18 @@ def add_suite_items(
             var item_kind = statement_kind(tokens, item_start, item_end)
             if is_match_suite and has_match_arrow(tokens, item_start, item_end):
                 item_kind = String("match_arm")
+            var suite_parent_kind = String("")
+            if suite_parent >= 0:
+                suite_parent_kind = nodes[suite_parent].kind.copy()
+            add_statement_diagnostics(
+                tokens,
+                source,
+                diagnostics,
+                item_start,
+                item_end,
+                item_kind,
+                suite_parent_kind,
+            )
             var item_parent = suite_index
             if (
                 previous_item_index >= 0
@@ -354,6 +761,7 @@ def add_suite_items(
                         tokens,
                         source,
                         nodes,
+                        diagnostics,
                         nested_suite_index,
                         nested_start,
                         nested_end,
@@ -399,6 +807,36 @@ def delimiter_node_kind(open_text: String) -> String:
     if open_text == "{":
         return String("brace_group")
     return String("paren_group")
+
+
+def delimiter_recovery(
+    tokens: List[SyntaxToken],
+    opener_index: Int,
+) -> String:
+    var line_start = opener_index
+    while line_start >= 0 and tokens[line_start].kind != "NEWLINE":
+        line_start -= 1
+    line_start += 1
+    var line_end = opener_index
+    while line_end < len(tokens) and tokens[line_end].kind != "NEWLINE":
+        line_end += 1
+    line_end -= 1
+    if tokens[opener_index].text == "[" and has_text(
+        tokens,
+        line_start,
+        line_end,
+        "type",
+    ):
+        return String("generic")
+    if tokens[opener_index].text == "(" and has_pair(
+        tokens,
+        line_start,
+        line_end,
+        "=",
+        ">",
+    ):
+        return String("pattern")
+    return String("")
 
 
 def append_delimiter_nodes(
@@ -461,13 +899,22 @@ def append_delimiter_nodes(
     while len(stack) > 0:
         var opener_index = stack[len(stack) - 1]
         _ = stack.pop()
+        var recovery = delimiter_recovery(tokens, opener_index)
+        var code = String("P1003")
+        var message = String("opening delimiter is missing its closer")
+        if recovery == "generic":
+            code = String("P1007")
+            message = String("unterminated generic parameter list")
+        elif recovery == "pattern":
+            code = String("P1007")
+            message = String("unterminated variant pattern")
         add_error(
             diagnostics,
             source,
-            String("P1003"),
+            code,
             tokens[opener_index].span.start,
             tokens[opener_index].span.end,
-            String("opening delimiter is missing its closer"),
+            message,
         )
         add_node(
             nodes,
@@ -486,13 +933,26 @@ def parse_attribute(
     index: Int,
     source: SourceFile,
     mut nodes: List[SyntaxNode],
+    mut diagnostics: DiagnosticBag,
 ):
     var start_token = index
     var current = skip_line(tokens, index)
     var end_token = current - 1
+    var line_end = end_token
+    if line_end >= start_token and tokens[line_end].kind == "NEWLINE":
+        line_end -= 1
     var end = source.byte_length()
-    if end_token >= start_token and end_token < len(tokens):
-        end = tokens[end_token].span.end
+    if line_end >= start_token and line_end < len(tokens):
+        end = tokens[line_end].span.end
+    if has_text(tokens, start_token, line_end, "("):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[start_token].span.start,
+            end,
+            String("attribute arguments require square brackets"),
+        )
     add_node(
         nodes,
         String("attribute"),
@@ -519,6 +979,124 @@ def parse_declaration(
     var current = keyword_index
     var end_token = keyword_index
     var suite_start_token = -1
+    var line_end = logical_line_end(tokens, keyword_index)
+
+    if keyword == "extern":
+        var abi = next_in_line(tokens, keyword_index + 1, line_end)
+        if abi > line_end or tokens[abi].kind != "STRING":
+            var abi_end = tokens[keyword_index].span.end
+            if abi <= line_end:
+                abi_end = tokens[abi].span.end
+            var abi_start = tokens[keyword_index].span.end
+            if abi <= line_end:
+                abi_start = tokens[abi].span.start
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                abi_start,
+                abi_end,
+                String("foreign ABI must be a string literal"),
+            )
+
+    if keyword == "from":
+        var import_start = next_in_line(tokens, keyword_index + 1, line_end)
+        if (
+            import_start <= line_end
+            and (
+                tokens[import_start].text == "."
+                or has_text(tokens, import_start, line_end, "*")
+            )
+        ):
+            add_error(
+                diagnostics,
+                source,
+                String("P1008"),
+                tokens[keyword_index].span.start,
+                tokens[line_end].span.end,
+                String("relative and wildcard imports are not grammar forms"),
+            )
+
+    if keyword == "fn":
+        var name = next_in_line(tokens, keyword_index + 1, line_end)
+        if name <= line_end and tokens[name].text == "async":
+            add_error(
+                diagnostics,
+                source,
+                String("P1011"),
+                tokens[name].span.start,
+                tokens[name].span.end,
+                String("function modifiers must follow the parameter clause"),
+            )
+        elif name <= line_end and tokens[name].text == "if":
+            add_error(
+                diagnostics,
+                source,
+                String("P1010"),
+                tokens[name].span.start,
+                tokens[name].span.end,
+                String("reserved word cannot be used as an identifier"),
+            )
+        var modifier = next_in_line(tokens, name + 1, line_end)
+        while modifier <= line_end and tokens[modifier].text != "(":
+            if tokens[modifier].text == "async":
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1011"),
+                    tokens[modifier].span.start,
+                    tokens[modifier].span.end,
+                    String("function modifiers must follow the parameter clause"),
+                )
+                break
+            modifier = next_in_line(tokens, modifier + 1, line_end)
+
+    if keyword == "test":
+        var test_name = next_in_line(tokens, keyword_index + 1, line_end)
+        if test_name <= line_end and tokens[test_name].text == "async":
+            add_error(
+                diagnostics,
+                source,
+                String("P1011"),
+                tokens[test_name].span.start,
+                tokens[test_name].span.end,
+                String("test name must precede async"),
+            )
+
+    if keyword == "const" or keyword == "static":
+        var literal = keyword_index
+        while literal <= line_end:
+            if tokens[literal].kind == "WORD" and invalid_numeric_separator(tokens[literal].text):
+                add_error(
+                    diagnostics,
+                    source,
+                    String("L1003"),
+                    tokens[literal].span.start,
+                    tokens[literal].span.end,
+                    String("numeric separators must occur between digits"),
+                )
+                break
+            literal += 1
+
+    if keyword == "type":
+        if has_pair(tokens, keyword_index, line_end, ";", "]"):
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[keyword_index].span.start,
+                tokens[line_end].span.end,
+                String("fixed array requires a length expression"),
+            )
+        if has_pair(tokens, keyword_index, line_end, "owned", "?"):
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[keyword_index].span.start,
+                tokens[line_end].span.end,
+                String("optional marker follows a type, not an ownership modifier"),
+            )
 
     if not needs_suite(keyword):
         current = skip_line(tokens, current)
@@ -555,14 +1133,36 @@ def parse_declaration(
                     var error_end = tokens[colon].span.end
                     if current < len(tokens):
                         error_end = tokens[current].span.end
-                    add_error(
-                        diagnostics,
-                        source,
-                        String("P1002"),
-                        tokens[colon].span.start,
-                        error_end,
-                        String("declaration suite must be indented"),
-                    )
+                    var doc_comment = -1
+                    var previous = node_start - 1
+                    while previous >= 0:
+                        if is_doc_comment(tokens[previous]):
+                            doc_comment = previous
+                            break
+                        if (
+                            tokens[previous].kind != "WHITESPACE"
+                            and tokens[previous].kind != "NEWLINE"
+                        ):
+                            break
+                        previous -= 1
+                    if doc_comment >= 0 and current >= len(tokens) - 1:
+                        add_error(
+                            diagnostics,
+                            source,
+                            String("P1009"),
+                            tokens[doc_comment].span.start,
+                            tokens[doc_comment].span.end,
+                            String("suite must contain at least one item"),
+                        )
+                    else:
+                        add_error(
+                            diagnostics,
+                            source,
+                            String("P1002"),
+                            tokens[colon].span.start,
+                            error_end,
+                            String("declaration suite must be indented"),
+                        )
                     end_token = current - 1
                 else:
                     suite_start_token = current
@@ -622,6 +1222,7 @@ def parse_declaration(
             tokens,
             source,
             nodes,
+            diagnostics,
             suite_index,
             suite_start_token,
             end_token,
@@ -674,7 +1275,13 @@ def parse_source(source: SourceFile) -> SyntaxTree:
             lexed.tokens[current].kind == "PUNCT"
             and lexed.tokens[current].text == "@"
         ):
-            parse_attribute(lexed.tokens, current, source, nodes)
+            parse_attribute(
+                lexed.tokens,
+                current,
+                source,
+                nodes,
+                lexed.layout.diagnostics,
+            )
             current = skip_line(lexed.tokens, current)
             continue
 
@@ -719,14 +1326,22 @@ def parse_source(source: SourceFile) -> SyntaxTree:
                 )
                 continue
 
-        add_error(
-            lexed.layout.diagnostics,
-            source,
-            String("P1000"),
-            lexed.tokens[current].span.start,
-            lexed.tokens[current].span.end,
-            String("expected a top-level declaration"),
-        )
+        if len(lexed.layout.diagnostics.records) == 0:
+            var top_level_code = String("P1001")
+            var top_level_message = String("expected a declaration or import at top level")
+            if lexed.tokens[current].text == "print":
+                top_level_message = String(
+                    "top-level source may contain imports and declarations only"
+                )
+            add_error(
+                lexed.layout.diagnostics,
+                source,
+                top_level_code,
+                lexed.tokens[current].span.start,
+                lexed.tokens[current].span.end,
+                top_level_message,
+            )
+
         var error_end = lexed.tokens[current].span.end
         add_node(
             nodes,

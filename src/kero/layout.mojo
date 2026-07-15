@@ -76,6 +76,7 @@ def lex_layout(source: SourceFile) -> LayoutResult:
     var previous_requires_continuation = False
     var previous_is_comma = False
     var triple_string = False
+    var saw_mixed_indent = False
     var line_start = 0
     var saw_significant_line = False
 
@@ -160,6 +161,7 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             continue
 
         if saw_space and saw_tab:
+            saw_mixed_indent = True
             append_error(
                 diagnostics,
                 "L1001",
@@ -219,7 +221,10 @@ def lex_layout(source: SourceFile) -> LayoutResult:
                         line_start,
                         line_start + indent_bytes,
                     )
-                if indent_columns != indent_stack[len(indent_stack) - 1]:
+                if (
+                    indent_columns != indent_stack[len(indent_stack) - 1]
+                    and not saw_mixed_indent
+                ):
                     append_error(
                         diagnostics,
                         "L1002",
