@@ -132,6 +132,14 @@ wrong stage command, input mismatch, host metadata, or stage-2/stage-3 hash
 difference is a bootstrap diagnostic rather than a warning. This freezes the
 evidence format before an actual self-hosting build exists.
 
+Before those stages exist, the port is tracked by a `kero.selfhost.v0` pass
+ledger. It names Kero source modules, the required compiler stdlib surfaces,
+the conformance manifest, and the ordered `source`/`layout`/`parse` through
+`cleanup` pass boundaries. Every pass must declare its input/output fact
+schemas and preserve IDs, diagnostics, and origins. The ledger is a prerequisite
+and review artifact; it is not evidence that a compiler has already been
+self-hosted.
+
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing
 them. It should not make Mojo implementations of strings, tasks, regions,

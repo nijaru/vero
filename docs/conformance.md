@@ -189,6 +189,13 @@ and normalized object artifacts are byte-identical, while only explicitly
 documented object metadata may be normalized. Every stage artifact must report
 `host.metadata=none`; ambient host values are a failure, not an ignored field.
 
+The pre-bootstrap port ledger is `kero.selfhost.v0`. It must enumerate Kero
+compiler source modules, the source/arena/interning/collections/diagnostics/
+process/build-graph stdlib surfaces, and the ordered frontend pass boundaries
+through cleanup. Each pass declares fact schemas and must preserve IDs,
+diagnostics, and origins. This ledger is checked as coverage evidence; it does
+not waive the later requirement to build and compare stage 2 and stage 3.
+
 ## Updating evidence
 
 Golden updates are never blind bulk rewrites. A change must name the language

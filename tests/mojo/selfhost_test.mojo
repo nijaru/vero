@@ -1,0 +1,75 @@
+from kero.selfhost import SelfHostManifest, SelfHostPass, validate_self_host
+from std.testing import assert_equal, assert_true
+
+
+def add_passes(mut manifest: SelfHostManifest):
+    var names = [
+        String("source"), String("layout"), String("parse"), String("expand"),
+        String("resolve"), String("types"), String("flow"), String("protocols"),
+        String("contracts"), String("semantic"), String("ownership"), String("borrow"),
+        String("effects"), String("cleanup"),
+    ]
+    for index in range(len(names)):
+        manifest.add_pass(
+            SelfHostPass(
+                names[index].copy(),
+                String("compiler/") + names[index] + String(".kero"),
+                String("kero.facts.v0"),
+                String("kero.facts.v0"),
+                True,
+                True,
+                True,
+            )
+        )
+
+
+def valid_manifest() -> SelfHostManifest:
+    var manifest = SelfHostManifest(
+        String("kero.selfhost.v0"),
+        String("seed-2026-07-15"),
+        String("mojo==1.0.0b2"),
+        String("tests/conformance/manifest.toml"),
+        String("kero.cache.v0"),
+    )
+    manifest.add_source_module(String("compiler/source.kero"))
+    manifest.add_source_module(String("compiler/passes.kero"))
+    manifest.add_stdlib_module(String("source"))
+    manifest.add_stdlib_module(String("arena"))
+    manifest.add_stdlib_module(String("interning"))
+    manifest.add_stdlib_module(String("collections"))
+    manifest.add_stdlib_module(String("diagnostics"))
+    manifest.add_stdlib_module(String("process"))
+    manifest.add_stdlib_module(String("build_graph"))
+    add_passes(manifest)
+    return manifest^
+
+
+def main() raises:
+    var manifest = valid_manifest()
+    var report = validate_self_host(manifest)
+    assert_true(report.is_valid())
+    assert_true(manifest.canonical().find("pass=semantic@compiler/semantic.kero") >= 0)
+
+    manifest.passes[2].name = String("resolve")
+    var reordered = validate_self_host(manifest)
+    assert_true(not reordered.is_valid())
+    assert_equal(reordered.diagnostics.records[0].code, String("B8102"))
+
+    var source_only = valid_manifest()
+    source_only.source_modules[0] = String("compiler/source.mojo")
+    var bad_source = validate_self_host(source_only)
+    assert_true(not bad_source.is_valid())
+    assert_equal(bad_source.diagnostics.records[0].code, String("B8104"))
+
+    var broken_fact = valid_manifest()
+    broken_fact.passes[5].preserves_origins = False
+    var bad_facts = validate_self_host(broken_fact)
+    assert_true(not bad_facts.is_valid())
+    assert_equal(bad_facts.diagnostics.records[0].code, String("B8105"))
+
+    var unpinned = valid_manifest()
+    unpinned.toolchain = String("mojo-latest")
+    var bad_provenance = validate_self_host(unpinned)
+    assert_true(not bad_provenance.is_valid())
+    assert_equal(bad_provenance.diagnostics.records[0].code, String("B8101"))
+    print("self-host tests passed")

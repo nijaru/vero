@@ -501,3 +501,9 @@ IO, and deterministic build graph.
 Stage-2/stage-3 comparison, archived seed inputs, and direct-MLIR independence
 follow `docs/conformance.md`. Self-hosting is not complete merely because the
 compiler source parses as Kero.
+
+The `kero.selfhost.v0` ledger makes that distinction executable before a Kero
+compiler exists. It rejects unpinned provenance, missing compiler stdlib
+surfaces, non-Kero pass paths, reordered pass boundaries, and any pass that
+does not preserve IDs, diagnostics, or origins. A valid ledger proves coverage
+of the planned port, not stage-2/stage-3 bootstrap.
