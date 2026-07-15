@@ -180,6 +180,15 @@ Self-hosting fixtures retain the seed toolchain manifest and verify:
 4. both compilers pass the same conformance manifest;
 5. the direct-MLIR path can build a minimal program without invoking Mojo.
 
+The seed manifest is `kero.bootstrap.v0`. It must include the source archive
+and SHA-256, seed compiler provenance and SHA-256, dependency-lock hash,
+pinned toolchain, declared target, and exact commands for the seed, stage 2,
+and stage 3. The reproducibility policy is
+`semantic-byte-equal+object-metadata-normalized`: semantic compiler artifacts
+and normalized object artifacts are byte-identical, while only explicitly
+documented object metadata may be normalized. Every stage artifact must report
+`host.metadata=none`; ambient host values are a failure, not an ignored field.
+
 ## Updating evidence
 
 Golden updates are never blind bulk rewrites. A change must name the language

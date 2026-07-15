@@ -116,6 +116,22 @@ Self-hosting and backend independence are separate gates. A compiler written in
 Kero may still use Mojo, just as a self-hosted compiler may use LLVM. The goal
 is replaceable dependency, not a mandatory rewrite of useful infrastructure.
 
+The bootstrap seed is frozen as a `kero.bootstrap.v0` manifest. It records the
+source archive and SHA-256, archived compiler binary and SHA-256, pinned Mojo
+toolchain, dependency-lock hash, declared target, exact seed/stage-2/stage-3
+commands, and the comparison policy. A reproducibility report must contain
+exactly `seed`, `stage-2`, and `stage-3` artifacts. Each artifact repeats the
+source, dependency, target, toolchain, command, semantic-artifact hash, and
+normalized object hash; host metadata must be the literal value `none`.
+
+The v0 comparison policy is semantic-byte-equal with documented object-metadata
+normalization. Stage 2 and stage 3 must therefore have identical semantic and
+normalized object hashes; timestamps, addresses, host features, and ambient
+environment values are never comparison inputs. A missing provenance field,
+wrong stage command, input mismatch, host metadata, or stage-2/stage-3 hash
+difference is a bootstrap diagnostic rather than a warning. This freezes the
+evidence format before an actual self-hosting build exists.
+
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing
 them. It should not make Mojo implementations of strings, tasks, regions,

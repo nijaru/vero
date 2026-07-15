@@ -63,6 +63,13 @@ report over one representative package. It records `new`, edit/check, format,
 test, build, run, and upgrade steps and verifies CLI/LSP parity before any
 backend execution is attempted.
 
+Bootstrap evidence uses the same reproducibility inputs as the build graph. A
+`kero.bootstrap.v0` record archives source/compiler/dependency hashes, the
+pinned toolchain, declared target, and exact seed/stage-2/stage-3 commands.
+The report rejects missing provenance, ambient host metadata, wrong stage
+commands, and non-identical stage-2/stage-3 semantic or normalized-object
+hashes before a self-hosting result can be called reproducible.
+
 ## Required first-party tooling
 
 1. Package/build tool
