@@ -60,7 +60,7 @@ struct SourceFile:
             offset - self.line_starts[line_index] + 1,
         )
 
-struct NameInterner:
+struct NameInterner(Movable):
     var names: List[String]
 
     def __init__(out self):

@@ -70,6 +70,13 @@ The report rejects missing provenance, ambient host metadata, wrong stage
 commands, and non-identical stage-2/stage-3 semantic or normalized-object
 hashes before a self-hosting result can be called reproducible.
 
+The compiler workload checkpoint exposes the remaining host-independent pieces
+needed by a Kero implementation: source-file IO, movable arenas and interners,
+sorted deterministic maps, explicit child-process requests/responses, and a
+workspace wrapper over the canonical package graph. Process execution is an
+adapter boundary: program, arguments, working directory, and environment are
+explicit, and incomplete responses cannot enter compiler facts.
+
 ## Required first-party tooling
 
 1. Package/build tool

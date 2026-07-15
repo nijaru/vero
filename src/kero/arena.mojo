@@ -38,7 +38,7 @@ struct PlaceId(Copyable, Equatable):
     def __init__(out self, raw: Int):
         self.raw = raw
 
-struct Arena:
+struct Arena(Movable):
     var next_id: Int
 
     def __init__(out self):

@@ -82,6 +82,16 @@ The records are deliberately semantic. A backend may store equivalent data in
 native types, attributes, or side tables, but public Kero artifacts cannot
 expose those private representations.
 
+The source-only compiler workload uses the same boundary. `compiler_host.mojo`
+provides explicit source-file reads/writes, movable arenas and name interners,
+sorted deterministic maps, and a package workspace over the canonical build
+graph. Child-process integration is represented by a request containing an
+explicit program, argument list, working directory, and sorted environment;
+an adapter returns a complete response with exit code and captured streams.
+Ambient environment, current-directory discovery, and partial process results
+are rejected before they become compiler facts. These are Kero-owned contracts,
+not dependencies on Mojo compiler-private APIs.
+
 ## Source and origin model
 
 A source span is `(SourceId, start_byte, end_byte)` over normalized UTF-8 source
