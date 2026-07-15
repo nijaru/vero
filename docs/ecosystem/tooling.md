@@ -57,6 +57,12 @@ rename, formatting, diagnostics, and fixes all check the requested revision
 before publishing. A stale request returns `L6002` instead of partial results;
 batch parsing remains the source of truth for every response.
 
+The source-only workflow gate composes the shared command model, revisioned
+service, deterministic runner, migration checker, and lowering-preservation
+report over one representative package. It records `new`, edit/check, format,
+test, build, run, and upgrade steps and verifies CLI/LSP parity before any
+backend execution is attempted.
+
 ## Required first-party tooling
 
 1. Package/build tool
