@@ -121,6 +121,9 @@ Matched `()`, `[]`, and `{}` delimiters are represented as neutral group nodes;
 `bracket_group` is intentionally not classified as indexing or generic
 arguments until later name/type resolution. Missing or mismatched delimiters
 produce explicit recovery nodes and parser diagnostics.
+Nested suites are children of the statement that introduces them, so a later
+formatter or AST pass can preserve control-flow ownership without reconstructing
+indentation from flat source ranges.
 
 ## Semantic facts
 

@@ -202,6 +202,20 @@ def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
     return String("expression")
 
 
+def find_suite_end(tokens: List[SyntaxToken], start: Int, limit: Int) -> Int:
+    var depth = 1
+    var current = start + 1
+    while current < limit:
+        if tokens[current].kind == "INDENT":
+            depth += 1
+        elif tokens[current].kind == "DEDENT":
+            depth -= 1
+            if depth == 0:
+                return current
+        current += 1
+    return limit
+
+
 def add_suite_items(
     tokens: List[SyntaxToken],
     source: SourceFile,
@@ -236,6 +250,7 @@ def add_suite_items(
             current += 1
         var item_end = current - 1
         if item_end >= item_start:
+            var item_index = len(nodes)
             add_node(
                 nodes,
                 statement_kind(tokens, item_start, item_end),
@@ -246,6 +261,47 @@ def add_suite_items(
                 item_start,
                 item_end,
             )
+
+            var after_item = current
+            if (
+                after_item < suite_end_token
+                and tokens[after_item].kind == "NEWLINE"
+            ):
+                after_item += 1
+            after_item = skip_trivia(tokens, after_item)
+            if (
+                after_item < suite_end_token
+                and tokens[after_item].kind == "INDENT"
+            ):
+                var nested_start = after_item
+                var nested_end = find_suite_end(
+                    tokens,
+                    nested_start,
+                    suite_end_token,
+                )
+                if nested_end < suite_end_token:
+                    var nested_suite_index = len(nodes)
+                    add_node(
+                        nodes,
+                        String("suite"),
+                        source,
+                        tokens[nested_start].span.start,
+                        tokens[nested_end].span.end,
+                        item_index,
+                        nested_start,
+                        nested_end,
+                    )
+                    add_suite_items(
+                        tokens,
+                        source,
+                        nodes,
+                        nested_suite_index,
+                        nested_start,
+                        nested_end,
+                    )
+                    current = nested_end + 1
+                    continue
+            current = after_item
 
 
 def is_open_delimiter(token: SyntaxToken) -> Bool:

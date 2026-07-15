@@ -12,6 +12,13 @@ def count_nodes(tree: SyntaxTree, kind: String) -> Int:
     return count
 
 
+def first_node(tree: SyntaxTree, kind: String) -> Int:
+    for index in range(len(tree.nodes)):
+        if tree.nodes[index].kind == kind:
+            return index
+    return -1
+
+
 def test_lossless_tokens_and_declarations() raises:
     var source = SourceFile(
         SourceId(10),
@@ -102,6 +109,14 @@ def test_suite_statement_starters() raises:
     assert_equal(count_nodes(tree, String("defer_stmt")), 1)
     assert_equal(count_nodes(tree, String("assignment")), 1)
     assert_equal(count_nodes(tree, String("return_stmt")), 1)
+    var if_index = first_node(tree, String("if_expression"))
+    var return_index = first_node(tree, String("return_stmt"))
+    var nested_suite = -1
+    for index in range(len(tree.nodes)):
+        if tree.nodes[index].kind == "suite" and tree.nodes[index].parent == if_index:
+            nested_suite = index
+    assert_true(nested_suite >= 0)
+    assert_equal(tree.nodes[return_index].parent, nested_suite)
 
 
 def test_neutral_delimiter_groups_and_recovery() raises:
