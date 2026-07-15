@@ -124,6 +124,10 @@ produce explicit recovery nodes and parser diagnostics.
 Nested suites are children of the statement that introduces them, so a later
 formatter or AST pass can preserve control-flow ownership without reconstructing
 indentation from flat source ranges.
+The source-only formatter now consumes this token boundary directly: it
+normalizes physical indentation to four spaces and operator/delimiter spacing,
+keeps comments and blank-line order, leaves multiline string payloads byte
+exact, and guarantees a format-parse-format fixed point for the accepted corpus.
 Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
 item in the same suite. This preserves the surface relationship while leaving
 branch typing, exhaustiveness, and valid-clause checks to later passes.
