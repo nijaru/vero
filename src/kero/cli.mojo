@@ -1,0 +1,161 @@
+from kero.diagnostics import Diagnostic, DiagnosticBag
+from kero.source import SourceId, SourceSpan
+
+
+struct CliRequest(Movable):
+    var command: String
+    var package: String
+    var target: String
+    var edition: String
+    var profile: String
+    var machine: Bool
+    var positionals: List[String]
+    var diagnostics: DiagnosticBag
+
+    def __init__(out self):
+        self.command = String("")
+        self.package = String("")
+        self.target = String("")
+        self.edition = String("")
+        self.profile = String("")
+        self.machine = False
+        self.positionals = []
+        self.diagnostics = DiagnosticBag()
+
+    def is_valid(self) -> Bool:
+        return len(self.diagnostics.records) == 0 and known_command(self.command)
+
+
+def parse_cli(arguments: List[String]) -> CliRequest:
+    var request = CliRequest()
+    if len(arguments) == 0:
+        add_cli_error(request, "C5001", "a command is required")
+        return request^
+    request.command = arguments[0].copy()
+    if not known_command(request.command):
+        add_cli_error(request, "C5001", "unknown command: " + request.command)
+    for index in range(1, len(arguments)):
+        var argument = arguments[index].copy()
+        if starts_with(argument, "--target="):
+            request.target = option_value(argument)
+        elif starts_with(argument, "--edition="):
+            request.edition = option_value(argument)
+        elif starts_with(argument, "--profile="):
+            request.profile = option_value(argument)
+        elif starts_with(argument, "--package="):
+            request.package = option_value(argument)
+        elif starts_with(argument, "--message-format="):
+            var format = option_value(argument)
+            if format == "json":
+                request.machine = True
+            elif format == "human":
+                request.machine = False
+            else:
+                add_cli_error(request, "C5002", "unsupported message format")
+        elif starts_with(argument, "--"):
+            add_cli_error(request, "C5002", "unknown option: " + argument)
+        else:
+            request.positionals.append(argument^)
+    return request^
+
+
+def command_plan(request: CliRequest) -> List[String]:
+    var plan: List[String] = []
+    if not request.is_valid():
+        return plan^
+    if request.command == "new":
+        plan.append(String("manifest"))
+    elif request.command == "check":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("frontend"))
+        plan.append(String("diagnostics"))
+    elif request.command == "build":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("frontend"))
+        plan.append(String("lower"))
+        plan.append(String("emit"))
+    elif request.command == "run":
+        plan.append(String("build"))
+        plan.append(String("run"))
+    elif request.command == "test":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("tests"))
+    elif request.command == "fmt":
+        plan.append(String("load"))
+        plan.append(String("format"))
+    elif request.command == "doc":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("docs"))
+    elif request.command == "fix":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("fix"))
+        plan.append(String("format"))
+    elif request.command == "clean":
+        plan.append(String("clean"))
+    return plan^
+
+
+def cli_exit_code(request: CliRequest) -> Int:
+    return 0 if request.is_valid() else 2
+
+
+def render_cli(request: CliRequest) -> String:
+    var plan = command_plan(request)
+    if request.machine:
+        var result = "{\"command\":\"" + request.command + "\",\"plan\":["
+        for index in range(len(plan)):
+            if index > 0:
+                result += ","
+            result += "\"" + plan[index] + "\""
+        result += "],\"diagnostics\":["
+        for index in range(len(request.diagnostics.records)):
+            if index > 0:
+                result += ","
+            result += "{\"code\":\"" + request.diagnostics.records[index].code
+            result += "\",\"message\":\"" + request.diagnostics.records[index].message + "\"}"
+        result += "]}"
+        return result
+    if not request.is_valid():
+        return request.diagnostics.records[0].code + ": " + request.diagnostics.records[0].message
+    var result = request.command + ":"
+    for index in range(len(plan)):
+        result += " " + plan[index]
+    return result
+
+
+def known_command(command: String) -> Bool:
+    return (
+        command == "new"
+        or command == "check"
+        or command == "build"
+        or command == "run"
+        or command == "test"
+        or command == "fmt"
+        or command == "doc"
+        or command == "fix"
+        or command == "clean"
+    )
+
+
+def starts_with(value: String, prefix: String) -> Bool:
+    if value.byte_length() < prefix.byte_length():
+        return False
+    return value[byte=0 : prefix.byte_length()] == prefix
+
+
+def option_value(argument: String) -> String:
+    var equals = argument.find("=")
+    if equals < 0:
+        return String("")
+    return String(argument[byte=equals + 1 :])
+
+
+def add_cli_error(mut request: CliRequest, code: String, message: String):
+    request.diagnostics.add(
+        Diagnostic(code.copy(), SourceSpan(SourceId(0), 0, 0), message.copy())
+    )

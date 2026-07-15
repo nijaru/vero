@@ -1,0 +1,27 @@
+from kero.cli import CliRequest, cli_exit_code, command_plan, parse_cli, render_cli
+from std.testing import assert_equal, assert_true
+
+
+def main() raises:
+    var request = parse_cli(
+        [
+            String("build"),
+            String("--target=aarch64-apple-darwin"),
+            String("--edition=0"),
+            String("--profile=release"),
+            String("--message-format=json"),
+        ]
+    )
+    assert_true(request.is_valid())
+    assert_equal(request.target, String("aarch64-apple-darwin"))
+    assert_equal(request.edition, String("0"))
+    assert_equal(request.profile, String("release"))
+    assert_equal(len(command_plan(request)), 5)
+    assert_true(render_cli(request).find("\"command\":\"build\"") >= 0)
+    assert_equal(cli_exit_code(request), 0)
+
+    var invalid = parse_cli([String("check"), String("--bad")])
+    assert_true(not invalid.is_valid())
+    assert_equal(cli_exit_code(invalid), 2)
+    assert_true(render_cli(invalid).find("C5002") >= 0)
+    print("cli tests passed")

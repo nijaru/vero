@@ -38,6 +38,13 @@ features, rejects duplicate module keys, and includes every declared input in
 the deterministic `kero.cache.v0` key. Host paths, ambient CPU features, and
 unordered traversal never affect package identity or public-interface hashes.
 
+The command model is shared by `new`, `check`, `build`, `run`, `test`, `fmt`,
+`doc`, `fix`, and `clean`. Parsing produces one request containing the command,
+package, edition, target, profile, message format, and positional arguments;
+planning then selects the pipeline without shelling one command into another.
+Human and JSON output are projections of the same diagnostic records, and
+unknown commands/options use stable `C5001`/`C5002` errors.
+
 ## Required first-party tooling
 
 1. Package/build tool
