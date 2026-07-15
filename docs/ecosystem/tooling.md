@@ -51,6 +51,12 @@ target, and schedule seed; benchmark results are reported separately from
 correctness, and a plan records `planned` results until the configured backend
 runner executes it. Duplicate case names are rejected before execution.
 
+The incremental semantic service is revisioned per open document. Open/change/
+close preserve the document identity, and hover, definition, completion,
+rename, formatting, diagnostics, and fixes all check the requested revision
+before publishing. A stale request returns `L6002` instead of partial results;
+batch parsing remains the source of truth for every response.
+
 ## Required first-party tooling
 
 1. Package/build tool
