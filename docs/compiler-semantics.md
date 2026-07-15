@@ -256,6 +256,22 @@ orders (`A3001`), reject operation/order combinations such as `Acquire` stores
 (`A3002`), and enforce compare-exchange failure-order constraints (`A3003`).
 These facts are target-independent; the backend supplies the concrete atomic
 and mutex lowering only after preserving the order and scope contracts.
+The cancellation/channel checkpoint records linked cancellation tokens,
+explicit `cancel.check()` observation, causal join markers, channel element
+`Send` requirements, capacity/backpressure inputs, and ownership commit points.
+Channel sends record that cancellation before commit returns the value;
+receives leave queued ownership untouched; and close operations preserve
+drain/shutdown behavior. `H3001` rejects non-transferable channel elements,
+`H3002` requires a declared cancellation provider, `H3003` requires typed
+cancellation propagation, and `H3004` rejects borrowed channel sends. These
+are source contracts, not a scheduler or queue implementation.
+The lowering-preservation checkpoint turns the selected source facts into a
+deterministic `explain-lower` view without introducing a second general-purpose
+IR. It reports required origin, ownership, aliasing, effects, task/channel,
+strict-numeric, and C-layout operations in a fixed order. A target that cannot
+preserve one emits `B4001` and is rejected; it may not silently erase the fact
+or substitute an approximation. This is the source-side gate for a future
+Mojo/MLIR adapter, not compiler-private integration.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
@@ -321,6 +337,8 @@ type, attribute, operation, or MLIR construct.
   facts;
 - scoped mutex access, `Send`/`Sync` conclusions, atomic operation order, and
   compare-exchange order relations;
+- linked cancellation tokens, causal observations, channel capacity and
+  shutdown, and send/receive ownership commit points;
 - task domain, cancellation token relation, `Send`/`Sync` transfer, channel
   commit points, and structured teardown ordering;
 - strict numerical requirements and explicit relaxed/hardware operations.
