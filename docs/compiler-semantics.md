@@ -226,6 +226,18 @@ Moved/uninitialized action captures are `C2002`, while suspension/failure in a
 cleanup action is `C2001`. These plans are the source-owned schedule consumed
 by later async epilogue and Mojo/MLIR lowering; they do not assume backend
 unwind behavior.
+The unsafe/FFI checkpoint records foreign declarations, their ABI class,
+no-unwind promise, and C-ABI-stability result, then records raw and foreign
+operations with the enclosing unsafe context. Raw operations outside `unsafe:`
+produce `F1001`; non-ABI-stable C declarations produce `F1002`; foreign calls
+outside `unsafe:` produce `F1003`; and synchronous C exports with async,
+capability, fallible, or non-ABI-stable signatures produce `F1005`. The pass
+does not trust opaque foreign behavior, infer ownership across the boundary, or
+turn a foreign failure into a Kero `Result`; the backend adapter must preserve
+the declared no-unwind, access, no-capture, and origin facts.
+Unsafe blocks do not suspend ordinary initialization and move checking; an
+FFI wrapper still has to complete `MaybeUninit` writes and `assume_init` only
+after the ownership pass proves the path.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
@@ -278,6 +290,8 @@ type, attribute, operation, or MLIR construct.
 - active allocator provenance for owning storage and returned components;
 - lexical region containment, promotion, and escape conclusions;
 - no-alias/read/write/no-capture facts for safe views and FFI spans.
+- foreign declaration ABI and no-unwind class, C-ABI validity, and unsafe
+  operation provenance.
 
 ### Effects and control
 
