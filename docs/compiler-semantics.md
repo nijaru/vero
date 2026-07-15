@@ -238,6 +238,24 @@ the declared no-unwind, access, no-capture, and origin facts.
 Unsafe blocks do not suspend ordinary initialization and move checking; an
 FFI wrapper still has to complete `MaybeUninit` writes and `assume_init` only
 after the ownership pass proves the path.
+The task checkpoint distinguishes cold async calls from immediately started
+`async let` and `TaskGroup.spawn` children. It records await/consume and join
+facts, requires every started child to be completed before normal scope exit,
+and keeps executor-local captures separate from transferable group captures.
+Mutable captures and group-owner captures in a transferable child produce
+`T3002`/`T3003`; use of a closed group produces `T3004`; and an unawaited cold
+task or unjoined group produces `T3001`. The checkpoint models capture intent
+and structured obligations without choosing an executor, frame layout, or
+cancellation scheduler; async cleanup remains an epilogue contract for the
+later runtime adapter.
+The synchronization checkpoint records `Mutex.with_lock` scopes and atomic
+memory-order facts without treating scheduler behavior as a proof. A lock
+callback that suspends is `S3001`, a returned mutable view is `S3002`, and a
+`Mutex[T]` whose `T` is not `Send` is `S3003`. Atomic operations require named
+orders (`A3001`), reject operation/order combinations such as `Acquire` stores
+(`A3002`), and enforce compare-exchange failure-order constraints (`A3003`).
+These facts are target-independent; the backend supplies the concrete atomic
+and mutex lowering only after preserving the order and scope contracts.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
@@ -299,6 +317,10 @@ type, attribute, operation, or MLIR construct.
   requirement, and named capability requirements;
 - explicit `Result`/`Optional` propagation and causal exit reason;
 - closure call mode, capture mode, and escape/storage classification;
+- cold task, `async let`, spawn/join, capture-domain, and structured-completion
+  facts;
+- scoped mutex access, `Send`/`Sync` conclusions, atomic operation order, and
+  compare-exchange order relations;
 - task domain, cancellation token relation, `Send`/`Sync` transfer, channel
   commit points, and structured teardown ordering;
 - strict numerical requirements and explicit relaxed/hardware operations.
