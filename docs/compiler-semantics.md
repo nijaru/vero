@@ -117,6 +117,10 @@ the full grammar parser and formatter. Suite nodes now retain lossless
 block-item ranges with starter classifications (`let_stmt`, `if_expression`,
 `return_stmt`, and related forms) without resolving expressions or names. This
 is not a replacement for the eventual opened Mojo/MLIR integration boundary.
+Matched `()`, `[]`, and `{}` delimiters are represented as neutral group nodes;
+`bracket_group` is intentionally not classified as indexing or generic
+arguments until later name/type resolution. Missing or mismatched delimiters
+produce explicit recovery nodes and parser diagnostics.
 
 ## Semantic facts
 

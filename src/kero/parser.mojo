@@ -139,15 +139,17 @@ def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     var current = start
     while current <= end and current < len(tokens):
         if tokens[current].kind == "PUNCT":
+            if tokens[current].text == "=":
+                return True
             if (
-                tokens[current].text == "="
-                or tokens[current].text == "+"
+                tokens[current].text == "+"
                 or tokens[current].text == "-"
                 or tokens[current].text == "*"
                 or tokens[current].text == "/"
                 or tokens[current].text == "%"
             ):
-                if current + 1 <= end and tokens[current + 1].text == "=":
+                var next = skip_trivia(tokens, current + 1)
+                if next <= end and next < len(tokens) and tokens[next].text == "=":
                     return True
         current += 1
     return False
@@ -244,6 +246,124 @@ def add_suite_items(
                 item_start,
                 item_end,
             )
+
+
+def is_open_delimiter(token: SyntaxToken) -> Bool:
+    return (
+        token.kind == "PUNCT"
+        and (
+            token.text == "("
+            or token.text == "["
+            or token.text == "{"
+        )
+    )
+
+
+def is_close_delimiter(token: SyntaxToken) -> Bool:
+    return (
+        token.kind == "PUNCT"
+        and (
+            token.text == ")"
+            or token.text == "]"
+            or token.text == "}"
+        )
+    )
+
+
+def delimiters_match(open_text: String, close_text: String) -> Bool:
+    return (
+        (open_text == "(" and close_text == ")")
+        or (open_text == "[" and close_text == "]")
+        or (open_text == "{" and close_text == "}")
+    )
+
+
+def delimiter_node_kind(open_text: String) -> String:
+    if open_text == "[":
+        return String("bracket_group")
+    if open_text == "{":
+        return String("brace_group")
+    return String("paren_group")
+
+
+def append_delimiter_nodes(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut nodes: List[SyntaxNode],
+    mut diagnostics: DiagnosticBag,
+):
+    var stack: List[Int] = []
+    for index in range(len(tokens)):
+        if is_open_delimiter(tokens[index]):
+            stack.append(index)
+        elif is_close_delimiter(tokens[index]):
+            if len(stack) == 0:
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1003"),
+                    tokens[index].span.start,
+                    tokens[index].span.end,
+                    String("closing delimiter has no matching opener"),
+                )
+                add_node(
+                    nodes,
+                    String("error"),
+                    source,
+                    tokens[index].span.start,
+                    tokens[index].span.end,
+                    0,
+                    index,
+                    index,
+                )
+                continue
+
+            var opener_index = stack[len(stack) - 1]
+            if not delimiters_match(tokens[opener_index].text, tokens[index].text):
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1003"),
+                    tokens[index].span.start,
+                    tokens[index].span.end,
+                    String("closing delimiter does not match its opener"),
+                )
+                _ = stack.pop()
+                continue
+
+            _ = stack.pop()
+            add_node(
+                nodes,
+                delimiter_node_kind(tokens[opener_index].text),
+                source,
+                tokens[opener_index].span.start,
+                tokens[index].span.end,
+                0,
+                opener_index,
+                index,
+            )
+
+    while len(stack) > 0:
+        var opener_index = stack[len(stack) - 1]
+        _ = stack.pop()
+        add_error(
+            diagnostics,
+            source,
+            String("P1003"),
+            tokens[opener_index].span.start,
+            tokens[opener_index].span.end,
+            String("opening delimiter is missing its closer"),
+        )
+        add_node(
+            nodes,
+            String("missing_group"),
+            source,
+            tokens[opener_index].span.start,
+            source.byte_length(),
+            0,
+            opener_index,
+            len(tokens) - 1,
+        )
 
 
 def parse_attribute(
@@ -505,4 +625,10 @@ def parse_source(source: SourceFile) -> SyntaxTree:
         )
         current = skip_line(lexed.tokens, current)
 
+    append_delimiter_nodes(
+        lexed.tokens,
+        source,
+        nodes,
+        lexed.layout.diagnostics,
+    )
     return SyntaxTree(lexed^, nodes^)

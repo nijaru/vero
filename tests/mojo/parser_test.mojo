@@ -104,9 +104,30 @@ def test_suite_statement_starters() raises:
     assert_equal(count_nodes(tree, String("return_stmt")), 1)
 
 
+def test_neutral_delimiter_groups_and_recovery() raises:
+    var grouped = SourceFile(
+        SourceId(15),
+        String(
+            "fn groups():\n"
+            "    let value = call[Type](items[0])\n"
+        ),
+    )
+    var grouped_tree = parse_source(grouped)
+    assert_equal(len(grouped_tree.lexed.layout.diagnostics.records), 0)
+    assert_true(count_nodes(grouped_tree, String("bracket_group")) >= 2)
+    assert_true(count_nodes(grouped_tree, String("paren_group")) >= 2)
+
+    var broken = SourceFile(SourceId(16), String("fn broken():\n    call(\n"))
+    var broken_tree = parse_source(broken)
+    assert_true(count_nodes(broken_tree, String("missing_group")) >= 1)
+    assert_true(len(broken_tree.lexed.layout.diagnostics.records) >= 2)
+
+
 def main() raises:
     test_lossless_tokens_and_declarations()
     test_recovery_for_missing_suite()
     test_attribute_and_visibility_prefixes()
     test_top_level_declaration_shapes()
+    test_suite_statement_starters()
+    test_neutral_delimiter_groups_and_recovery()
     print("parser tests passed")
