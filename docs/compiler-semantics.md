@@ -135,6 +135,14 @@ trailing closures, defaults, test headers, and struct updates retain explicit
 candidate origin kinds until name/type/ownership resolution can select the
 meaning. No ownership-sensitive move or hidden allocation is applied by this
 view.
+The semantic expansion view consumes an explicit Kero `ExpansionFacts` input
+from the name/type/protocol/contract passes. It materializes optional and
+coalescing matches, unique UFCS calls, single-expression trailing closures,
+const-default call arguments, optional types, and bare test return headers while
+preserving the source span on every generated line. Missing facts produce stable
+`X2001` diagnostics and ambiguity produces `X2002`; struct updates remain
+unresolved candidates until ownership proves whether the base is copied or
+moved.
 Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
 item in the same suite. This preserves the surface relationship while leaving
 branch typing, exhaustiveness, and valid-clause checks to later passes.
