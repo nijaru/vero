@@ -153,6 +153,12 @@ order, and duplicate/unknown/private/unknown-derive conditions produce stable
 `N1001`–`N1005` diagnostics. Qualified lookup requires an explicit module
 import; imported aliases retain their target `DefId`. Expression-wide binding
 and overload/type selection remain later semantic passes.
+The type checkpoint adds a Kero-owned interner for primitive/nominal, tuple,
+view/fixed-array, function, ownership, optional, result, never, and dynamic
+protocol forms. Unification is structural with explicit `Never` coercion and
+source spans; finite-layout checks reject direct `dyn` values while allowing
+the specified ownership indirections. These records are canonical Kero facts,
+not guesses about Mojo compiler type objects.
 
 ## Semantic facts
 
