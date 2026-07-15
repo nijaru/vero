@@ -129,6 +129,12 @@ diagnostic produced after expansion points to Kero source and may display the
 expanded form as related information; it never reports generated Mojo as the
 primary location.
 
+The source-only frontend may materialize only syntax-determined rewrites (for
+example, literal indexing and postfix `?`). Resolution-dependent forms remain
+inspectable candidate nodes with their origin kind until name, type, and
+ownership facts are available; an expansion view must never guess a move,
+allocation, or dispatch target.
+
 ## Determinism and schedules
 
 All compiler artifacts are byte-for-byte deterministic for fixed source,

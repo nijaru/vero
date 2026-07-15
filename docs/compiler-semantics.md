@@ -128,6 +128,13 @@ The source-only formatter now consumes this token boundary directly: it
 normalizes physical indentation to four spaces and operator/delimiter spacing,
 keeps comments and blank-line order, leaves multiline string payloads byte
 exact, and guarantees a format-parse-format fixed point for the accepted corpus.
+The source-only expansion view builds on the same boundary with bounded
+`OriginId` records. It expands unambiguous literal indexing and postfix error
+propagation into canonical Kero text; UFCS, optional chaining/coalescing,
+trailing closures, defaults, test headers, and struct updates retain explicit
+candidate origin kinds until name/type/ownership resolution can select the
+meaning. No ownership-sensitive move or hidden allocation is applied by this
+view.
 Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
 item in the same suite. This preserves the surface relationship while leaving
 branch typing, exhaustiveness, and valid-clause checks to later passes.

@@ -83,6 +83,29 @@ def is_binary_operator(text: String) -> Bool:
     )
 
 
+def ends_with_exponent_marker(text: String) -> Bool:
+    var before_last = String("")
+    var last = String("")
+    for codepoint in text.codepoint_slices():
+        before_last = last.copy()
+        last = String(codepoint)
+    return (
+        (last == "e" or last == "E")
+        and (
+            before_last == "0"
+            or before_last == "1"
+            or before_last == "2"
+            or before_last == "3"
+            or before_last == "4"
+            or before_last == "5"
+            or before_last == "6"
+            or before_last == "7"
+            or before_last == "8"
+            or before_last == "9"
+        )
+    )
+
+
 def is_unary_context(previous: String) -> Bool:
     return (
         previous == ""
@@ -96,6 +119,7 @@ def is_unary_context(previous: String) -> Bool:
         or previous == "->"
         or previous == "|"
         or previous == "&"
+        or ends_with_exponent_marker(previous)
         or is_binary_operator(previous)
     )
 
@@ -110,8 +134,10 @@ def needs_space(
 
     if current == "," or current == ")" or current == "]" or current == ".":
         return False
-    if current == ":" or current == "?" or current == "!":
+    if current == ":" or current == "?":
         return False
+    if current == "!":
+        return previous == ":" or is_binary_operator(previous)
     if current == "}":
         return previous != "{"
 
@@ -136,7 +162,7 @@ def needs_space(
         return True
     if current == "!":
         return False
-    if previous_unary:
+    if previous_unary and not is_binary_operator(current):
         return False
 
     if is_binary_operator(current) or is_binary_operator(previous):
@@ -186,7 +212,10 @@ def format_line(tokens: List[SyntaxToken]) -> String:
                 pair == "->"
                 or pair == "=>"
                 or pair == "=="
-                or pair == "!="
+                or (
+                    pair == "!="
+                    and not (index > 0 and tokens[index - 1].text == ":")
+                )
                 or pair == "<="
                 or pair == ">="
                 or pair == "+="
