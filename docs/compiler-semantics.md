@@ -146,6 +146,13 @@ The source-only parser corpus test runs every positive syntax fixture and
 checked-in example, and asserts the committed diagnostic code for every
 negative syntax fixture. This is an executable recovery boundary; exact
 semantic typing and ownership checks remain later passes.
+The source-only name pass now materializes path-stable module records, lexical
+scopes, definitions, imports, and typed lookup results over the lossless tree.
+Module inputs are ordered by normalized module path, definitions by source
+order, and duplicate/unknown/private/unknown-derive conditions produce stable
+`N1001`–`N1005` diagnostics. Qualified lookup requires an explicit module
+import; imported aliases retain their target `DefId`. Expression-wide binding
+and overload/type selection remain later semantic passes.
 
 ## Semantic facts
 

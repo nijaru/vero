@@ -10,6 +10,21 @@ struct DefId(Copyable, Equatable):
     def __init__(out self, raw: Int):
         self.raw = raw
 
+
+struct ModuleId(Copyable, Equatable):
+    var raw: Int
+
+    def __init__(out self, raw: Int):
+        self.raw = raw
+
+
+struct ScopeId(Copyable, Equatable):
+    var raw: Int
+
+    def __init__(out self, raw: Int):
+        self.raw = raw
+
+
 struct TypeId(Copyable, Equatable):
     var raw: Int
 
@@ -32,6 +47,12 @@ struct Arena:
 
     def definition(mut self) -> DefId:
         return DefId(self.allocate())
+
+    def module(mut self) -> ModuleId:
+        return ModuleId(self.allocate())
+
+    def scope(mut self) -> ScopeId:
+        return ScopeId(self.allocate())
 
     def type(mut self) -> TypeId:
         return TypeId(self.allocate())
