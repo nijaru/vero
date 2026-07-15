@@ -159,6 +159,11 @@ protocol forms. Unification is structural with explicit `Never` coercion and
 source spans; finite-layout checks reject direct `dyn` values while allowing
 the specified ownership indirections. These records are canonical Kero facts,
 not guesses about Mojo compiler type objects.
+The expression/control-flow checkpoint records source-ordered `FlowFact`s for
+bindings, assignments, branches, matches, loops, cleanup, and early exits.
+Branch composition uses structural type unification and explicit `Never`
+coercion; unknown names remain poison/unknown rather than inventing numeric,
+optional, result, ownership, or allocation conversions.
 
 ## Semantic facts
 

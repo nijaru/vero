@@ -322,6 +322,10 @@ struct TypeChecker(Movable):
             return right.copy()
         if self.interner.records[right.raw].kind == "never":
             return left.copy()
+        if self.interner.records[left.raw].kind == "unknown":
+            return right.copy()
+        if self.interner.records[right.raw].kind == "unknown":
+            return left.copy()
 
         if (
             self.interner.records[left.raw].kind
