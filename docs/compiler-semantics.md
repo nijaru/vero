@@ -178,6 +178,12 @@ changes. Postfix `?` is accepted only under a declared fallible boundary;
 invalid defaults and propagation produce stable `E1002`/`E1003` diagnostics.
 Both artifacts are Kero-owned interface data and remain separate from inferred
 implementation effects or a C ABI fingerprint.
+The static-semantic orchestrator now runs these Kero-owned checkpoints over a
+deterministically ordered module graph and aggregates source, name, flow/type,
+protocol, and contract diagnostics without retaining parser or backend objects.
+Its module report exposes only counts and canonical API artifacts; the complete
+resolution graph remains an inspectable Kero fact for later ownership and
+effects passes.
 
 ## Semantic facts
 
