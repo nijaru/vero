@@ -82,6 +82,25 @@ struct OwnershipEvent(Movable):
         self.span = span^
 
 
+struct FailureOwnership(Movable):
+    var call: String
+    var input: PlaceId
+    var on_error: String
+    var span: SourceSpan
+
+    def __init__(
+        out self,
+        var call: String,
+        var input: PlaceId,
+        var on_error: String,
+        var span: SourceSpan,
+    ):
+        self.call = call^
+        self.input = input.copy()
+        self.on_error = on_error^
+        self.span = span^
+
+
 def find_function_suite(tree: SyntaxTree, function: Int) -> Int:
     return find_child_kind(tree, function, "suite")
 
@@ -242,6 +261,7 @@ def is_ownership_keyword(text: String) -> Bool:
 struct OwnershipReport(Movable):
     var places: List[PlaceRecord]
     var events: List[OwnershipEvent]
+    var failures: List[FailureOwnership]
     var structs: List[StructOwnership]
     var diagnostics: DiagnosticBag
     var next_place: Int
@@ -249,6 +269,7 @@ struct OwnershipReport(Movable):
     def __init__(out self):
         self.places = []
         self.events = []
+        self.failures = []
         self.structs = []
         self.diagnostics = DiagnosticBag()
         self.next_place = 0
@@ -567,6 +588,41 @@ struct OwnershipReport(Movable):
                         tree.lexed.tokens[target].span.copy(),
                         String("consume"),
                     )
+            if (
+                tree.lexed.tokens[index].kind == "WORD"
+                and starts_with(tree.lexed.tokens[index].text, "try_")
+            ):
+                var open = next_nontrivia(
+                    tree.lexed.tokens,
+                    index + 1,
+                    tree.nodes[node].last_token,
+                )
+                var target = next_word(
+                    tree.lexed.tokens,
+                    open + 1,
+                    tree.nodes[node].last_token,
+                )
+                if open >= 0 and tree.lexed.tokens[open].text == "(" and target >= 0:
+                    var place = self.find_place(
+                        owner,
+                        tree.lexed.tokens[target].text,
+                    )
+                    if place >= 0:
+                        consumed.append(target)
+                        self.move_place(
+                            owner,
+                            tree.lexed.tokens[target].text.copy(),
+                            tree.lexed.tokens[target].span.copy(),
+                            String("fallible_consume"),
+                        )
+                        self.failures.append(
+                            FailureOwnership(
+                                tree.lexed.tokens[index].text.copy(),
+                                self.places[place].id.copy(),
+                                String("drop_on_error"),
+                                tree.lexed.tokens[index].span.copy(),
+                            )
+                        )
             index += 1
         for index in range(start, tree.nodes[node].last_token + 1):
             if index == skip_name or contains_int(consumed, index):

@@ -180,7 +180,9 @@ moves, and Copy/Drop conflicts produce stable `O4001`/`O4003`/`O4004`/`O4005`
 diagnostics. `MaybeUninit` writes and `assume_init` transitions are explicit,
 and duplicate initialization is `O4006`. It does not infer borrows, allocator
 regions, or backend cleanup schedules; those consume this place graph in Sprint
-03's later passes.
+03's later passes. Fallible `try_*` calls record which consumed input is
+deterministically dropped on error, so allocation/error lowering cannot lose a
+destructor obligation.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator

@@ -46,6 +46,9 @@ def main() raises:
             "    let base: Resource = make()\n"
             "    let result = Resource { ..base }\n"
             "    let again = base\n"
+            "fn fallible():\n"
+            "    let value: Resource = make()\n"
+            "    let result = Box.try_new(value)?\n"
         ),
     )
     var report = analyze_ownership(parse_source(source))
@@ -54,6 +57,9 @@ def main() raises:
     assert_true(has_code(report, String("O4004")))
     assert_true(has_code(report, String("O4005")))
     assert_true(has_code(report, String("O4006")))
+    assert_equal(len(report.failures), 1)
+    assert_equal(report.failures[0].call, String("try_new"))
+    assert_equal(report.failures[0].on_error, String("drop_on_error"))
     assert_equal(len(report.structs), 2)
     assert_equal(report.structs[1].reverse_fields[0], String("second"))
     assert_equal(report.structs[1].reverse_fields[1], String("first"))
