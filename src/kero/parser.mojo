@@ -110,11 +110,12 @@ def add_node(
 def find_header_colon(tokens: List[SyntaxToken], index: Int) -> Int:
     var current = index
     var delimiters = 0
+    var candidate = -1
     while current < len(tokens):
         if tokens[current].kind == "EOF" or (
             tokens[current].kind == "NEWLINE" and delimiters == 0
         ):
-            return -1
+            break
         if tokens[current].kind == "PUNCT":
             if (
                 tokens[current].text == "("
@@ -130,9 +131,18 @@ def find_header_colon(tokens: List[SyntaxToken], index: Int) -> Int:
                 if delimiters > 0:
                     delimiters -= 1
             elif tokens[current].text == ":" and delimiters == 0:
-                return current
+                # Capability and where clauses also contain top-level colons.
+                # The final top-level colon is the suite introducer.
+                candidate = current
         current += 1
-    return -1
+    return candidate
+
+
+def previous_nontrivia(tokens: List[SyntaxToken], index: Int) -> Int:
+    var current = index - 1
+    while current >= 0 and is_trivia(tokens[current]):
+        current -= 1
+    return current
 
 
 def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
@@ -140,6 +150,17 @@ def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     while current <= end and current < len(tokens):
         if tokens[current].kind == "PUNCT":
             if tokens[current].text == "=":
+                var previous = previous_nontrivia(tokens, current)
+                var next = skip_trivia(tokens, current + 1)
+                # Keep equality, inequality, and match/closure arrows as
+                # expressions. They are lexed as separate punctuation tokens.
+                if previous >= start and tokens[previous].text == "!":
+                    current += 1
+                    continue
+                if next <= end and next < len(tokens):
+                    if tokens[next].text == "=" or tokens[next].text == ">":
+                        current += 1
+                        continue
                 return True
             if (
                 tokens[current].text == "+"
@@ -169,9 +190,10 @@ def has_match_arrow(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
 def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
     var current = start
     if tokens[current].kind == "PUNCT" and tokens[current].text == "@":
-        current += 1
+        current = skip_trivia(tokens, current + 1)
         if current < len(tokens) and tokens[current].kind == "WORD":
             current += 1
+            current = skip_trivia(tokens, current)
     if current >= len(tokens) or tokens[current].kind != "WORD":
         return String("expression")
 
@@ -193,7 +215,8 @@ def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
     if keyword == "while":
         return String("while_stmt")
     if keyword == "using":
-        if current + 1 < len(tokens) and tokens[current + 1].text == "region":
+        var next = skip_trivia(tokens, current + 1)
+        if next < len(tokens) and tokens[next].text == "region":
             return String("region_stmt")
         return String("with_stmt")
     if keyword == "unsafe":

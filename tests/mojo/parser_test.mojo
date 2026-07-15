@@ -100,15 +100,21 @@ def test_suite_statement_starters() raises:
             "        return result\n"
             "    defer cleanup()\n"
             "    value = result\n"
+            "    @items for item in values:\n"
+            "        assert item >= 0\n"
+            "    using region scratch:\n"
+            "        let allocated = allocate(scratch)\n"
         ),
     )
     var tree = parse_source(source)
     assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
-    assert_equal(count_nodes(tree, String("let_stmt")), 1)
+    assert_equal(count_nodes(tree, String("let_stmt")), 2)
     assert_equal(count_nodes(tree, String("if_expression")), 1)
     assert_equal(count_nodes(tree, String("defer_stmt")), 1)
     assert_equal(count_nodes(tree, String("assignment")), 1)
     assert_equal(count_nodes(tree, String("return_stmt")), 1)
+    assert_equal(count_nodes(tree, String("for_stmt")), 1)
+    assert_equal(count_nodes(tree, String("region_stmt")), 1)
     var if_index = first_node(tree, String("if_expression"))
     var return_index = first_node(tree, String("return_stmt"))
     var nested_suite = -1
@@ -117,6 +123,36 @@ def test_suite_statement_starters() raises:
             nested_suite = index
     assert_true(nested_suite >= 0)
     assert_equal(tree.nodes[return_index].parent, nested_suite)
+
+
+def test_suite_colon_after_capabilities_and_constraints() raises:
+    var source = SourceFile(
+        SourceId(19),
+        String(
+            "fn generic[T: Number](value: T) async -> T using alloc: Alloc where T: Add + Copy:\n"
+            "    value\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("function_decl")), 1)
+    assert_equal(count_nodes(tree, String("suite")), 1)
+
+
+def test_expression_arrows_are_not_assignments() raises:
+    var source = SourceFile(
+        SourceId(20),
+        String(
+            "fn closures():\n"
+            "    let f = fn(value) => value + 1\n"
+            "    let equal = value == 1\n"
+            "    let different = value != 2\n"
+            "    fn(value) => value + 1\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("assignment")), 0)
 
 
 def test_neutral_delimiter_groups_and_recovery() raises:
@@ -184,4 +220,6 @@ def main() raises:
     test_neutral_delimiter_groups_and_recovery()
     test_clause_parent_links()
     test_match_arm_context()
+    test_suite_colon_after_capabilities_and_constraints()
+    test_expression_arrows_are_not_assignments()
     print("parser tests passed")
