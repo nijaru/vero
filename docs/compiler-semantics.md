@@ -178,11 +178,21 @@ plans. `consume`, plain non-`Copy` assignment, returns, and struct-update bases
 are visible transfer sites; reads after moves, uninitialized reads, repeated
 moves, and Copy/Drop conflicts produce stable `O4001`/`O4003`/`O4004`/`O4005`
 diagnostics. `MaybeUninit` writes and `assume_init` transitions are explicit,
-and duplicate initialization is `O4006`. It does not infer borrows, allocator
-regions, or backend cleanup schedules; those consume this place graph in Sprint
-03's later passes. Fallible `try_*` calls record which consumed input is
-deterministically dropped on error, so allocation/error lowering cannot lose a
-destructor obligation.
+and duplicate initialization is `O4006`. Fallible `try_*` calls record which
+consumed input is deterministically dropped on error, so allocation/error
+lowering cannot lose a destructor obligation.
+The borrow checkpoint consumes these places and records explicit anchor,
+projection, exclusivity, and return facts. Function parameters default to
+shared borrows; `mut` is exclusive and `owned` leaves the borrow graph. Shared
+views created by recognized view-producing calls are tied to their local
+owner, while `split_at_mut` is the only source-only disjoint projection
+whitelist in this checkpoint. Conflicting shared/exclusive access produces
+`O4101`, local-view escape is `O4102`, ambiguous borrowed-return anchors are
+`O4103`, and exclusive access through an immutable place is `O4104`. The pass is
+deliberately conservative about lexical liveness and does not infer arbitrary
+user-defined disjointness, non-lexical regions, or backend lifetime objects;
+those remain explicit inputs to the later region/effects and Mojo/MLIR adapter
+passes.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
