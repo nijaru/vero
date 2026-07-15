@@ -121,6 +121,15 @@ def is_punctuation(var codepoint: String) -> Bool:
     )
 
 
+def has_triple_quote(source: SourceFile, offset: Int, quote: String) -> Bool:
+    if offset + 2 >= source.byte_length():
+        return False
+    return (
+        String(source.text[byte=offset + 1]) == quote
+        and String(source.text[byte=offset + 2]) == quote
+    )
+
+
 def lex_physical(source: SourceFile) -> List[SyntaxToken]:
     var tokens: List[SyntaxToken] = []
     var mode = String("")
@@ -128,6 +137,7 @@ def lex_physical(source: SourceFile) -> List[SyntaxToken]:
     var token_text = String("")
     var quote = String("")
     var escaped = False
+    var triple_quote_run = 0
     var offset = 0
 
     for codepoint_slice in source.text.codepoint_slices():
@@ -153,6 +163,31 @@ def lex_physical(source: SourceFile) -> List[SyntaxToken]:
                 token_text = String("")
                 mode = String("")
             handled = True
+        elif mode == "triple_string":
+            token_text += codepoint
+            if escaped:
+                escaped = False
+                triple_quote_run = 0
+            elif codepoint == "\\":
+                escaped = True
+                triple_quote_run = 0
+            elif codepoint == quote:
+                triple_quote_run += 1
+                if triple_quote_run == 3:
+                    emit_token(
+                        tokens,
+                        source,
+                        String("STRING"),
+                        token_text.copy(),
+                        token_start,
+                        offset + width,
+                    )
+                    token_text = String("")
+                    mode = String("")
+                    triple_quote_run = 0
+            else:
+                triple_quote_run = 0
+            handled = True
         elif mode == "comment":
             if codepoint == "\n":
                 emit_token(
@@ -169,7 +204,25 @@ def lex_physical(source: SourceFile) -> List[SyntaxToken]:
                 token_text += codepoint
                 handled = True
         elif mode == "word":
-            if is_space(codepoint) or is_punctuation(codepoint) or codepoint == "#":
+            if (
+                (codepoint == "\"" or codepoint == "'")
+                and (
+                    token_text == "f"
+                    or token_text == "r"
+                    or token_text == "b"
+                    or token_text == "t"
+                )
+            ):
+                token_text += codepoint
+                quote = codepoint.copy()
+                escaped = False
+                triple_quote_run = 0
+                if has_triple_quote(source, offset, quote):
+                    mode = String("triple_string")
+                else:
+                    mode = String("string")
+                handled = True
+            elif is_space(codepoint) or is_punctuation(codepoint) or codepoint == "#":
                 emit_token(
                     tokens,
                     source,
@@ -212,11 +265,15 @@ def lex_physical(source: SourceFile) -> List[SyntaxToken]:
             token_start = offset
             token_text = codepoint.copy()
         elif codepoint == "\"" or codepoint == "'":
-            mode = String("string")
             quote = codepoint.copy()
             escaped = False
+            triple_quote_run = 0
             token_start = offset
             token_text = codepoint.copy()
+            if has_triple_quote(source, offset, quote):
+                mode = String("triple_string")
+            else:
+                mode = String("string")
         elif is_punctuation(codepoint):
             emit_token(
                 tokens,

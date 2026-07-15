@@ -86,7 +86,9 @@ A physical newline is suppressed when:
 1. `(`, `[`, or `{` is open;
 2. the previous significant token requires a following operand or item
    (`OPERATOR`, `,`, `=`, `=>`, `:`, `->`, or a keyword whose production is
-   incomplete); or
+   incomplete). A comma at delimiter depth zero continues only onto a more
+   indented line; this keeps a trailing import comma from swallowing the next
+   top-level declaration; or
 3. the next nonblank line is more indented and begins with `.` or `?.`.
 
 Rule 3 forms one postfix chain. Every continuation line uses the same

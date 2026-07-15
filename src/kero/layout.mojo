@@ -51,6 +51,20 @@ def append_error(
     )
 
 
+def count_triple_quotes(line: String, quote: String) -> Int:
+    var count = 0
+    var run = 0
+    for codepoint in line.codepoint_slices():
+        if String(codepoint) == quote:
+            run += 1
+            if run == 3:
+                count += 1
+                run = 0
+        else:
+            run = 0
+    return count
+
+
 def lex_layout(source: SourceFile) -> LayoutResult:
     var tokens: List[LayoutToken] = []
     var diagnostics = DiagnosticBag()
@@ -60,6 +74,8 @@ def lex_layout(source: SourceFile) -> LayoutResult:
     var pending_start = 0
     var previous_indent = 0
     var previous_requires_continuation = False
+    var previous_is_comma = False
+    var triple_string = False
     var line_start = 0
     var saw_significant_line = False
 
@@ -77,6 +93,15 @@ def lex_layout(source: SourceFile) -> LayoutResult:
         var quote = String("")
         var escaped = False
         var local_depth = delimiter_depth
+        var triple_count = count_triple_quotes(line, "\"") + count_triple_quotes(line, "'")
+
+        if triple_string:
+            if triple_count % 2 == 1:
+                triple_string = False
+                previous_requires_continuation = False
+                previous_is_comma = False
+            line_start += line_length + 1
+            continue
 
         for codepoint in line.codepoint_slices():
             if not has_code:
@@ -149,7 +174,10 @@ def lex_layout(source: SourceFile) -> LayoutResult:
         if pending_newline:
             continuation = (
                 delimiter_depth > 0
-                or previous_requires_continuation
+                or (
+                    previous_requires_continuation
+                    and (not previous_is_comma or indent_columns > previous_indent)
+                )
                 or (postfix_continuation and indent_columns > previous_indent)
             )
             if not continuation:
@@ -214,6 +242,11 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             or last == "%"
             or last == ">"
         )
+        previous_is_comma = last == ","
+        if triple_count % 2 == 1:
+            triple_string = True
+            previous_requires_continuation = True
+            previous_is_comma = False
         delimiter_depth = local_depth
         saw_significant_line = True
         line_start += line_length + 1
@@ -228,6 +261,15 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             source.byte_length(),
             source.byte_length(),
             "opening delimiter is not closed before end of file",
+        )
+    if triple_string:
+        append_error(
+            diagnostics,
+            "L1002",
+            source.id,
+            source.byte_length(),
+            source.byte_length(),
+            "triple-quoted string is not closed before end of file",
         )
     while len(indent_stack) > 1:
         _ = indent_stack.pop()

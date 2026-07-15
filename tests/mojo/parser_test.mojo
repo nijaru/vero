@@ -12,6 +12,14 @@ def count_nodes(tree: SyntaxTree, kind: String) -> Int:
     return count
 
 
+def count_tokens(tree: SyntaxTree, kind: String) -> Int:
+    var count = 0
+    for index in range(len(tree.lexed.tokens)):
+        if tree.lexed.tokens[index].kind == kind:
+            count += 1
+    return count
+
+
 def first_node(tree: SyntaxTree, kind: String) -> Int:
     for index in range(len(tree.nodes)):
         if tree.nodes[index].kind == kind:
@@ -90,6 +98,22 @@ def test_top_level_declaration_shapes() raises:
     assert_equal(count_nodes(tree, String("test_decl")), 1)
 
 
+def test_trailing_import_comma_does_not_merge_declarations() raises:
+    var source = SourceFile(
+        SourceId(21),
+        String(
+            "from collections.map import Map, Entry as MapEntry,\n"
+            "\n"
+            "pub fn imports():\n"
+            "    let _ = MapEntry\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("from_import_item")), 1)
+    assert_equal(count_nodes(tree, String("function_decl")), 1)
+
+
 def test_suite_statement_starters() raises:
     var source = SourceFile(
         SourceId(14),
@@ -155,6 +179,22 @@ def test_expression_arrows_are_not_assignments() raises:
     assert_equal(count_nodes(tree, String("assignment")), 0)
 
 
+def test_prefixed_and_multiline_strings() raises:
+    var source = SourceFile(
+        SourceId(22),
+        String(
+            "const raw: Str = r'raw\\ntext'\n"
+            "const byte: Byte = b'\\n'\n"
+            "const formatted: Str = f\"value={items[0]}\"\n"
+            "const multiline: Str = \"\"\"line one\n"
+            "line two\"\"\"\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_tokens(tree, String("STRING")), 4)
+
+
 def test_neutral_delimiter_groups_and_recovery() raises:
     var grouped = SourceFile(
         SourceId(15),
@@ -216,10 +256,12 @@ def main() raises:
     test_recovery_for_missing_suite()
     test_attribute_and_visibility_prefixes()
     test_top_level_declaration_shapes()
+    test_trailing_import_comma_does_not_merge_declarations()
     test_suite_statement_starters()
     test_neutral_delimiter_groups_and_recovery()
     test_clause_parent_links()
     test_match_arm_context()
     test_suite_colon_after_capabilities_and_constraints()
     test_expression_arrows_are_not_assignments()
+    test_prefixed_and_multiline_strings()
     print("parser tests passed")
