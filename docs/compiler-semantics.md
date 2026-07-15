@@ -193,6 +193,18 @@ deliberately conservative about lexical liveness and does not infer arbitrary
 user-defined disjointness, non-lexical regions, or backend lifetime objects;
 those remain explicit inputs to the later region/effects and Mojo/MLIR adapter
 passes.
+The effects checkpoint computes closed source-level summaries for allocation,
+verified `@no_alloc`, suspension, blocking, unsafe/foreign obligations, named
+capabilities, fallible allocator calls, and active allocator provenance. Calls
+propagate known summaries to a fixed point; unknown calls remain conservative
+inside `@no_alloc` (`E1105`) instead of being inferred pure. Region statements
+create explicit region facts, bindings retain `binding@region` provenance, and
+returns are checked after propagation so a region value cannot escape even
+when allocation is hidden behind a checked callee (`E1104`). Direct or
+transitive allocation in `@no_alloc` is `E1101`, missing named capabilities are
+`E1103`, and calls to an `@assume_no_alloc` boundary require an unsafe context
+(`E1106`). These are Kero summaries and diagnostics; they do not duplicate
+backend effect IR or claim foreign behavior is verified.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
