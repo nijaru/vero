@@ -1,0 +1,15 @@
+[package]
+name = "kero"
+version = "0.1.0"
+edition = "0"
+
+[build]
+target = "declared-target-triple"
+adapter = "mojo-mlir-v0"
+toolchain = "mojo==1.0.0b2"
+profile = "debug"
+
+[dependencies]
+
+[features]
+default = []

@@ -28,6 +28,16 @@ kero repl
 kero doctor
 ```
 
+## Package manifest and reproducible graph
+
+Each package has a `kero.toml` manifest separate from the Mojo environment
+manifest. It declares the Kero edition, package version, target triple, backend
+adapter, pinned toolchain, profile, dependencies, and enabled features. The
+build graph normalizes workspace-relative module paths, sorts dependencies and
+features, rejects duplicate module keys, and includes every declared input in
+the deterministic `kero.cache.v0` key. Host paths, ambient CPU features, and
+unordered traversal never affect package identity or public-interface hashes.
+
 ## Required first-party tooling
 
 1. Package/build tool
