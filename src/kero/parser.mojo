@@ -197,6 +197,12 @@ def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
         return String("match_expression")
     if keyword == "try":
         return String("try_expression")
+    if keyword == "else":
+        return String("else_clause")
+    if keyword == "nobreak":
+        return String("nobreak_clause")
+    if keyword == "catch":
+        return String("catch_clause")
     if has_assignment(tokens, start, end):
         return String("assignment")
     return String("expression")
@@ -225,6 +231,7 @@ def add_suite_items(
     suite_end_token: Int,
 ):
     var current = suite_start_token + 1
+    var previous_item_index = -1
     while current < suite_end_token:
         current = skip_trivia(tokens, current)
         while (
@@ -251,16 +258,28 @@ def add_suite_items(
         var item_end = current - 1
         if item_end >= item_start:
             var item_index = len(nodes)
+            var item_kind = statement_kind(tokens, item_start, item_end)
+            var item_parent = suite_index
+            if (
+                previous_item_index >= 0
+                and (
+                    item_kind == "else_clause"
+                    or item_kind == "nobreak_clause"
+                    or item_kind == "catch_clause"
+                )
+            ):
+                item_parent = previous_item_index
             add_node(
                 nodes,
-                statement_kind(tokens, item_start, item_end),
+                item_kind^,
                 source,
                 tokens[item_start].span.start,
                 tokens[item_end].span.end,
-                suite_index,
+                item_parent,
                 item_start,
                 item_end,
             )
+            previous_item_index = item_index
 
             var after_item = current
             if (

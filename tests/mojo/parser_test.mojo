@@ -138,6 +138,26 @@ def test_neutral_delimiter_groups_and_recovery() raises:
     assert_true(len(broken_tree.lexed.layout.diagnostics.records) >= 2)
 
 
+def test_clause_parent_links() raises:
+    var source = SourceFile(
+        SourceId(17),
+        String(
+            "fn clauses(value: I32):\n"
+            "    if value > 0:\n"
+            "        return value\n"
+            "    else:\n"
+            "        return 0\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    var if_index = first_node(tree, String("if_expression"))
+    var else_index = first_node(tree, String("else_clause"))
+    assert_true(if_index >= 0)
+    assert_true(else_index >= 0)
+    assert_equal(tree.nodes[else_index].parent, if_index)
+
+
 def main() raises:
     test_lossless_tokens_and_declarations()
     test_recovery_for_missing_suite()
@@ -145,4 +165,5 @@ def main() raises:
     test_top_level_declaration_shapes()
     test_suite_statement_starters()
     test_neutral_delimiter_groups_and_recovery()
+    test_clause_parent_links()
     print("parser tests passed")

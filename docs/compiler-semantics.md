@@ -124,6 +124,9 @@ produce explicit recovery nodes and parser diagnostics.
 Nested suites are children of the statement that introduces them, so a later
 formatter or AST pass can preserve control-flow ownership without reconstructing
 indentation from flat source ranges.
+Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
+item in the same suite. This preserves the surface relationship while leaving
+branch typing, exhaustiveness, and valid-clause checks to later passes.
 
 ## Semantic facts
 
