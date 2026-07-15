@@ -113,8 +113,10 @@ and UTF-8 byte spans, virtual layout tokens are interleaved by source offset,
 and each node records its parent and token range. Layout and parser diagnostics
 remain in the same ordered bag so later passes can preserve recovery provenance.
 This representation is deliberately compiler-independent; it is a seed for
-the full grammar parser and formatter, not a replacement for the eventual
-opened Mojo/MLIR integration boundary.
+the full grammar parser and formatter. Suite nodes now retain lossless
+block-item ranges with starter classifications (`let_stmt`, `if_expression`,
+`return_stmt`, and related forms) without resolving expressions or names. This
+is not a replacement for the eventual opened Mojo/MLIR integration boundary.
 
 ## Semantic facts
 

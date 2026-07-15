@@ -1,6 +1,15 @@
 from kero.parser import parse_source
 from kero.source import SourceFile, SourceId
+from kero.syntax import SyntaxTree
 from std.testing import assert_equal, assert_true
+
+
+def count_nodes(tree: SyntaxTree, kind: String) -> Int:
+    var count = 0
+    for index in range(len(tree.nodes)):
+        if tree.nodes[index].kind == kind:
+            count += 1
+    return count
 
 
 def test_lossless_tokens_and_declarations() raises:
@@ -17,10 +26,10 @@ def test_lossless_tokens_and_declarations() raises:
     )
     var tree = parse_source(source)
     assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
-    assert_equal(len(tree.nodes), 5)
     assert_equal(tree.nodes[0].kind, String("source_file"))
-    assert_equal(tree.nodes[1].kind, String("struct_decl"))
-    assert_equal(tree.nodes[3].kind, String("function_decl"))
+    assert_equal(count_nodes(tree, String("struct_decl")), 1)
+    assert_equal(count_nodes(tree, String("function_decl")), 1)
+    assert_equal(count_nodes(tree, String("suite")), 2)
     assert_true(tree.lexed.tokens[0].kind == String("COMMENT"))
     assert_true(tree.lexed.tokens[0].text == String("# keep this comment"))
     assert_true(tree.nodes[1].span.start < tree.nodes[1].span.end)
@@ -40,8 +49,9 @@ def test_attribute_and_visibility_prefixes() raises:
     )
     var tree = parse_source(source)
     assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
-    assert_equal(len(tree.nodes), 4)
-    assert_equal(tree.nodes[2].kind, String("enum_decl"))
+    assert_equal(count_nodes(tree, String("attribute")), 1)
+    assert_equal(count_nodes(tree, String("enum_decl")), 1)
+    assert_equal(count_nodes(tree, String("suite")), 1)
 
 
 def test_top_level_declaration_shapes() raises:
@@ -67,10 +77,31 @@ def test_top_level_declaration_shapes() raises:
     )
     var tree = parse_source(source)
     assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
-    assert_equal(len(tree.nodes), 15)
-    assert_equal(tree.nodes[1].kind, String("import_item"))
-    assert_equal(tree.nodes[6].kind, String("foreign_decl"))
-    assert_equal(tree.nodes[13].kind, String("test_decl"))
+    assert_equal(count_nodes(tree, String("import_item")), 1)
+    assert_equal(count_nodes(tree, String("from_import_item")), 1)
+    assert_equal(count_nodes(tree, String("foreign_decl")), 1)
+    assert_equal(count_nodes(tree, String("test_decl")), 1)
+
+
+def test_suite_statement_starters() raises:
+    var source = SourceFile(
+        SourceId(14),
+        String(
+            "fn flow(value: I32):\n"
+            "    let result = value\n"
+            "    if value > 0:\n"
+            "        return result\n"
+            "    defer cleanup()\n"
+            "    value = result\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("let_stmt")), 1)
+    assert_equal(count_nodes(tree, String("if_expression")), 1)
+    assert_equal(count_nodes(tree, String("defer_stmt")), 1)
+    assert_equal(count_nodes(tree, String("assignment")), 1)
+    assert_equal(count_nodes(tree, String("return_stmt")), 1)
 
 
 def main() raises:

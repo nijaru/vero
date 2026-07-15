@@ -135,6 +135,117 @@ def find_header_colon(tokens: List[SyntaxToken], index: Int) -> Int:
     return -1
 
 
+def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].kind == "PUNCT":
+            if (
+                tokens[current].text == "="
+                or tokens[current].text == "+"
+                or tokens[current].text == "-"
+                or tokens[current].text == "*"
+                or tokens[current].text == "/"
+                or tokens[current].text == "%"
+            ):
+                if current + 1 <= end and tokens[current + 1].text == "=":
+                    return True
+        current += 1
+    return False
+
+
+def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
+    var current = start
+    if tokens[current].kind == "PUNCT" and tokens[current].text == "@":
+        current += 1
+        if current < len(tokens) and tokens[current].kind == "WORD":
+            current += 1
+    if current >= len(tokens) or tokens[current].kind != "WORD":
+        return String("expression")
+
+    var keyword = tokens[current].text
+    if keyword == "let":
+        return String("let_stmt")
+    if keyword == "var":
+        return String("var_stmt")
+    if keyword == "defer" or keyword == "errdefer":
+        return String("defer_stmt")
+    if keyword == "return":
+        return String("return_stmt")
+    if keyword == "break":
+        return String("break_stmt")
+    if keyword == "continue":
+        return String("continue_stmt")
+    if keyword == "for":
+        return String("for_stmt")
+    if keyword == "while":
+        return String("while_stmt")
+    if keyword == "using":
+        if current + 1 < len(tokens) and tokens[current + 1].text == "region":
+            return String("region_stmt")
+        return String("with_stmt")
+    if keyword == "unsafe":
+        return String("unsafe_stmt")
+    if keyword == "assert" or keyword == "debug_assert":
+        return String("assert_stmt")
+    if keyword == "comptime":
+        return String("comptime_stmt")
+    if keyword == "if":
+        return String("if_expression")
+    if keyword == "match":
+        return String("match_expression")
+    if keyword == "try":
+        return String("try_expression")
+    if has_assignment(tokens, start, end):
+        return String("assignment")
+    return String("expression")
+
+
+def add_suite_items(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut nodes: List[SyntaxNode],
+    suite_index: Int,
+    suite_start_token: Int,
+    suite_end_token: Int,
+):
+    var current = suite_start_token + 1
+    while current < suite_end_token:
+        current = skip_trivia(tokens, current)
+        while (
+            current < suite_end_token
+            and (
+                tokens[current].kind == "NEWLINE"
+                or tokens[current].kind == "INDENT"
+                or tokens[current].kind == "DEDENT"
+            )
+        ):
+            current += 1
+            current = skip_trivia(tokens, current)
+        if current >= suite_end_token:
+            break
+
+        var item_start = current
+        while (
+            current < suite_end_token
+            and tokens[current].kind != "NEWLINE"
+            and tokens[current].kind != "INDENT"
+            and tokens[current].kind != "DEDENT"
+        ):
+            current += 1
+        var item_end = current - 1
+        if item_end >= item_start:
+            add_node(
+                nodes,
+                statement_kind(tokens, item_start, item_end),
+                source,
+                tokens[item_start].span.start,
+                tokens[item_end].span.end,
+                suite_index,
+                item_start,
+                item_end,
+            )
+
+
 def parse_attribute(
     tokens: List[SyntaxToken],
     index: Int,
@@ -261,6 +372,7 @@ def parse_declaration(
         end_token,
     )
     if suite_start_token >= 0:
+        var suite_index = len(nodes)
         add_node(
             nodes,
             String("suite"),
@@ -268,6 +380,14 @@ def parse_declaration(
             tokens[suite_start_token].span.start,
             end,
             declaration_index,
+            suite_start_token,
+            end_token,
+        )
+        add_suite_items(
+            tokens,
+            source,
+            nodes,
+            suite_index,
             suite_start_token,
             end_token,
         )
