@@ -215,6 +215,17 @@ mutable-binding, repeated once-call, invalid capture, async-storage, and
 borrowed-capture escape failures use `C1001`–`C1006`. This pass records the
 callable facts without inventing a runtime closure ABI; the later Mojo/MLIR
 adapter owns representation and task-frame lowering.
+The cleanup checkpoint elaborates each function's lexical actions and places
+into inspectable normal, error, and (when applicable) trap exit plans. `defer`
+and `errdefer` actions are validated as synchronous/non-fallible, ordered in
+LIFO order, and kept separate from reverse-initialization `Drop` events.
+`MaybeUninit.write` and `assume_init` update the place state so only initialized
+owning values receive drops; moved values are omitted. Error plans include
+`errdefer`, normal plans do not, and trap plans carry no cleanup guarantee.
+Moved/uninitialized action captures are `C2002`, while suspension/failure in a
+cleanup action is `C2001`. These plans are the source-owned schedule consumed
+by later async epilogue and Mojo/MLIR lowering; they do not assume backend
+unwind behavior.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
