@@ -127,6 +127,10 @@ indentation from flat source ranges.
 Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
 item in the same suite. This preserves the surface relationship while leaving
 branch typing, exhaustiveness, and valid-clause checks to later passes.
+Match-arm nodes are recognized only beneath a `match_expression` suite, so
+closure arrows and ordinary `=>` expressions remain neutral outside that
+context. Pattern binding, guards, and exhaustiveness remain later semantic
+responsibilities.
 
 ## Semantic facts
 

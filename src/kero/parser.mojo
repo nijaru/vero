@@ -155,6 +155,17 @@ def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     return False
 
 
+def has_match_arrow(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].kind == "PUNCT" and tokens[current].text == "=":
+            var next = skip_trivia(tokens, current + 1)
+            if next <= end and next < len(tokens) and tokens[next].text == ">":
+                return True
+        current += 1
+    return False
+
+
 def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
     var current = start
     if tokens[current].kind == "PUNCT" and tokens[current].text == "@":
@@ -232,6 +243,10 @@ def add_suite_items(
 ):
     var current = suite_start_token + 1
     var previous_item_index = -1
+    var is_match_suite = False
+    var suite_parent = nodes[suite_index].parent
+    if suite_parent >= 0 and nodes[suite_parent].kind == "match_expression":
+        is_match_suite = True
     while current < suite_end_token:
         current = skip_trivia(tokens, current)
         while (
@@ -259,6 +274,8 @@ def add_suite_items(
         if item_end >= item_start:
             var item_index = len(nodes)
             var item_kind = statement_kind(tokens, item_start, item_end)
+            if is_match_suite and has_match_arrow(tokens, item_start, item_end):
+                item_kind = String("match_arm")
             var item_parent = suite_index
             if (
                 previous_item_index >= 0

@@ -158,6 +158,23 @@ def test_clause_parent_links() raises:
     assert_equal(tree.nodes[else_index].parent, if_index)
 
 
+def test_match_arm_context() raises:
+    var source = SourceFile(
+        SourceId(18),
+        String(
+            "fn classify(value: I32):\n"
+            "    match value:\n"
+            "        0 => \"zero\"\n"
+            "        n if n > 0 => n\n"
+            "        _ => \"other\"\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("match_expression")), 1)
+    assert_equal(count_nodes(tree, String("match_arm")), 3)
+
+
 def main() raises:
     test_lossless_tokens_and_declarations()
     test_recovery_for_missing_suite()
@@ -166,4 +183,5 @@ def main() raises:
     test_suite_statement_starters()
     test_neutral_delimiter_groups_and_recovery()
     test_clause_parent_links()
+    test_match_arm_context()
     print("parser tests passed")
