@@ -164,6 +164,11 @@ bindings, assignments, branches, matches, loops, cleanup, and early exits.
 Branch composition uses structural type unification and explicit `Never`
 coercion; unknown names remain poison/unknown rather than inventing numeric,
 optional, result, ownership, or allocation conversions.
+The protocol checkpoint materializes package-independent protocol records,
+conformance pairs, associated-member/object-safety facts, and deterministic
+dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
+protocol mapping, and explicit non-null `dyn` constraints without creating a
+backend vtable or relying on import order.
 
 ## Semantic facts
 
