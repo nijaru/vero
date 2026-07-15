@@ -45,6 +45,12 @@ planning then selects the pipeline without shelling one command into another.
 Human and JSON output are projections of the same diagnostic records, and
 unknown commands/options use stable `C5001`/`C5002` errors.
 
+Test, documentation-example, conformance, and benchmark cases share one
+deterministically sorted runner plan. Each case carries its source, declared
+target, and schedule seed; benchmark results are reported separately from
+correctness, and a plan records `planned` results until the configured backend
+runner executes it. Duplicate case names are rejected before execution.
+
 ## Required first-party tooling
 
 1. Package/build tool
