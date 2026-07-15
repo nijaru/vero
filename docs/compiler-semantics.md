@@ -169,6 +169,15 @@ conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
 protocol mapping, and explicit non-null `dyn` constraints without creating a
 backend vtable or relying on import order.
+The contract checkpoint records declared function/test obligations, normalized
+const defaults, fallible/async headers, capability requirements, and a
+deterministic `kero.api.v0` text summary. Its separate
+`kero.api.fingerprint.v0` view contains only public function headers, so private
+implementation declarations and tests cannot create source-compatibility
+changes. Postfix `?` is accepted only under a declared fallible boundary;
+invalid defaults and propagation produce stable `E1002`/`E1003` diagnostics.
+Both artifacts are Kero-owned interface data and remain separate from inferred
+implementation effects or a C ABI fingerprint.
 
 ## Semantic facts
 
