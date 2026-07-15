@@ -1,0 +1,57 @@
+from kero.mlir import (
+    MlirRunResult,
+    MlirToolchain,
+    lower_scalar_module,
+    make_mlir_plan,
+    validate_mlir_result,
+)
+from kero.parser import parse_source
+from kero.source import SourceFile, SourceId
+from std.testing import assert_equal, assert_true
+
+
+def main() raises:
+    var source = SourceFile(
+        SourceId(2700),
+        String("fn main() -> I32:\n    1 + 2\n"),
+    )
+    var tools = MlirToolchain(
+        String("mlir-opt"),
+        String("mlir-translate"),
+        String("clang"),
+        String("aarch64-apple-darwin"),
+        String("."),
+    )
+    var module = lower_scalar_module(parse_source(source), tools)
+    assert_true(module.is_valid())
+    assert_true(module.text.find("arith.addi") >= 0)
+    assert_true(module.text.find("kero:2700:") >= 0)
+    assert_equal(len(module.operations), 3)
+
+    var plan = make_mlir_plan(module, tools)
+    assert_true(plan.is_valid())
+    assert_true(not plan.invokes_mojo)
+    assert_equal(len(plan.commands), 3)
+    var success = MlirRunResult(0, String("cpu result"), String(""), True, False)
+    assert_equal(len(validate_mlir_result(plan, success).records), 0)
+
+    var mojo_tools = MlirToolchain(
+        String("mojo-opt"),
+        String("mlir-translate"),
+        String("clang"),
+        String("aarch64-apple-darwin"),
+        String("."),
+    )
+    var rejected = make_mlir_plan(module, mojo_tools)
+    assert_true(not rejected.is_valid())
+    var invoked = MlirRunResult(0, String(""), String(""), True, True)
+    assert_true(len(validate_mlir_result(plan, invoked).records) >= 1)
+
+    var unsupported = SourceFile(
+        SourceId(2701),
+        String("fn main() -> I32:\n    1 * 2\n"),
+    )
+    var bad_module = lower_scalar_module(parse_source(unsupported), tools)
+    assert_true(not bad_module.is_valid())
+    assert_equal(bad_module.diagnostics.records[0].code, String("M9003"))
+    print("mlir tests passed")

@@ -196,6 +196,12 @@ through cleanup. Each pass declares fact schemas and must preserve IDs,
 diagnostics, and origins. This ledger is checked as coverage evidence; it does
 not waive the later requirement to build and compare stage 2 and stage 3.
 
+The direct-MLIR fixture set begins with the scalar subset: one integer literal
+or literal addition, source-located textual MLIR, and an explicit optimizer /
+translation / linker command plan. A valid run must be complete, return zero,
+and prove that no Mojo compiler command was invoked. Generating a plan without
+the tools installed is not counted as a CPU execution result.
+
 ## Updating evidence
 
 Golden updates are never blind bulk rewrites. A change must name the language

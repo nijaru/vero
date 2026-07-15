@@ -92,6 +92,12 @@ Ambient environment, current-directory discovery, and partial process results
 are rejected before they become compiler facts. These are Kero-owned contracts,
 not dependencies on Mojo compiler-private APIs.
 
+The direct-MLIR scalar checkpoint currently lowers one integer literal or a
+literal addition to textual `func.func`, `arith.constant`, and `arith.addi`
+operations. Every emitted operation carries a Kero source location; the
+external optimizer/translator/linker protocol is explicit and Mojo-free. Tool
+availability and actual CPU execution are separate evidence gates.
+
 ## Source and origin model
 
 A source span is `(SourceId, start_byte, end_byte)` over normalized UTF-8 source

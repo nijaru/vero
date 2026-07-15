@@ -140,6 +140,15 @@ schemas and preserve IDs, diagnostics, and origins. The ledger is a prerequisite
 and review artifact; it is not evidence that a compiler has already been
 self-hosted.
 
+The direct-MLIR v0 boundary is likewise explicit before tool execution exists.
+The scalar subset emits textual `func`/`arith` operations with `loc("kero:...")`
+source locations. A plan runs only declared `mlir-opt`, MLIR translation, and
+linker commands in an explicit working directory and target; command text is
+rejected if it contains the Mojo compiler. A complete response must report the
+exit code and captured streams, and nonzero, incomplete, or Mojo-invoking
+responses are failures. This is an executable lowering/provenance contract,
+not a claim that the current environment can already link and run MLIR.
+
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing
 them. It should not make Mojo implementations of strings, tasks, regions,
