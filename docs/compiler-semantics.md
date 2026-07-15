@@ -205,6 +205,16 @@ transitive allocation in `@no_alloc` is `E1101`, missing named capabilities are
 `E1103`, and calls to an `@assume_no_alloc` boundary require an unsafe context
 (`E1106`). These are Kero summaries and diagnostics; they do not duplicate
 backend effect IR or claim foreign behavior is verified.
+The closure checkpoint records callable arity, explicit and implicit capture
+facts, inferred `CallableOnce`/`CallableMut`/`Callable` refinement, and
+non-escaping versus erased storage. Copy values may be captured implicitly;
+mutable or affine captures require an explicit mode. Generic calls retain the
+closure environment inline, while `Closure.new` is the only source-level
+erasure/storage boundary and is rejected for async callables in v0. Arity,
+mutable-binding, repeated once-call, invalid capture, async-storage, and
+borrowed-capture escape failures use `C1001`–`C1006`. This pass records the
+callable facts without inventing a runtime closure ABI; the later Mojo/MLIR
+adapter owns representation and task-frame lowering.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
