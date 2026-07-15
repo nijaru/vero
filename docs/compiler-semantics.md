@@ -172,6 +172,15 @@ bindings, assignments, branches, matches, loops, cleanup, and early exits.
 Branch composition uses structural type unification and explicit `Never`
 coercion; unknown names remain poison/unknown rather than inventing numeric,
 optional, result, ownership, or allocation conversions.
+The ownership checkpoint records explicit `PlaceId` values, initialization
+states, Copy-versus-affine conclusions, move/copy events, and reverse field-drop
+plans. `consume`, plain non-`Copy` assignment, returns, and struct-update bases
+are visible transfer sites; reads after moves, uninitialized reads, repeated
+moves, and Copy/Drop conflicts produce stable `O4001`/`O4003`/`O4004`/`O4005`
+diagnostics. `MaybeUninit` writes and `assume_init` transitions are explicit,
+and duplicate initialization is `O4006`. It does not infer borrows, allocator
+regions, or backend cleanup schedules; those consume this place graph in Sprint
+03's later passes.
 The protocol checkpoint materializes package-independent protocol records,
 conformance pairs, associated-member/object-safety facts, and deterministic
 dispatch candidate sets. It enforces orphan and overlap rules, fixed operator

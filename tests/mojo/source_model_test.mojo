@@ -19,9 +19,11 @@ def test_typed_arena_ids_and_name_interning() raises:
     var syntax = arena.syntax()
     var definition = arena.definition()
     var type = arena.type()
+    var place = arena.place()
     assert_equal(syntax.raw, 0)
     assert_equal(definition.raw, 1)
     assert_equal(type.raw, 2)
+    assert_equal(place.raw, 3)
 
     var names = NameInterner()
     var first = names.intern("value")

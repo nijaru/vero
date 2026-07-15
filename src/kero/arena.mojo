@@ -31,6 +31,13 @@ struct TypeId(Copyable, Equatable):
     def __init__(out self, raw: Int):
         self.raw = raw
 
+
+struct PlaceId(Copyable, Equatable):
+    var raw: Int
+
+    def __init__(out self, raw: Int):
+        self.raw = raw
+
 struct Arena:
     var next_id: Int
 
@@ -56,3 +63,6 @@ struct Arena:
 
     def type(mut self) -> TypeId:
         return TypeId(self.allocate())
+
+    def place(mut self) -> PlaceId:
+        return PlaceId(self.allocate())
