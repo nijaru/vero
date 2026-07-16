@@ -30,8 +30,9 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 
 ## Current state
 
-The initial reference design is closed for frontend prototyping. Grammar,
-fixtures, the Kero-to-Mojo semantic boundary, and a source-only Mojo frontend
-(source model, layout, and declaration/lossless-tree slice) are active proof
-gates. Compiler-private Mojo/MLIR integration waits for the opened compiler
-surface.
+The initial reference design is closed for frontend prototyping. The frozen v0
+grammar and conformance manifest cover all 145 productions, and the source-only
+Mojo frontend now exercises the parser through semantic/runtime fact contracts
+with `pixi run check`. Compiler-private Mojo/MLIR integration remains deferred
+until the opened compiler surface; self-hosting and direct MLIR are separate
+execution gates.
