@@ -153,7 +153,7 @@ def test_suite_colon_after_capabilities_and_constraints() raises:
     var source = SourceFile(
         SourceId(19),
         String(
-            "fn generic[T: Number](value: T) async -> T using alloc: Alloc where T: Add + Copy:\n"
+            "fn generic[T: Number](value: T) async -> T using heap: Alloc where T: Add + Copy:\n"
             "    value\n"
         ),
     )

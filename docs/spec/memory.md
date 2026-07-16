@@ -55,10 +55,12 @@ fn User.name(self) -> borrow Str:
 # fn choose(a: Str, b: Str) -> borrow Str:
 ```
 
-User-defined stored `borrow` fields are deferred. `Str` and `Span[T]` are
-standard-library view types with compiler-known hidden lifetime relationships.
-This keeps ordinary APIs readable while avoiding unnameable, cross-module
-borrow contracts.
+User-defined stored `borrow` or `mut` fields are rejected in v0; stored fields
+are owning by default, with an explicit `owned` marker permitted only as
+redundant documentation. `Str` and `Span[T]` are standard-library view types
+with compiler-known hidden lifetime relationships and are the only stored-view
+exceptions. This keeps ordinary APIs readable while avoiding unnameable,
+cross-module borrow contracts.
 
 ## Allocation
 
@@ -69,7 +71,7 @@ in the compiler's effect summary, and `@no_alloc` turns that summary into a
 checked public guarantee.
 
 `with alloc = provider:` temporarily replaces the active allocator, while
-`using region name:` creates a bounded provider and installs it for that block.
+`region name:` creates a bounded provider and installs it for that block.
 This reserved allocation slot is the only implicit provider in Kero; ordinary
 capabilities still require a named `using` clause. A function that needs two
 allocators or requires a particular allocator identity accepts an explicit
@@ -78,7 +80,7 @@ allocators or requires a particular allocator identity accepts an explicit
 Owning values remember the allocator provenance of storage they contain. A
 public function's effect summary records whether each returned owning component
 may contain storage from the active `alloc` provider. Calling that function
-under `using region scratch` therefore produces a result tied to `scratch`, even
+under `region scratch` therefore produces a result tied to `scratch`, even
 though no lifetime or allocator parameter appears in source. The escape checker
 propagates this hidden provenance through structs, enums, containers, boxes,
 closures, and shared owners. A value becomes independent only by constructing
@@ -89,7 +91,7 @@ or return annotation never promotes storage.
 fn build() -> Node:
     Node.new()
 
-using region scratch:
+region scratch:
     let node = build()
     inspect(node)
 ```
@@ -163,9 +165,14 @@ let value: borrow Tree = node[]
 let tree: Tree = consume(node).into_inner()  # consumes the Box
 ```
 
-`Box[T]` is affine when `T` is affine. A borrowed dereference never transfers
-the element; `into_inner` makes that transfer explicit. A `Box` allocated in a
-region remains region-bound and therefore cannot escape that region.
+`Box[T]` is affine when `T` is affine. The empty postfix `[]` is its only
+language-level dereference form: in a read context `box[]` is a shared borrow
+of `T`; a mutable-place context may produce an exclusive borrow only from a
+mutable `Box` place. Dereference never transfers the element;
+`consume(box).into_inner()` makes that transfer explicit. `Shared`, `Weak`,
+`RawPtr`, and `dyn` use explicit library or unsafe-pointer operations instead
+of `[]`. A `Box` allocated in a region remains region-bound and therefore
+cannot escape that region.
 
 ### Explicit shared ownership: `Shared[T]` and `Weak[T]`
 
@@ -197,12 +204,12 @@ and `Weak` values obey the usual non-escape rule.
 
 ## Regions
 
-`using region` creates a lexical bump allocator, makes it the active `alloc`,
+`region` creates a lexical bump allocator, makes it the active `alloc`,
 and releases its storage in bulk at block exit.
 
 ```text
 let heap = Alloc.system()
-using region scratch:
+region scratch:
     let ast = parse(source)
     let ir = lower(ast)
     optimize(ir)
@@ -231,14 +238,14 @@ capture a mutable borrow, and it may not send the borrow onward. See
 [Concurrency](concurrency.md) for the task rules.
 
 ```text
-using region scratch:
+region scratch:
     let message = build_message()
     async with TaskGroup[ProcessError]() as group:
         group.spawn(fn[borrow message]() async -> ()!ProcessError:
             inspect(message)
             Ok(())
         )
-        group.join()?
+        await group.join()?
 
     with alloc = heap:
         let owned = message.clone()      # owns heap storage, not scratch storage

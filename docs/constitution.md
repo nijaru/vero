@@ -47,14 +47,25 @@ hide an ambiguous public contract behind inference.
 - Allocation is summarized by the compiler. `@no_alloc` is verified for checked
   code, not inferred from a superficial source scan.
 - `unsafe` and foreign contracts are narrow, named boundaries.
+- An `unsafe protocol` marks a contract whose invariant may require an author
+  promise. Compiler-derived structural conformances remain safe; a
+  non-derivable implementation uses `unsafe extend` to make its cross-thread
+  or representation promise explicit. Neither form disables ordinary
+  checking.
 
 ### Failure and concurrency
 
 - `Result`/`Optional` describe recoverable outcomes. `?` is explicit ordinary
   control flow, and conversions require a declared `From` relationship.
+- `Result`, `Optional`, `Task`, and fixed `@must_use` values cannot be silently
+  discarded; `let _ =` is the explicit acknowledgement.
 - Traps signal bugs and may abort without cleanup. Normal error returns run
   `defer`, `errdefer`, and `Drop`.
 - `async` denotes possible suspension, not a guarantee of parallel CPU work.
+- `blocking` is a declared host-thread cost; `nosuspend:` is a local assertion
+  that rejects suspension without claiming nonblocking execution.
+- `Drop`, `defer`, and `errdefer` are synchronous and nonblocking; a blocking
+  close is explicit ordinary control flow, never hidden in scope teardown.
 - All safe child tasks are scoped. Cancellation is cooperative; a parent joins
   children before its scope exits.
 - Cross-executor transfer is governed by `Send` and shared use by `Sync`.
@@ -97,7 +108,7 @@ struct Config:
     pub host: Str
     pub port: I32 = 8080
 
-fn load_config(path: Str) -> Config!ConfigError using fs: FileSystem:
+fn load_config(path: Str) blocking -> Config!ConfigError using fs: FileSystem:
     let text = fs.read(path)?
     Ok(json.parse(text)?)
 
@@ -110,11 +121,12 @@ fn serve(listener: Listener) async -> ()!ServerError using cancel: Cancellation:
                 await handle_connection(consume(connection))
             )
 
-using region scratch:
-    let ast = parse(source)
-    let ir = lower(ast)
-    optimize(ir)
-# values drop; scratch storage is released
+fn build_ast(source: Str):
+    region scratch:
+        let ast = parse(source)
+        let ir = lower(ast)
+        optimize(ir)
+    # values drop; scratch storage is released
 ```
 
 ## Influences, taken selectively

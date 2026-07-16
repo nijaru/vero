@@ -60,7 +60,7 @@ def main() raises:
             "            let value = await fetch()\n"
             "            Ok(())\n"
             "        )\n"
-            "        group.join()?\n"
+            "        await group.join()?\n"
             "fn bad(item: Span[Byte]) async -> ()!Error:\n"
             "    async with TaskGroup[Error]() as group:\n"
             "        group.spawn(fn[mut item]() async -> ()!Error:\n"

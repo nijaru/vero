@@ -72,7 +72,7 @@ extend Parser:
 
 test "parse simple json" -> ()!JsonError:
     # The region supplies the lexical `alloc` capability for the JSON DOM.
-    using region scratch:
+    region scratch:
         let source: Str = "{\"enabled\": true}"
 
         var parser = Parser {

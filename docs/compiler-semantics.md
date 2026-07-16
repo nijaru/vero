@@ -76,7 +76,7 @@ The minimum record shapes are:
 | `Place` | base definition, projection list, initialization and access state, origin |
 | `Region` | lexical owner, parent region, allocation/borrow bounds, escape result |
 | `Effect` | sorted requirements, allocation/suspension/unsafe summaries, origin |
-| `ProtocolImpl` | protocol/type keys, witness members, coherence proof, origin |
+| `ProtocolImpl` | protocol/type keys, witness members, safe/unsafe proof class, coherence proof, origin |
 
 The records are deliberately semantic. A backend may store equivalent data in
 native types, attributes, or side tables, but public Kero artifacts cannot
@@ -210,8 +210,9 @@ user-defined disjointness, non-lexical regions, or backend lifetime objects;
 those remain explicit inputs to the later region/effects and Mojo/MLIR adapter
 passes.
 The effects checkpoint computes closed source-level summaries for allocation,
-verified `@no_alloc`, suspension, blocking, unsafe/foreign obligations, named
-capabilities, fallible allocator calls, and active allocator provenance. Calls
+verified `@no_alloc`, declared `blocking`, suspension, unsafe/foreign
+obligations, named capabilities, fallible allocator calls, and active allocator
+provenance. Calls
 propagate known summaries to a fixed point; unknown calls remain conservative
 inside `@no_alloc` (`E1105`) instead of being inferred pure. Region statements
 create explicit region facts, bindings retain `binding@region` provenance, and
@@ -233,7 +234,7 @@ callable facts without inventing a runtime closure ABI; the later Mojo/MLIR
 adapter owns representation and task-frame lowering.
 The cleanup checkpoint elaborates each function's lexical actions and places
 into inspectable normal, error, and (when applicable) trap exit plans. `defer`
-and `errdefer` actions are validated as synchronous/non-fallible, ordered in
+and `errdefer` actions are validated as synchronous/nonblocking/non-fallible, ordered in
 LIFO order, and kept separate from reverse-initialization `Drop` events.
 `MaybeUninit.write` and `assume_init` update the place state so only initialized
 owning values receive drops; moved values are omitted. Error plans include
@@ -247,10 +248,13 @@ no-unwind promise, and C-ABI-stability result, then records raw and foreign
 operations with the enclosing unsafe context. Raw operations outside `unsafe:`
 produce `F1001`; non-ABI-stable C declarations produce `F1002`; foreign calls
 outside `unsafe:` produce `F1003`; and synchronous C exports with async,
-capability, fallible, or non-ABI-stable signatures produce `F1005`. The pass
+blocking, capability, fallible, or non-ABI-stable signatures produce `F1005`.
+The pass
 does not trust opaque foreign behavior, infer ownership across the boundary, or
 turn a foreign failure into a Kero `Result`; the backend adapter must preserve
-the declared no-unwind, access, no-capture, and origin facts.
+the declared no-unwind, access, no-capture, ABI-callback `unsafe`, and origin
+facts. Calls through `extern "C" fn(...)` pointers are recorded as foreign
+operations and propagate their declared `blocking` marker.
 Unsafe blocks do not suspend ordinary initialization and move checking; an
 FFI wrapper still has to complete `MaybeUninit` writes and `assume_init` only
 after the ownership pass proves the path.
@@ -294,7 +298,7 @@ dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
 protocol mapping, and explicit non-null `dyn` constraints without creating a
 backend vtable or relying on import order.
 The contract checkpoint records declared function/test obligations, normalized
-const defaults, fallible/async headers, capability requirements, and a
+const defaults, fallible/async/blocking headers, must-use results, capability requirements, and a
 deterministic `kero.api.v0` text summary. Its separate
 `kero.api.fingerprint.v0` view contains only public function headers, so private
 implementation declarations and tests cannot create source-compatibility
@@ -318,9 +322,11 @@ type, attribute, operation, or MLIR construct.
 
 - normalized package, module, import, visibility, and edition identity;
 - deterministic scopes, definitions, overload candidates, and selected calls;
-- orphan/overlap protocol coherence and selected conformance;
-- typed public interface, declared caller obligations, guarantees, normalized
-  defaults, non-exhaustive status, and C ABI fingerprint.
+- orphan/overlap protocol coherence, selected conformance, and explicit unsafe
+  conformance obligations;
+- typed public interface, declared caller obligations (including `blocking` and
+  type-level must-use results), guarantees, normalized defaults, non-exhaustive status,
+  and C ABI fingerprint.
 
 ### Types and values
 
@@ -338,6 +344,8 @@ type, attribute, operation, or MLIR construct.
 - explicit and implicit moves, including call-boundary `consume` requirements;
 - destruction schedule and field initialization/drop order;
 - active allocator provenance for owning storage and returned components;
+- must-use category and conditional `Copy` facts for `Result`/`Optional`/`Task`
+  values, including fixed `@must_use` type declarations;
 - lexical region containment, promotion, and escape conclusions;
 - no-alias/read/write/no-capture facts for safe views and FFI spans.
 - foreign declaration ABI and no-unwind class, C-ABI validity, and unsafe
@@ -345,8 +353,9 @@ type, attribute, operation, or MLIR construct.
 
 ### Effects and control
 
-- allocation, suspension, host blocking, unsafe containment, caller-unsafe
+- allocation (including implicit cleanup), suspension, host blocking, unsafe containment, caller-unsafe
   requirement, and named capability requirements;
+- must-use diagnostics and explicit discard sites;
 - explicit `Result`/`Optional` propagation and causal exit reason;
 - closure call mode, capture mode, and escape/storage classification;
 - cold task, `async let`, spawn/join, capture-domain, and structured-completion

@@ -26,14 +26,20 @@ let ready = await report?          # starts and awaits it here
 async let users = fetch_users()    # starts one scoped child now
 ```
 
-A `Task` is affine: it must be awaited or consumed by a structured primitive
-before its scope ends. Dropping an unfinished task is a compile error; there is
-no safe detached-task escape hatch. A task is `Send`
+A `Task` is affine. A cold task may be explicitly discarded with
+`consume(task)`, which consumes it without starting work. A started task must be
+awaited; `async let` tasks must be awaited exactly once, and a `TaskGroup` owns
+its children until `await group.join()?`. Dropping an unfinished task is a
+compile error; there is no safe detached-task escape hatch. A task is `Send`
 only when its frame and captures are `Send`; it is never implicitly `Sync`.
 Before it starts, a cold task may move like any other affine value. Once
 `await`, `async let`, or a structured primitive starts it, the runtime owns an
 address-stable frame until completion. Frame pinning is a compiler/runtime
 contract and is not exposed as a general user-visible `Pin` type.
+
+`consume(task)` is rejected for a started task because cancellation and joining
+may suspend; use `await` or let its structured owner perform the cancellation
+epilogue instead.
 
 The v0 runtime supplies the current executor, timers, and I/O integration, but
 user-defined executors and scheduler selection are not language semantics.
@@ -49,6 +55,22 @@ requirements independently of the chosen executor implementation.
 `async let`, it covers safe child creation. Every child completes before its
 lexical scope exits; Kero has no unscoped `spawn` in safe v0.
 
+The nursery scope uses a dedicated statement:
+`async with TaskGroup[E]() as group:`. The expression must construct a
+`TaskGroup[E]`; `group` is an affine binding owned by the lexical scope. The
+`async` prefix is semantic, not decorative: cancellation and joining on an
+error path may suspend. Normal exit still requires the visible
+`await group.join()?`.
+This is not a general async context-manager protocol.
+
+The join operation is an ordinary suspending callable with signature
+`TaskGroup[E].join(self: mut) async -> ()!E` (shown schematically with its body
+omitted), so its task and error propagation remain visible.
+
+Joining closes the group after all started children have completed; the
+structured scope still performs the cancellation/join epilogue on abnormal
+exit.
+
 ```text
 fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
     async with TaskGroup[ProcessError]() as group:
@@ -57,7 +79,7 @@ fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
                 process(item)?
                 Ok(())
             )
-        group.join()?
+        await group.join()?
     Ok(())
 ```
 
@@ -77,7 +99,7 @@ The group error type is explicit. Every child task must produce `()!E` for the
 group's `E`. If any child returns a non-cancellation error, the group retains
 that causal error and requests cooperative cancellation of its siblings.
 Errors produced by observing that cancellation request are teardown outcomes;
-they never replace the retained causal error. `group.join()?` is required
+they never replace the retained causal error. `await group.join()?` is required
 on every normal path after a child has been started; it waits for teardown and
 returns the retained error. If several children independently return
 non-cancellation errors before observing the request, `join` selects the one
@@ -91,7 +113,7 @@ If the enclosing scope exits through an existing error, `None` propagation, or
 cancellation before `join`, the runtime cancels and joins every child as cleanup
 and preserves that original exit result. A normal scope exit with unfinished
 children is a compile error. This makes the only normal child-error propagation
-site the visible `group.join()?`, rather than an implicit error at block exit.
+site the visible `await group.join()?`, rather than an implicit error at block exit.
 `join` closes the group; subsequent `spawn` or `join` calls are compile errors.
 
 This implicit error-path join is a structured async scope epilogue, not a
@@ -127,9 +149,11 @@ owned provider transferred into a child must be `Send`. The group's injected
 executor-local `async let` needs only the ordinary local borrow rules.
 
 `Send` means an owned value can move to another executor. `Sync` means a
-shared borrow may be used concurrently. Both are compiler-derived for safe
-structural types; an unsafe implementation is an explicit promise. Raw
-pointers and foreign handles are neither by default.
+shared borrow may be used concurrently. Safe structural types receive these
+conformances by compiler derivation even though the protocols are marked
+`unsafe`; a user-written or non-derivable conformance must use `unsafe extend`
+and records the invariant as an API obligation. Raw pointers and foreign
+handles are neither by default.
 
 ```text
 unsafe protocol Send
@@ -147,10 +171,9 @@ uses ordinary `await` or `async let`, not `TaskGroup.spawn`.
 Shared mutation uses ordinary library synchronization types, not a second
 language ownership rule. The standard `Mutex[T]` exposes a scoped operation:
 
-```text
-fn Mutex[T].with_lock[R, E, F](self, work: F) -> R!E
-    where F: CallableOnce[mut T, R!E]
-```
+Its API signature is `Mutex[T].with_lock[R, E, F](self, work: F) blocking -> R!E`
+with the constraint `where F: CallableOnce[mut T, R!E]` (shown schematically
+with the body omitted).
 
 `work` receives the only mutable view of `T`; the view and lock cannot escape
 the call. Its effect summary must be non-suspending, so a lock can never be
@@ -202,6 +225,11 @@ propagation, or cancellation observed inside its non-suspending callback. Kero
 does not need mutex poisoning because traps abort rather than unwind through
 shared state. A recoverable callback error does not imply that protected data is
 invalid; protocols needing rollback encode it explicitly.
+
+The callback is checked as if enclosed by `nosuspend:`. A `nosuspend:` block
+rejects `await`, `async let`, `async with`, and calls whose public effect may
+suspend. It does not reject a `blocking` call; host-thread blocking and task
+suspension remain separate effects.
 
 ## Cancellation
 
@@ -264,7 +292,8 @@ fn build_report() async -> Report!ReportError:
     Ok(combine(await users?, await orders?))
 ```
 
-Every `async let` task must be awaited exactly once on every normal path. If a
+Every `async let` task must be awaited exactly once on every normal path. It may
+not be discarded with `consume`. If a
 scope exits by error, `None` propagation, or cancellation first, its unfinished
 children receive cooperative cancellation and are joined during the structured
 async epilogue while
@@ -304,7 +333,7 @@ fn main() async -> ()!ChannelError:
         group.spawn(fn[owned rx]() async -> ()!ChannelError:
             await consumer(consume(rx))
         )
-        group.join()?
+        await group.join()?
     Ok(())
 ```
 

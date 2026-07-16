@@ -18,6 +18,11 @@ lowering story, diagnostic plan, and executable examples. See the
   values
 - `[]` compile-time parameters and `()` runtime arguments
 - `T?`, `T!E`, explicit `await`, and no user-defined operators
+- `let-else` for refutable bindings whose failure path diverges
+- `blocking` callable effects, lexical `nosuspend:` assertions, and explicit
+  `async let` / `async with TaskGroup[...]() as group` grammar
+- category-sensitive hard must-use for `Result`, `Optional`, `Task`, and fixed
+  `@must_use` types; `let _ =` is the explicit discard form
 - `assert` in every profile; explicitly elided, side-effect-free `debug_assert`
 - one statement per line; canonical formatter; explicit named-argument order
 - `fn` pointers are non-capturing; captured closures use inferred callable types
@@ -25,6 +30,7 @@ lowering story, diagnostic plan, and executable examples. See the
 ### Ownership and memory
 
 - affine ownership: shared borrow by default, explicit `mut` and `owned`
+- conditional `Copy` for `Result`/`Optional` when all components are copyable
 - no user-visible lifetimes; constrained borrowed-return anchors
 - `String` / `Str` / `Rune` / `[Byte]`, `Span[T]`, `List[T]`, `Box[T]`,
   `Shared[T]`, `Weak[T]`, and fixed arrays
@@ -34,10 +40,14 @@ lowering story, diagnostic plan, and executable examples. See the
 - one reserved lexical `alloc` provider, explicit allocation effects, and
   verified `@no_alloc`
 - explicit unsafe and foreign-contract boundaries
+- `unsafe protocol` declarations with compiler-derived structural conformances
+  where possible and explicit `unsafe extend` for non-derivable `Send`/`Sync`-
+  style invariants
 
 ### Errors, APIs, and modules
 
 - typed `Result`/`Optional`; `?` with same-error or explicit `From` conversion
+- capability overrides use final-call `using name = value` bindings
 - `defer` and normal-error-only `errdefer`
 - named lexical capabilities: `using` requirements, `with` providers
 - private fields by default and orphan-plus-overlap protocol coherence
@@ -47,7 +57,7 @@ lowering story, diagnostic plan, and executable examples. See the
 ### Concurrency
 
 - explicit `async` and `await`
-- scoped `TaskGroup[E]` with explicit `join()?`; no safe detached spawn
+- scoped `TaskGroup[E]` with explicit `await join()?`; no safe detached spawn
 - cooperative cancellation and join-before-exit cleanup
 - structural `Send`/`Sync` checks
 - MPSC ownership-transfer channels
@@ -77,7 +87,7 @@ The pass contracts and executable evidence format are fixed by
 3. Golden diagnostics for each safety boundary.
 4. Lowering tests proving that `@no_alloc`, no-alias spans, and source locations
    survive backend translation.
-5. Compile/pass-fail tests for `TaskGroup.join`, `async let` awaits, pattern
+5. Compile/pass-fail tests for `await TaskGroup.join`, `async let` awaits, pattern
    ownership, `errdefer` on `None`, float comparison laws, and map iteration.
 6. ABI tests for C imports and exports, plus allocation-failure and
    Unicode-scalar/grapheme behavior tests, including `@align`, `@c_layout`, and
@@ -95,7 +105,8 @@ The pass contracts and executable evidence format are fixed by
    compatibility reports kept distinct.
 10. Explicit-success tests rejecting an unwrapped `T` at a `T!E` boundary,
     fallible/async test-header elaboration, and callable zero/one/many-argument
-    adapters, plus observable left-to-right evaluation-order goldens.
+    adapters, plus observable left-to-right evaluation-order goldens; await
+    propagation must bind outside the awaited operand.
 11. Consuming-pattern guard tests proving moves occur only after guard success,
     plus destructive `if let` failure and or-pattern ownership diagnostics.
 12. Exit-order tests proving structured async epilogues finish before
@@ -105,13 +116,27 @@ The pass contracts and executable evidence format are fixed by
 13. Definite-initialization, `MaybeUninit`, FFI out-pointer, field drop-order,
     nominal `@derive[Copy]`, authority-token non-copyability, and
     `Copy`-versus-custom-`Drop` and direct-recursive-layout compile/pass-fail tests.
-14. Unsafe-operation tests proving ordinary borrow/move/init checks remain
-    active, with obligation diagnostics for provenance, retention, and safe
-    wrapper boundaries.
+14. Unsafe-operation and unsafe-protocol-conformance tests proving ordinary
+    borrow/move/init checks remain active, with obligation diagnostics for
+    provenance, retention, and safe wrapper boundaries.
 15. Call-boundary transfer tests requiring `consume` for named affine owned
     arguments while accepting temporaries and structurally visible moves.
-16. Edition-selection, mixed-edition dependency, and automated migration tests
+16. Grammar and semantic tests for `let-else`, `async let`, `async with`,
+    `nosuspend`, `blocking`, explicit capture modes, final-call capability
+    overrides, conditional `Copy` for `Result`/`Optional`, the closed `as`
+    cast relation, statement-only assignment, `Box[]` access, and rejection of
+    stored user `borrow`/`mut` fields.
+17. ABI-qualified `extern "C" fn(...)` callback fixtures proving C-layout
+    restrictions, unsafe invocation, and effect propagation.
+18. Edition-selection, mixed-edition dependency, and automated migration tests
     proving a toolchain/backend update cannot silently change source meaning.
+
+The current source-only parser checkpoint intentionally predates the newly
+closed surface forms. Its manifest does not claim fixtures for them yet; the
+next frontend migration must add accepted/rejected coverage for `region`,
+`let-else`, `async let`/`async with`, `blocking`/`nosuspend`, `as` casts,
+`consume`/deref postfixes, final-call capability overrides, and ABI-qualified
+C callback pointers before those forms can enter the executable parser gate.
 
 ## Deferred until real programs demand them
 

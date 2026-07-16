@@ -67,11 +67,13 @@ outcome, reviewed artifacts, and normative grammar/spec rules. Optional fields
 name target requirements, backend adapters, runtime schedule seeds, related
 cases, and a reason for intentional nondeterminism.
 
-Every normative grammar production appears in at least one manifest `rules`
-entry. Every semantic-composition row in `docs/design-review.md` maps to at
-least one passing and one failing case. A manifest validator rejects unknown
-rules, duplicate IDs, missing artifacts, and orphan fixtures before invoking
-the compiler.
+Once the source-only parser migration is complete, every normative grammar
+production must appear in at least one manifest `rules` entry. During a staged
+surface change, `pending_rules` in the manifest is an explicit allowlist for
+productions whose fixtures are not yet migrated; the validator rejects any
+unlisted gap, unknown rule, duplicate ID, missing artifact, or orphan fixture.
+Every semantic-composition row in `docs/design-review.md` maps to at least one
+passing and one failing case before that row is promoted to a compiler gate.
 
 Manifest `source` paths are relative to `tests/conformance/`. Checked-in
 examples use `../../examples/…`; this keeps the manifest portable when the

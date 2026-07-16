@@ -45,6 +45,8 @@ PascalCase for all types (including primitives like `I32`, `Bool`) matches the M
 Platform-native types:
 - `Int` — platform-native signed integer (like Rust's `isize`, Mojo's `Int`)
 - `UInt` — platform-native unsigned integer
+- Fixed-width integers are `I8`, `I16`, `I32`, `I64`, `I128` and
+  `U8`, `U16`, `U32`, `U64`, `U128`; floating-point types are `F32` and `F64`.
 - `()` — unit type (the empty tuple). Functions with no return value return `()`. `-> ()` (or `Void`) may be omitted.
 - `Void` — readable alias for `()`. Use `Void` in signatures where it reads better; use `()` as a value (`Ok(())`).
 - `Never` (written `!`) — the bottom type, for computations that do not return (see [The `Never` type](#the-never-type)).
@@ -126,13 +128,23 @@ fn find(items: List[I32], target: I32) -> I32?:
     None                             # trailing value
 
 # Void functions: the trailing expression is a side-effecting call (no value)
-fn log(msg: Str) using log: Logger:
+fn log(msg: Str) blocking using log: Logger:
     log.write(msg)
 ```
 
-The same rule governs blocks, closures, and match arms. A statement whose value is unused (e.g. a function call returning `()`) is fine; the compiler flags unused non-`()` values as a warning.
+The same rule governs blocks, closures, and match arms. A statement whose
+value is unused (for example, a function call returning `()`) is fine. Bare
+discard of `Result[T, E]`, `Optional[T]`, `Task[T, E]`, or a type marked with
+the fixed `@must_use` attribute is a compile error; these values carry control,
+progress, or authority information that must not disappear silently. Other
+unused non-`()` values remain warning-level. `let _ = expression` is the
+explicit general discard form and acknowledges the intentional drop. An
+unfinished `Task` remains illegal even under `let _ =`: a cold task may use the
+standalone `consume(task)` task-discard form, while a started task must be
+awaited or owned by a structured task group. `consume` of any other must-use
+value is still value-producing and must be bound or wrapped in `let _ =`.
 
-An empty block has type `()`. Bindings, assignment, `defer`, and loops that
+An empty block has type `()`. Bindings, assignment statements, `defer`, and loops that
 finish normally also produce `()`. `for` and `while` do not support
 value-carrying `break` in v0; use a local result or an early `return`. An `if`
 without `else` is accepted only when its taken branch has type `()`, with an
@@ -141,7 +153,9 @@ implicit unit-valued else path. Otherwise every branch is required.
 The value-producing branches of `if` and `match` must unify to one type after
 `Never` coercion; Kero does not insert numeric, optional, result, ownership, or
 allocation conversions to make branches agree. A block's non-final non-`()`
-expression is an unused-value warning, not an alternative return convention.
+expression is an unused-value diagnostic, not an alternative return
+convention. The diagnostic is an error for the must-use categories above and a
+warning otherwise.
 
 Observable expression evaluation follows source order. A call evaluates its
 callee/receiver first, then explicit arguments left-to-right; named arguments
@@ -267,23 +281,34 @@ semantic types. The parser resolves reused punctuation from grammatical
 position:
 
 - `[` at the start of a type parses an array/view form. In expression position,
-  postfix `[...]` produces one neutral bracket-application syntax node because
-  `f[T]()` and `items[i]` cannot be distinguished for all const-generic and
-  indexing expressions without name information. Resolution classifies that
-  node as compile-time arguments on a generic declaration or runtime indexing
-  on a value; invalid or multiply valid classifications are local errors.
-  Formatting and recovery operate on the neutral node and never need a symbol
-  table. Array literals begin a primary expression and cannot occupy postfix
-  position without a separator.
+  non-empty postfix `[...]` produces one neutral bracket-application syntax node
+  because `f[T]()` and `items[i]` cannot be distinguished for all const-generic
+  and indexing expressions without name information. Resolution classifies
+  that node as compile-time arguments on a generic declaration or runtime
+  indexing on a value; invalid or multiply valid classifications are local
+  errors. Empty postfix `[]` is the distinct dereference form for `Box[T]`,
+  the only compiler-known owning indirection type in v0. It produces a
+  borrow-tied view: shared in a read context and exclusive only when a mutable
+  `Box` place is used as a mutable place. It never moves the element; use
+  `consume(box).into_inner()` for that transfer. `Shared`, `Weak`, `RawPtr`,
+  and `dyn` values do not accept `[]`; their access APIs or unsafe pointer
+  operations are explicit. Formatting and recovery operate on the neutral node and never need a symbol table. Array
+  literals begin a primary expression and cannot occupy postfix position
+  without a separator.
 - `!` is prefix logical negation in expression grammar, the standalone `Never`
   alias in atomic type grammar, and the infix `Result` constructor only between
   complete type expressions. `T!E` is not a special lexer token.
 - `r'…'`, `'…'`, and `f"…"` are distinct literal prefixes recognized
   before identifier tokenization; whitespace separates an identifier from a
   following literal.
-- `using` in a function/test header introduces requirements, `using region`
-  starts the dedicated region statement, and `using` inside call parentheses
+- `using` in a function/test header introduces requirements, `region` starts
+  the dedicated allocator statement, and `using` inside call parentheses
   introduces named capability overrides. These positions do not overlap.
+- `async let` starts a scoped child task; `async with TaskGroup[...]() as group:`
+  starts a structured nursery. Neither form is a generic expression prefix.
+- `blocking` is a declaration-level public effect, while `nosuspend:` is a
+  lexical assertion block. They are independent: a call may block without
+  suspending, and an async call may suspend without blocking the host thread.
 - `@name` immediately before `for` or `while` is a loop label; an `@name`
   attached to a declaration is an attribute. No other label or attribute
   position is accepted.
@@ -301,7 +326,7 @@ Functions use `fn` with explicitly typed boundaries. Parameters are **borrowed b
 
 The body is an expression (see [Expression orientation](#expression-orientation)). Markers that change control flow or capability appear in the header in this order:
 
-`fn name(params) [async] [-> RetType] [using caps] :` + indented body.
+`fn name(params) [async] [blocking] [-> RetType] [using caps] :` + indented body.
 Line wrapping may occur before `using`, but does not introduce a second header
 form.
 
@@ -315,7 +340,7 @@ fn dot(a: List[F32], b: List[F32]) -> F32:
         sum += a[i] * b[i]
     sum
 
-fn log(msg: Str):                       # -> () omitted
+fn log(msg: Str) blocking:              # -> () omitted
     print(msg)
 
 # Async marker goes AFTER the parameter list, BEFORE the arrow (Swift-style)
@@ -324,7 +349,7 @@ fn fetch(url: Str) async -> Str!NetError:
     await response.text()
 
 # Capability requirements go in a trailing `using` clause (see Errors & Effects)
-fn write(path: Str, data: Span[Byte]) -> ()!IoError using fs: FileSystem:
+fn write(path: Str, data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem:
     fs.write(path, data)?
     Ok(())
 ```
@@ -343,7 +368,8 @@ let mapped = numbers.map(fn(x):
     temp + 1
 )
 
-# Async closures use the same marker position as named functions.
+# Async closures use the same marker position as named functions; `blocking`
+# may follow `async` when the callable can block a host thread.
 let fetch_one = fn(url: Str) async -> Response!NetError:
     await http.get(url)
 ```
@@ -353,6 +379,12 @@ named async function. Async closures may be passed to non-escaping generic APIs
 such as `TaskGroup.spawn`; converting one to the stored `Closure` wrapper is
 deferred because storage needs an explicit cancellation and task-lifetime
 contract.
+
+`await` drives its operand before propagation is applied. Thus
+`await source.read()?` means `(await source.read())?`; propagation before the
+await requires explicit parentheses such as `await (task?)`. This precedence
+keeps task construction, suspension, and error propagation distinct in both
+source and expanded diagnostics.
 
 ### Capture lists
 
@@ -380,7 +412,12 @@ Capture conventions:
 - `[borrow x]` — capture by shared reference (read-only).
 - `[owned x]` — capture by move; the closure takes ownership.
 
-Closures without a capture list may still capture `Copy` values implicitly, but capturing non-`Copy` or mutable state requires an explicit list. This makes aliasing intent visible. Long-term, capture inference (see `ai/research/ownership.md`) will make explicit lists rare.
+Every capture in an explicit list must name its mode; an omitted mode is not a
+shorthand. Closures without a capture list may still capture `Copy` values
+implicitly, but capturing non-`Copy` or mutable state requires an explicit list.
+This keeps aliasing intent visible to both humans and generated edits. `copy`
+is contextual inside capture brackets and remains available as an ordinary
+identifier elsewhere.
 
 ### Function pointers and callable values
 
@@ -400,12 +437,32 @@ protocol CallableMut[Input, Output]: CallableOnce[Input, Output]:
 protocol Callable[Input, Output]: CallableMut[Input, Output]:
     fn call(self, input: Input) -> Output
 
-fn map[T, U, F](items: Span[T], f: F) -> List[U]
-    where F: Callable[T, U]:
+fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
     ...
 
 type Comparator = fn(I32, I32) -> Ordering  # code pointer only
 ```
+
+Ownership qualifiers in a function type are part of the pointer signature:
+`fn(T)` means a shared borrow, while `fn(mut T)` and `fn(owned T)` require the
+corresponding call contract. A function or non-capturing closure coerces to a
+thin pointer only when parameter ownership, `async`/`blocking` effects,
+capabilities, and result types all match; no ownership or effect is erased at
+the coercion boundary. Capturing or otherwise richer callables remain generic
+over `Callable` protocols.
+
+An ABI-qualified pointer is written `extern "C" fn(...)`. It is the only
+function-pointer form accepted across an `export "C"` boundary and must use
+the same C-layout parameter/result restrictions as the export itself: no
+generic parameters, `async`, capabilities, arbitrary borrowed or dynamic
+values, Kero `Result`/`Optional`, or captures. Compiler-known `Str`, shared or
+mutable `Span`, and raw-pointer descriptors remain permitted C ABI views. The
+optional `blocking` marker is part of the Kero pointer contract: an unmarked
+pointer is an unsafe no-block promise, while a marked pointer propagates
+`blocking` to its callers. Calling through any `extern "C"` pointer requires
+an `unsafe:` block because the foreign target may violate no-unwind, aliasing,
+or the declared effect contract. Other ABI strings are rejected for function
+types in v0; ordinary `fn(...)` remains a Kero calling-convention pointer.
 
 Callable protocols have one logical `Input` type. A one-parameter closure uses
 that parameter type directly; a zero-parameter closure uses `()`; and a closure
@@ -499,7 +556,7 @@ not run on success or on a trap. This is the key tool for "own on success,
 clean up on failure" resource handling that plain `defer` cannot express.
 
 ```text
-fn load(path: Str, arena: mut Region) -> Tree!IoError:
+fn load(path: Str, arena: mut Region) blocking -> Tree!IoError using fs: FileSystem:
     let raw = arena.alloc(4096)
     errdefer arena.reclaim(raw)        # only runs if we error out below
 
@@ -509,10 +566,13 @@ fn load(path: Str, arena: mut Region) -> Tree!IoError:
 
 `defer` and `errdefer` are primarily for resource cleanup — closing files, releasing locks, freeing handles, undoing partial work. They execute in the scope of the block, so all bindings they reference must still be alive. They cannot capture `owned` values that have already been moved.
 
-Their action must be synchronous and return `()`: `await`, `?`, task creation,
-and a fallible cleanup result are rejected. Cleanup that itself can fail must
-record that failure in an explicit non-fallible sink, or be modeled as ordinary
-control flow before leaving the scope.
+Their action must be synchronous, nonblocking, and return `()`: `await`, `?`,
+`blocking` calls, task creation, and a fallible cleanup result are rejected.
+Cleanup that itself can fail or block must be performed as ordinary control
+flow before leaving the scope, with the enclosing callable declaring
+`blocking` when required. Allocation, unsafe operations, and named capability
+requirements in a cleanup action remain part of the enclosing effect summary;
+`@no_alloc` and unsafe checks do not stop at the implicit boundary.
 
 ## Uniform Function Call Syntax (UFCS)
 
@@ -564,7 +624,11 @@ Every stored type must have a finite statically known layout unless it is an
 explicit dynamically sized `dyn` value behind an owner/borrow. Direct recursive
 struct or enum fields are rejected. `Box[T]`, `Shared[T]`, `List[T]`, or another
 explicit indirection breaks recursion; the compiler never inserts hidden boxing
-or allocation.
+or allocation. User-defined stored fields cannot use `borrow` or `mut` ownership
+qualifiers in v0; stored fields are owning by default (an explicit `owned`
+marker is accepted only as redundant documentation). The standard-library
+`Str` and `Span[T]` view types are compiler-known exceptions with fixed hidden
+borrow relationships; user-defined borrowed-field types remain deferred.
 
 ```text
 struct Buffer:
@@ -695,6 +759,29 @@ Destructuring is irrefutable — the pattern must match. For refutable patterns,
 Binding an owned value to the wildcard with `let _ = expression` explicitly
 discards it and runs its destructor at that statement boundary; this is the
 canonical way to acknowledge an intentionally unused non-`()` result.
+
+### Refutable bindings with `let-else`
+
+`let-else` is the compact form for a refutable binding whose failure path must
+leave the current scope. The scrutinee is evaluated once, successful bindings
+remain visible after the statement, and the `else` suite must have type
+`Never`—for example, it may `return`, `break`, `continue`, propagate with `?`,
+or call a diverging function.
+
+```text
+let Some(config) = load_optional_config() else:
+    return Err(ConfigError.Missing)
+
+let Ok(header) = parse_header(bytes) else:
+    return Err(ParseError.InvalidHeader)
+use_header(header)
+```
+
+Named places are inspected through shared borrows. A destructive form must say
+`consume(place)`; a failed destructive match drops the consumed value and the
+original binding is not available in the `else` suite. The construct elaborates
+to a single `match` with a diverging failure arm; it does not introduce a
+second guard or continuation system.
 
 ## ADTs and pattern matching
 
@@ -1059,7 +1146,7 @@ sets it as the active `alloc` capability. Values allocated within default to
 the region.
 
 ```text
-using region scratch:
+region scratch:
     let ast = parse(source)        # allocates into scratch
     let ir = lower(ast)            # allocates into scratch
     optimize(ir)
@@ -1067,6 +1154,21 @@ using region scratch:
 ```
 
 Region-allocated values cannot escape the block. Returning a reference to a region-allocated value is a compile error. See [memory.md](memory.md).
+
+## Non-suspending blocks
+
+`nosuspend:` is a lexical assertion that the suite cannot suspend. The checker
+rejects `await`, `async let`, `async with`, and any call whose public effect may
+suspend. It is useful for lock callbacks, low-level cleanup, and code that must
+remain on a synchronous executor path. `nosuspend` does not imply the absence
+of host-thread blocking; a separate `blocking` effect records that cost.
+
+```text
+nosuspend:
+    mutex.with_lock(fn(mut state):
+        state.update()
+    )
+```
 
 ## Loop control flow
 
@@ -1111,8 +1213,7 @@ Generics use `[]` (compile-time parameters), distinct from `()` runtime argument
 
 ```text
 # Type parameters
-fn map[T, U, F](items: Span[T], f: F) -> List[U]
-    where F: Callable[T, U]:
+fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
     ...
 
 # Trait bounds (inline)
@@ -1120,12 +1221,11 @@ fn sort[T: Ord](items: mut Span[T]):
     ...
 
 # Complex bounds (where clause)
-fn zip_merge[T, U, V](a: List[T], b: List[U], f: fn(T, U) -> V) -> List[V]
-    where T: Copy, U: Copy:
+fn zip_merge[T, U, V](a: List[T], b: List[U], f: fn(T, U) -> V) -> List[V] where T: Copy, U: Copy:
     ...
 
 # Value parameters (compile-time)
-fn process[N: Int](buffer: [Byte; N]):
+fn process[const N: Int](buffer: [Byte; N]):
     ...
 ```
 
@@ -1181,13 +1281,19 @@ protocol Copy                         # implicit duplication for flat data
 protocol Clone:                       # explicit deep copy for any type
     fn clone(self) -> Self
 protocol Drop:                        # custom destructor for resource-owning types
-    fn drop(self: mut Self)
+    fn drop(self: mut)
 ```
 
 User-defined `Drop` and `Copy` are mutually exclusive. Fields are destroyed in
 reverse initialization order after the containing type's `drop` method runs;
 the method may inspect or mutate still-live fields but may not move them out.
 `Clone` does not imply `Copy` or `TrivialDrop`.
+
+`Result[T, E]` and `Optional[T]` follow the same conditional-copy rule as
+structural aggregates: they are `Copy` only when every payload and error
+component is `Copy` and `TrivialDrop`; otherwise they are affine. Their
+must-use obligation is independent of copyability, so even a `Copy` optional or
+result must be explicitly acknowledged when intentionally discarded.
 
 Protocols that require copyable or destructible types must declare it:
 
@@ -1263,10 +1369,28 @@ fn first(items: Span[T]) -> (borrow T)?:
 
 ## Type casting
 
-- `as` — safe widening, verified at compile time.
+- `as` — one of the closed, compile-time safe widenings below.
 - `.cast()` — potentially-lossy; traps if the value does not fit.
 - `.try_cast()` — fallible; returns `Optional[T]`.
 - No implicit casts. `I32 + I64` is a compile error.
+
+The v0 safe-cast relation is deliberately small and target-independent:
+
+| Source family | Safe `as` targets |
+|---|---|
+| `I8`, `I16`, `I32`, `I64`, `I128` | a strictly wider signed integer in the same family |
+| `U8`, `U16`, `U32`, `U64`, `U128` | a strictly wider unsigned integer in the same family |
+| `F32` | `F64` |
+| any type | itself (an explicit no-op cast) |
+
+`Int` and `UInt` are target-width types and have no portable cross-type safe
+casts; use `.cast()` or `.try_cast()` when converting them. Signed/unsigned
+integer changes, integer/float changes, narrowing conversions, and all
+user-defined or protocol conversions are not `as` casts in v0. They require a
+named conversion or the checked `.cast()`/`.try_cast()` operations. A cast
+target consumes its complete type, including ownership and optional/result
+suffixes, so `(value as T)?` is the propagation form while `value as T?` casts
+to an optional target.
 
 ```text
 let x: I32 = 42
@@ -1318,7 +1442,10 @@ C pointer representation. Other recoverable failures use an explicit status
 code and out-pointer or a C-layout result structure. No Kero trap or unwinding operation may cross a C
 export boundary: if one reaches the boundary, the process aborts. `extern "C"
 fn(...)` is the only callback type accepted by C exports and cannot capture
-Kero state.
+Kero state. Because an export has no `blocking` marker, its body is checked as
+nonblocking; a host-thread-blocking call is rejected unless it crosses an
+audited `@assume_no_block` foreign boundary. This keeps C callbacks from hiding
+an executor-host cost in an otherwise synchronous ABI.
 
 ## Optional chaining, null coalescing, and `if let`
 
@@ -1373,17 +1500,23 @@ Tightest to loosest. Within a row, equal precedence, left-associative unless not
 | Precedence | Operator | Associativity |
 |-----------|----------|--------------|
 | 1 (tightest) | `.` `[]` `()` `?.` | left |
-| 2 | `-` (unary) `!` (logical NOT) | right |
-| 3 | `*` `/` `%` | left |
-| 4 | `+` `-` | left |
-| 5 | `..` `..=` | — |
-| 6 | `==` `!=` `<` `>` `<=` `>=` `is` | left |
-| 7 | `&&` | left |
-| 8 | `\|\|` | left |
-| 9 | `??` | left |
-| 10 | `=` `+=` `-=` `*=` `/=` `%=` | right |
+| 2 | `-` (unary) `!` (logical NOT) `await` | right |
+| 3 | `as` cast; `?` propagation | cast left; postfix on completed operand |
+| 4 | `*` `/` `%` | left |
+| 5 | `+` `-` | left |
+| 6 | `..` `..=` | — |
+| 7 | `==` `!=` `<` `>` `<=` `>=` `is` | left |
+| 8 | `&&` | left |
+| 9 | `\|\|` | left |
+| 10 | `??` | left |
+| 11 | `=` `+=` `-=` `*=` `/=` `%=` | right |
 
 `&&` and `||` short-circuit and are not overloadable; they always operate on `Bool`.
+`consume(place)` is a primary expression rather than a general unary operator,
+so member and call suffixes may follow it. `await` uses a restricted operand
+production and then accepts the outer `?` propagation suffix; this special
+postfix step is why `await task?` means `(await task)?`, while a `?` inside
+parentheses propagates before the await.
 
 ## Operator overloading
 
@@ -1411,7 +1544,7 @@ its type by `Ord` and call `cmp` or use an ordered collection.
 
 ## Protocols and extensions
 
-Abstraction uses `protocol`. Types conform using the `extend` keyword: `extend Type: Protocol` reads as "extend Type, conforming to Protocol"; `extend Type:` (no protocol) adds methods.
+Abstraction uses `protocol`. Types conform using the `extend` keyword: `extend Type: Protocol` reads as "extend Type, conforming to Protocol"; `extend Type:` (no protocol) adds methods. A protocol declared `unsafe protocol P` requires `unsafe extend Type: P` for a user-written or otherwise non-derivable conformance; compiler-derived structural conformances remain safe and implicit. The modifier is an implementation promise, not a way to disable ordinary ownership or type checking.
 
 In protocol methods, `self` follows the same rules as function parameters: borrowed by default, `mut` for mutation, `owned` for consumption.
 
@@ -1433,6 +1566,9 @@ protocol Ord: Eq, PartialOrd:
 # HashMapKey requires both a stable equivalence relation and Hash.
 protocol HashMapKey: Hash, Eq
 
+unsafe protocol Send
+unsafe protocol Sync
+
 extend Expr: Hash:
     fn hash(self, state: mut Hasher):
         match self:
@@ -1452,6 +1588,18 @@ extend Buffer:
     fn is_empty(self) -> Bool:
         self.len == 0
 ```
+
+Non-derivable unsafe protocol conformances are explicit at the declaration
+site:
+
+```text
+unsafe extend RawHandle: Send
+```
+
+The compiler still checks layout, ownership, and method signatures. Only the
+cross-thread or other protocol invariant that cannot be derived structurally
+is delegated to the author, and tooling reports that promise in the API
+fingerprint.
 
 ### Conditional conformance
 
@@ -1563,8 +1711,23 @@ defining module, where private representation is already in scope; downstream
 code sees only the resulting public conformances and methods.
 
 `@` attributes are a fixed, compiler-recognized set (`@derive`, `@c_layout`,
-`@align[N]`, `@no_alloc`, `@assume_no_alloc`, `@non_exhaustive`).
-User-defined attribute macros are deferred to later comptime metaprogramming.
+`@align[N]`, `@inline`, `@no_alloc`, `@assume_no_alloc`, `@assume_no_block`,
+`@must_use`, `@non_exhaustive`). `@inline` is an optimization request on a
+callable; it never changes observable semantics, ABI, or the validity of a
+program, and the backend may ignore it. `@must_use` applies only to a
+`struct`, `enum`, or `type` alias and makes bare expression-statement discard
+of that type a compile error; `let _ = expression` remains the explicit
+general escape hatch. Aliases follow the target's obligation, and a function's
+result is must-use only when its static result type is marked (including the
+built-in `Result`, `Optional`, and `Task` types). This type-level rule survives
+calls through generic and function-pointer values; `@must_use` on a callable,
+parameter, field, or expression is rejected. Nested payloads do not mark an
+unmarked outer type. User-defined attribute macros are deferred to later
+comptime metaprogramming.
+
+`@assume_no_block` is restricted to foreign declarations and is an unsafe
+promise that the boundary does not host-thread-block. Checked Kero functions
+must use the `blocking` header effect instead of this attribute.
 
 `@align[N]` applies to a stored type or static, where `N` is a positive
 power-of-two const value at least as large as the natural alignment. It changes
@@ -1617,7 +1780,7 @@ fn get(self, index: Int) -> borrow T?:
 Kero uses typed errors via `Result[T, E]`. `T!E` is the preferred surface sugar for `Result[T, E]`; the canonical generic form remains valid where it is clearer. The `?` operator unwraps success or early-returns the error; it also propagates `None` from `Optional` (early-returns `None`).
 
 ```text
-fn parse_config(path: Str) -> Config!IoError using fs: FileSystem:
+fn parse_config(path: Str) blocking -> Config!IoError using fs: FileSystem:
     let data = fs.read(path)?
     let config = json.parse(data)?
     Ok(config)
@@ -1630,7 +1793,7 @@ See [errors-and-effects.md](errors-and-effects.md) for the full model, capabilit
 The `test` keyword embeds tests directly in source. A test header follows the
 same control-flow order as a function after its name:
 
-`test "name" [async] [-> ()!E] [using caps] :`
+`test "name" [async] [blocking] [-> ()!E] [using caps] :`
 
 A bare test returns `()` and therefore cannot use `?`. A fallible test declares
 its error type and returns `Ok(())` on success. An async test is awaited by the

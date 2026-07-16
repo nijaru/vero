@@ -23,6 +23,14 @@ produce `Some(value)` or `None`. This keeps the function body's type equal to
 its declared return type and prevents refactors from silently adding a failure
 context.
 
+`Result[T, E]` and `Optional[T]` are must-use values. A bare expression
+statement that produces either type is a compile error; intentional discard is
+written as `let _ = expression`. The rule applies even when the payloads are
+`Copy`: absence and failure are control information, not ordinary scalar
+results. Generic result/optional values are conditionally `Copy` when every
+payload and error component is `Copy` and `TrivialDrop`; otherwise they remain
+affine. Must-use and copyability are independent.
+
 `?` is deliberately type-directed but not magical:
 
 - `Result[T, E]?` may appear in a function returning `U!E`;
@@ -42,7 +50,7 @@ extend ConfigError: From[IoError]:
     fn from(error: owned IoError) -> ConfigError:
         ConfigError.Io(error)
 
-fn process(path: Str) -> Config!ConfigError using fs: FileSystem:
+fn process(path: Str) blocking -> Config!ConfigError using fs: FileSystem:
     let data = fs.read(path)?
     Ok(json.parse(data)?)
 ```
@@ -72,10 +80,17 @@ They run `defer`, `errdefer`, and `Drop`. `errdefer` runs only for this normal
 non-success return path—including `Err`, `None` propagated by `?`, and an
 explicit `return None`—and it does not run on a trap.
 
-`Drop.drop` and the actions registered by `defer`/`errdefer` are synchronous
-and non-fallible: they return `()`, may not use `await` or `?`, and may not
-start a task. A cleanup action that traps still aborts, but cleanup cannot
-silently suspend or replace the in-flight error with another recoverable error.
+`Drop.drop` and the actions registered by `defer`/`errdefer` are synchronous,
+nonblocking, and non-fallible: they return `()`, may not use `await`, `?`, or a
+`blocking` call, and may not start a task. A cleanup action that traps still
+aborts, but cleanup cannot silently suspend, host-block, or replace the
+in-flight error with another recoverable error. Code that needs a potentially
+blocking close must call it explicitly before scope exit and declare
+`blocking`; implicit destruction never adds a hidden caller effect.
+Allocation, unsafe operations, and named capability requirements in cleanup
+are still ordinary effects: they are included in the enclosing summary and
+are checked by `@no_alloc`, `unsafe`, and capability resolution. Scope exit
+cannot bypass those contracts merely because the call is implicit.
 This makes region teardown, cancellation, and error unwinding locally
 reasoned about.
 
@@ -93,11 +108,11 @@ capabilities. Resolution is by the nearest lexical binding with the requested
 name. The compiler never searches for an arbitrary value of matching type.
 
 ```text
-fn write(path: Str, data: Span[Byte]) -> ()!IoError using fs: FileSystem:
+fn write(path: Str, data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem:
     fs.write(path, data)?
     Ok(())
 
-fn sync(data: Span[Byte]) -> ()!IoError using fs: FileSystem, log: Logger:
+fn sync(data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem, log: Logger:
     write("/tmp/a", data)?
     log.write("done")
     Ok(())
@@ -105,7 +120,7 @@ fn sync(data: Span[Byte]) -> ()!IoError using fs: FileSystem, log: Logger:
 with fs = FileSystem.system(), log = Logger.stdout():
     sync(data)?
 
-sync(data, using fs: test_fs, log: test_log)?
+sync(data, using fs = test_fs, log = test_log)?
 ```
 
 Capabilities are ordinary, statically passed values after lowering. They are
@@ -113,8 +128,8 @@ visible in API signatures, have no dynamic lookup, and can be supplied by
 tests. They are appropriate for filesystems, clocks, randomness, logging,
 cancellation, and device contexts. The reserved active `alloc` provider is the
 one signature-level exception: allocation appears in the effect summary rather
-than as repeated parameter text, and lexical `with alloc` or `using region`
-selects its provider. Capabilities are not a substitute for
+than as repeated parameter text, and lexical `with alloc` or `region` selects
+its provider. Capabilities are not a substitute for
 ownership or for the `Send`/`Sync` rules.
 
 ### Dependency versus authority
@@ -130,18 +145,32 @@ consumed, or dropped explicitly and is never supplied by implicit capability
 resolution. This keeps dependency injection convenient without weakening the
 meaning of authority.
 
-`using region scratch:` creates a lexical region and installs its allocator in
+`region scratch:` creates a lexical region and installs its allocator in
 the reserved active `alloc` slot for the block; it does not participate in
 type-directed capability search.
 
 ## Effect summary
+
+`blocking` appears in the callable header when an operation may block the host
+thread. It is independent of `async` and propagates through function and
+closure types:
+
+```text
+fn read_blocking(path: Str) blocking -> Bytes!IoError using fs: FileSystem:
+    fs.read(path)?
+
+fn fetch(path: Str) async -> Bytes!IoError using fs: FileSystem:
+    # `await` may suspend, but this wrapper must not call read_blocking unless
+    # it also declares `blocking`.
+    await fs.read_async(path)?
+```
 
 The compiler computes a closed summary for checked Kero functions:
 
 - may allocate / verified `@no_alloc`;
 - result components that may carry active-allocator provenance;
 - may suspend (`async`);
-- may block a host thread;
+- declared `blocking` effect (may block a host thread);
 - contains audited unsafe/foreign operations;
 - requires the caller to enter `unsafe` (raw foreign imports and any future
   explicitly unsafe callable declarations only);
@@ -151,16 +180,16 @@ The compiler computes a closed summary for checked Kero functions:
 The two unsafe facts are distinct: a safe wrapper may contain a locally audited
 unsafe operation without imposing `unsafe` on its callers. Only a callable
 whose public contract leaves an obligation to the caller has the second fact.
-The summary powers diagnostics, API documentation, optimization, and a
-machine-readable `kero api --json` output. Only declared guarantees and caller
-obligations participate in source-compatibility checking; inferred facts such
-as `may allocate` or `may block` remain inspectable implementation metadata.
-The standard library marks blocking
-operations such as `Mutex.with_lock`; unknown foreign calls are conservatively
-blocking unless a checked wrapper restores a stronger contract. Tooling can
-therefore flag a host-thread-blocking call on an executor separately from an
-ordinary `await`. Foreign declarations are opaque unless they carry explicit
-contracts; assumed contracts remain visibly unverified.
+`blocking` is a public compatibility fact, separate from `async`: a declaration
+without `blocking` promises that checked calls do not host-thread-block. A body
+that reaches a blocking operation must declare the effect, and callers inherit
+it in their public summaries. The summary powers diagnostics, API
+documentation, optimization, and a machine-readable `kero api --json` output.
+Inferred facts such as allocation remain inspectable implementation metadata.
+Unknown foreign calls are conservatively blocking unless an audited foreign
+contract restores a stronger guarantee; an `@assume_no_block` declaration is an
+explicit unsafe promise. `nosuspend:` checks suspension locally but does not
+imply nonblocking.
 
 ## Foreign boundaries
 
@@ -170,7 +199,7 @@ Mojo boundary wrapper because Mojo exceptions are foreign behavior.
 ```text
 extern "mojo" fn parse_raw(data: Span[Byte]) -> RawTree
 
-fn parse(data: Span[Byte]) -> Tree!MojoError:
+fn parse(data: Span[Byte]) blocking -> Tree!MojoError:
     try:
         unsafe:
             Ok(lower(parse_raw(data)))

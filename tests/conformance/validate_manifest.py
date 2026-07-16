@@ -63,6 +63,18 @@ def main() -> int:
 
     known_rules = grammar_productions(grammar)
     ids: set[str] = set()
+    covered_rules: set[str] = set()
+    pending_value = manifest.get("pending_rules", [])
+    if not isinstance(pending_value, list) or not all(
+        isinstance(rule, str) for rule in pending_value
+    ):
+        fail("pending_rules must be a list of strings", errors)
+        pending_rules: set[str] = set()
+    else:
+        pending_rules = set(pending_value)
+        unknown_pending = pending_rules - known_rules
+        if unknown_pending:
+            fail(f"pending_rules: unknown grammar rules {sorted(unknown_pending)}", errors)
     referenced: set[Path] = set()
     required = {"id", "source", "phase", "expect", "artifacts", "rules"}
 
@@ -108,6 +120,7 @@ def main() -> int:
             unknown_rules = set(rules) - known_rules
             if unknown_rules:
                 fail(f"{prefix}: unknown grammar rules {sorted(unknown_rules)}", errors)
+            covered_rules.update(rules)
 
         if case.get("expect") == "fail" and source.is_file():
             diagnostic = source.with_suffix(".diag.json")
@@ -136,11 +149,23 @@ def main() -> int:
             if source.resolve() not in referenced:
                 fail(f"orphan fixture {source}", errors)
 
+    missing_rules = known_rules - covered_rules - pending_rules
+    overlap = covered_rules & pending_rules
+    if missing_rules:
+        fail(f"unlisted grammar rules: {sorted(missing_rules)}", errors)
+    if overlap:
+        fail(f"rules both covered and pending: {sorted(overlap)}", errors)
+
     if errors:
         for error in errors:
             print(f"manifest error: {error}", file=sys.stderr)
         return 1
-    print(f"validated {len(cases)} conformance cases; {len(known_rules)} grammar productions covered")
+    print(
+        f"validated {len(cases)} conformance cases; "
+        f"{len(covered_rules)} grammar productions covered, "
+        f"{len(pending_rules)} pending migration, "
+        f"{len(known_rules)} known"
+    )
     return 0
 
 

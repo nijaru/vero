@@ -1,4 +1,16 @@
 # Normative syntax corpus. Paths are workspace-relative.
+#
+# The source-only parser checkpoint predates the v0 surface additions recorded
+# in docs/grammar.md (region, let-else, async-let/with, cast/deref, and effect
+# markers).
+# Their positive/negative fixtures are an explicit parser-migration gate in
+# docs/roadmap.md rather than falsely claimed coverage in this manifest.
+
+pending_rules = ["async_let_stmt", "async_with_operand", "async_with_stmt",
+  "await_expression", "await_operand", "call_arguments",
+  "call_override_clause", "capability_override", "cast_expression",
+  "consume_expression", "deref_suffix", "let_else_stmt", "nosuspend_stmt",
+  "prefix_ownership", "region_stmt"]
 
 [[case]]
 id = "G-SOURCE-001-pass"
@@ -158,7 +170,7 @@ source = "syntax/pass/closures.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["closure", "capture_list", "capture", "trailing_closure"]
+rules = ["closure", "closure_parameter_clause", "closure_parameter", "capture_list", "capture", "trailing_closure"]
 
 [[case]]
 id = "G-CLOSURE-001-fail"
@@ -166,7 +178,7 @@ source = "syntax/fail/closures.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["closure"]
+rules = ["closure", "closure_parameter_clause", "capture"]
 
 [[case]]
 id = "G-TEST-001-pass"
@@ -318,7 +330,7 @@ source = "syntax/pass/loops.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["for_stmt", "while_stmt", "region_stmt", "unsafe_stmt", "with_stmt", "provider_binding", "comptime_stmt", "assert_stmt"]
+rules = ["for_stmt", "while_stmt", "unsafe_stmt", "with_stmt", "provider_binding", "comptime_stmt", "assert_stmt"]
 
 [[case]]
 id = "G-LOOP-001-fail"
@@ -334,7 +346,7 @@ source = "syntax/pass/expressions-logical.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["expression", "assignment_expression", "coalesce_expression", "or_expression", "and_expression", "comparison_expression", "comparison_op"]
+rules = ["expression", "coalesce_expression", "or_expression", "and_expression", "comparison_expression", "comparison_op"]
 
 [[case]]
 id = "G-EXPR-001-fail"
@@ -478,7 +490,7 @@ source = "../../examples/json_parser.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "test_decl", "match_expression", "for_stmt", "while_stmt", "region_stmt", "struct_expression", "list_expression", "generic_args", "trailing_closure", "pattern"]
+rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "test_decl", "match_expression", "for_stmt", "while_stmt", "struct_expression", "list_expression", "generic_args", "trailing_closure", "pattern"]
 
 [[case]]
 id = "G-WHOLE-001-http"

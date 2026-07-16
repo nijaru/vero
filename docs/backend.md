@@ -242,10 +242,14 @@ For stricter use cases, Kero can support optional contracts on Mojo imports:
 ```text
 @assume_no_alloc
 extern "mojo" fn dot(a: Span[F32], b: Span[F32]) -> F32
+
+@assume_no_block
+extern "mojo" fn clock_read() -> I64
 ```
 
 `@assume_no_alloc` is an unsafe promise. It cannot satisfy a verified
-`@no_alloc` caller. The base language preserves practical Mojo ecosystem
+`@no_alloc` caller. `@assume_no_block` is the analogous unsafe promise for the
+public `blocking` effect. The base language preserves practical Mojo ecosystem
 access, while safe wrappers restore Kero contracts at the edge. Later tooling
 may verify contracts from backend metadata, but general foreign source analysis
 is not a core language requirement.
@@ -277,7 +281,9 @@ may be retained after the call. Declaring one is an unsafe promise that the C
 implementation respects its access and no-capture contract. A C API that
 retains a pointer, transfers ownership, aliases a mutable buffer, or cannot make
 that promise uses `RawPtr` plus an explicit safe Kero wrapper and lifetime or
-handle protocol instead.
+handle protocol instead. Invoking an `extern "C" fn(...)` pointer is itself an
+`unsafe:` operation; its optional Kero `blocking` marker is preserved in effect
+checking.
 
 Backend lowering must preserve these distinctions as `readonly`, alias, and
 capture facts where the target IR supports them. An unknown raw-pointer import
@@ -291,7 +297,8 @@ panics, or backend exceptions require a foreign shim that catches them before
 entering Kero and returns an explicit status or handle that a safe wrapper can
 translate.
 
-Kero-to-C exports use `export "C" fn`. They are synchronous and use only the
+Kero-to-C exports use `export "C" fn`. They are synchronous, nonblocking by
+contract, and use only the
 same table of ABI-stable types. An export cannot be generic, `async`, capability
 dependent, dynamically dispatched, or return `Result`, a general `Optional`,
 or borrowed values. Nullable `RawPtr[T]?` keeps its defined C pointer

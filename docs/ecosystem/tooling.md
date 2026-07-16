@@ -102,7 +102,7 @@ explicit, and incomplete responses cannot enter compiler facts.
    - rename
    - hover
    - fix-its
-   - ownership/effect explanations, including host-thread blocking versus suspension
+   - ownership/effect explanations, including declared host-thread blocking versus suspension
    - machine-readable API and effect summaries (`kero api --json`)
 5. Documentation generator
    - API docs
@@ -208,8 +208,10 @@ Category namespaces (provisional):
 | -------- | ------------------------------------------- |
 | `alloc`  | unexpected allocation, verified/assumed contract violation, region escape |
 | `unsafe` | unsafe boundary violations, raw pointer use |
-| `async`  | unawaited task, invalid scoped capture, cancellation boundary, blocking executor call |
+| `async`  | unawaited task, invalid scoped capture, cancellation boundary, suspension misuse |
 | `move`   | use-after-move, double-move                  |
+| `must_use` | discarded `Result`, `Optional`, `Task`, or `@must_use` value; explicit `let _ =` fix-it |
+| `blocking` | missing or propagated public blocking effect; unknown foreign blocking contract |
 | `style`  | naming, formatting deviations               |
 
 The `kero check` and `kero lint` commands are user-facing names but should route to the same diagnostic engine.

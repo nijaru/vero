@@ -39,13 +39,16 @@ indentation stack. Nested block comments do not exist in v0.
 The reserved words are:
 
 ```text
-as assert async await break catch comptime const consume continue debug_assert
-borrow defer dyn else enum errdefer export extend extern false fn for from if
-import in is let match mut nobreak owned priv protocol pub region return Self
-self static struct test true try type unsafe using var where while with
+as assert async await blocking break catch comptime const consume continue
+debug_assert borrow defer dyn else enum errdefer export extend extern false fn
+for from if import in is let match mut nobreak nosuspend owned priv protocol pub
+region return Self self static struct test true try type unsafe using var where
+while with
 ```
 
 `Ok`, `Err`, and `Some` are ordinary prelude variant names, not keywords.
+`copy` is a context keyword only inside a closure capture list; elsewhere it
+remains available as an identifier (for example, in a method named `copy`).
 
 ### Literals
 
@@ -147,7 +150,11 @@ imports are not grammar forms. Top-level executable statements are invalid.
 
 ```ebnf
 let_stmt      = "let", irrefutable_pattern, [ ":", type ], "=", expression ;
+let_else_stmt  = "let", pattern, [ ":", type ], "=", expression,
+                 "else", ":", suite ;
 var_stmt      = "var", irrefutable_pattern, [ ":", type ], "=", expression ;
+async_let_stmt = "async", "let", irrefutable_pattern, [ ":", type ],
+                 "=", expression ;
 const_decl    = "const", identifier, ":", type, "=", expression ;
 static_decl   = "static", identifier, ":", type, "=", expression ;
 type_alias    = "type", type_name, [ generic_params ], "=", type ;
@@ -160,7 +167,7 @@ statement. Whether a pattern is irrefutable is checked after name resolution.
 
 ```ebnf
 function_decl = "fn", function_name, [ generic_params ], parameter_clause,
-                [ "async" ], [ "->", type ], [ capability_clause ],
+                [ "async" ], [ "blocking" ], [ "->", type ], [ capability_clause ],
                 [ where_clause ], ":", suite ;
 
 function_name = identifier | type_path, ".", identifier ;
@@ -168,7 +175,7 @@ type_path     = identifier, [ generic_args ], { ".", identifier, [ generic_args 
 
 parameter_clause
               = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
-parameter     = parameter_pattern, ":", [ ownership ], type,
+parameter     = parameter_pattern, ":", type,
                 [ "=", expression ]
               | "self", [ ":", ( "mut" | "owned" ) ] ;
 parameter_pattern = identifier | tuple_pattern | struct_pattern | "_" ;
@@ -180,20 +187,33 @@ capability    = identifier, ":", type ;
 where_clause  = "where", constraint, { ",", constraint }, [ "," ] ;
 constraint    = type, ":", type_path, { "+", type_path } ;
 
-closure       = "fn", [ capture_list ], [ generic_params ], parameter_clause,
-                [ "async" ], [ "->", type ], [ capability_clause ],
+closure       = "fn", [ capture_list ], [ generic_params ],
+                closure_parameter_clause, [ "async" ], [ "blocking" ],
+                [ "->", type ], [ capability_clause ],
                 ( "=>", expression | ":", suite ) ;
+closure_parameter_clause
+              = "(", [ closure_parameter,
+                        { ",", closure_parameter }, [ "," ] ], ")" ;
+closure_parameter
+              = [ prefix_ownership ], identifier, [ ":", type ] ;
+prefix_ownership = "borrow" | "mut" | "owned" ;
 capture_list  = "[", [ capture, { ",", capture }, [ "," ] ], "]" ;
-capture       = [ "owned" | "mut" ], identifier ;
+capture       = ( "copy" | "borrow" | "owned" | "mut" ), identifier ;
 
-test_decl     = "test", STRING_LITERAL, [ "async" ], [ "->", type ],
+test_decl     = "test", STRING_LITERAL, [ "async" ], [ "blocking" ],
+                [ "->", type ],
                 [ capability_clause ], ":", suite ;
 ```
 
 Header elements have exactly the order shown. A multiline header continues
-only under the logical-line rules. Closure parameter types may be omitted only
-when contextual typing can supply them; this syntactic omission is represented
-by `parameter = identifier` in closure parsing, never in named declarations.
+only under the logical-line rules. Parameter ownership is written once inside
+the type after `:` (`value: owned T`); the type production already owns that
+marker. Closure parameters have a separate grammar because their types may be
+omitted when contextual typing can supply them.
+An ownership marker may appear before an inferred parameter (`mut item`) or
+inside a typed parameter (`item: owned T`), but not both; an unmarked
+parameter is borrowed by default. `copy` is a capture mode, not a parameter
+ownership marker.
 
 A completed call followed immediately by `fn` parses as a trailing-closure
 candidate:
@@ -221,20 +241,21 @@ enum_variant  = identifier,
                 [ "(", [ variant_field, { ",", variant_field }, [ "," ] ], ")" ] ;
 variant_field = [ identifier, ":" ], type ;
 
-protocol_decl = "protocol", type_name, [ generic_params ],
-                [ ":", type_path, { ",", type_path } ], ":", protocol_suite ;
+protocol_decl = [ "unsafe" ], "protocol", type_name, [ generic_params ],
+                [ ":", type_path, { ",", type_path } ],
+                [ ":", protocol_suite ] ;
 protocol_suite
               = NEWLINE, INDENT, protocol_member,
                 { NEWLINE, protocol_member }, [ NEWLINE ], DEDENT ;
 protocol_member
               = attributes, "fn", identifier, [ generic_params ],
-                parameter_clause, [ "async" ], [ "->", type ],
+                parameter_clause, [ "async" ], [ "blocking" ], [ "->", type ],
                 [ capability_clause ], [ where_clause ], [ ":", suite ]
               | "type", identifier, [ ":", type_path, { "+", type_path } ] ;
 
 extension_decl
-              = "extend", type, [ ":", type_path ], [ where_clause ],
-                ":", extension_suite ;
+              = [ "unsafe" ], "extend", type, [ ":", type_path ], [ where_clause ],
+                [ ":", extension_suite ] ;
 extension_suite
               = NEWLINE, INDENT, extension_member,
                 { NEWLINE, extension_member }, [ NEWLINE ], DEDENT ;
@@ -250,15 +271,29 @@ generic_args  = "[", generic_argument,
 generic_argument = type | expression ;
 ```
 
-Protocol members without a suite are requirements. Extension suites accept
-functions, associated type bindings, and compiler-recognized attributes; other
+Protocol members without a suite are requirements. A protocol may omit its
+suite when it is a marker or inherits all of its requirements. An extension
+may likewise omit its suite for a conformance with no new members; semantic
+checking still requires either a protocol list or a method suite, and rejects
+a bare `extend Type`. Extension suites accept functions, associated type
+bindings, and compiler-recognized attributes. An `unsafe extend` declaration
+marks an explicit unsafe protocol-conformance promise when structural
+derivation is unavailable; compiler-derived safe conformances (including the
+standard structural `Send`/`Sync` cases) do not need the modifier. Other
 declaration shapes receive a local syntax diagnostic.
+
+The adjacent optional colon clauses in `protocol_decl` and `extension_decl`
+use deterministic one-token lookahead: after `protocol`/`extend` headers, a
+colon followed by `NEWLINE` begins the declaration suite; a colon followed by
+an identifier begins an inheritance or conformance list, which may then be
+followed by a second colon and suite. The parser must not choose by
+backtracking or name lookup.
 
 ## Foreign declarations and exports
 
 ```ebnf
 foreign_decl  = "extern", STRING_LITERAL, "fn", identifier,
-                [ generic_params ], parameter_clause, [ "async" ],
+                [ generic_params ], parameter_clause, [ "async" ], [ "blocking" ],
                 [ "->", type ], [ capability_clause ] ;
 
 export_decl   = "export", STRING_LITERAL, "fn", identifier,
@@ -288,8 +323,10 @@ atomic_type   = "!" | "()" | "Self"
 
 tuple_type    = "(", type, ",", [ type, { ",", type }, [ "," ] ], ")" ;
 array_type    = "[", type, [ ";", expression ], "]" ;
-function_type = "fn", [ generic_params ], parameter_type_clause,
-                [ "async" ], [ "->", type ], [ capability_clause ] ;
+function_type = [ "extern", STRING_LITERAL ], "fn", [ generic_params ],
+                parameter_type_clause,
+                [ "async" ], [ "blocking" ], [ "->", type ],
+                [ capability_clause ] ;
 parameter_type_clause
               = "(", [ type, { ",", type }, [ "," ] ], ")" ;
 dyn_type      = "dyn", type_path ;
@@ -303,9 +340,11 @@ semantics decides whether the former names a valid view/container type.
 ## Statements and control flow
 
 ```ebnf
-statement     = let_stmt | var_stmt | assignment | defer_stmt | return_stmt
+statement     = let_stmt | let_else_stmt | var_stmt | async_let_stmt
+              | assignment | defer_stmt | return_stmt
               | break_stmt | continue_stmt | for_stmt | while_stmt
-              | region_stmt | unsafe_stmt | with_stmt
+              | region_stmt | unsafe_stmt | with_stmt | async_with_stmt
+              | nosuspend_stmt
               | assert_stmt | comptime_stmt ;
 
 assignment    = place, assignment_op, expression ;
@@ -322,11 +361,15 @@ for_stmt      = [ loop_label ], "for", pattern, "in", expression,
 while_stmt    = [ loop_label ], "while", expression,
                 ":", suite, [ NEWLINE, "nobreak", ":", suite ] ;
 
-region_stmt   = "using", "region", identifier, ":", suite ;
+region_stmt   = "region", identifier, ":", suite ;
 unsafe_stmt   = "unsafe", ":", suite ;
 with_stmt     = "with", provider_binding, { ",", provider_binding },
                 ":", suite ;
 provider_binding = identifier, "=", expression ;
+async_with_stmt = "async", "with", async_with_operand, "as", identifier,
+                  ":", suite ;
+async_with_operand = postfix_expression ;
+nosuspend_stmt = "nosuspend", ":", suite ;
 
 assert_stmt   = ( "assert" | "debug_assert" ), expression,
                 [ ",", expression ] ;
@@ -336,14 +379,27 @@ comptime_stmt = "comptime", ( if_expression | for_stmt | assert_stmt ) ;
 The parser accepts a general postfix expression as an assignment place; the
 place checker rejects calls, optionals, temporaries, and other non-places.
 `nobreak` aligns with its loop and is consumed by the loop production rather
-than parsed as an independent statement.
+than parsed as an independent statement. `let_else_stmt` is a refutable
+binding form; semantic checking requires its `else` suite to diverge and
+places successful bindings in the enclosing scope. `async_let_stmt` requires
+an async task expression and starts a structured child. `async_with_stmt` is
+reserved for `TaskGroup` scopes; its `as` binding and async epilogue are not a
+general context-manager protocol. Its operand is a postfix construction so the
+`as` binder cannot be confused with the `as` cast operator. `nosuspend_stmt`
+rejects suspension in its suite, including calls whose declared effect may
+suspend.
+
+Capability overrides are value bindings and therefore use `=`. They must be
+the final argument group in a call; ordinary positional and named arguments
+come first. A call may use either ordinary arguments or an override group, and
+the formatter keeps the override group visually separate. `async with ... as`
+uses a distinct context-enter binding for a structured nursery; it is not a
+capability provider and is not generalized to arbitrary context managers.
 
 ## Expressions
 
 ```ebnf
-expression    = assignment_expression ;
-assignment_expression
-              = coalesce_expression, [ assignment_op, assignment_expression ] ;
+expression    = coalesce_expression ;
 coalesce_expression
               = or_expression, { "??", or_expression } ;
 or_expression = and_expression, { "||", and_expression } ;
@@ -359,21 +415,36 @@ additive_expression
               = multiplicative_expression,
                 { ( "+" | "-" ), multiplicative_expression } ;
 multiplicative_expression
-              = unary_expression,
-                { ( "*" | "/" | "%" ), unary_expression } ;
+              = cast_expression,
+                { ( "*" | "/" | "%" ), cast_expression } ;
 unary_expression
-              = ( "-" | "!" | "await" | "consume" ), unary_expression
+              = ( "-" | "!" ), unary_expression
+              | await_expression
               | postfix_expression ;
+cast_expression = unary_expression, { "as", type } ;
+await_expression
+              = "await", await_operand, { "?" } ;
+await_operand = primary_expression,
+                { call_suffix | bracket_suffix | deref_suffix | member_suffix
+                | optional_member_suffix }, [ trailing_closure ] ;
 
 postfix_expression
               = primary_expression, { postfix_part }, [ trailing_closure ] ;
 postfix_part  = call_suffix | bracket_suffix | member_suffix
-              | optional_member_suffix | "?" ;
-call_suffix   = "(", [ call_argument, { ",", call_argument }, [ "," ] ], ")" ;
-call_argument = [ identifier, ":" ], expression
-              | "using", identifier, "=", expression ;
+              | deref_suffix | optional_member_suffix | "?" ;
+call_suffix   = "(", [ call_arguments ], ")" ;
+call_arguments = call_override_clause
+               | call_argument, { ",", call_argument }, [ "," ]
+               | call_argument, { ",", call_argument }, ",",
+                 call_override_clause ;
+call_argument = [ identifier, ":" ], expression ;
+call_override_clause
+              = "using", capability_override,
+                { ",", capability_override }, [ "," ] ;
+capability_override = identifier, "=", expression ;
 bracket_suffix = "[", generic_argument,
                  { ",", generic_argument }, [ "," ], "]" ;
+deref_suffix   = "[", "]" ;
 member_suffix = ".", identifier ;
 optional_member_suffix = "?.", identifier ;
 
@@ -381,26 +452,48 @@ primary_expression
               = literal | path | tuple_expression | list_expression
               | struct_expression | if_expression | if_let_expression
               | match_expression | closure | try_expression
+              | consume_expression
               | "(", expression, ")" ;
+consume_expression
+              = "consume", "(", place, ")" ;
 ```
 
 Comparison and range productions deliberately allow at most one operator.
 Chained comparisons and chained ranges are syntax errors with a fix suggesting
-`&&` or parentheses. Assignment remains a statement-oriented expression with
-type `()`; its right associativity only permits explicit chained assignment
-when every left side is a valid mutable place.
+`&&` or parentheses. Assignment is statement-only in v0 and is not an
+expression operand. Chained forms such as `a = b = c` are rejected; use two
+statements when sequencing updates is intended. Every left side must be a
+valid mutable place, and an assignment statement has type `()`.
 
-`consume` is parsed as a prefix operator and canonical formatting requires
-parentheses when its operand is not a simple place: `consume(value)`.
+`cast_expression` gives the safe `as` cast a fixed position between unary
+operators and multiplication. Cast targets are complete types (including
+`?`/`!` suffixes), so `value as T?` has an optional target while
+`(value as T)?` propagates the cast result. Static semantics applies the
+closed safe-cast relation in `docs/spec/syntax.md`; potentially lossy
+conversions use `.cast()` or `.try_cast()`.
+
+`consume` is a consuming expression with an explicit place operand:
+`consume(value)`. Because it is a primary expression, a consuming transfer may
+be followed by ordinary member/call suffixes, as in
+`consume(node).into_inner()`. The place checker still rejects temporaries,
+calls, and other non-places inside the parentheses.
+
+`await` has its own operand production so propagation binds after the await:
+`await task?` means `(await task)?`. To propagate before awaiting, the source
+must write `await (task?)`. Optional-member access (`await task?.value?`) stays
+inside the awaited operand until the final propagation suffix.
 
 ### Bracket application
 
-Postfix `[...]` always parses as one neutral bracket-application syntax node.
-Name and type resolution classify it as compile-time arguments on a generic
-declaration or runtime indexing on a value. This is necessary because `f[T]()`
-and `items[i]` have the same token shape once const generic arguments are
-allowed. Zero valid classifications is an invalid-application error; multiple
-valid classifications is an ambiguity error requiring qualification or an
+Non-empty postfix `[...]` always parses as one neutral bracket-application
+syntax node. Name and type resolution classify it as compile-time arguments on
+a generic declaration or runtime indexing on a value. This is necessary because
+`f[T]()` and `items[i]` have the same token shape once const generic arguments
+are allowed. Empty postfix `[]` is a dereference of `Box[T]` only in v0; it is
+not indexing and cannot be overloaded. `Shared`, `Weak`, `RawPtr`, and `dyn`
+values must use their explicit access operations.
+Zero valid classifications is an invalid-application error; multiple valid
+classifications is an ambiguity error requiring qualification or an
 intermediate typed binding. The lossless tree, recovery, and formatter preserve
 the neutral node and therefore never consult a symbol table.
 
@@ -497,7 +590,9 @@ remain stable.
 
 The initial corpus must provide at least one accepted and one rejected case for
 each suite below. The listed productions are the manifest rule IDs that suite
-must cover; one case may cover several productions.
+must cover; one case may cover several productions. During the source-only
+surface migration, `tests/conformance/manifest.toml` records an explicit
+`pending_rules` allowlist; no production may be silently absent.
 
 | Suite | Productions | Required boundaries |
 | :-- | :-- | :-- |
@@ -507,22 +602,22 @@ must cover; one case may cover several productions.
 | `G-LAYOUT-001` | `suite`, `block_item` | indent/dedent, blank comments, mixed prefixes, bad dedent, continuation chain, no empty suite |
 | `G-ATTR-001` | `attribute`, `attributes`, `visibility`, `loop_label` | attributes versus labels, attachment newline, invalid expression attribute |
 | `G-IMPORT-001` | `item`, `import_item`, `from_import_item`, `import_name`, `declaration` | import ordering, aliases, no wildcard/relative import, no top-level execution |
-| `G-BIND-001` | `let_stmt`, `var_stmt`, `const_decl`, `static_decl`, `type_alias` | required initialization/types, destructuring, one binding per statement |
-| `G-FN-001` | `function_decl`, `function_name`, `parameter_clause`, `parameter`, `parameter_pattern`, `capability_clause`, `capability`, `where_clause`, `constraint` | exact header order, receiver forms, defaults, multiline header |
-| `G-CLOSURE-001` | `closure`, `capture_list`, `capture`, `trailing_closure` | inferred parameters, capture modes, expression/suite body, candidate recovery |
-| `G-TEST-001` | `test_decl` | bare, fallible, async, capability, header-order errors |
+| `G-BIND-001` | `let_stmt`, `let_else_stmt`, `async_let_stmt`, `var_stmt`, `const_decl`, `static_decl`, `type_alias` | required initialization/types, destructuring, refutable outer bindings, one binding per statement |
+| `G-FN-001` | `function_decl`, `function_name`, `parameter_clause`, `parameter`, `parameter_pattern`, `capability_clause`, `capability`, `where_clause`, `constraint` | exact header order, receiver forms, defaults, blocking effect, multiline header |
+| `G-CLOSURE-001` | `closure`, `closure_parameter_clause`, `closure_parameter`, `capture_list`, `capture`, `trailing_closure` | inferred parameters, ownership markers, capture modes, expression/suite body, candidate recovery |
+| `G-TEST-001` | `test_decl` | bare, fallible, async, blocking, capability, header-order errors |
 | `G-STRUCT-001` | `struct_decl`, `struct_suite`, `struct_member`, `struct_expression`, `struct_entry` | defaults, visibility, update-first rule, trailing commas, missing fields syntactically accepted |
 | `G-ENUM-001` | `enum_decl`, `enum_suite`, `enum_variant`, `variant_field` | unit/tuple/named fields and malformed mixed fields |
-| `G-PROTOCOL-001` | `protocol_decl`, `protocol_suite`, `protocol_member`, `extension_decl`, `extension_suite`, `extension_member` | requirements/defaults, associated type, inheritance, conformance and inherent extension |
+| `G-PROTOCOL-001` | `protocol_decl`, `protocol_suite`, `protocol_member`, `extension_decl`, `extension_suite`, `extension_member` | requirements/defaults, unsafe conformance promises, associated type, inheritance, conformance and inherent extension |
 | `G-GENERIC-001` | `generic_params`, `generic_param`, `generic_args`, `generic_argument` | type/const parameters, bounds, trailing comma, nested type/expression ambiguity |
 | `G-FOREIGN-001` | `foreign_decl`, `export_decl` | ABI literal, body/no-body boundary, syntactically accepted semantic restrictions |
 | `G-TYPE-001` | `type`, `result_type`, `optional_type`, `owned_type`, `ownership`, `atomic_type`, `type_path` | `!` positions, optional/result precedence, ownership binding, grouping |
 | `G-TYPE-002` | `tuple_type`, `array_type`, `function_type`, `parameter_type_clause`, `dyn_type` | unit/one tuple, view/fixed array, async/capability function, `dyn` |
-| `G-STMT-001` | `statement`, `assignment`, `assignment_op`, `place`, `defer_stmt`, `return_stmt`, `break_stmt`, `continue_stmt` | assignment associativity, invalid place deferred to semantics, optional values and labels |
-| `G-LOOP-001` | `for_stmt`, `while_stmt`, `region_stmt`, `unsafe_stmt`, `with_stmt`, `provider_binding`, `comptime_stmt`, `assert_stmt` | `nobreak` alignment, label placement, provider list, suite recovery, comptime forms |
-| `G-EXPR-001` | `expression`, `assignment_expression`, `coalesce_expression`, `or_expression`, `and_expression`, `comparison_expression`, `comparison_op` | assignment/coalesce/boolean precedence, short circuit, no comparison chains |
-| `G-EXPR-002` | `range_expression`, `additive_expression`, `multiplicative_expression`, `unary_expression` | every precedence boundary, no range chains, prefix association |
-| `G-POSTFIX-001` | `postfix_expression`, `postfix_part`, `call_suffix`, `call_argument`, `bracket_suffix`, `member_suffix`, `optional_member_suffix` | receiver-first chain, named/capability arguments, neutral brackets, postfix `?` |
+| `G-STMT-001` | `statement`, `assignment`, `assignment_op`, `place`, `defer_stmt`, `return_stmt`, `break_stmt`, `continue_stmt`, `let_else_stmt`, `async_let_stmt`, `nosuspend_stmt` | statement-only assignment, invalid place deferred to semantics, divergence, task start, and optional values/labels |
+| `G-LOOP-001` | `for_stmt`, `while_stmt`, `region_stmt`, `unsafe_stmt`, `with_stmt`, `async_with_stmt`, `async_with_operand`, `nosuspend_stmt`, `provider_binding`, `comptime_stmt`, `assert_stmt` | `nobreak` alignment, region/nursery `as` binding, label placement, provider list, suite recovery, comptime forms |
+| `G-EXPR-001` | `expression`, `coalesce_expression`, `or_expression`, `and_expression`, `comparison_expression`, `comparison_op` | assignment excluded from expressions, coalesce/boolean precedence, short circuit, no comparison chains |
+| `G-EXPR-002` | `range_expression`, `additive_expression`, `multiplicative_expression`, `cast_expression`, `unary_expression`, `await_expression`, `await_operand`, `consume_expression` | every precedence boundary, safe casts, await/propagation order, consuming postfixes, no range chains |
+| `G-POSTFIX-001` | `postfix_expression`, `postfix_part`, `call_suffix`, `call_arguments`, `call_argument`, `call_override_clause`, `capability_override`, `bracket_suffix`, `deref_suffix`, `member_suffix`, `optional_member_suffix` | receiver-first chain, final capability overrides, neutral brackets, dereference, postfix `?` |
 | `G-PRIMARY-001` | `primary_expression`, `tuple_expression`, `list_expression` | grouping versus tuple, unit, repeated list, delimiter recovery |
 | `G-BRANCH-001` | `if_expression`, `if_let_expression`, `match_expression`, `match_arm`, `try_expression` | else alignment, guard, expression/suite arms, catch alignment, missing colon |
 | `G-PATTERN-001` | `pattern`, `or_pattern`, `as_pattern`, `atomic_pattern`, `variant_pattern`, `pattern_field` | binding/variant ambiguity retained, or/as precedence, nested variants |

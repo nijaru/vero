@@ -1,4 +1,5 @@
 fn logical(a: Bool, b: Bool, c: Int):
     let value = a || b && c > 0 ?? false
-    let assigned = value = true
+    value = true
+    let assigned = value
     assigned

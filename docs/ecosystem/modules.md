@@ -81,8 +81,9 @@ To guarantee fast compilation and enforce clean architectural layers, Kero stric
 
 Kero treats public signatures as contracts, not merely names. A package's API
 fingerprint includes public item names, types, protocol bounds, ownership
-conventions, `async`, declared errors, named capabilities, and declared effect
-guarantees such as `@no_alloc`. Caller-visible allocator provenance on returned
+conventions, `async`, `blocking`, declared errors, named capabilities, and
+declared effect guarantees such as `@no_alloc`. Must-use result obligations are
+also fingerprinted. Caller-visible allocator provenance on returned
 values and normalized default arguments are also fingerprinted. The full inferred effect summary remains in API
 metadata for tooling, but implementation-only changes to that summary are not
 source-compatibility changes unless they violate a declared guarantee or add a
