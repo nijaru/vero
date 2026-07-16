@@ -292,9 +292,10 @@ position:
   `Box` place is used as a mutable place. It never moves the element; use
   `consume(box).into_inner()` for that transfer. `Shared`, `Weak`, `RawPtr`,
   and `dyn` values do not accept `[]`; their access APIs or unsafe pointer
-  operations are explicit. Formatting and recovery operate on the neutral node and never need a symbol table. Array
-  literals begin a primary expression and cannot occupy postfix position
-  without a separator.
+  operations are explicit. Empty `[]` is therefore a `Box`-only v0 operation,
+  not a general indirection operator. Formatting and recovery operate on the
+  neutral node and never need a symbol table. Array literals begin a primary
+  expression and cannot occupy postfix position without a separator.
 - `!` is prefix logical negation in expression grammar, the standalone `Never`
   alias in atomic type grammar, and the infix `Result` constructor only between
   complete type expressions. `T!E` is not a special lexer token.
@@ -375,10 +376,11 @@ let fetch_one = fn(url: Str) async -> Response!NetError:
 ```
 
 Calling an async closure creates a cold `Task[T, E]`, exactly like calling a
-named async function. Async closures may be passed to non-escaping generic APIs
-such as `TaskGroup.spawn`; converting one to the stored `Closure` wrapper is
-deferred because storage needs an explicit cancellation and task-lifetime
-contract.
+named async function. Async closures may be passed to non-escaping structured
+APIs such as `TaskGroup.spawn` through the compiler-supplied
+`AsyncCallableOnce` bound; they do not satisfy ordinary effect-safe generic
+`Callable*` bounds. Converting one to the stored `Closure` wrapper is deferred
+because storage needs an explicit cancellation and task-lifetime contract.
 
 `await` drives its operand before propagation is applied. Thus
 `await source.read()?` means `(await source.read())?`; propagation before the
@@ -423,9 +425,9 @@ identifier elsewhere.
 
 `fn(Args) -> Output` in a type position is a thin, non-capturing function
 pointer. A non-capturing closure may coerce to it. A capturing closure has an
-inferred concrete type and is accepted by a generic callable parameter; it is
-not silently stored behind a function pointer or heap-allocated merely because
-it captures.
+inferred concrete type and is accepted by a generic callable parameter when it
+belongs to the effect-safe `Callable*` family; it is not silently stored behind
+a function pointer or heap-allocated merely because it captures.
 
 ```text
 protocol CallableOnce[Input, Output]:
@@ -442,6 +444,23 @@ fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
 
 type Comparator = fn(I32, I32) -> Ordering  # code pointer only
 ```
+
+The v0 `CallableOnce`, `CallableMut`, and `Callable` protocols are deliberately
+the effect-safe callback family. A conforming value is synchronous, does not
+declare `blocking`, has no `using` requirements, and leaves no caller-unsafe
+obligation. Its body may still allocate or contain locally audited unsafe code;
+those facts remain implementation metadata or are contained by the callable's
+own safe wrapper. This keeps a generic callback such as `map` from silently
+introducing a host-thread block or an ambient dependency into its caller.
+
+Async callables use the compiler-supplied `AsyncCallableOnce[Input, Output, E]`
+family instead. Its call operation constructs a `Task[Output, E]`; the compiler
+recognizes an `async` function or closure as that family rather than as an
+ordinary `CallableOnce`. Structured APIs such as `TaskGroup.spawn` use this
+bound explicitly. A blocking or capability-bearing callback must be passed to
+an API whose concrete signature declares that contract; v0 has no general
+effect-polymorphic generic callback bound. Providers needed by a generic
+callback must be captured as values with explicit ownership and transfer facts.
 
 Ownership qualifiers in a function type are part of the pointer signature:
 `fn(T)` means a shared borrow, while `fn(mut T)` and `fn(owned T)` require the
@@ -464,6 +483,14 @@ an `unsafe:` block because the foreign target may violate no-unwind, aliasing,
 or the declared effect contract. Other ABI strings are rejected for function
 types in v0; ordinary `fn(...)` remains a Kero calling-convention pointer.
 
+Direct foreign declarations and foreign pointer values have different default
+evidence. An unannotated `extern` declaration is opaque and therefore
+conservatively `blocking`; it may not be coerced to an unmarked no-block pointer.
+Such a coercion requires an audited `@assume_no_block` declaration (or an
+equivalent Kero export) and remains an unsafe contract. A declaration marked
+`blocking` coerces only to a `blocking` pointer. No conversion erases or invents
+the effect marker.
+
 Callable protocols have one logical `Input` type. A one-parameter closure uses
 that parameter type directly; a zero-parameter closure uses `()`; and a closure
 with multiple parameters uses their tuple `(A, B, ...)`. The compiler supplies
@@ -471,14 +498,17 @@ the call adapter, so ordinary source still writes `f(a, b)` rather than manually
 constructing a tuple. Kero does not need variadic generic protocol parameters to
 model callable arity in v0.
 
-Every closure implements `CallableOnce`; it additionally implements
-`CallableMut` when it does not consume captured state, and `Callable` when it
-neither consumes nor mutates captured state. The compiler supplies the
+Every synchronous, effect-safe closure implements `CallableOnce`; it additionally
+implements `CallableMut` when it does not consume captured state, and `Callable`
+when it neither consumes nor mutates captured state. The compiler supplies the
 consuming adapters required by these protocol refinements. A direct call uses
 the least-consuming available mode: an immutable binding can call a
 `Callable`, a `var` may call a `CallableMut`, and consuming a closure uses
 `CallableOnce`. Generic APIs state which behavior they need instead of guessing
-from a closure's spelling.
+from a closure's spelling. An `async` closure instead implements the
+compiler-supplied `AsyncCallableOnce` family; a closure with a `blocking` marker
+or a named capability requirement is rejected by the ordinary `Callable*`
+bounds rather than having that obligation erased.
 
 Passing a closure to a generic `F: Callable...` parameter keeps its compiler-
 generated environment inline and does not allocate. An API that must store a

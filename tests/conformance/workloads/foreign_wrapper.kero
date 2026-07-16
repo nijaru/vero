@@ -1,5 +1,5 @@
-extern "C" fn read_pixels(input: Span[Byte], output: mut Span[Byte]) -> I32
+extern "C" fn read_pixels(input: Span[Byte], output: mut Span[Byte]) blocking -> I32
 
-fn decode(input: Span[Byte], output: mut Span[Byte]) -> I32:
+fn decode(input: Span[Byte], output: mut Span[Byte]) blocking -> I32:
     unsafe:
         return read_pixels(input, output)

@@ -223,15 +223,19 @@ transitive allocation in `@no_alloc` is `E1101`, missing named capabilities are
 (`E1106`). These are Kero summaries and diagnostics; they do not duplicate
 backend effect IR or claim foreign behavior is verified.
 The closure checkpoint records callable arity, explicit and implicit capture
-facts, inferred `CallableOnce`/`CallableMut`/`Callable` refinement, and
+facts, inferred `CallableOnce`/`CallableMut`/`Callable` refinement, the
+compiler-supplied `AsyncCallableOnce` family, callable effect restrictions, and
 non-escaping versus erased storage. Copy values may be captured implicitly;
 mutable or affine captures require an explicit mode. Generic calls retain the
 closure environment inline, while `Closure.new` is the only source-level
-erasure/storage boundary and is rejected for async callables in v0. Arity,
-mutable-binding, repeated once-call, invalid capture, async-storage, and
-borrowed-capture escape failures use `C1001`–`C1006`. This pass records the
-callable facts without inventing a runtime closure ABI; the later Mojo/MLIR
-adapter owns representation and task-frame lowering.
+erasure/storage boundary and is rejected for async callables in v0. Ordinary
+`Callable*` bounds accept only synchronous, nonblocking, capability-free
+callables; blocking/capability-bearing callbacks need an explicit concrete API
+contract. Arity, mutable-binding, repeated once-call, invalid capture,
+effect-incompatible callback, async-storage, and borrowed-capture escape
+failures use `C1001`–`C1007`. This pass records the callable facts without
+inventing a runtime closure ABI; the later Mojo/MLIR adapter owns
+representation and task-frame lowering.
 The cleanup checkpoint elaborates each function's lexical actions and places
 into inspectable normal, error, and (when applicable) trap exit plans. `defer`
 and `errdefer` actions are validated as synchronous/nonblocking/non-fallible, ordered in
@@ -253,19 +257,24 @@ The pass
 does not trust opaque foreign behavior, infer ownership across the boundary, or
 turn a foreign failure into a Kero `Result`; the backend adapter must preserve
 the declared no-unwind, access, no-capture, ABI-callback `unsafe`, and origin
-facts. Calls through `extern "C" fn(...)` pointers are recorded as foreign
-operations and propagate their declared `blocking` marker.
+facts. Direct calls through an unannotated foreign declaration are conservatively
+`blocking`. Calls through `extern "C" fn(...)` pointers are recorded as foreign
+operations and propagate their declared `blocking` marker; an unmarked pointer
+may only originate from an audited `@assume_no_block` declaration or an
+equivalent Kero export.
 Unsafe blocks do not suspend ordinary initialization and move checking; an
 FFI wrapper still has to complete `MaybeUninit` writes and `assume_init` only
 after the ownership pass proves the path.
 The task checkpoint distinguishes cold async calls from immediately started
 `async let` and `TaskGroup.spawn` children. It records await/consume and join
 facts, requires every started child to be completed before normal scope exit,
-and keeps executor-local captures separate from transferable group captures.
-Mutable captures and group-owner captures in a transferable child produce
-`T3002`/`T3003`; use of a closed group produces `T3004`; and an unawaited cold
-task or unjoined group produces `T3001`. The checkpoint models capture intent
-and structured obligations without choosing an executor, frame layout, or
+keeps executor-local captures separate from transferable group captures, and
+propagates a child's `blocking` effect to the enclosing callable. Mutable
+captures and group-owner captures in a transferable child produce
+`T3002`/`T3003`; use of a closed group produces `T3004`; an unawaited cold task
+or unjoined group produces `T3001`; and a blocking child in a nonblocking
+enclosing callable produces `T3005`. The checkpoint models capture intent and
+structured obligations without choosing an executor, frame layout, or
 cancellation scheduler; async cleanup remains an epilogue contract for the
 later runtime adapter.
 The synchronization checkpoint records `Mutex.with_lock` scopes and atomic

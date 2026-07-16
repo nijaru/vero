@@ -95,40 +95,43 @@ The pass contracts and executable evidence format are fixed by
 7. Executor-portability tests proving `TaskGroup.spawn` requires `Send`/`Sync`
    while executor-local `async let` does not, plus address-stable started task
    frames, async-callable-only `spawn`, and cancellation-provenance arbitration.
-8. Channel tests for bounded/rendezvous backpressure, cancellation commit
+8. Callable-effect tests proving ordinary generic callbacks reject `async`,
+   `blocking`, and named-capability requirements, while structured child starts
+   propagate a blocking child requirement to the enclosing callable.
+9. Channel tests for bounded/rendezvous backpressure, cancellation commit
    points, explicit sender cloning, last-sender/receiver shutdown, draining, and
    ownership return on failed or cancelled sends, plus `try_spawn`/`try_new`
    allocation-failure ownership.
-9. FFI lowering tests for shared versus mutable spans and no-capture promises;
+10. FFI lowering tests for shared versus mutable spans and no-capture promises;
    fresh loop-binding capture tests; non-null `dyn` representation tests; and
    parse/typecheck tests for every checked-in example, with source versus C-ABI
    compatibility reports kept distinct.
-10. Explicit-success tests rejecting an unwrapped `T` at a `T!E` boundary,
+11. Explicit-success tests rejecting an unwrapped `T` at a `T!E` boundary,
     fallible/async test-header elaboration, and callable zero/one/many-argument
     adapters, plus observable left-to-right evaluation-order goldens; await
     propagation must bind outside the awaited operand.
-11. Consuming-pattern guard tests proving moves occur only after guard success,
+12. Consuming-pattern guard tests proving moves occur only after guard success,
     plus destructive `if let` failure and or-pattern ownership diagnostics.
-12. Exit-order tests proving structured async epilogues finish before
+13. Exit-order tests proving structured async epilogues finish before
     synchronous cleanup and region release, including capability `Send`/`Sync`
     checks, returned active-allocator provenance, and allocation instrumentation
     for inline tasks versus task groups.
-13. Definite-initialization, `MaybeUninit`, FFI out-pointer, field drop-order,
+14. Definite-initialization, `MaybeUninit`, FFI out-pointer, field drop-order,
     nominal `@derive[Copy]`, authority-token non-copyability, and
     `Copy`-versus-custom-`Drop` and direct-recursive-layout compile/pass-fail tests.
-14. Unsafe-operation and unsafe-protocol-conformance tests proving ordinary
+15. Unsafe-operation and unsafe-protocol-conformance tests proving ordinary
     borrow/move/init checks remain active, with obligation diagnostics for
     provenance, retention, and safe wrapper boundaries.
-15. Call-boundary transfer tests requiring `consume` for named affine owned
+16. Call-boundary transfer tests requiring `consume` for named affine owned
     arguments while accepting temporaries and structurally visible moves.
-16. Grammar and semantic tests for `let-else`, `async let`, `async with`,
+17. Grammar and semantic tests for `let-else`, `async let`, `async with`,
     `nosuspend`, `blocking`, explicit capture modes, final-call capability
     overrides, conditional `Copy` for `Result`/`Optional`, the closed `as`
     cast relation, statement-only assignment, `Box[]` access, and rejection of
     stored user `borrow`/`mut` fields.
-17. ABI-qualified `extern "C" fn(...)` callback fixtures proving C-layout
+18. ABI-qualified `extern "C" fn(...)` callback fixtures proving C-layout
     restrictions, unsafe invocation, and effect propagation.
-18. Edition-selection, mixed-edition dependency, and automated migration tests
+19. Edition-selection, mixed-edition dependency, and automated migration tests
     proving a toolchain/backend update cannot silently change source meaning.
 
 The current source-only parser checkpoint intentionally predates the newly
@@ -141,6 +144,8 @@ C callback pointers before those forms can enter the executable parser gate.
 ## Deferred until real programs demand them
 
 - user-defined borrowed-field types and more general borrow-return relations
+- effect-polymorphic generic callbacks and package-private visibility
+  (`pub(package)`) until their API and compatibility contracts are explicit
 - list/slice rest patterns beyond fixed tuple/struct/enum destructuring
 - runtime type identity and downcasting from `dyn`
 - structured `t"..."` templates pending ownership, storage, and typed-consumer contracts

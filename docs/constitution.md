@@ -64,6 +64,9 @@ hide an ambiguous public contract behind inference.
 - `async` denotes possible suspension, not a guarantee of parallel CPU work.
 - `blocking` is a declared host-thread cost; `nosuspend:` is a local assertion
   that rejects suspension without claiming nonblocking execution.
+- Generic `Callable*` callbacks are synchronous, nonblocking, and capability-free
+  in v0; structured child starts use an explicit async callable family and keep
+  a child's `blocking` effect visible on the enclosing callable.
 - `Drop`, `defer`, and `errdefer` are synchronous and nonblocking; a blocking
   close is explicit ordinary control flow, never hidden in scope teardown.
 - All safe child tasks are scoped. Cancellation is cooperative; a parent joins

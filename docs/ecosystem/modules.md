@@ -50,15 +50,15 @@ pub struct Point:
     pub y: F32
 ```
 
-Visibility modifiers (provisional):
+The v0 visibility surface is intentionally limited to public and module-private
+items:
 - `pub` — visible to all modules
-- `pub(package)` — visible within the same package only
 - (no modifier) — private to the module
 
-```text
-pub(package) fn internal_helper():  # visible within package, not externally
-    ...
-```
+Package-private visibility (`pub(package)`) is deferred until package identity,
+workspace boundaries, and compatibility fingerprints have a complete normative
+contract. It is not valid v0 syntax; use a private module helper or a public API
+instead.
 
 ## Packages
 

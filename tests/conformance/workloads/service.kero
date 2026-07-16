@@ -4,7 +4,7 @@ enum ServiceError:
 
 struct Request:
     id: I64
-    payload: Str
+    payload: String
 
 fn handle(request: owned Request) async -> ()!ServiceError:
     print(request.id, ":", request.payload)

@@ -83,11 +83,23 @@ fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
     Ok(())
 ```
 
-`spawn` accepts a non-escaping `CallableOnce[(), Task[(), E]]`, starts the cold
-task immediately, and takes ownership of its closure environment until join.
-It does not accept a synchronous callable or infer whether a returned value
-should become concurrent work. CPU-parallel synchronous work belongs to the
-separate bulk-parallel layer.
+`spawn` accepts a non-escaping compiler-supplied
+`AsyncCallableOnce[(), (), E]`, starts the cold task immediately, and takes
+ownership of its closure environment until join. It does not accept a
+synchronous callable or infer whether a returned value should become concurrent
+work. CPU-parallel synchronous work belongs to the separate bulk-parallel
+layer. A child marked `blocking` is permitted only when the enclosing callable
+also declares `blocking`; otherwise the checker rejects the spawn because the
+child could hide a host-thread block behind the task boundary. The enclosing
+`blocking` effect is the conservative contract even when the runtime schedules
+the child on another worker.
+
+`AsyncCallableOnce[Input, Output, E]` is a compiler-supplied callable family;
+source cannot implement it by declaring an ordinary protocol. Conceptually its
+call operation is `fn call_once(self: owned, input: Input) -> Task[Output, E]`.
+The runtime supplies the child's `Cancellation` provider. Other providers must
+be captured explicitly and satisfy the same ownership and `Send`/`Sync` rules
+as any other task-frame input.
 
 `spawn` may allocate child storage through the active allocator and aborts on
 exhaustion like other ordinary allocating operations. `try_spawn(work)` is the
@@ -299,6 +311,8 @@ children receive cooperative cancellation and are joined during the structured
 async epilogue while
 the original exit result is preserved. A normal scope exit with an unawaited
 `async let` is a compile error, so child failures never become hidden errors.
+An `async let` child marked `blocking` likewise requires the enclosing callable
+to declare `blocking`; starting a child is not an effect-erasing escape hatch.
 
 ## Channels
 

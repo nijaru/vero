@@ -180,16 +180,23 @@ The compiler computes a closed summary for checked Kero functions:
 The two unsafe facts are distinct: a safe wrapper may contain a locally audited
 unsafe operation without imposing `unsafe` on its callers. Only a callable
 whose public contract leaves an obligation to the caller has the second fact.
-`blocking` is a public compatibility fact, separate from `async`: a declaration
-without `blocking` promises that checked calls do not host-thread-block. A body
-that reaches a blocking operation must declare the effect, and callers inherit
-it in their public summaries. The summary powers diagnostics, API
-documentation, optimization, and a machine-readable `kero api --json` output.
+`blocking` is a public compatibility fact, separate from `async`: a checked Kero
+declaration without `blocking` promises that its checked calls do not
+host-thread-block. A body that reaches a blocking operation must declare the
+effect, and callers inherit it in their public summaries. The summary powers
+diagnostics, API documentation, optimization, and a machine-readable
+`kero api --json` output.
 Inferred facts such as allocation remain inspectable implementation metadata.
 Unknown foreign calls are conservatively blocking unless an audited foreign
 contract restores a stronger guarantee; an `@assume_no_block` declaration is an
 explicit unsafe promise. `nosuspend:` checks suspension locally but does not
 imply nonblocking.
+
+This conservative rule applies to a direct foreign declaration, not to an
+already-typed function pointer. An unannotated `extern` declaration cannot be
+coerced to an unmarked `extern "C" fn` pointer; the declaration must carry
+`@assume_no_block` (or the pointer must retain `blocking`). Pointer calls remain
+`unsafe:` operations, and coercion never erases a declared blocking effect.
 
 ## Foreign boundaries
 

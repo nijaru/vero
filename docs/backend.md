@@ -283,7 +283,9 @@ retains a pointer, transfers ownership, aliases a mutable buffer, or cannot make
 that promise uses `RawPtr` plus an explicit safe Kero wrapper and lifetime or
 handle protocol instead. Invoking an `extern "C" fn(...)` pointer is itself an
 `unsafe:` operation; its optional Kero `blocking` marker is preserved in effect
-checking.
+checking. An opaque, unannotated foreign declaration remains conservatively
+blocking and cannot be coerced to an unmarked pointer without
+`@assume_no_block`.
 
 Backend lowering must preserve these distinctions as `readonly`, alias, and
 capture facts where the target IR supports them. An unknown raw-pointer import
