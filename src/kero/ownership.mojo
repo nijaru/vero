@@ -291,6 +291,8 @@ struct OwnershipReport(Movable):
                     continue
                 if (
                     tree.nodes[child].kind == "let_stmt"
+                    or tree.nodes[child].kind == "let_else_stmt"
+                    or tree.nodes[child].kind == "async_let_stmt"
                     or tree.nodes[child].kind == "var_stmt"
                 ):
                     self.process_binding(tree, node_index, child)
@@ -423,6 +425,14 @@ struct OwnershipReport(Movable):
         )
         if keyword < 0:
             return
+        if tree.lexed.tokens[keyword].text == "async":
+            keyword = next_word(
+                tree.lexed.tokens,
+                keyword + 1,
+                tree.nodes[node].last_token,
+            )
+            if keyword < 0:
+                return
         var name_index = next_word(
             tree.lexed.tokens,
             keyword + 1,

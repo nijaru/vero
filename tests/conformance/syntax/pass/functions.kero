@@ -1,6 +1,9 @@
 fn plain(value: Int) -> Int:
     value
 
+fn blocking(value: Int) blocking -> Int:
+    value
+
 fn generic[T: Number](value: T, fallback: T = 0) async -> T using heap: Alloc where T: Add + Copy:
     value
 

@@ -59,6 +59,7 @@ def main() raises:
 
     assert_code("tests/conformance/syntax/fail/attributes.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/bindings.kero", "P1002")
+    assert_code("tests/conformance/syntax/fail/frozen-v0.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/branches.kero", "P1003")
     assert_code("tests/conformance/syntax/fail/closures.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/comments.kero", "P1009")

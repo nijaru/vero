@@ -181,6 +181,14 @@ def binding_name(tree: SyntaxTree, node: Int) -> String:
     )
     if keyword < 0:
         return String("")
+    if tree.lexed.tokens[keyword].text == "async":
+        keyword = next_word(
+            tree.lexed.tokens,
+            keyword + 1,
+            tree.nodes[node].last_token,
+        )
+        if keyword < 0:
+            return String("")
     var equals = find_text(
         tree.lexed.tokens,
         keyword + 1,
@@ -296,7 +304,12 @@ struct CleanupReport(Movable):
             var end = tree.nodes[node].last_token
             if nested >= 0:
                 end = tree.nodes[nested].first_token - 1
-            if tree.nodes[node].kind == "let_stmt" or tree.nodes[node].kind == "var_stmt":
+            if (
+                tree.nodes[node].kind == "let_stmt"
+                or tree.nodes[node].kind == "let_else_stmt"
+                or tree.nodes[node].kind == "async_let_stmt"
+                or tree.nodes[node].kind == "var_stmt"
+            ):
                 self.add_place(tree, node, suite, depth, function.copy())
             elif (
                 tree.nodes[node].kind == "defer_stmt"

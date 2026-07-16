@@ -134,12 +134,13 @@ The pass contracts and executable evidence format are fixed by
 19. Edition-selection, mixed-edition dependency, and automated migration tests
     proving a toolchain/backend update cannot silently change source meaning.
 
-The current source-only parser checkpoint intentionally predates the newly
-closed surface forms. Its manifest does not claim fixtures for them yet; the
-next frontend migration must add accepted/rejected coverage for `region`,
-`let-else`, `async let`/`async with`, `blocking`/`nosuspend`, `as` casts,
-`consume`/deref postfixes, final-call capability overrides, and ABI-qualified
-C callback pointers before those forms can enter the executable parser gate.
+The source-only parser now recognizes the newly closed surface forms and the
+manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
+`async with`, `blocking`/`nosuspend`, `as` casts, `consume`/deref postfixes,
+final-call capability overrides, prefix ownership, and ABI-qualified C callback
+pointers. The parser remains source-model level: semantic legality and backend
+lowering are checked by downstream passes, and compiler-private Mojo/MLIR
+integration remains a separate gate.
 
 ## Deferred until real programs demand them
 

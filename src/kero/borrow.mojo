@@ -345,7 +345,12 @@ struct BorrowReport(Movable):
         for child in range(1, len(tree.nodes)):
             if tree.nodes[child].parent != suite:
                 continue
-            if tree.nodes[child].kind == "let_stmt" or tree.nodes[child].kind == "var_stmt":
+            if (
+                tree.nodes[child].kind == "let_stmt"
+                or tree.nodes[child].kind == "let_else_stmt"
+                or tree.nodes[child].kind == "async_let_stmt"
+                or tree.nodes[child].kind == "var_stmt"
+            ):
                 self.process_binding(tree, function, child)
             else:
                 self.process_statement(tree, function, child)
@@ -358,6 +363,14 @@ struct BorrowReport(Movable):
         )
         if keyword < 0:
             return
+        if tree.lexed.tokens[keyword].text == "async":
+            keyword = next_word(
+                tree.lexed.tokens,
+                keyword + 1,
+                tree.nodes[node].last_token,
+            )
+            if keyword < 0:
+                return
         var equals = find_text(
             tree.lexed.tokens,
             keyword + 1,

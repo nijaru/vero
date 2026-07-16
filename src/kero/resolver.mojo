@@ -846,7 +846,12 @@ def resolve_modules(sources: List[ModuleSource]) -> Resolution:
             elif node.kind == "import_item" or node.kind == "from_import_item":
                 var spec = parse_import(tree, node, module.copy())
                 resolution.imports.append(spec^)
-            elif node.kind == "let_stmt" or node.kind == "var_stmt":
+            elif (
+                node.kind == "let_stmt"
+                or node.kind == "let_else_stmt"
+                or node.kind == "async_let_stmt"
+                or node.kind == "var_stmt"
+            ):
                 var local_text = String("let")
                 if node.kind == "var_stmt":
                     local_text = String("var")

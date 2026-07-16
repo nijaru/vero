@@ -18,15 +18,15 @@ def main() raises:
     )
     var checker = ContractChecker(String("functions"))
     checker.check_module(parse_source(functions))
-    assert_equal(len(checker.summary.functions), 3)
+    assert_equal(len(checker.summary.functions), 4)
     assert_equal(len(checker.diagnostics.records), 0)
     var serialized = checker.summary.serialize()
     assert_true(serialized.byte_length() > 0)
     assert_true(serialized.find("let value") < 0)
     var fingerprint = checker.summary.fingerprint()
     assert_true(fingerprint.find("fn=") < 0)
-    assert_true(len(checker.summary.functions[1].defaults) == 1)
-    assert_true(checker.summary.functions[1].async_fn)
+    assert_true(len(checker.summary.functions[2].defaults) == 1)
+    assert_true(checker.summary.functions[2].async_fn)
 
     var public_api = SourceFile(
         SourceId(1003),

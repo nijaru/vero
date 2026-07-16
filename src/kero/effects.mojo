@@ -293,6 +293,14 @@ def binding_name(tree: SyntaxTree, node: Int) -> String:
     )
     if keyword < 0:
         return String("")
+    if tree.lexed.tokens[keyword].text == "async":
+        keyword = next_word(
+            tree.lexed.tokens,
+            keyword + 1,
+            tree.nodes[node].last_token,
+        )
+        if keyword < 0:
+            return String("")
     var equals = find_text(
         tree.lexed.tokens,
         keyword + 1,
@@ -444,6 +452,8 @@ struct EffectReport(Movable):
             var binding = String("")
             if (
                 tree.nodes[node].kind == "let_stmt"
+                or tree.nodes[node].kind == "let_else_stmt"
+                or tree.nodes[node].kind == "async_let_stmt"
                 or tree.nodes[node].kind == "var_stmt"
             ):
                 binding = binding_name(tree, node)

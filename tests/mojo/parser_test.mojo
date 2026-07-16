@@ -126,7 +126,7 @@ def test_suite_statement_starters() raises:
             "    value = result\n"
             "    @items for item in values:\n"
             "        assert item >= 0\n"
-            "    using region scratch:\n"
+            "    region scratch:\n"
             "        let allocated = allocate(scratch)\n"
         ),
     )
@@ -147,6 +147,62 @@ def test_suite_statement_starters() raises:
             nested_suite = index
     assert_true(nested_suite >= 0)
     assert_equal(tree.nodes[return_index].parent, nested_suite)
+
+
+def test_frozen_v0_statement_forms() raises:
+    var source = SourceFile(
+        SourceId(23),
+        String(
+            "fn frozen() async:\n"
+            "    let Some(value) = maybe() else:\n"
+            "        return\n"
+            "    async let pending = task()\n"
+            "    with file = open(\"data\"):\n"
+            "        use(file)\n"
+            "    async with TaskGroup[Error]() as group:\n"
+            "        group.spawn(fn() => work())\n"
+            "        await group.join()?\n"
+            "    region scratch:\n"
+            "        let bytes = allocate(scratch)\n"
+            "    nosuspend:\n"
+            "        sync_only()\n"
+            "    let widened = value as I64\n"
+            "    let moved = consume(value)\n"
+            "    let inner = box[]\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(tree, String("let_else_stmt")), 1)
+    assert_equal(count_nodes(tree, String("async_let_stmt")), 1)
+    assert_equal(count_nodes(tree, String("with_stmt")), 1)
+    assert_equal(count_nodes(tree, String("async_with_stmt")), 1)
+    assert_equal(count_nodes(tree, String("region_stmt")), 1)
+    assert_equal(count_nodes(tree, String("nosuspend_stmt")), 1)
+
+    var malformed = SourceFile(
+        SourceId(24),
+        String(
+            "fn malformed():\n"
+            "    async with TaskGroup[Error]() group:\n"
+            "        await group.join()?\n"
+            "    let Some(value) = maybe() else\n"
+            "    region:\n"
+            "        allocate()\n"
+            "    using region scratch:\n"
+            "        allocate(scratch)\n"
+        ),
+    )
+    var malformed_tree = parse_source(malformed)
+    var found_shape_error = False
+    var found_let_else_error = False
+    for index in range(len(malformed_tree.lexed.layout.diagnostics.records)):
+        if malformed_tree.lexed.layout.diagnostics.records[index].code == String("P1002"):
+            found_shape_error = True
+        if malformed_tree.lexed.layout.diagnostics.records[index].code == String("P1003"):
+            found_let_else_error = True
+    assert_true(found_shape_error)
+    assert_true(found_let_else_error)
 
 
 def test_suite_colon_after_capabilities_and_constraints() raises:
@@ -258,6 +314,7 @@ def main() raises:
     test_top_level_declaration_shapes()
     test_trailing_import_comma_does_not_merge_declarations()
     test_suite_statement_starters()
+    test_frozen_v0_statement_forms()
     test_neutral_delimiter_groups_and_recovery()
     test_clause_parent_links()
     test_match_arm_context()

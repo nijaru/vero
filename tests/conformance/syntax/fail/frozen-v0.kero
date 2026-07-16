@@ -1,0 +1,3 @@
+fn bad_frozen_surface():
+    async with TaskGroup[Error]() group:
+        await group.join()?

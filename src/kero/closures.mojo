@@ -200,6 +200,14 @@ def binding_name(tree: SyntaxTree, node: Int) -> String:
     )
     if keyword < 0:
         return String("")
+    if tree.lexed.tokens[keyword].text == "async":
+        keyword = next_word(
+            tree.lexed.tokens,
+            keyword + 1,
+            tree.nodes[node].last_token,
+        )
+        if keyword < 0:
+            return String("")
     var equals = find_text(
         tree.lexed.tokens,
         keyword + 1,
@@ -275,6 +283,8 @@ struct ClosureReport(Movable):
             if (
                 tree.nodes[node].kind != "closure"
                 and tree.nodes[node].kind != "let_stmt"
+                and tree.nodes[node].kind != "let_else_stmt"
+                and tree.nodes[node].kind != "async_let_stmt"
                 and tree.nodes[node].kind != "var_stmt"
                 and tree.nodes[node].kind != "expression"
                 and tree.nodes[node].kind != "return_stmt"
@@ -296,7 +306,12 @@ struct ClosureReport(Movable):
             if owner_node < 0:
                 continue
             var owner = declaration_name(tree, owner_node)
-            if tree.nodes[node].kind == "let_stmt" or tree.nodes[node].kind == "var_stmt":
+            if (
+                tree.nodes[node].kind == "let_stmt"
+                or tree.nodes[node].kind == "let_else_stmt"
+                or tree.nodes[node].kind == "async_let_stmt"
+                or tree.nodes[node].kind == "var_stmt"
+            ):
                 var binding = binding_name(tree, node)
                 if binding == "":
                     continue
@@ -340,12 +355,19 @@ struct ClosureReport(Movable):
         if owner_node >= 0:
             owner = declaration_name(tree, owner_node)
         var binding = String("")
-        if tree.nodes[node].kind == "let_stmt" or tree.nodes[node].kind == "var_stmt":
+        if (
+            tree.nodes[node].kind == "let_stmt"
+            or tree.nodes[node].kind == "let_else_stmt"
+            or tree.nodes[node].kind == "async_let_stmt"
+            or tree.nodes[node].kind == "var_stmt"
+        ):
             binding = binding_name(tree, node)
         else:
             var parent = tree.nodes[node].parent
             if parent >= 0 and (
                 tree.nodes[parent].kind == "let_stmt"
+                or tree.nodes[parent].kind == "let_else_stmt"
+                or tree.nodes[parent].kind == "async_let_stmt"
                 or tree.nodes[parent].kind == "var_stmt"
             ):
                 binding = binding_name(tree, parent)

@@ -9,12 +9,17 @@ fn loops(value: Int):
     nobreak:
         print("not broken")
 
-    using region scratch:
+    region scratch:
         let value = allocate(scratch)
     unsafe:
         raw_call()
     with file = open("data"), lock = acquire():
         use(file, lock)
+    async with TaskGroup[Error]() as group:
+        group.spawn(fn() => work())
+        await group.join()?
+    nosuspend:
+        sync_only()
     comptime if true:
         assert true
     comptime for item in [1]:

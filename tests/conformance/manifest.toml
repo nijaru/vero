@@ -1,16 +1,9 @@
 # Normative syntax corpus. Paths are workspace-relative.
 #
-# The source-only parser checkpoint predates the v0 surface additions recorded
-# in docs/grammar.md (region, let-else, async-let/with, cast/deref, and effect
-# markers).
-# Their positive/negative fixtures are an explicit parser-migration gate in
-# docs/roadmap.md rather than falsely claimed coverage in this manifest.
-
-pending_rules = ["async_let_stmt", "async_with_operand", "async_with_stmt",
-  "await_expression", "await_operand", "call_arguments",
-  "call_override_clause", "capability_override", "cast_expression",
-  "consume_expression", "deref_suffix", "let_else_stmt", "nosuspend_stmt",
-  "prefix_ownership", "region_stmt"]
+# Frozen v0 additions are covered by the parser/fixture migration cases below.
+# Keep this list explicit if a future grammar production is intentionally
+# staged rather than silently dropping coverage.
+pending_rules = []
 
 [[case]]
 id = "G-SOURCE-001-pass"
@@ -138,7 +131,7 @@ source = "syntax/pass/bindings.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["let_stmt", "var_stmt", "const_decl", "static_decl", "type_alias"]
+rules = ["let_stmt", "let_else_stmt", "async_let_stmt", "var_stmt", "const_decl", "static_decl", "type_alias"]
 
 [[case]]
 id = "G-BIND-001-fail"
@@ -146,7 +139,15 @@ source = "syntax/fail/bindings.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["let_stmt", "var_stmt"]
+rules = ["let_stmt", "let_else_stmt", "async_let_stmt", "var_stmt"]
+
+[[case]]
+id = "G-LOOP-001-frozen-fail"
+source = "syntax/fail/frozen-v0.kero"
+phase = "parse"
+expect = "fail"
+artifacts = ["diag"]
+rules = ["async_with_stmt", "async_with_operand", "region_stmt"]
 
 [[case]]
 id = "G-FN-001-pass"
@@ -170,7 +171,7 @@ source = "syntax/pass/closures.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["closure", "closure_parameter_clause", "closure_parameter", "capture_list", "capture", "trailing_closure"]
+rules = ["closure", "closure_parameter_clause", "closure_parameter", "prefix_ownership", "capture_list", "capture", "trailing_closure"]
 
 [[case]]
 id = "G-CLOSURE-001-fail"
@@ -266,7 +267,7 @@ source = "syntax/pass/foreign.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["foreign_decl", "export_decl"]
+rules = ["foreign_decl", "export_decl", "function_type"]
 
 [[case]]
 id = "G-FOREIGN-001-fail"
@@ -330,7 +331,7 @@ source = "syntax/pass/loops.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["for_stmt", "while_stmt", "unsafe_stmt", "with_stmt", "provider_binding", "comptime_stmt", "assert_stmt"]
+rules = ["for_stmt", "while_stmt", "region_stmt", "unsafe_stmt", "with_stmt", "async_with_stmt", "async_with_operand", "nosuspend_stmt", "provider_binding", "comptime_stmt", "assert_stmt"]
 
 [[case]]
 id = "G-LOOP-001-fail"
@@ -362,7 +363,7 @@ source = "syntax/pass/expressions-arithmetic.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["range_expression", "additive_expression", "multiplicative_expression", "unary_expression"]
+rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "await_expression", "await_operand", "consume_expression"]
 
 [[case]]
 id = "G-EXPR-002-fail"
@@ -378,7 +379,7 @@ source = "syntax/pass/postfix.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["postfix_expression", "postfix_part", "call_suffix", "call_argument", "bracket_suffix", "member_suffix", "optional_member_suffix"]
+rules = ["postfix_expression", "postfix_part", "call_suffix", "call_arguments", "call_argument", "call_override_clause", "capability_override", "bracket_suffix", "deref_suffix", "member_suffix", "optional_member_suffix"]
 
 [[case]]
 id = "G-POSTFIX-001-fail"

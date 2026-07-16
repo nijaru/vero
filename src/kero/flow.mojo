@@ -87,7 +87,12 @@ struct FlowChecker(Movable):
             or kind == "continue_stmt"
         ):
             return self.never(origin.copy())
-        if kind == "let_stmt" or kind == "var_stmt":
+        if (
+            kind == "let_stmt"
+            or kind == "let_else_stmt"
+            or kind == "async_let_stmt"
+            or kind == "var_stmt"
+        ):
             var equals = find_assignment(tokens, start, end)
             if equals >= 0:
                 return self.infer_tokens(tokens, equals + 1, end, origin.copy())
@@ -110,6 +115,8 @@ struct FlowChecker(Movable):
             or kind == "region_stmt"
             or kind == "unsafe_stmt"
             or kind == "with_stmt"
+            or kind == "async_with_stmt"
+            or kind == "nosuspend_stmt"
             or kind == "comptime_stmt"
         ):
             return self.unit(origin.copy())

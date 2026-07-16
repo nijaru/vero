@@ -298,7 +298,7 @@ def add_statement_diagnostics(
         return
     var keyword = tokens[first].text.copy()
 
-    if keyword == "let" or keyword == "var":
+    if keyword == "let" or keyword == "var" or item_kind == "async_let_stmt":
         if not has_text(tokens, first, end, "="):
             add_error(
                 diagnostics,
@@ -308,6 +308,90 @@ def add_statement_diagnostics(
                 tokens[end].span.end,
                 String("bindings require an initializer"),
             )
+
+    if item_kind == "let_else_stmt":
+        var else_index = next_in_line(tokens, first + 1, end)
+        while else_index <= end and tokens[else_index].text != "else":
+            else_index = next_in_line(tokens, else_index + 1, end)
+        var else_colon = next_in_line(tokens, else_index + 1, end)
+        if else_index > end or else_colon > end or tokens[else_colon].text != ":":
+            add_error(
+                diagnostics,
+                source,
+                String("P1003"),
+                tokens[end].span.end,
+                tokens[end].span.end,
+                String("let-else requires ':' before its else suite"),
+            )
+
+    if item_kind == "async_let_stmt" and not has_word_sequence(
+        tokens,
+        first,
+        end,
+        "async",
+        "let",
+    ):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("async binding requires 'async let'"),
+        )
+
+    if item_kind == "async_with_stmt":
+        var with_index = next_in_line(tokens, first + 1, end)
+        while with_index <= end and tokens[with_index].text != "with":
+            with_index = next_in_line(tokens, with_index + 1, end)
+        var as_index = next_in_line(tokens, first + 1, end)
+        while as_index <= end and tokens[as_index].text != "as":
+            as_index = next_in_line(tokens, as_index + 1, end)
+        var operand = next_in_line(tokens, with_index + 1, as_index - 1)
+        var binding = next_in_line(tokens, as_index + 1, end)
+        if (
+            with_index > end
+            or as_index > end
+            or operand > as_index - 1
+            or binding > end
+            or tokens[binding].kind != "WORD"
+        ):
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[first].span.start,
+                tokens[end].span.end,
+                String("async with requires 'as name'"),
+            )
+
+    if item_kind == "region_stmt":
+        var region_keyword = first
+        if tokens[first].text == "using":
+            region_keyword = next_in_line(tokens, first + 1, end)
+        var region_name = next_in_line(tokens, region_keyword + 1, end)
+        if (
+            region_name > end
+            or tokens[region_name].kind != "WORD"
+        ):
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[first].span.start,
+                tokens[end].span.end,
+                String("region requires a name before its suite"),
+            )
+
+    if has_word_sequence(tokens, first, end, "using", "region"):
+        add_error(
+            diagnostics,
+            source,
+            String("P1002"),
+            tokens[first].span.start,
+            tokens[end].span.end,
+            String("use 'region name:' for a lexical allocation region"),
+        )
 
     if item_kind == "defer_stmt":
         var defer_next = next_in_line(tokens, first + 1, end)
@@ -330,6 +414,8 @@ def add_statement_diagnostics(
         or item_kind == "unsafe_stmt"
         or item_kind == "with_stmt"
         or item_kind == "region_stmt"
+        or item_kind == "async_with_stmt"
+        or item_kind == "nosuspend_stmt"
         or item_kind == "comptime_stmt"
     ) and find_header_colon(tokens, first) < 0:
         var suite_message = String("conditional expression requires ':' before its suite")
@@ -574,6 +660,71 @@ def has_match_arrow(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     return False
 
 
+def has_word_sequence(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    first: String,
+    second: String,
+) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].kind == "WORD" and tokens[current].text == first:
+            var next = next_in_line(tokens, current + 1, end)
+            if (
+                next <= end
+                and tokens[next].kind == "WORD"
+                and tokens[next].text == second
+            ):
+                return True
+        current += 1
+    return False
+
+
+def has_word_before(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    word: String,
+    before: String,
+) -> Bool:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].kind == "WORD" and tokens[current].text == word:
+            var next = next_in_line(tokens, current + 1, end)
+            if next <= end and tokens[next].text == before:
+                return True
+        current += 1
+    return False
+
+
+def has_let_else_marker(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> Bool:
+    var equals = -1
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == "=":
+            equals = current
+            break
+        current += 1
+    if equals < 0:
+        return False
+    var saw_else = False
+    var saw_if = False
+    current = equals + 1
+    while current <= end and current < len(tokens):
+        if tokens[current].kind == "WORD":
+            if tokens[current].text == "else":
+                saw_else = True
+            elif tokens[current].text == "if":
+                saw_if = True
+        current += 1
+    return saw_else and not saw_if
+
+
 def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
     var current = start
     if tokens[current].kind == "PUNCT" and tokens[current].text == "@":
@@ -586,9 +737,26 @@ def statement_kind(tokens: List[SyntaxToken], start: Int, end: Int) -> String:
 
     var keyword = tokens[current].text
     if keyword == "let":
+        if (
+            has_word_before(tokens, current, end, "else", ":")
+            or has_let_else_marker(tokens, current, end)
+        ):
+            return String("let_else_stmt")
         return String("let_stmt")
     if keyword == "var":
         return String("var_stmt")
+    if keyword == "async":
+        var next = next_in_line(tokens, current + 1, end)
+        if next <= end and tokens[next].text == "let":
+            return String("async_let_stmt")
+        if next <= end and tokens[next].text == "with":
+            return String("async_with_stmt")
+    if keyword == "region":
+        return String("region_stmt")
+    if keyword == "nosuspend":
+        return String("nosuspend_stmt")
+    if keyword == "with":
+        return String("with_stmt")
     if keyword == "defer" or keyword == "errdefer":
         return String("defer_stmt")
     if keyword == "return":

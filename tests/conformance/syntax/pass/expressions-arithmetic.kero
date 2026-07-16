@@ -3,5 +3,6 @@ fn arithmetic(value: Int):
     let inclusive = 0..=value
     let result = -value * 2 + 3 / 4 % 5
     let awaited = await next()
+    let widened = value as I64
     let consumed = consume(value)
-    (range, inclusive, result, awaited, consumed)
+    (range, inclusive, result, awaited, widened, consumed)
