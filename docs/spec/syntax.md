@@ -467,8 +467,10 @@ Ownership qualifiers in a function type are part of the pointer signature:
 corresponding call contract. A function or non-capturing closure coerces to a
 thin pointer only when parameter ownership, `async`/`blocking` effects,
 capabilities, and result types all match; no ownership or effect is erased at
-the coercion boundary. Capturing or otherwise richer callables remain generic
-over `Callable` protocols.
+the coercion boundary. Capturing but effect-safe callables remain generic over
+the matching `Callable*` protocol. Async callables use `AsyncCallableOnce`,
+while blocking or capability-bearing callbacks require a concrete
+effect-bearing API; v0 has no generic effect-polymorphic callback bound.
 
 An ABI-qualified pointer is written `extern "C" fn(...)`. It is the only
 function-pointer form accepted across an `export "C"` boundary and must use
@@ -512,16 +514,16 @@ bounds rather than having that obligation erased.
 
 Passing a closure to a generic `F: Callable...` parameter keeps its compiler-
 generated environment inline and does not allocate. An API that must store a
-reusable callback calls `Closure.new(callback)` to produce the standard-library
-owning wrapper `Closure[Input, Output]`. This explicit conversion erases a
-`Callable` and allocates its owned environment through the active allocator;
-there is no implicit closure-to-`Closure` coercion. One-shot callback APIs
-remain generic over `CallableOnce` in v0; an erased one-shot callback wrapper
-is deferred.
+reusable effect-safe callback accepts `F: Callable[Input, Output]` and calls
+`Closure.new(callback)` to produce the standard-library owning wrapper
+`Closure[Input, Output]`. This explicit conversion erases a `Callable` and
+allocates its owned environment through the active allocator; there is no
+implicit closure-to-`Closure` coercion. One-shot callback APIs remain generic
+over `CallableOnce` in v0; an erased one-shot callback wrapper is deferred.
 `Closure` implements `Send` or `Sync` only when its captured environment
-satisfies the corresponding bound. `Closure.new` rejects async callables in v0;
-stored asynchronous callbacks are deferred until their task and cancellation
-contract is equally explicit.
+satisfies the corresponding bound. `Closure.new` rejects async, blocking, and
+capability-bearing callables in v0; stored asynchronous callbacks are deferred
+until their task and cancellation contract is equally explicit.
 
 ### Trailing closures
 
