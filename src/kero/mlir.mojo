@@ -1,7 +1,7 @@
 from kero.compiler_host import ProcessResponse
 from kero.diagnostics import Diagnostic, DiagnosticBag
 from kero.source import SourceId, SourceSpan
-from kero.syntax import SyntaxToken, SyntaxTree
+from kero.syntax import SyntaxNode, SyntaxToken, SyntaxTree
 
 
 struct MlirToolchain(Movable):
@@ -121,31 +121,56 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     var operators: List[String] = []
     var operator_spans: List[SourceSpan] = []
 
-    for index in range(len(tree.lexed.tokens)):
-        if tree.lexed.tokens[index].text == "fn":
-            function_span = tree.lexed.tokens[index].span.copy()
-            for candidate in range(index + 1, len(tree.lexed.tokens)):
-                if tree.lexed.tokens[candidate].kind == "WORD":
-                    function_name = tree.lexed.tokens[candidate].text.copy()
-                    break
-        if is_integer_literal(tree.lexed.tokens[index].text):
-            constants.append(tree.lexed.tokens[index].text.copy())
-            constant_spans.append(tree.lexed.tokens[index].span.copy())
-        var is_arrow = (
-            tree.lexed.tokens[index].text == "-"
-            and index + 1 < len(tree.lexed.tokens)
-            and tree.lexed.tokens[index + 1].text == ">"
+    var function_index = -1
+    var function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_index = index
+            function_count += 1
+
+    if function_count != 1:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9004",
+            "scalar MLIR v0 requires exactly one function",
         )
-        if (
-            not is_arrow
-            and (
-                tree.lexed.tokens[index].text == "+"
-                or tree.lexed.tokens[index].text == "-"
-                or tree.lexed.tokens[index].text == "*"
-            )
+        return module^
+
+    var function = SyntaxNode(
+        tree.nodes[function_index].kind.copy(),
+        tree.nodes[function_index].span.copy(),
+        tree.nodes[function_index].parent,
+        tree.nodes[function_index].first_token,
+        tree.nodes[function_index].last_token,
+    )
+    var saw_fn = False
+    for index in range(function.first_token, function.last_token + 1):
+        if tree.lexed.tokens[index].text == "fn":
+            saw_fn = True
+            function_span = tree.lexed.tokens[index].span.copy()
+        elif saw_fn and tree.lexed.tokens[index].kind == "WORD":
+            function_name = tree.lexed.tokens[index].text.copy()
+            break
+
+    var body = scalar_body_tokens(tree, function)
+    for index in range(len(body)):
+        if is_integer_literal(body[index].text):
+            constants.append(body[index].text.copy())
+            constant_spans.append(body[index].span.copy())
+        elif (
+            body[index].text == "+"
+            or body[index].text == "-"
+            or body[index].text == "*"
         ):
-            operators.append(tree.lexed.tokens[index].text.copy())
-            operator_spans.append(tree.lexed.tokens[index].span.copy())
+            operators.append(body[index].text.copy())
+            operator_spans.append(body[index].span.copy())
+        else:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9003",
+                "scalar MLIR v0 body must be a literal binary expression",
+            )
+            return module^
 
     if function_name.byte_length() == 0:
         add_mlir_diagnostic(module.diagnostics, "M9001", "scalar MLIR lowering requires a function")
@@ -264,6 +289,33 @@ def is_integer_literal(text: String) -> Bool:
         if value < "0" or value > "9":
             return False
     return True
+
+
+def scalar_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
+    var result: List[SyntaxToken] = []
+    var header_end = node.first_token
+    while (
+        header_end <= node.last_token
+        and tree.lexed.tokens[header_end].kind != "NEWLINE"
+    ):
+        header_end += 1
+    for index in range(header_end + 1, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if (
+            token.kind == "WHITESPACE"
+            or token.kind == "COMMENT"
+            or token.kind == "NEWLINE"
+            or token.kind == "INDENT"
+            or token.kind == "DEDENT"
+            or token.kind == "EOF"
+        ):
+            continue
+        result.append(token^)
+    return result^
 
 
 def add_mlir_diagnostic(mut diagnostics: DiagnosticBag, code: String, message: String):

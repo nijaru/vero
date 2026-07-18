@@ -59,6 +59,14 @@ def main() raises:
     assert_true(not bad_module.is_valid())
     assert_equal(bad_module.diagnostics.records[0].code, String("M9003"))
 
+    var binding = SourceFile(
+        SourceId(2705),
+        String("fn main() -> I32:\n    let value = 40\n    value + 2\n"),
+    )
+    var bad_binding = lower_scalar_module(parse_source(binding), tools)
+    assert_true(not bad_binding.is_valid())
+    assert_equal(bad_binding.diagnostics.records[0].code, String("M9003"))
+
     var subtraction = SourceFile(
         SourceId(2702),
         String("fn main() -> I32:\n    40 - 2\n"),
