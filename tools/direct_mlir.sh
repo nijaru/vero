@@ -33,6 +33,12 @@ for tool in "$mlir_opt" "$mlir_translate" "$clang_bin"; do
   esac
 done
 
+target="${KERO_TARGET:-$($clang_bin -dumpmachine 2>/dev/null || true)}"
+if [[ -z "$target" ]]; then
+  echo "direct MLIR target must be declared with KERO_TARGET" >&2
+  exit 2
+fi
+
 mlir_path="${output_path}.mlir"
 facts_path="${mlir_path}.seed.json"
 lowered_path="${output_path}.lowered.mlir"
@@ -44,14 +50,15 @@ run_log="${output_path}.commands"
   printf 'mlir-opt=%q\n' "$mlir_opt"
   printf 'mlir-translate=%q\n' "$mlir_translate"
   printf 'clang=%q\n' "$clang_bin"
+  printf 'target=%q\n' "$target"
   printf 'source=%q\n' "$source_path"
-  printf 'frontend=build --backend=mlir --out=%q %q\n' "$mlir_path" "$source_path"
+  printf 'frontend=build --backend=mlir --target=%q --out=%q %q\n' "$target" "$mlir_path" "$source_path"
   printf 'opt=--convert-arith-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
   printf 'translate=--mlir-to-llvmir\n'
   printf 'link=-o %q\n' "$output_path"
 } > "$run_log"
 
-"$kero_bin" build --backend=mlir --out="$mlir_path" "$source_path"
+"$kero_bin" build --backend=mlir --target="$target" --out="$mlir_path" "$source_path"
 if ! grep -q '"valid": true' "$facts_path"; then
   echo "direct MLIR frontend did not produce valid seed facts: $facts_path" >&2
   exit 1
@@ -66,7 +73,7 @@ fi
   --reconcile-unrealized-casts \
   -o "$lowered_path"
 "$mlir_translate" --mlir-to-llvmir "$lowered_path" -o "$llvm_path"
-"$clang_bin" "$llvm_path" -o "$output_path"
+"$clang_bin" --target="$target" "$llvm_path" -o "$output_path"
 
 set +e
 "$output_path"

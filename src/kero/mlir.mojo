@@ -145,7 +145,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         add_mlir_diagnostic(module.diagnostics, "M9003", "scalar MLIR v0 supports one literal or literal addition")
         return module^
 
-    var text = "module {\n"
+    var text = "module attributes {llvm.target_triple = \""
+    text += target.target + "\"} {\n"
     text += "  func.func @" + function_name + "() -> i32 {\n"
     for index in range(len(constants)):
         var result_name = "%k" + String(index)
