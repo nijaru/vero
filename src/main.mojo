@@ -2,7 +2,7 @@ from kero.cli import parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.seed import compile_seed, write_seed_report
 from kero.source import SourceId, SourceSpan
-from std.sys import argv
+from std.sys import argv, exit
 
 
 def main() raises:
@@ -14,7 +14,7 @@ def main() raises:
     var request = parse_cli(arguments)
     if not request.is_valid():
         print(render_cli(request))
-        return
+        exit(2)
 
     if request.command == "check" or request.command == "build":
         if len(request.positionals) == 0:
@@ -26,7 +26,7 @@ def main() raises:
                 )
             )
             print(render_cli(request))
-            return
+            exit(2)
 
         var report = compile_seed(
             request.command.copy(),
@@ -49,6 +49,8 @@ def main() raises:
             print(report.canonical())
         else:
             print(report.summary())
+        if not report.is_valid():
+            exit(1)
         return
 
     print(render_cli(request))

@@ -89,9 +89,11 @@ kero build --out=.kero-build/module.seed.json path/to/module.kero
 The `kero.seed.v0` artifact is deterministic and records the declared manifest,
 graph cache key, ordered modules, frontend scope, semantic summaries, and
 diagnostics. It is deliberately not the final `kero.facts.v0` envelope: source
-digests, complete ownership/effect facts, lowering output, and native exit-code
-execution are still open gates. This distinction keeps the working Mojo host
-useful without implying that the frontend is already a complete compiler.
+digests, complete ownership/effect facts, and lowering output are still open
+gates. The CLI does return nonzero status for invalid commands or frontend
+diagnostics; that status is not evidence of native object generation. This
+distinction keeps the working Mojo host useful without implying that the
+frontend is already a complete compiler.
 
 ### Integration gate after compiler opening
 
