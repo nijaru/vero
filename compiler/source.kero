@@ -172,6 +172,12 @@ fn source_token_count(text: Str) -> Int:
         count += 1
     count
 
+fn source_facts(text: Str) -> Str:
+    var result = "schema=kero.source.facts.v0\n"
+    result += "words=" + String(source_word_count(text)) + "\n"
+    result += "tokens=" + String(source_token_count(text)) + "\n"
+    result
+
 fn source() -> Int:
     0
 

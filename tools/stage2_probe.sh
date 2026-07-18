@@ -43,6 +43,18 @@ if ! grep -Eq '^source-tokens=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe token fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.source.facts.v0$' <<<"$actual"; then
+  printf 'stage-2 probe fact schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^words=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe fact words mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^tokens=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe fact tokens mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^stage=14$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
