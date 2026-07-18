@@ -217,10 +217,12 @@ Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored normalization, lexical, and layout fact passes plus driver
 (`normalized=compiler/source.kero`, `source-words=679`, `source-tokens=889`,
 `source-lines=223`, `source-indent=16`, the `kero.source.facts.v0` record, and
-`stage=14` for the current source). The lexical/layout facts and canonical
-serialization consume embedded real compiler source. It proves
-generated-source execution, not general Kero pass semantics or stage-2/stage-3
-reproducibility; those remain separate gates.
+`stage=14` for the current source). The generated executable also accepts one
+source path and the probe exercises `examples/scalar_add.kero`, proving that
+the pass body consumes external source input as well as the embedded fixture.
+The lexical/layout facts and canonical serialization consume real compiler
+source. It proves generated-source execution, not general Kero pass semantics
+or stage-2/stage-3 reproducibility; those remain separate gates.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located

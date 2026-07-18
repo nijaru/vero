@@ -63,23 +63,28 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
 
     if probe.modules == 3 and len(probe.diagnostics.records) == 0:
         probe.text += (
+            "from std.sys import argv\n\n"
             "def main() raises:\n"
-            "    print(\"normalized=\" + normalize_path(\"./compiler\\\\source.kero\"))\n"
+            "    var input_path = \"compiler/source.kero\"\n"
+            "    var input_text = "
+            + quote_mojo_string(source_fixture)
+            + "\n"
+            "    var arguments = argv()\n"
+            "    if len(arguments) > 1:\n"
+            "        input_path = arguments[1].copy()\n"
+            "        input_text = open(input_path, \"r\").read()\n"
+            "    print(\"input=\" + normalize_path(input_path))\n"
+            "    print(\"normalized=\" + normalize_path(input_path))\n"
             "    print(\"source-words=\" + String(source_word_count("
-            + quote_mojo_string(source_fixture)
-            + ")))\n"
+            "input_text)))\n"
             "    print(\"source-tokens=\" + String(source_token_count("
-            + quote_mojo_string(source_fixture)
-            + ")))\n"
+            "input_text)))\n"
             "    print(\"source-lines=\" + String(source_line_count("
-            + quote_mojo_string(source_fixture)
-            + ")))\n"
+            "input_text)))\n"
             "    print(\"source-indent=\" + String(source_indent_max("
-            + quote_mojo_string(source_fixture)
-            + ")))\n"
+            "input_text)))\n"
             "    print(source_facts("
-            + quote_mojo_string(source_fixture)
-            + "))\n"
+            "input_text))\n"
             "    print(\"stage=\" + String(stage()))\n"
         )
     return probe^

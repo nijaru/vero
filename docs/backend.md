@@ -175,9 +175,11 @@ bodies plus the driver, printing `normalized=compiler/source.kero`,
 (`words=679`, `tokens=889`, `lines=223`, `indent-max=16`) for the current
 committed source. The source text is embedded deterministically in the
 generated calls, so the lexical/layout facts and their serialization are
-computed over real compiler input. This is stronger than a source ledger but
-intentionally remains a probe: the generated file is not a general Kero
-compiler, the seed still owns parsing and semantic passes, and no
+computed over real compiler input. The generated executable defaults to that
+embedded fixture but accepts one source path argument; the probe verifies both
+the default and `examples/scalar_add.kero` input paths. This is stronger than a
+source ledger but intentionally remains a probe: the generated file is not a
+general Kero compiler, the seed still owns parsing and semantic passes, and no
 stage-2/stage-3 bootstrap claim is made.
 
 ### Bootstrap and independence

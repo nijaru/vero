@@ -31,6 +31,10 @@ fi
 
 "$mojo_bin" build "$source_path" -o "$output_path"
 actual="$("$output_path")"
+if ! grep -q '^input=compiler/source.kero$' <<<"$actual"; then
+  printf 'stage-2 probe default input mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^normalized=compiler/source.kero$' <<<"$actual"; then
   printf 'stage-2 probe normalization mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -73,6 +77,19 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
 fi
 if ! grep -q '^stage=14$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+custom="$("$output_path" examples/scalar_add.kero)"
+if ! grep -q '^input=examples/scalar_add.kero$' <<<"$custom"; then
+  printf 'stage-2 probe custom input mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+if ! grep -Eq '^source-words=[1-9][0-9]*$' <<<"$custom"; then
+  printf 'stage-2 probe custom lexical fact mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+if ! grep -Eq '^source-tokens=[1-9][0-9]*$' <<<"$custom"; then
+  printf 'stage-2 probe custom token fact mismatch:\n%s\n' "$custom" >&2
   exit 1
 fi
 printf '%s\n' "$actual"
