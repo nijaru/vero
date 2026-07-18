@@ -42,7 +42,8 @@ not a self-hosting claim.
 the stable Kero source/host overlap, proving Kero-authored normalization and
 lexical fact bodies run in a seed-built artifact. The generated program also
 accepts a source path and runs those facts over external input; it is still a
-probe, not a self-hosted compiler.
+probe, not a self-hosted compiler. It additionally emits Kero-authored
+declaration names and byte-origin facts for the input.
 `pixi run direct-mlir-suite` also lowers three source-located scalar workloads
 through MLIR/LLVM/Clang and executes the resulting CPU binaries without
 invoking the Mojo compiler.

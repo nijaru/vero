@@ -83,6 +83,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "input_text)))\n"
             "    print(\"source-indent=\" + String(source_indent_max("
             "input_text)))\n"
+            "    print(source_declaration_facts(input_text))\n"
             "    print(source_facts("
             "input_text))\n"
             "    print(\"stage=\" + String(stage()))\n"

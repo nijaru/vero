@@ -55,6 +55,18 @@ if ! grep -Eq '^source-indent=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe indentation fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
+  printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^functions=12$' <<<"$actual"; then
+  printf 'stage-2 probe declaration count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^function=normalize_path@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe declaration origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.source.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe fact schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -90,6 +102,18 @@ if ! grep -Eq '^source-words=[1-9][0-9]*$' <<<"$custom"; then
 fi
 if ! grep -Eq '^source-tokens=[1-9][0-9]*$' <<<"$custom"; then
   printf 'stage-2 probe custom token fact mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.declarations.v0$' <<<"$custom"; then
+  printf 'stage-2 probe custom declaration schema mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+if ! grep -q '^functions=1$' <<<"$custom"; then
+  printf 'stage-2 probe custom declaration count mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
+  printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
 fi
 printf '%s\n' "$actual"

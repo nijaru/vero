@@ -204,6 +204,39 @@ fn source_indent_max(text: Str) -> Int:
         maximum = current
     maximum
 
+fn source_declaration_name(line: Str) -> Str:
+    var prefix = ""
+    var reading_name = false
+    var result = ""
+    for item in line.codepoint_slices():
+        if not reading_name:
+            prefix += String(item)
+            if prefix == "fn ":
+                reading_name = true
+            continue
+        if item == "(":
+            break
+        result += String(item)
+    result
+
+fn source_declaration_facts(text: Str) -> Str:
+    var functions = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var name = source_declaration_name(line)
+        if name.byte_length() > 0:
+            functions += 1
+    var result = "schema=kero.declarations.v0\nfunctions=" + String(functions) + "\n"
+    var offset = 0
+    for second_slice in text.split("\n"):
+        var candidate = String(second_slice)
+        var candidate_name = source_declaration_name(candidate)
+        if candidate_name.byte_length() > 0:
+            result += "function=" + candidate_name + "@" + String(offset)
+            result += ":" + String(offset + candidate.byte_length()) + "\n"
+        offset += candidate.byte_length() + 1
+    result
+
 fn source_facts(text: Str) -> Str:
     var result = "schema=kero.source.facts.v0\n"
     result += "words=" + String(source_word_count(text)) + "\n"

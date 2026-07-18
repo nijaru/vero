@@ -111,6 +111,8 @@ def main() raises:
     assert_true(stage2.text.find("def source_facts") >= 0)
     assert_true(stage2.text.find("def source_line_count") >= 0)
     assert_true(stage2.text.find("def source_indent_max") >= 0)
+    assert_true(stage2.text.find("def source_declaration_name") >= 0)
+    assert_true(stage2.text.find("def source_declaration_facts") >= 0)
     assert_true(stage2.text.find("from std.sys import argv") >= 0)
     assert_true(stage2.text.find("open(input_path, \"r\").read()") >= 0)
     assert_true(stage2.text.find("var input_text = \"# Kero-authored") >= 0)
@@ -127,7 +129,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 23)
+    assert_equal(execution.functions, 25)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
