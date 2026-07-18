@@ -1,7 +1,8 @@
 from kero.cli import parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import SourceWrite, write_source_file
-from kero.mlir import MlirToolchain, lower_scalar_module
+from kero.lowering import LoweringTarget, analyze_lowering
+from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
 from kero.seed import compile_seed, write_seed_report
 from kero.source import SourceFile, SourceId, SourceSpan
@@ -67,13 +68,44 @@ def main() raises:
                 request.target.copy(),
                 String("."),
             )
-            var module = lower_scalar_module(parse_source(source), target)
+            var tree = parse_source(source)
+            var preservation = analyze_lowering(
+                tree,
+                LoweringTarget(
+                    String("direct-mlir-v0"),
+                    True,
+                    False,
+                    False,
+                    False,
+                    False,
+                    True,
+                    False,
+                ),
+            )
+            if not preservation.is_valid():
+                for index in range(len(preservation.diagnostics.records)):
+                    print(
+                        preservation.diagnostics.records[index].code
+                        + ": "
+                        + preservation.diagnostics.records[index].message
+                    )
+                exit(1)
+            var module = lower_scalar_module(tree, target)
             if not module.is_valid():
                 for index in range(len(module.diagnostics.records)):
                     print(
                         module.diagnostics.records[index].code
                         + ": "
                         + module.diagnostics.records[index].message
+                    )
+                exit(1)
+            var plan = make_mlir_plan(module, target)
+            if not plan.is_valid():
+                for index in range(len(plan.diagnostics.records)):
+                    print(
+                        plan.diagnostics.records[index].code
+                        + ": "
+                        + plan.diagnostics.records[index].message
                     )
                 exit(1)
             var output = request.output.copy()

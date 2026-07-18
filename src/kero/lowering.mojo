@@ -210,6 +210,8 @@ def has_any(tokens: List[SyntaxToken], first: String, second: String, third: Str
 
 
 def has_token(tokens: List[SyntaxToken], text: String) -> Bool:
+    if text.byte_length() == 0:
+        return False
     for index in range(len(tokens)):
         if tokens[index].text == text:
             return True

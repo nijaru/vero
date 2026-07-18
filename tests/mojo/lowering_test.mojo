@@ -55,4 +55,23 @@ def main() raises:
     assert_true(has_code(rejected, String("B4001")))
     assert_true(rejected.explain().find("c.layout=rejected") >= 0)
     assert_true(rejected.requirements[0].span.source.raw == 2100)
+
+    var scalar = SourceFile(
+        SourceId(2101),
+        String("fn main() -> I32:\n    40 + 2\n"),
+    )
+    var direct_scalar = analyze_lowering(
+        parse_source(scalar),
+        LoweringTarget(
+            String("direct-mlir-v0"),
+            True,
+            False,
+            False,
+            False,
+            False,
+            True,
+            False,
+        ),
+    )
+    assert_true(direct_scalar.is_valid())
     print("lowering tests passed")
