@@ -94,4 +94,18 @@ def main() raises:
             member_found = True
     assert_true(generic_found)
     assert_true(member_found)
+
+    var typed_sources: List[ModuleSource] = []
+    typed_sources.append(
+        ModuleSource(
+            String("typed.kero"),
+            SourceId(704),
+            String(
+                "fn emit(existing: Str, kind: Str, start: Int, end: Int, text: Str):\n"
+                "    existing\n"
+            ),
+        )
+    )
+    var typed_graph = resolve_modules(typed_sources)
+    assert_true(not has_code(typed_graph, String("N1001")))
     print("resolver tests passed")

@@ -536,23 +536,32 @@ def add_parameters(
         return
 
     var current = open + 1
+    var expect_name = True
+    var delimiter_depth = 0
     while current < close:
-        if tree.lexed.tokens[current].kind == "WORD":
-            var name = tree.lexed.tokens[current].text.copy()
-            var next = current + 1
-            while next < close and tree.lexed.tokens[next].kind == "WHITESPACE":
-                next += 1
+        var token_text = tree.lexed.tokens[current].text.copy()
+        var token_kind = tree.lexed.tokens[current].kind.copy()
+        if token_text == "(" or token_text == "[" or token_text == "{":
+            delimiter_depth += 1
+        elif token_text == ")" or token_text == "]" or token_text == "}":
+            if delimiter_depth > 0:
+                delimiter_depth -= 1
+        if delimiter_depth == 0 and token_text == ",":
+            expect_name = True
+            current += 1
+            continue
+        if expect_name and token_kind == "WORD":
+            var name = token_text.copy()
             if (
                 name != "mut"
                 and name != "owned"
                 and name != "using"
                 and name != "const"
-                and (
-                    next >= close
-                    or tree.lexed.tokens[next].text == ":"
-                    or tree.lexed.tokens[next].text == "="
-                    or tree.lexed.tokens[next].text == ","
-                )
+                and name != "var"
+                and name != "read"
+                and name != "ref"
+                and name != "out"
+                and name != "deinit"
             ):
                 _ = add_definition(
                     resolution,
@@ -565,6 +574,7 @@ def add_parameters(
                     DefId(-1),
                     0,
                 )
+                expect_name = False
         current += 1
 
 
