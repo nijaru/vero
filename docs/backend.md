@@ -170,10 +170,12 @@ stable overlap (`fn` to `def` and `Str` to `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored `normalize_path` and
 `source_word_count` bodies plus the driver, printing
-`normalized=compiler/source.kero`, `source-words=3`, and `stage=14`. This is
-stronger than a source ledger but intentionally remains a probe: the generated
-file is not a general Kero compiler, the seed still owns parsing and semantic
-passes, and no stage-2/stage-3 bootstrap claim is made.
+`normalized=compiler/source.kero`, `source-words=199`, and `stage=14` for the
+current committed source. The source text is embedded deterministically in the
+generated call, so the lexical fact is computed over real compiler input. This
+is stronger than a source ledger but intentionally remains a probe: the
+generated file is not a general Kero compiler, the seed still owns parsing and
+semantic passes, and no stage-2/stage-3 bootstrap claim is made.
 
 ### Bootstrap and independence
 

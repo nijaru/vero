@@ -31,9 +31,16 @@ fi
 
 "$mojo_bin" build "$source_path" -o "$output_path"
 actual="$("$output_path")"
-expected=$'normalized=compiler/source.kero\nsource-words=3\nstage=14'
-if [[ "$actual" != "$expected" ]]; then
-  printf 'stage-2 probe result mismatch:\n%s\n' "$actual" >&2
+if ! grep -q '^normalized=compiler/source.kero$' <<<"$actual"; then
+  printf 'stage-2 probe normalization mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^source-words=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe lexical fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^stage=14$' <<<"$actual"; then
+  printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 printf '%s\n' "$actual"

@@ -106,8 +106,9 @@ def main() raises:
     assert_true(stage2.is_valid())
     assert_true(stage2.text.find("def normalize_path") >= 0)
     assert_true(stage2.text.find("def source_word_count") >= 0)
+    assert_true(stage2.text.find("source_word_count(\"# Kero-authored") >= 0)
     assert_true(stage2.text.find("False") >= 0)
-    assert_true(stage2.text.find("fn normalize_path") < 0)
+    assert_true(stage2.text.find("\nfn normalize_path") < 0)
     assert_true(stage2.text.find("def stage()") >= 0)
     var incomplete_stage2_sources: List[ModuleSource] = []
     incomplete_stage2_sources.append(

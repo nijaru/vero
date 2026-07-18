@@ -215,7 +215,8 @@ not stage-2 or stage-3 bootstrap evidence.
 The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored normalization and lexical fact passes plus driver
-(`normalized=compiler/source.kero`, `source-words=3`, and `stage=14`). It
+(`normalized=compiler/source.kero`, `source-words=199`, and `stage=14` for the
+current source). The lexical fact consumes embedded real compiler source. It
 proves generated-source execution, not general Kero pass semantics or
 stage-2/stage-3 reproducibility; those remain separate gates.
 

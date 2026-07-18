@@ -42,6 +42,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         String("compiler.passes"),
         String("compiler.driver"),
     ]
+    var source_fixture = String("")
     for index in range(len(order)):
         var source_index = find_source(sources, order[index])
         if source_index < 0:
@@ -53,7 +54,10 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
                 )
             )
             continue
-        probe.text += translate_module(sources[source_index].text.copy())
+        var source_text = sources[source_index].text.copy()
+        if order[index] == "compiler.source":
+            source_fixture = source_text.copy()
+        probe.text += translate_module(source_text^)
         probe.text += "\n"
         probe.modules += 1
 
@@ -61,7 +65,9 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         probe.text += (
             "def main() raises:\n"
             "    print(\"normalized=\" + normalize_path(\"./compiler\\\\source.kero\"))\n"
-            "    print(\"source-words=\" + String(source_word_count(\"fn a():\\n    1\\n\")))\n"
+            "    print(\"source-words=\" + String(source_word_count("
+            + quote_mojo_string(source_fixture)
+            + ")))\n"
             "    print(\"stage=\" + String(stage()))\n"
         )
     return probe^
@@ -72,6 +78,26 @@ def find_source(sources: List[ModuleSource], path: String) -> Int:
         if normalized_module_path(sources[index].path.copy()) == path:
             return index
     return -1
+
+
+def quote_mojo_string(value: String) -> String:
+    var result = String("\"")
+    for codepoint_slice in value.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if codepoint == "\\":
+            result += "\\\\"
+        elif codepoint == "\"":
+            result += "\\\""
+        elif codepoint == "\n":
+            result += "\\n"
+        elif codepoint == "\t":
+            result += "\\t"
+        elif codepoint == "\r":
+            result += "\\r"
+        else:
+            result += codepoint
+    result += "\""
+    return result
 
 
 def translate_module(text: String) -> String:
