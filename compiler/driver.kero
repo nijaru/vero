@@ -1,7 +1,35 @@
 # Kero-authored compiler driver boundary.
 
+from compiler.source import source_declaration_facts, source_facts
+from compiler.source_model import source_origin_facts, source_signature_facts
+from compiler.diagnostics import diagnostic_facts
+
 fn frontend_pass_count() -> Int:
     14
 
 fn stage() -> Int:
     frontend_pass_count()
+
+pub fn compile_source(text: Str) -> Str:
+    var result = "schema=kero.stage2.compiler.v0\n"
+    result += source_origin_facts(0, text.byte_length(), text.byte_length())
+    result += diagnostic_facts(
+        "K0000",
+        0,
+        0,
+        text.byte_length(),
+        text.byte_length(),
+        "source accepted",
+    )
+    result += diagnostic_facts(
+        "K0001",
+        0,
+        text.byte_length(),
+        0,
+        text.byte_length(),
+        "invalid\nspan",
+    )
+    result += source_declaration_facts(text)
+    result += source_signature_facts(text)
+    result += source_facts(text)
+    result

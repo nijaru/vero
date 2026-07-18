@@ -214,9 +214,10 @@ not stage-2 or stage-3 bootstrap evidence.
 
 The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes
-the Kero-authored normalization, lexical, and layout fact passes plus driver
-(`normalized=compiler/source.kero`, `source-words=809`, `source-tokens=1105`,
-`source-lines=258`, `source-indent=16`, the `kero.declarations.v0` record,
+the Kero-authored `compile_source` driver, which composes normalization,
+lexical, layout, origin, diagnostic, declaration, and signature facts
+(`normalized=compiler/source.kero`, `source-words=820`, `source-tokens=1116`,
+`source-lines=260`, `source-indent=16`, the `kero.declarations.v0` record,
 the `kero.origin.v0` span-validity record, valid and invalid
 `kero.diagnostics.v0` records, the `kero.signatures.v0` record, the
 `kero.source.facts.v0` record, and `stage=14` for the current source). The

@@ -85,15 +85,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "input_text)))\n"
             "    print(\"source-indent=\" + String(source_indent_max("
             "input_text)))\n"
-            "    print(source_origin_facts(0, input_text.byte_length(), input_text.byte_length()))\n"
-            "    print(diagnostic_facts(\"K0000\", 0, 0, input_text.byte_length(), "
-            "input_text.byte_length(), \"source accepted\"))\n"
-            "    print(diagnostic_facts(\"K0001\", 0, input_text.byte_length(), 0, "
-            "input_text.byte_length(), \"invalid\\nspan\"))\n"
-            "    print(source_declaration_facts(input_text))\n"
-            "    print(source_signature_facts(input_text))\n"
-            "    print(source_facts("
-            "input_text))\n"
+            "    print(compile_source(input_text))\n"
             "    print(\"stage=\" + String(stage()))\n"
         )
     return probe^
@@ -134,9 +126,15 @@ def translate_module(text: String) -> String:
     for line_slice in text.split("\n"):
         var line = String(line_slice)
         var translated = translate_line(line)
+        translated = strip_visibility_prefix(translated)
         var content = strip_leading_spaces(translated)
         var indent_prefix = leading_indent(translated)
         var indent = indent_prefix.byte_length()
+        if indent == 0 and (
+            starts_with_text(content, "from compiler.")
+            or starts_with_text(content, "import compiler.")
+        ):
+            continue
         if starts_with_text(content, "def ") and indent == 0:
             in_function = True
             in_function_header = content.find(":") < 0
@@ -258,6 +256,26 @@ def strip_leading_spaces(value: String) -> String:
         if leading and (codepoint == " " or codepoint == "\t"):
             continue
         leading = False
+        result += codepoint
+    return result
+
+
+def strip_visibility_prefix(value: String) -> String:
+    var indent = leading_indent(value)
+    var content = strip_leading_spaces(value)
+    if not (
+        starts_with_text(content, "pub ")
+        or starts_with_text(content, "priv ")
+    ):
+        return value
+    var result = indent
+    var after_prefix = False
+    for codepoint_slice in content.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if not after_prefix:
+            if codepoint == " ":
+                after_prefix = True
+            continue
         result += codepoint
     return result
 

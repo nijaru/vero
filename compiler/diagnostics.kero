@@ -29,7 +29,7 @@ fn diagnostic_escape(text: Str) -> Str:
             result += String(item)
     result
 
-fn diagnostic_facts(
+pub fn diagnostic_facts(
     code: Str,
     source: Int,
     start: Int,

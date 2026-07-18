@@ -172,21 +172,27 @@ stable overlap (`fn` to `def` and `Str` to `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
 bodies plus the driver, printing `normalized=compiler/source.kero`,
-`source-words=809`, `source-tokens=1105`, `source-lines=258`,
+`source-words=820`, `source-tokens=1116`, `source-lines=260`,
 `source-indent=16`, the Kero-owned `kero.declarations.v0` record with 12
 function declarations and byte origins, the `kero.origin.v0` span-validity
 record, the `kero.diagnostics.v0` valid and invalid origin records, the
 `kero.signatures.v0` record with parameter/effect markers, and the
 `kero.source.facts.v0` record
-(`words=809`, `tokens=1105`, `lines=258`, `indent-max=16`) for the current
+(`words=820`, `tokens=1116`, `lines=260`, `indent-max=16`) for the current
 committed source. The source text is embedded deterministically in the
-generated calls, so the lexical/layout facts and their serialization are
+generated driver, so the lexical/layout facts and their serialization are
 computed over real compiler input. The generated executable defaults to that
 embedded fixture but accepts one source path argument; the probe verifies both
 the default and `examples/scalar_add.kero` input paths. This is stronger than a
 source ledger but intentionally remains a probe: the generated file is not a
 general Kero compiler, the seed still owns parsing and semantic passes, and no
 stage-2/stage-3 bootstrap claim is made.
+
+The generated driver now calls the Kero-authored `compile_source` entrypoint,
+which imports and composes the source, origin, diagnostic, declaration,
+signature, and lexical/layout fact modules. Compiler-local Kero imports are
+removed only at the generated Mojo boundary; the seed still validates their
+module and visibility relationships.
 
 The probe also regenerates the stage-2 source and seed-facts sidecar into a
 fresh temporary directory and requires byte equality before building the

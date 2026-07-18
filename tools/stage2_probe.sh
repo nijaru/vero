@@ -62,6 +62,10 @@ if ! grep -q '^normalized=compiler/source.kero$' <<<"$actual"; then
   printf 'stage-2 probe normalization mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.stage2.compiler.v0$' <<<"$actual"; then
+  printf 'stage-2 compiler entrypoint schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -Eq '^source-words=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe lexical fact mismatch:\n%s\n' "$actual" >&2
   exit 1

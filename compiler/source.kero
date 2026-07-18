@@ -213,6 +213,8 @@ fn source_declaration_name(line: Str) -> Str:
             prefix += String(item)
             if prefix == "fn ":
                 reading_name = true
+            elif prefix == "pub fn ":
+                reading_name = true
             continue
         if item == "(":
             break
@@ -221,7 +223,7 @@ fn source_declaration_name(line: Str) -> Str:
         result += String(item)
     result
 
-fn source_declaration_facts(text: Str) -> Str:
+pub fn source_declaration_facts(text: Str) -> Str:
     var functions = 0
     for line_slice in text.split("\n"):
         var line = String(line_slice)
@@ -239,7 +241,7 @@ fn source_declaration_facts(text: Str) -> Str:
         offset += candidate.byte_length() + 1
     result
 
-fn source_facts(text: Str) -> Str:
+pub fn source_facts(text: Str) -> Str:
     var result = "schema=kero.source.facts.v0\n"
     result += "words=" + String(source_word_count(text)) + "\n"
     result += "tokens=" + String(source_token_count(text)) + "\n"

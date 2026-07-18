@@ -15,7 +15,7 @@ struct SourceSpan:
 fn source_span_is_valid(start: Int, end: Int, length: Int) -> Bool:
     start >= 0 and start <= end and end <= length
 
-fn source_origin_facts(start: Int, end: Int, length: Int) -> Str:
+pub fn source_origin_facts(start: Int, end: Int, length: Int) -> Str:
     var valid = source_span_is_valid(start, end, length)
     var result = "schema=kero.origin.v0\n"
     result += "start=" + String(start) + "\n"
@@ -80,7 +80,7 @@ fn source_parameter_count(line: Str) -> Int:
         count += 1
     count
 
-fn source_signature_facts(text: Str) -> Str:
+pub fn source_signature_facts(text: Str) -> Str:
     var result = "schema=kero.signatures.v0\n"
     var offset = 0
     for line_slice in text.split("\n"):
