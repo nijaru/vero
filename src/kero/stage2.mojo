@@ -86,6 +86,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "input_text)))\n"
             "    print(source_origin_facts(0, input_text.byte_length(), input_text.byte_length()))\n"
             "    print(source_declaration_facts(input_text))\n"
+            "    print(source_signature_facts(input_text))\n"
             "    print(source_facts("
             "input_text))\n"
             "    print(\"stage=\" + String(stage()))\n"
@@ -274,6 +275,9 @@ def is_terminal_expression(value: String) -> Bool:
         or starts_with_text(value, "while ")
         or starts_with_text(value, "match ")
         or starts_with_text(value, "else")
+        or starts_with_text(value, "var ")
+        or starts_with_text(value, "let ")
+        or starts_with_text(value, "const ")
     ):
         return False
     if is_decimal(value) or is_identifier(value):

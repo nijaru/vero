@@ -171,11 +171,12 @@ stable overlap (`fn` to `def` and `Str` to `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
 bodies plus the driver, printing `normalized=compiler/source.kero`,
-`source-words=804`, `source-tokens=1098`, `source-lines=256`,
+`source-words=809`, `source-tokens=1105`, `source-lines=258`,
 `source-indent=16`, the Kero-owned `kero.declarations.v0` record with 12
 function declarations and byte origins, the `kero.origin.v0` span-validity
-record, and the `kero.source.facts.v0` record
-(`words=804`, `tokens=1098`, `lines=256`, `indent-max=16`) for the current
+record, the `kero.signatures.v0` record with parameter/effect markers, and the
+`kero.source.facts.v0` record
+(`words=809`, `tokens=1105`, `lines=258`, `indent-max=16`) for the current
 committed source. The source text is embedded deterministically in the
 generated calls, so the lexical/layout facts and their serialization are
 computed over real compiler input. The generated executable defaults to that

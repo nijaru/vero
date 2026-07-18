@@ -26,3 +26,84 @@ fn source_origin_facts(start: Int, end: Int, length: Int) -> Str:
     else:
         result += "valid=false\n"
     result
+
+fn source_parameter_count(line: Str) -> Int:
+    var inside = false
+    var depth = 0
+    var saw_value = false
+    var count = 0
+    for item in line.codepoint_slices():
+        if not inside:
+            if item == "(":
+                inside = true
+            continue
+        if item == "(":
+            depth += 1
+            saw_value = true
+            continue
+        if item == "[":
+            depth += 1
+            saw_value = true
+            continue
+        if item == "{":
+            depth += 1
+            saw_value = true
+            continue
+        if item == ")":
+            if depth == 0:
+                break
+            depth -= 1
+            saw_value = true
+            continue
+        if item == "]":
+            if depth > 0:
+                depth -= 1
+            saw_value = true
+            continue
+        if item == "}":
+            if depth > 0:
+                depth -= 1
+            saw_value = true
+            continue
+        if depth == 0:
+            if item == ",":
+                if saw_value:
+                    count += 1
+                    saw_value = false
+                continue
+        if item == " ":
+            continue
+        if item == "\t":
+            continue
+        saw_value = true
+    if saw_value:
+        count += 1
+    count
+
+fn source_signature_facts(text: Str) -> Str:
+    var result = "schema=kero.signatures.v0\n"
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var name = source_declaration_name(line)
+        if name.byte_length() > 0:
+            var is_async = line.find(") async") >= 0
+            var is_blocking = line.find(") blocking") >= 0
+            var uses_capability = line.find(" using ") >= 0
+            result += "function=" + name
+            result += " params=" + String(source_parameter_count(line))
+            if is_async:
+                result += " async=true"
+            else:
+                result += " async=false"
+            if is_blocking:
+                result += " blocking=true"
+            else:
+                result += " blocking=false"
+            if uses_capability:
+                result += " using=true"
+            else:
+                result += " using=false"
+            result += "@" + String(offset) + ":" + String(offset + line.byte_length()) + "\n"
+        offset += line.byte_length() + 1
+    result

@@ -216,6 +216,8 @@ fn source_declaration_name(line: Str) -> Str:
             continue
         if item == "(":
             break
+        if item == "[":
+            break
         result += String(item)
     result
 

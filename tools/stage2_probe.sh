@@ -79,6 +79,14 @@ if ! grep -q '^schema=kero.source.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe fact schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.signatures.v0$' <<<"$actual"; then
+  printf 'stage-2 probe signature schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^function=normalize_path params=1 async=false blocking=false using=false@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe signature fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -Eq '^words=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe fact words mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -135,6 +143,10 @@ if ! grep -q '^functions=4$' <<<"$functions_fixture"; then
 fi
 if ! grep -Eq '^function=plain@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
   printf 'stage-2 probe declaration fixture origin mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^function=generic params=2 async=true blocking=false using=true@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
+  printf 'stage-2 probe signature fixture mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
 printf '%s\n' "$actual"
