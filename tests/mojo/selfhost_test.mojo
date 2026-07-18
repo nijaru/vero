@@ -44,6 +44,7 @@ def valid_manifest() -> SelfHostManifest:
         String("kero.cache.v0"),
     )
     manifest.add_source_module(String("compiler/source.kero"))
+    manifest.add_source_module(String("compiler/source_model.kero"))
     manifest.add_source_module(String("compiler/passes.kero"))
     manifest.add_stdlib_module(String("source"))
     manifest.add_stdlib_module(String("arena"))
@@ -100,7 +101,7 @@ def main() raises:
         seed.is_valid(),
     )
     assert_true(source_gate.is_valid())
-    assert_equal(len(source_gate.source_paths), 3)
+    assert_equal(len(source_gate.source_paths), 4)
     assert_true(source_gate.canonical().find("kero.selfhost.check.v0") >= 0)
     var stage2 = generate_stage2_probe(seed.sources)
     assert_true(stage2.is_valid())
@@ -113,6 +114,9 @@ def main() raises:
     assert_true(stage2.text.find("def source_indent_max") >= 0)
     assert_true(stage2.text.find("def source_declaration_name") >= 0)
     assert_true(stage2.text.find("def source_declaration_facts") >= 0)
+    assert_true(stage2.text.find("struct SourceId") >= 0)
+    assert_true(stage2.text.find("var raw: Int") >= 0)
+    assert_true(stage2.text.find("def source_origin_facts") >= 0)
     assert_true(stage2.text.find("from std.sys import argv") >= 0)
     assert_true(stage2.text.find("open(input_path, \"r\").read()") >= 0)
     assert_true(stage2.text.find("var input_text = \"# Kero-authored") >= 0)
@@ -129,7 +133,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 25)
+    assert_equal(execution.functions, 27)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

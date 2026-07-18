@@ -217,7 +217,8 @@ Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored normalization, lexical, and layout fact passes plus driver
 (`normalized=compiler/source.kero`, `source-words=804`, `source-tokens=1098`,
 `source-lines=256`, `source-indent=16`, the `kero.declarations.v0` record,
-the `kero.source.facts.v0` record, and `stage=14` for the current source). The
+the `kero.origin.v0` span-validity record, the `kero.source.facts.v0` record,
+and `stage=14` for the current source). The
 declaration record preserves the names and byte origins of the 12 top-level
 functions. The generated executable also accepts one source path and the
 probe exercises `examples/scalar_add.kero`, proving that the pass body consumes

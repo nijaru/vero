@@ -22,7 +22,7 @@ struct Stage2Probe(Movable):
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
-        return len(self.diagnostics.records) == 0 and self.modules == 3
+        return len(self.diagnostics.records) == 0 and self.modules == 4
 
     def explain(self) -> String:
         var result = "schema=kero.selfhost.stage2.v0\n"
@@ -39,6 +39,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
     var probe = Stage2Probe()
     var order = [
         String("compiler.source"),
+        String("compiler.source_model"),
         String("compiler.passes"),
         String("compiler.driver"),
     ]
@@ -61,7 +62,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         probe.text += "\n"
         probe.modules += 1
 
-    if probe.modules == 3 and len(probe.diagnostics.records) == 0:
+    if probe.modules == 4 and len(probe.diagnostics.records) == 0:
         probe.text += (
             "from std.sys import argv\n\n"
             "def main() raises:\n"
@@ -83,6 +84,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "input_text)))\n"
             "    print(\"source-indent=\" + String(source_indent_max("
             "input_text)))\n"
+            "    print(source_origin_facts(0, input_text.byte_length(), input_text.byte_length()))\n"
             "    print(source_declaration_facts(input_text))\n"
             "    print(source_facts("
             "input_text))\n"
@@ -121,6 +123,7 @@ def quote_mojo_string(value: String) -> String:
 def translate_module(text: String) -> String:
     var result = String("")
     var in_function = False
+    var in_struct = False
     for line_slice in text.split("\n"):
         var line = String(line_slice)
         var translated = translate_line(line)
@@ -131,11 +134,30 @@ def translate_module(text: String) -> String:
             in_function = True
         elif in_function and indent == 0 and content.byte_length() > 0 and not starts_with_text(content, "#"):
             in_function = False
+        if starts_with_text(content, "struct ") and indent == 0:
+            in_struct = True
+        elif in_struct and indent == 0 and content.byte_length() > 0 and not starts_with_text(content, "#"):
+            in_struct = False
+        if in_struct and indent > 0:
+            translated = translate_struct_field(translated)
         if in_function and indent > 0 and is_terminal_expression(content):
             translated = indent_prefix + "return " + content
         result += translated
         result += "\n"
     return result
+
+
+def translate_struct_field(value: String) -> String:
+    var indent_prefix = leading_indent(value)
+    var content = strip_leading_spaces(value)
+    if (
+        content.byte_length() == 0
+        or starts_with_text(content, "#")
+        or starts_with_text(content, "def ")
+        or content.find(":") < 0
+    ):
+        return value
+    return indent_prefix + "var " + content
 
 
 def translate_line(line: String) -> String:
@@ -245,7 +267,25 @@ def is_terminal_expression(value: String) -> Bool:
         return False
     if value == "continue" or value == "break" or value == "return":
         return False
+    if (
+        starts_with_text(value, "if ")
+        or starts_with_text(value, "elif ")
+        or starts_with_text(value, "for ")
+        or starts_with_text(value, "while ")
+        or starts_with_text(value, "match ")
+        or starts_with_text(value, "else")
+    ):
+        return False
     if is_decimal(value) or is_identifier(value):
+        return True
+    if (
+        value.find(" == ") >= 0
+        or value.find(" != ") >= 0
+        or value.find(" <= ") >= 0
+        or value.find(" >= ") >= 0
+        or value.find(" < ") >= 0
+        or value.find(" > ") >= 0
+    ):
         return True
     return is_zero_argument_call(value)
 

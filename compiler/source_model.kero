@@ -1,0 +1,28 @@
+# Kero-owned source identity and origin boundary.
+#
+# This is the first compiler-library surface ported as Kero source. The seed
+# still supplies the full parser and semantic implementation; the stage-2
+# overlap compiles these records as ordinary Kero-authored source.
+
+struct SourceId:
+    raw: Int
+
+struct SourceSpan:
+    source: Int
+    start: Int
+    end: Int
+
+fn source_span_is_valid(start: Int, end: Int, length: Int) -> Bool:
+    start >= 0 and start <= end and end <= length
+
+fn source_origin_facts(start: Int, end: Int, length: Int) -> Str:
+    var valid = source_span_is_valid(start, end, length)
+    var result = "schema=kero.origin.v0\n"
+    result += "start=" + String(start) + "\n"
+    result += "end=" + String(end) + "\n"
+    result += "length=" + String(length) + "\n"
+    if valid:
+        result += "valid=true\n"
+    else:
+        result += "valid=false\n"
+    result

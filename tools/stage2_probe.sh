@@ -55,6 +55,14 @@ if ! grep -Eq '^source-indent=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe indentation fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.origin.v0$' <<<"$actual"; then
+  printf 'stage-2 probe origin schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^valid=true$' <<<"$actual"; then
+  printf 'stage-2 probe origin validity mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
