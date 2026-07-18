@@ -172,10 +172,44 @@ fn source_token_count(text: Str) -> Int:
         count += 1
     count
 
+fn source_line_count(text: Str) -> Int:
+    var count = 1
+    for item in text.codepoint_slices():
+        if item == "\n":
+            count += 1
+    count
+
+fn source_indent_max(text: Str) -> Int:
+    var current = 0
+    var maximum = 0
+    var line_start = true
+    for item in text.codepoint_slices():
+        if item == "\n":
+            if current > maximum:
+                maximum = current
+            current = 0
+            line_start = true
+            continue
+        if line_start:
+            if item == " ":
+                current += 1
+                continue
+            if item == "\t":
+                current += 8
+                continue
+            line_start = false
+            if current > maximum:
+                maximum = current
+    if current > maximum:
+        maximum = current
+    maximum
+
 fn source_facts(text: Str) -> Str:
     var result = "schema=kero.source.facts.v0\n"
     result += "words=" + String(source_word_count(text)) + "\n"
     result += "tokens=" + String(source_token_count(text)) + "\n"
+    result += "lines=" + String(source_line_count(text)) + "\n"
+    result += "indent-max=" + String(source_indent_max(text)) + "\n"
     result
 
 fn source() -> Int:

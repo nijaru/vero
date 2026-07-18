@@ -109,6 +109,8 @@ def main() raises:
     assert_true(stage2.text.find("def source_token_count") >= 0)
     assert_true(stage2.text.find("def source_is_punctuation") >= 0)
     assert_true(stage2.text.find("def source_facts") >= 0)
+    assert_true(stage2.text.find("def source_line_count") >= 0)
+    assert_true(stage2.text.find("def source_indent_max") >= 0)
     assert_true(stage2.text.find("source_word_count(\"# Kero-authored") >= 0)
     assert_true(stage2.text.find("False") >= 0)
     assert_true(stage2.text.find("\nfn normalize_path") < 0)
@@ -123,7 +125,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 21)
+    assert_equal(execution.functions, 23)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

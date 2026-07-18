@@ -71,6 +71,12 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "    print(\"source-tokens=\" + String(source_token_count("
             + quote_mojo_string(source_fixture)
             + ")))\n"
+            "    print(\"source-lines=\" + String(source_line_count("
+            + quote_mojo_string(source_fixture)
+            + ")))\n"
+            "    print(\"source-indent=\" + String(source_indent_max("
+            + quote_mojo_string(source_fixture)
+            + ")))\n"
             "    print(source_facts("
             + quote_mojo_string(source_fixture)
             + "))\n"

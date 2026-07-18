@@ -214,12 +214,13 @@ not stage-2 or stage-3 bootstrap evidence.
 
 The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes
-the Kero-authored normalization and lexical fact passes plus driver
-(`normalized=compiler/source.kero`, `source-words=568`, `source-tokens=728`,
-the `kero.source.facts.v0` record, and `stage=14` for the current source). The
-lexical facts and canonical serialization consume embedded real compiler
-source. It proves generated-source execution, not general Kero pass semantics
-or stage-2/stage-3 reproducibility; those remain separate gates.
+the Kero-authored normalization, lexical, and layout fact passes plus driver
+(`normalized=compiler/source.kero`, `source-words=679`, `source-tokens=889`,
+`source-lines=223`, `source-indent=16`, the `kero.source.facts.v0` record, and
+`stage=14` for the current source). The lexical/layout facts and canonical
+serialization consume embedded real compiler source. It proves
+generated-source execution, not general Kero pass semantics or stage-2/stage-3
+reproducibility; those remain separate gates.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located
