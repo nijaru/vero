@@ -6,6 +6,7 @@ kero_bin="${KERO_BIN:-$root_dir/.kero-build/kero}"
 mojo_bin="${MOJO:-$(command -v mojo || true)}"
 source_path="${KERO_STAGE2_SOURCE:-$root_dir/.kero-build/kero-stage2.mojo}"
 output_path="${KERO_STAGE2_OUTPUT:-$root_dir/.kero-build/kero-stage2}"
+manifest_path="${KERO_STAGE2_MANIFEST:-$output_path.manifest}"
 
 for tool in "$kero_bin" "$mojo_bin"; do
   if [[ ! -x "$tool" ]]; then
@@ -13,6 +14,14 @@ for tool in "$kero_bin" "$mojo_bin"; do
     exit 2
   fi
 done
+
+hash_file() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+    return
+  fi
+  sha256sum "$1" | awk '{print $1}'
+}
 
 facts_path="${source_path}.seed.json"
 "$kero_bin" selfhost --stage2 --out="$source_path"
@@ -26,6 +35,20 @@ if ! grep -q '^def normalize_path' "$source_path"; then
 fi
 if grep -q '^fn normalize_path' "$source_path"; then
   echo "stage-2 probe still contains Kero function syntax: $source_path" >&2
+  exit 1
+fi
+
+repro_dir="$(mktemp -d "$root_dir/.kero-build/stage2-repro.XXXXXX")"
+trap 'rm -rf "$repro_dir"' EXIT
+repro_source="$repro_dir/kero-stage2.mojo"
+repro_facts="${repro_source}.seed.json"
+"$kero_bin" selfhost --stage2 --out="$repro_source" >/dev/null
+if ! cmp -s "$source_path" "$repro_source"; then
+  echo "stage-2 source generation is not deterministic: $source_path" >&2
+  exit 1
+fi
+if ! cmp -s "$facts_path" "$repro_facts"; then
+  echo "stage-2 seed facts are not deterministic: $facts_path" >&2
   exit 1
 fi
 
@@ -147,6 +170,31 @@ if ! grep -Eq '^function=plain@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
 fi
 if ! grep -Eq '^function=generic params=2 async=true blocking=false using=true@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
   printf 'stage-2 probe signature fixture mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
+source_inputs="$repro_dir/source-inputs"
+printf '%s=%s\n' \
+  "compiler/driver.kero" "$(hash_file "$root_dir/compiler/driver.kero")" \
+  "compiler/passes.kero" "$(hash_file "$root_dir/compiler/passes.kero")" \
+  "compiler/source.kero" "$(hash_file "$root_dir/compiler/source.kero")" \
+  "compiler/source_model.kero" "$(hash_file "$root_dir/compiler/source_model.kero")" \
+  > "$source_inputs"
+printf '%s\n' \
+  'schema=kero.stage2.probe.v0' \
+  "sources=4" \
+  'input.default=compiler/source.kero' \
+  "source.inputs.sha256=$(hash_file "$source_inputs")" \
+  "generated.source.sha256=$(hash_file "$source_path")" \
+  "generated.facts.sha256=$(hash_file "$facts_path")" \
+  "executable.sha256=$(hash_file "$output_path")" \
+  'reproducible=true' \
+  > "$manifest_path"
+if ! grep -q '^schema=kero.stage2.probe.v0$' "$manifest_path"; then
+  echo "stage-2 manifest schema mismatch: $manifest_path" >&2
+  exit 1
+fi
+if ! grep -q '^reproducible=true$' "$manifest_path"; then
+  echo "stage-2 manifest reproducibility mismatch: $manifest_path" >&2
   exit 1
 fi
 printf '%s\n' "$actual"

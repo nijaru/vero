@@ -186,6 +186,13 @@ source ledger but intentionally remains a probe: the generated file is not a
 general Kero compiler, the seed still owns parsing and semantic passes, and no
 stage-2/stage-3 bootstrap claim is made.
 
+The probe also regenerates the stage-2 source and seed-facts sidecar into a
+fresh temporary directory and requires byte equality before building the
+executable. It writes `.kero-build/kero-stage2.manifest` with schema
+`kero.stage2.probe.v0`, canonical compiler-source inputs, generated-source and
+facts hashes, the executable hash, and `reproducible=true`. This is a stage-2
+reproducibility gate, not stage-2/stage-3 equivalence evidence.
+
 ### Bootstrap and independence
 
 Independence is incremental:

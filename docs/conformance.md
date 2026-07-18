@@ -226,6 +226,9 @@ external source input as well as the embedded fixture.
 The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
+The probe's `kero.stage2.probe.v0` manifest separately proves that generated
+source and seed facts are byte-reproducible from the four committed compiler
+inputs; it does not compare a self-hosted stage 2 with stage 3.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located
