@@ -6,6 +6,7 @@ from kero.selfhost import (
     SelfHostPass,
     default_self_host_manifest,
     default_self_host_sources,
+    execute_self_host_compiler,
     execute_self_host_sources,
     validate_self_host,
     validate_self_host_sources,
@@ -157,12 +158,21 @@ def main() raises:
             String("fn bad() -> Int:\n    1 + 2\n"),
         )
     )
-    var unsupported_execution = execute_self_host_sources(
+    var arithmetic_execution = execute_self_host_sources(
         unsupported_sources,
         String("bad"),
     )
-    assert_true(not unsupported_execution.is_valid())
-    assert_true(unsupported_execution.explain().find("B8112") >= 0)
+    assert_true(arithmetic_execution.is_valid())
+    assert_equal(arithmetic_execution.result, 3)
+
+    var compiler_execution = execute_self_host_compiler(
+        seed.sources,
+        String("fn main():\n    40 + 2\n"),
+    )
+    assert_true(compiler_execution.is_valid())
+    assert_true(compiler_execution.value.kind == "string")
+    assert_true(compiler_execution.value.text.find("schema=kero.stage2.compiler.v0") >= 0)
+    assert_true(compiler_execution.value.text.find("operation=arith.addi") >= 0)
 
     var incomplete_seed = compile_seed(
         String("selfhost"),

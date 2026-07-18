@@ -9,6 +9,7 @@ from kero.selfhost import (
     canonical_self_host_check,
     default_self_host_manifest,
     default_self_host_sources,
+    execute_self_host_compiler,
     execute_self_host_sources,
     validate_self_host_sources,
 )
@@ -30,6 +31,51 @@ def main() raises:
 
     if request.command == "selfhost":
         var paths = request.positionals.copy()
+        if request.runtime:
+            if len(paths) != 1:
+                print("C5003: selfhost --runtime requires exactly one input source path")
+                exit(2)
+            var input_path = paths[0].copy()
+            var compiler_sources = default_self_host_sources()
+            var seed = compile_seed(
+                String("selfhost"),
+                request.package.copy(),
+                request.target.copy(),
+                request.edition.copy(),
+                request.profile.copy(),
+                compiler_sources,
+            )
+            var manifest = default_self_host_manifest()
+            var source_gate = validate_self_host_sources(
+                manifest,
+                seed.sources,
+                seed.is_valid(),
+            )
+            var input_text = open(input_path, "r").read()
+            var execution = execute_self_host_compiler(seed.sources, input_text)
+            var output = request.output.copy()
+            if output.byte_length() == 0:
+                output = String(".kero-build/kero-selfhost.runtime")
+            var facts_output = output + ".seed.json"
+            write_seed_report(seed, facts_output.copy())
+            if execution.is_valid():
+                write_source_file(
+                    SourceWrite(output.copy(), execution.value.text.copy())
+                )
+            print(
+                "selfhost: Kero runtime compiler\nartifact=" + output
+                + "\nfacts=" + facts_output
+                + "\ninput=" + input_path
+                + "\n" + source_gate.explain()
+                + execution.explain()
+            )
+            if (
+                not seed.is_valid()
+                or not source_gate.is_valid()
+                or not execution.is_valid()
+            ):
+                exit(1)
+            return
         if len(paths) == 0:
             paths = default_self_host_sources()
         var seed = compile_seed(

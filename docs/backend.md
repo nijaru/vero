@@ -147,17 +147,27 @@ pixi run selfhost
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
 `compiler/diagnostics.kero`, `compiler/scalar.kero`, `compiler/passes.kero`,
-and `compiler/driver.kero` with the complete seed
-semantic scope, verifies that the
-declared `kero.selfhost.v0` pass ledger names real source modules, and emits a
-`kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is deliberately a
-pre-stage-2 source gate. The seed also executes the committed `stage` driver
-through the restricted constant/call bridge and records `result=14` in a
-`kero.selfhost.execution.v0` section. That bridge proves source execution, not
-compiler self-hosting: the seed still owns parsing and semantic passes, and
-the Kero files do not yet constitute a stage-2 compiler. The next gate is to
-replace the restricted bridge with executable Kero pass semantics and have the
-seed build a stage-2 compiler from them.
+and `compiler/driver.kero` with the complete seed semantic scope, verifies that
+the declared `kero.selfhost.v0` pass ledger names real source modules, and
+emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
+deliberately a pre-stage-2 source gate. The seed now executes the committed
+Kero functions through an executable runtime subset (indentation blocks,
+branching, loops, `break`/`continue`, calls, string methods, and the operators
+used by the compiler sources), recording `result=14` for `stage` in a
+`kero.selfhost.execution.v0` section. The same runtime can execute
+`compile_source` directly:
+
+```text
+kero selfhost --runtime examples/scalar_add.kero
+```
+
+The canonical compiler payloads from the runtime and generated stage-2
+compiler are compared byte-for-byte for the addition, subtraction, and
+multiplication fixtures by `pixi run stage2-probe`; only the generated
+driver's `stage` line and final `print` separator are removed. This is executable
+Kero-authored pass semantics, but it is still seed-hosted: parsing, semantic
+validation, and the runtime implementation remain Mojo code, so it is not yet
+stage-2/stage-3 self-hosting evidence.
 
 ### Verified seed-built stage-2 overlap probe
 

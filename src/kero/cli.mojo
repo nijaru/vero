@@ -12,6 +12,7 @@ struct CliRequest(Movable):
     var output: String
     var machine: Bool
     var stage2: Bool
+    var runtime: Bool
     var positionals: List[String]
     var diagnostics: DiagnosticBag
 
@@ -25,6 +26,7 @@ struct CliRequest(Movable):
         self.output = String("")
         self.machine = False
         self.stage2 = False
+        self.runtime = False
         self.positionals = []
         self.diagnostics = DiagnosticBag()
 
@@ -65,8 +67,17 @@ def parse_cli(arguments: List[String]) -> CliRequest:
         elif argument == "--stage2":
             if request.command != "selfhost":
                 add_cli_error(request, "C5002", "--stage2 is valid only for selfhost")
+            elif request.runtime:
+                add_cli_error(request, "C5002", "--stage2 cannot be combined with --runtime")
             else:
                 request.stage2 = True
+        elif argument == "--runtime":
+            if request.command != "selfhost":
+                add_cli_error(request, "C5002", "--runtime is valid only for selfhost")
+            elif request.stage2:
+                add_cli_error(request, "C5002", "--runtime cannot be combined with --stage2")
+            else:
+                request.runtime = True
         elif starts_with(argument, "--"):
             add_cli_error(request, "C5002", "unknown option: " + argument)
         else:
@@ -119,7 +130,9 @@ def command_plan(request: CliRequest) -> List[String]:
         plan.append(String("resolve"))
         plan.append(String("frontend"))
         plan.append(String("source-gate"))
-        if request.stage2:
+        if request.runtime:
+            plan.append(String("runtime-execute"))
+        elif request.stage2:
             plan.append(String("stage2-probe"))
         else:
             plan.append(String("emit"))

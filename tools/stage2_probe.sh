@@ -195,6 +195,30 @@ if ! grep -q '^functions=1$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration count mismatch:\n%s\n' "$custom" >&2
   exit 1
 fi
+
+compare_runtime_parity() {
+  local fixture_path="$1"
+  local fixture_name
+  fixture_name="$(basename "$fixture_path" .kero)"
+  local runtime_facts="$repro_dir/runtime.${fixture_name}.facts"
+  local stage2_facts="$repro_dir/stage2.${fixture_name}.compiler.facts"
+  local generated_output="$repro_dir/stage2.${fixture_name}.output"
+  "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
+  "$output_path" "$fixture_path" > "$generated_output"
+  sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
+    | sed '/^stage=14$/d' \
+    | sed '${/^$/d;}' \
+    > "$stage2_facts"
+  if ! cmp -s "$runtime_facts" "$stage2_facts"; then
+    echo "Kero runtime compiler and generated stage-2 compiler facts diverged: $fixture_path" >&2
+    diff -u "$runtime_facts" "$stage2_facts" >&2 || true
+    exit 1
+  fi
+}
+
+compare_runtime_parity examples/scalar_add.kero
+compare_runtime_parity examples/scalar_sub.kero
+compare_runtime_parity examples/scalar_mul.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -233,6 +257,8 @@ printf '%s\n' \
   "generated.source.sha256=$(hash_file "$source_path")" \
   "generated.facts.sha256=$(hash_file "$facts_path")" \
   "executable.sha256=$(hash_file "$output_path")" \
+  "runtime.host.sha256=$(hash_file "$root_dir/src/kero/runtime.mojo")" \
+  'runtime.compiler.parity=true' \
   'reproducible=true' \
   > "$manifest_path"
 if ! grep -q '^schema=kero.stage2.probe.v0$' "$manifest_path"; then

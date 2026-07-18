@@ -207,10 +207,14 @@ not waive the later requirement to build and compare stage 2 and stage 3.
 
 The committed source-gate command `pixi run selfhost` binds that ledger to the
 Kero files under `compiler/` and runs the complete seed semantic scope over
-them. It also executes the restricted constant/call driver bridge and records
-the result in `kero.selfhost.execution.v0`. These artifacts prove source
-presence, seed validity, and the first executable source bridge only; they are
-not stage-2 or stage-3 bootstrap evidence.
+them. It also executes the Kero-authored functions through the seed runtime and
+records the `stage` result in `kero.selfhost.execution.v0`. The runtime compiler
+entrypoint is available with `kero selfhost --runtime <input.kero>` and the
+stage-2 probe compares its `compile_source` facts with the generated artifact
+for the addition, subtraction, and multiplication fixtures.
+These artifacts prove executable Kero pass semantics and source parity, but
+they are not stage-2 or stage-3 bootstrap evidence because the parser, semantic
+passes, and runtime host are still Mojo implementations.
 
 The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes

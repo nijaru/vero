@@ -45,6 +45,17 @@ def main() raises:
     assert_true(stage2.stage2)
     assert_true(command_plan(stage2)[4] == String("stage2-probe"))
 
+    var runtime = parse_cli([String("selfhost"), String("--runtime")])
+    assert_true(runtime.is_valid())
+    assert_true(runtime.runtime)
+    assert_true(command_plan(runtime)[4] == String("runtime-execute"))
+
+    var conflicting = parse_cli(
+        [String("selfhost"), String("--stage2"), String("--runtime")]
+    )
+    assert_true(not conflicting.is_valid())
+    assert_true(render_cli(conflicting).find("C5002") >= 0)
+
     var bad_stage2 = parse_cli([String("check"), String("--stage2")])
     assert_true(not bad_stage2.is_valid())
     assert_true(render_cli(bad_stage2).find("C5002") >= 0)
