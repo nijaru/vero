@@ -108,10 +108,11 @@ pixi run direct-mlir
 
 The workload is intentionally small (`40 + 2`) but real: it produces a native
 CPU executable and verifies exit status 42. The tool protocol records the
-exact executable paths and source, and rejects Mojo compiler tools. This proves
-the first direct-MLIR backend slice, not full Kero backend coverage; ownership,
-effects, origins, and the shared semantic suite still need backend-preservation
-tests beyond the scalar module.
+exact executable paths and source, rejects Mojo compiler tools, and retains the
+pre-translation MLIR plus `kero.seed.v0` facts sidecars. This proves the first
+direct-MLIR backend slice, not full Kero backend coverage; ownership, effects,
+and target debug metadata still need preservation tests beyond the scalar
+module.
 
 ### Integration gate after compiler opening
 
