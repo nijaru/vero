@@ -9,6 +9,7 @@ from kero.selfhost import (
     canonical_self_host_check,
     default_self_host_manifest,
     default_self_host_sources,
+    execute_self_host_sources,
     validate_self_host_sources,
 )
 from kero.source import SourceFile, SourceId, SourceSpan
@@ -44,20 +45,30 @@ def main() raises:
             seed.sources,
             seed.is_valid(),
         )
+        var execution = execute_self_host_sources(seed.sources, String("stage"))
         var output = request.output.copy()
         if output.byte_length() == 0:
             output = String(".kero-build/kero-selfhost.check")
         var facts_output = output + ".seed.json"
         write_seed_report(seed, facts_output.copy())
         write_source_file(
-            SourceWrite(output.copy(), canonical_self_host_check(manifest, source_gate))
+            SourceWrite(
+                output.copy(),
+                canonical_self_host_check(manifest, source_gate)
+                + execution.canonical(),
+            )
         )
         print(
             "selfhost: seed source gate\nartifact=" + output
             + "\nfacts=" + facts_output
             + "\n" + source_gate.explain()
+            + execution.explain()
         )
-        if not seed.is_valid() or not source_gate.is_valid():
+        if (
+            not seed.is_valid()
+            or not source_gate.is_valid()
+            or not execution.is_valid()
+        ):
             exit(1)
         return
 

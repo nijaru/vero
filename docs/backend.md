@@ -149,10 +149,13 @@ This compiles `compiler/source.kero`, `compiler/passes.kero`, and
 `compiler/driver.kero` with the complete seed semantic scope, verifies that the
 declared `kero.selfhost.v0` pass ledger names real source modules, and emits a
 `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is deliberately a
-pre-stage-2 source gate: the seed still executes the frontend, and the files do
-not yet constitute a self-hosted compiler. The next gate is to give these
-Kero-authored passes executable semantics and have the seed build a stage-2
-compiler from them.
+pre-stage-2 source gate. The seed also executes the committed `stage` driver
+through the restricted constant/call bridge and records `result=14` in a
+`kero.selfhost.execution.v0` section. That bridge proves source execution, not
+compiler self-hosting: the seed still owns parsing and semantic passes, and
+the Kero files do not yet constitute a stage-2 compiler. The next gate is to
+replace the restricted bridge with executable Kero pass semantics and have the
+seed build a stage-2 compiler from them.
 
 ### Bootstrap and independence
 

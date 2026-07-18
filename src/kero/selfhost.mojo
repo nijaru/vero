@@ -1,6 +1,8 @@
 from kero.diagnostics import Diagnostic, DiagnosticBag
+from kero.parser import parse_source
 from kero.resolver import ModuleSource, normalized_module_path
-from kero.source import SourceId, SourceSpan
+from kero.source import SourceFile, SourceId, SourceSpan
+from kero.syntax import SyntaxNode, SyntaxToken, SyntaxTree
 
 
 struct SelfHostPass(Copyable, Movable):
@@ -123,6 +125,64 @@ struct SelfHostReport(Movable):
             result += ":" + String(self.diagnostics.records[index].span.end) + "\n"
         return result
 
+
+struct KeroConstantFunction(Movable):
+    var name: String
+    var literal: Bool
+    var value: Int
+    var callee: String
+    var span: SourceSpan
+
+    def __init__(
+        out self,
+        var name: String,
+        literal: Bool,
+        value: Int,
+        var callee: String,
+        var span: SourceSpan,
+    ):
+        self.name = name^
+        self.literal = literal
+        self.value = value
+        self.callee = callee^
+        self.span = span^
+
+
+struct SelfHostExecutionReport(Movable):
+    var entry: String
+    var result: Int
+    var functions: Int
+    var diagnostics: DiagnosticBag
+
+    def __init__(out self, var entry: String):
+        self.entry = entry^
+        self.result = 0
+        self.functions = 0
+        self.diagnostics = DiagnosticBag()
+
+    def is_valid(self) -> Bool:
+        return len(self.diagnostics.records) == 0
+
+    def explain(self) -> String:
+        var result = "entry=" + self.entry + "\n"
+        result += "functions=" + String(self.functions) + "\n"
+        result += "result=" + String(self.result) + "\n"
+        result += "diagnostics=" + String(len(self.diagnostics.records)) + "\n"
+        for index in range(len(self.diagnostics.records)):
+            result += self.diagnostics.records[index].code + "\n"
+        return result
+
+    def canonical(self) -> String:
+        var result = String("schema=kero.selfhost.execution.v0\n")
+        result += "entry=" + self.entry + "\n"
+        result += "functions=" + String(self.functions) + "\n"
+        result += "result=" + String(self.result) + "\n"
+        for index in range(len(self.diagnostics.records)):
+            result += "diagnostic=" + self.diagnostics.records[index].code
+            result += "@" + String(self.diagnostics.records[index].span.source.raw)
+            result += ":" + String(self.diagnostics.records[index].span.start)
+            result += ":" + String(self.diagnostics.records[index].span.end) + "\n"
+        return result
 
 def validate_self_host(manifest: SelfHostManifest) -> SelfHostReport:
     var report = SelfHostReport()
@@ -273,6 +333,220 @@ def default_self_host_sources() -> List[String]:
     ]
 
 
+def execute_self_host_sources(
+    sources: List[ModuleSource],
+    entry: String,
+) -> SelfHostExecutionReport:
+    """Execute the deliberately tiny pre-stage-2 Kero source subset.
+
+    This bridge only evaluates zero-argument functions whose bodies are an
+    integer literal or a zero-argument call. It makes the committed driver
+    executable without pretending that it is the stage-2 compiler; richer Kero
+    pass bodies must replace this bridge before bootstrap evidence is claimed.
+    """
+    var report = SelfHostExecutionReport(entry.copy())
+    var functions: List[KeroConstantFunction] = []
+    for source_index in range(len(sources)):
+        var tree = parse_source(
+            SourceFile(
+                sources[source_index].id.copy(),
+                sources[source_index].text.copy(),
+            )
+        )
+        for node_index in range(1, len(tree.nodes)):
+            if tree.nodes[node_index].kind != "function_decl":
+                continue
+            var name = self_host_function_name(tree, tree.nodes[node_index])
+            if name.byte_length() == 0:
+                add_execution_diagnostic(
+                    report.diagnostics,
+                    "B8110",
+                    tree.nodes[node_index].span.copy(),
+                    "executable self-host subset requires named functions",
+                )
+                continue
+            if find_constant_function(functions, name) >= 0:
+                add_execution_diagnostic(
+                    report.diagnostics,
+                    "B8111",
+                    tree.nodes[node_index].span.copy(),
+                    "duplicate function in executable self-host source set",
+                )
+                continue
+            var body = self_host_body_tokens(tree, tree.nodes[node_index])
+            if len(body) == 1 and is_decimal(body[0].text):
+                functions.append(
+                    KeroConstantFunction(
+                        name^,
+                        True,
+                        parse_decimal(body[0].text),
+                        String(""),
+                        tree.nodes[node_index].span.copy(),
+                    )
+                )
+            elif (
+                len(body) == 3
+                and body[0].kind == "WORD"
+                and body[1].text == "("
+                and body[2].text == ")"
+            ):
+                functions.append(
+                    KeroConstantFunction(
+                        name^,
+                        False,
+                        0,
+                        body[0].text.copy(),
+                        tree.nodes[node_index].span.copy(),
+                    )
+                )
+            else:
+                add_execution_diagnostic(
+                    report.diagnostics,
+                    "B8112",
+                    tree.nodes[node_index].span.copy(),
+                    "function body is outside the executable self-host subset",
+                )
+    report.functions = len(functions)
+    var entry_index = find_constant_function(functions, entry)
+    if entry_index < 0:
+        add_execution_diagnostic(
+            report.diagnostics,
+            "B8113",
+            SourceSpan(SourceId(0), 0, 0),
+            "executable self-host entry function is missing",
+        )
+    elif len(report.diagnostics.records) == 0:
+        report.result = evaluate_constant_function(
+            functions,
+            entry_index,
+            0,
+            report.diagnostics,
+        )
+    return report^
+
+
+def evaluate_constant_function(
+    functions: List[KeroConstantFunction],
+    index: Int,
+    depth: Int,
+    mut diagnostics: DiagnosticBag,
+) -> Int:
+    if depth > len(functions):
+        add_execution_diagnostic(
+            diagnostics,
+            "B8114",
+            functions[index].span.copy(),
+            "executable self-host function calls are cyclic",
+        )
+        return 0
+    if functions[index].literal:
+        return functions[index].value
+    var target = find_constant_function(functions, functions[index].callee)
+    if target < 0:
+        add_execution_diagnostic(
+            diagnostics,
+            "B8115",
+            functions[index].span.copy(),
+            "executable self-host call target is missing",
+        )
+        return 0
+    return evaluate_constant_function(functions, target, depth + 1, diagnostics)
+
+
+def self_host_function_name(tree: SyntaxTree, node: SyntaxNode) -> String:
+    var saw_fn = False
+    for index in range(node.first_token, node.last_token + 1):
+        if tree.lexed.tokens[index].text == "fn":
+            saw_fn = True
+        elif saw_fn and tree.lexed.tokens[index].kind == "WORD":
+            return tree.lexed.tokens[index].text.copy()
+    return String("")
+
+
+def self_host_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
+    var result: List[SyntaxToken] = []
+    var header_end = node.first_token
+    while (
+        header_end <= node.last_token
+        and tree.lexed.tokens[header_end].kind != "NEWLINE"
+    ):
+        header_end += 1
+    for index in range(header_end + 1, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if (
+            token.kind == "WHITESPACE"
+            or token.kind == "COMMENT"
+            or token.kind == "NEWLINE"
+            or token.kind == "INDENT"
+            or token.kind == "DEDENT"
+            or token.kind == "EOF"
+        ):
+            continue
+        result.append(SyntaxToken(token.kind.copy(), token.text.copy(), token.span.copy()))
+    return result^
+
+
+def find_constant_function(
+    functions: List[KeroConstantFunction],
+    name: String,
+) -> Int:
+    for index in range(len(functions)):
+        if functions[index].name == name:
+            return index
+    return -1
+
+
+def is_decimal(text: String) -> Bool:
+    if text.byte_length() == 0:
+        return False
+    for codepoint in text.codepoint_slices():
+        var value = String(codepoint)
+        if (
+            value != "0"
+            and value != "1"
+            and value != "2"
+            and value != "3"
+            and value != "4"
+            and value != "5"
+            and value != "6"
+            and value != "7"
+            and value != "8"
+            and value != "9"
+        ):
+            return False
+    return True
+
+
+def parse_decimal(text: String) -> Int:
+    var result = 0
+    for codepoint in text.codepoint_slices():
+        var value = String(codepoint)
+        result *= 10
+        if value == "1":
+            result += 1
+        elif value == "2":
+            result += 2
+        elif value == "3":
+            result += 3
+        elif value == "4":
+            result += 4
+        elif value == "5":
+            result += 5
+        elif value == "6":
+            result += 6
+        elif value == "7":
+            result += 7
+        elif value == "8":
+            result += 8
+        elif value == "9":
+            result += 9
+    return result
+
+
 def validate_self_host_sources(
     manifest: SelfHostManifest,
     sources: List[ModuleSource],
@@ -330,6 +604,15 @@ def add_selfhost_diagnostic(mut diagnostics: DiagnosticBag, code: String, messag
     diagnostics.add(
         Diagnostic(code.copy(), SourceSpan(SourceId(0), 0, 0), message.copy())
     )
+
+
+def add_execution_diagnostic(
+    mut diagnostics: DiagnosticBag,
+    code: String,
+    var span: SourceSpan,
+    message: String,
+):
+    diagnostics.add(Diagnostic(code.copy(), span^, message.copy()))
 
 
 def sorted_strings(values: List[String]) -> List[String]:

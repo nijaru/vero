@@ -207,8 +207,10 @@ not waive the later requirement to build and compare stage 2 and stage 3.
 
 The committed source-gate command `pixi run selfhost` binds that ledger to the
 Kero files under `compiler/` and runs the complete seed semantic scope over
-them. Its `kero.selfhost.check.v0` artifact proves source presence and seed
-validity only; it is not stage-2 or stage-3 bootstrap evidence.
+them. It also executes the restricted constant/call driver bridge and records
+the result in `kero.selfhost.execution.v0`. These artifacts prove source
+presence, seed validity, and the first executable source bridge only; they are
+not stage-2 or stage-3 bootstrap evidence.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located

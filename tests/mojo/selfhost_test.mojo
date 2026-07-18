@@ -1,9 +1,12 @@
 from kero.seed import compile_seed
+from kero.resolver import ModuleSource
+from kero.source import SourceId
 from kero.selfhost import (
     SelfHostManifest,
     SelfHostPass,
     default_self_host_manifest,
     default_self_host_sources,
+    execute_self_host_sources,
     validate_self_host,
     validate_self_host_sources,
 )
@@ -98,6 +101,26 @@ def main() raises:
     assert_true(source_gate.is_valid())
     assert_equal(len(source_gate.source_paths), 3)
     assert_true(source_gate.canonical().find("kero.selfhost.check.v0") >= 0)
+    var execution = execute_self_host_sources(seed.sources, String("stage"))
+    assert_true(execution.is_valid())
+    assert_equal(execution.result, 14)
+    assert_equal(execution.functions, 16)
+    assert_true(execution.canonical().find("result=14") >= 0)
+
+    var unsupported_sources: List[ModuleSource] = []
+    unsupported_sources.append(
+        ModuleSource(
+            String("compiler/unsupported.kero"),
+            SourceId(3001),
+            String("fn bad() -> Int:\n    1 + 2\n"),
+        )
+    )
+    var unsupported_execution = execute_self_host_sources(
+        unsupported_sources,
+        String("bad"),
+    )
+    assert_true(not unsupported_execution.is_valid())
+    assert_true(unsupported_execution.explain().find("B8112") >= 0)
 
     var incomplete_seed = compile_seed(
         String("selfhost"),
