@@ -23,7 +23,7 @@ struct Stage2Probe(Movable):
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
-        return len(self.diagnostics.records) == 0 and self.modules == 5
+        return len(self.diagnostics.records) == 0 and self.modules == 6
 
     def explain(self) -> String:
         var result = "schema=kero.selfhost.stage2.v0\n"
@@ -42,6 +42,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         String("compiler.source"),
         String("compiler.source_model"),
         String("compiler.diagnostics"),
+        String("compiler.scalar"),
         String("compiler.passes"),
         String("compiler.driver"),
     ]
@@ -64,7 +65,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         probe.text += "\n"
         probe.modules += 1
 
-    if probe.modules == 5 and len(probe.diagnostics.records) == 0:
+    if probe.modules == 6 and len(probe.diagnostics.records) == 0:
         probe.text += (
             "from std.sys import argv\n\n"
             "def main() raises:\n"
@@ -72,10 +73,19 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "    var input_text = "
             + quote_mojo_string(source_fixture)
             + "\n"
+            "    var emit_mlir = False\n"
+            "    var target = \"declared-target\"\n"
             "    var arguments = argv()\n"
             "    if len(arguments) > 1:\n"
             "        input_path = arguments[1].copy()\n"
             "        input_text = open(input_path, \"r\").read()\n"
+            "    if len(arguments) > 2 and arguments[2] == \"--emit-mlir\":\n"
+            "        emit_mlir = True\n"
+            "        if len(arguments) > 3:\n"
+            "            target = arguments[3].copy()\n"
+            "    if emit_mlir:\n"
+            "        print(scalar_mlir_text(input_text, target))\n"
+            "        return\n"
             "    print(\"input=\" + normalize_path(input_path))\n"
             "    print(\"normalized=\" + normalize_path(input_path))\n"
             "    print(\"source-words=\" + String(source_word_count("

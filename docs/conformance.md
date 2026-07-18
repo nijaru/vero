@@ -229,8 +229,14 @@ The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
 The probe's `kero.stage2.probe.v0` manifest separately proves that generated
-source and seed facts are byte-reproducible from the five committed compiler
+source and seed facts are byte-reproducible from the six committed compiler
 inputs; it does not compare a self-hosted stage 2 with stage 3.
+
+`pixi run stage2-mlir-suite` exercises the Kero-authored scalar lowering from
+the generated stage-2 executable, then uses the same direct MLIR optimizer,
+translator, and linker boundary as the Mojo-hosted scalar suite. It verifies
+the same 42/38/42 results and source locations, but remains a hosted-stage
+parity gate rather than Mojo-independent self-hosting evidence.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located

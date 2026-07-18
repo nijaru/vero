@@ -146,8 +146,8 @@ pixi run selfhost
 ```
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
-`compiler/diagnostics.kero`, `compiler/passes.kero`, and
-`compiler/driver.kero` with the complete seed
+`compiler/diagnostics.kero`, `compiler/scalar.kero`, `compiler/passes.kero`,
+and `compiler/driver.kero` with the complete seed
 semantic scope, verifies that the
 declared `kero.selfhost.v0` pass ledger names real source modules, and emits a
 `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is deliberately a
@@ -167,7 +167,7 @@ The first executable generated stage-2 probe is now available:
 pixi run stage2-probe
 ```
 
-The seed reads the five committed Kero compiler modules, translates only the
+The seed reads the six committed Kero compiler modules, translates only the
 stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
@@ -201,6 +201,13 @@ executable. It writes `.kero-build/kero-stage2.manifest` with schema
 `kero.stage2.probe.v0`, canonical compiler-source inputs, generated-source and
 facts hashes, the executable hash, and `reproducible=true`. This is a stage-2
 reproducibility gate, not stage-2/stage-3 equivalence evidence.
+
+The `pixi run stage2-mlir-suite` gate invokes the same generated executable in
+`--emit-mlir` mode. The Kero-authored scalar lowering emits source-located
+MLIR for the committed addition, subtraction, and multiplication fixtures;
+`mlir-opt`, `mlir-translate`, and Clang then produce and run CPU executables
+with results 42, 38, and 42. This proves Kero-authored lowering output, while
+the stage-2 executable itself remains Mojo-hosted until frontend self-hosting.
 
 ### Bootstrap and independence
 

@@ -1,0 +1,190 @@
+# Kero-authored direct-MLIR lowering for the frozen scalar fixture subset.
+#
+# This intentionally accepts one `main` body containing one integer literal or
+# one binary operation. The generated MLIR carries Kero source locations; the
+# seed and the full Mojo frontend remain responsible for broader language
+# coverage until the corresponding Kero passes are self-hosted.
+
+fn scalar_is_digit(item: Str) -> Bool:
+    if item == "0":
+        return true
+    elif item == "1":
+        return true
+    elif item == "2":
+        return true
+    elif item == "3":
+        return true
+    elif item == "4":
+        return true
+    elif item == "5":
+        return true
+    elif item == "6":
+        return true
+    elif item == "7":
+        return true
+    elif item == "8":
+        return true
+    elif item == "9":
+        return true
+    false
+
+fn scalar_trim_leading(line: Str) -> Str:
+    var result = ""
+    var leading = true
+    for item in line.codepoint_slices():
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            leading = false
+        result += String(item)
+    result
+
+fn scalar_is_comment(line: Str) -> Bool:
+    var leading = true
+    for item in line.codepoint_slices():
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            if item == "#":
+                return true
+            return false
+    false
+
+fn scalar_expression(text: Str) -> Str:
+    var saw_header = false
+    var result = ""
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        if line.find("fn main") >= 0:
+            saw_header = true
+            continue
+        if saw_header and result.byte_length() == 0:
+            if not scalar_is_comment(line):
+                var candidate = scalar_trim_leading(line)
+                if candidate.byte_length() > 0:
+                    result = candidate
+    result
+
+fn scalar_body_start(text: Str) -> Int:
+    var saw_header = false
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        if line.find("fn main") >= 0:
+            saw_header = true
+            offset += line.byte_length() + 1
+            continue
+        if saw_header and not scalar_is_comment(line):
+            var leading = 0
+            for item in line.codepoint_slices():
+                if item == " ":
+                    leading += 1
+                elif item == "\t":
+                    leading += 1
+                else:
+                    break
+            if scalar_trim_leading(line).byte_length() > 0:
+                return offset + leading
+        offset += line.byte_length() + 1
+    return -1
+
+fn scalar_mlir_text(text: Str, target: Str) -> Str:
+    var expression = scalar_expression(text)
+    var body_start = scalar_body_start(text)
+    if expression.byte_length() == 0 or body_start < 0:
+        return ""
+
+    var left = ""
+    var right = ""
+    var operator = ""
+    var reading_right = false
+    var invalid = false
+    for item in expression.codepoint_slices():
+        if item == " ":
+            continue
+        if item == "\t":
+            continue
+        if item == "\r":
+            continue
+        if scalar_is_digit(String(item)):
+            if reading_right:
+                right += String(item)
+            else:
+                left += String(item)
+            continue
+        if item == "+":
+            if operator.byte_length() > 0:
+                invalid = true
+            else:
+                operator = String(item)
+                reading_right = true
+            continue
+        if item == "-":
+            if operator.byte_length() > 0:
+                invalid = true
+            else:
+                operator = String(item)
+                reading_right = true
+            continue
+        if item == "*":
+            if operator.byte_length() > 0:
+                invalid = true
+            else:
+                operator = String(item)
+                reading_right = true
+            continue
+        invalid = true
+
+    if invalid or left.byte_length() == 0:
+        return ""
+    if operator.byte_length() > 0 and right.byte_length() == 0:
+        return ""
+
+    var function_start = text.find("fn main")
+    if function_start < 0:
+        function_start = 0
+    var body_end = body_start + expression.byte_length()
+    var function_location = "loc(\"kero:0:" + String(function_start)
+    function_location += ":" + String(function_start + 7) + "\")"
+    var body_location = "loc(\"kero:0:" + String(body_start)
+    body_location += ":" + String(body_end) + "\")"
+
+    var result = "module attributes {llvm.target_triple = \"" + target + "\"} {\n"
+    result += "  func.func @main() -> i32 {\n"
+    result += "    %k0 = arith.constant " + left + " : i32 " + body_location + "\n"
+    var current = "%k0"
+    if operator.byte_length() > 0:
+        result += "    %k1 = arith.constant " + right + " : i32 " + body_location + "\n"
+        var operation = "arith.addi"
+        if operator == "-":
+            operation = "arith.subi"
+        elif operator == "*":
+            operation = "arith.muli"
+        result += "    %v1 = " + operation + " %k0, %k1 : i32 " + body_location + "\n"
+        current = "%v1"
+    result += "    return " + current + " : i32 " + function_location + "\n"
+    result += "  }\n}\n"
+    result
+
+pub fn scalar_mlir_facts(text: Str) -> Str:
+    var mlir = scalar_mlir_text(text, "declared-target")
+    var result = "schema=kero.scalar.mlir.v0\n"
+    if mlir.byte_length() == 0:
+        result += "valid=false\n"
+        result += "diagnostic=M9003\n"
+        return result
+    result += "valid=true\n"
+    result += "bytes=" + String(mlir.byte_length()) + "\n"
+    if mlir.find("arith.addi") >= 0:
+        result += "operation=arith.addi\n"
+    elif mlir.find("arith.subi") >= 0:
+        result += "operation=arith.subi\n"
+    elif mlir.find("arith.muli") >= 0:
+        result += "operation=arith.muli\n"
+    else:
+        result += "operation=arith.constant\n"
+    result

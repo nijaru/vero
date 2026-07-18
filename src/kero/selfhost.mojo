@@ -296,6 +296,7 @@ def default_self_host_manifest() -> SelfHostManifest:
     manifest.add_source_module(String("compiler/source.kero"))
     manifest.add_source_module(String("compiler/source_model.kero"))
     manifest.add_source_module(String("compiler/diagnostics.kero"))
+    manifest.add_source_module(String("compiler/scalar.kero"))
     manifest.add_source_module(String("compiler/passes.kero"))
     manifest.add_source_module(String("compiler/driver.kero"))
     manifest.add_stdlib_module(String("source"))
@@ -335,6 +336,7 @@ def default_self_host_sources() -> List[String]:
         String("compiler/source.kero"),
         String("compiler/source_model.kero"),
         String("compiler/diagnostics.kero"),
+        String("compiler/scalar.kero"),
         String("compiler/passes.kero"),
         String("compiler/driver.kero"),
     ]
