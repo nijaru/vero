@@ -116,4 +116,17 @@ if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
 fi
+functions_fixture="$($output_path tests/conformance/syntax/pass/functions.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/functions.kero$' <<<"$functions_fixture"; then
+  printf 'stage-2 probe declaration fixture input mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^functions=4$' <<<"$functions_fixture"; then
+  printf 'stage-2 probe declaration fixture count mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^function=plain@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
+  printf 'stage-2 probe declaration fixture origin mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
 printf '%s\n' "$actual"
