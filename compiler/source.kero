@@ -11,11 +11,22 @@ fn normalize_path(path: Str) -> Str:
             result += "/"
         else:
             result += String(codepoint)
-    while result.byte_length() >= 2 and result[byte=0 : 2] == "./":
-        result = result[byte=2 :]
-    while result.byte_length() > 0 and result[byte=0] == "/":
-        result = result[byte=1 :]
-    result
+    var normalized = ""
+    var prefix_state = 0
+    for item in result.codepoint_slices():
+        if prefix_state == 0:
+            if item == ".":
+                prefix_state = 1
+                continue
+            if item == "/":
+                continue
+        if prefix_state == 1:
+            if item == "/":
+                prefix_state = 2
+                continue
+        normalized += String(item)
+        prefix_state = 2
+    normalized
 
 fn source() -> Int:
     0

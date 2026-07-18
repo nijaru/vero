@@ -157,6 +157,23 @@ the Kero files do not yet constitute a stage-2 compiler. The next gate is to
 replace the restricted bridge with executable Kero pass semantics and have the
 seed build a stage-2 compiler from them.
 
+### Verified seed-built stage-2 overlap probe
+
+The first executable generated stage-2 probe is now available:
+
+```text
+pixi run stage2-probe
+```
+
+The seed reads the three committed Kero compiler modules, translates only the
+stable overlap (`fn` to `def` and `Str` to `String`), writes
+`.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
+The probe executes the Kero-authored `normalize_path` body and the driver,
+printing `normalized=compiler/source.kero` and `stage=14`. This is stronger
+than a source ledger but intentionally remains a probe: the generated file is
+not a general Kero compiler, the seed still owns parsing and semantic passes,
+and no stage-2/stage-3 bootstrap claim is made.
+
 ### Bootstrap and independence
 
 Independence is incremental:

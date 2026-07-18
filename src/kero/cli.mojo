@@ -11,6 +11,7 @@ struct CliRequest(Movable):
     var backend: String
     var output: String
     var machine: Bool
+    var stage2: Bool
     var positionals: List[String]
     var diagnostics: DiagnosticBag
 
@@ -23,6 +24,7 @@ struct CliRequest(Movable):
         self.backend = String("")
         self.output = String("")
         self.machine = False
+        self.stage2 = False
         self.positionals = []
         self.diagnostics = DiagnosticBag()
 
@@ -60,6 +62,11 @@ def parse_cli(arguments: List[String]) -> CliRequest:
                 request.machine = False
             else:
                 add_cli_error(request, "C5002", "unsupported message format")
+        elif argument == "--stage2":
+            if request.command != "selfhost":
+                add_cli_error(request, "C5002", "--stage2 is valid only for selfhost")
+            else:
+                request.stage2 = True
         elif starts_with(argument, "--"):
             add_cli_error(request, "C5002", "unknown option: " + argument)
         else:
@@ -112,7 +119,10 @@ def command_plan(request: CliRequest) -> List[String]:
         plan.append(String("resolve"))
         plan.append(String("frontend"))
         plan.append(String("source-gate"))
-        plan.append(String("emit"))
+        if request.stage2:
+            plan.append(String("stage2-probe"))
+        else:
+            plan.append(String("emit"))
     return plan^
 
 

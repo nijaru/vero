@@ -212,6 +212,12 @@ the result in `kero.selfhost.execution.v0`. These artifacts prove source
 presence, seed validity, and the first executable source bridge only; they are
 not stage-2 or stage-3 bootstrap evidence.
 
+The `pixi run stage2-probe` command is the next evidence rung. It generates a
+Mojo source file from the stable Kero/host overlap, compiles it, and executes
+the Kero-authored normalization pass plus driver (`normalized=compiler/source.kero`
+and `stage=14`). It proves generated-source execution, not general Kero pass
+semantics or stage-2/stage-3 reproducibility; those remain separate gates.
+
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
 uniform addition, subtraction, or multiplication expressions, source-located
 textual MLIR, and an explicit optimizer / translation / linker command plan. A

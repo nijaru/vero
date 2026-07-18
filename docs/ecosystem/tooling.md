@@ -45,6 +45,12 @@ planning then selects the pipeline without shelling one command into another.
 Human and JSON output are projections of the same diagnostic records, and
 unknown commands/options use stable `C5001`/`C5002` errors.
 
+The bootstrap development surface also exposes `kero selfhost --stage2`. This
+is a checked seed-built probe: it generates a Mojo source artifact from the
+stable Kero/host overlap, while `pixi run stage2-probe` compiles and executes
+that artifact. It is intentionally separate from the eventual self-hosted
+compiler command and from ordinary user builds.
+
 Test, documentation-example, conformance, and benchmark cases share one
 deterministically sorted runner plan. Each case carries its source, declared
 target, and schedule seed; benchmark results are reported separately from

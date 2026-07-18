@@ -1,0 +1,257 @@
+from kero.diagnostics import Diagnostic, DiagnosticBag
+from kero.resolver import ModuleSource, normalized_module_path
+from kero.source import SourceId, SourceSpan
+
+
+struct Stage2Probe(Movable):
+    """A deliberately narrow seed-built Kero-to-Mojo execution probe.
+
+    This is not the self-hosted compiler. It translates only the stable
+    source/host overlap (`fn`/`def` and `Str`/`String`) so the generated file
+    can execute one real Kero-authored pass before the full Kero frontend is
+    available as a stage-2 implementation.
+    """
+
+    var text: String
+    var modules: Int
+    var diagnostics: DiagnosticBag
+
+    def __init__(out self):
+        self.text = String("")
+        self.modules = 0
+        self.diagnostics = DiagnosticBag()
+
+    def is_valid(self) -> Bool:
+        return len(self.diagnostics.records) == 0 and self.modules == 3
+
+    def explain(self) -> String:
+        var result = "schema=kero.selfhost.stage2.v0\n"
+        result += "modules=" + String(self.modules) + "\n"
+        result += "bytes=" + String(self.text.byte_length()) + "\n"
+        result += "diagnostics=" + String(len(self.diagnostics.records)) + "\n"
+        for index in range(len(self.diagnostics.records)):
+            result += self.diagnostics.records[index].code + "\n"
+        return result
+
+
+def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
+    """Generate executable Mojo from the committed overlap subset."""
+    var probe = Stage2Probe()
+    var order = [
+        String("compiler.source"),
+        String("compiler.passes"),
+        String("compiler.driver"),
+    ]
+    for index in range(len(order)):
+        var source_index = find_source(sources, order[index])
+        if source_index < 0:
+            probe.diagnostics.add(
+                Diagnostic(
+                    "B8120",
+                    SourceSpan(SourceId(0), 0, 0),
+                    "stage-2 probe source module is missing: " + order[index],
+                )
+            )
+            continue
+        probe.text += translate_module(sources[source_index].text.copy())
+        probe.text += "\n"
+        probe.modules += 1
+
+    if probe.modules == 3 and len(probe.diagnostics.records) == 0:
+        probe.text += (
+            "def main() raises:\n"
+            "    print(\"normalized=\" + normalize_path(\"./compiler\\\\source.kero\"))\n"
+            "    print(\"stage=\" + String(stage()))\n"
+        )
+    return probe^
+
+
+def find_source(sources: List[ModuleSource], path: String) -> Int:
+    for index in range(len(sources)):
+        if normalized_module_path(sources[index].path.copy()) == path:
+            return index
+    return -1
+
+
+def translate_module(text: String) -> String:
+    var result = String("")
+    var in_function = False
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var translated = translate_line(line)
+        var content = strip_leading_spaces(translated)
+        var indent_prefix = leading_indent(translated)
+        var indent = indent_prefix.byte_length()
+        if starts_with_text(content, "def ") and indent == 0:
+            in_function = True
+        elif in_function and indent == 0 and content.byte_length() > 0 and not starts_with_text(content, "#"):
+            in_function = False
+        if in_function and indent > 0 and is_terminal_expression(content):
+            translated = indent_prefix + "return " + content
+        result += translated
+        result += "\n"
+    return result
+
+
+def translate_line(line: String) -> String:
+    var result = String("")
+    var word = String("")
+    var in_string = False
+    var escaped = False
+    var in_comment = False
+
+    for codepoint_slice in line.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if in_comment:
+            result += codepoint
+            continue
+        if in_string:
+            result += codepoint
+            if escaped:
+                escaped = False
+            elif codepoint == "\\":
+                escaped = True
+            elif codepoint == "\"":
+                in_string = False
+            continue
+        if codepoint == "#":
+            flush_word(result, word)
+            in_comment = True
+            result += codepoint
+            continue
+        if codepoint == "\"" or codepoint == "'":
+            flush_word(result, word)
+            in_string = True
+            result += codepoint
+            continue
+        if is_word_char(codepoint):
+            word += codepoint
+            continue
+        flush_word(result, word)
+        result += codepoint
+    flush_word(result, word)
+    return result
+
+
+def flush_word(mut result: String, mut word: String):
+    if word.byte_length() == 0:
+        return
+    if word == "fn":
+        result += "def"
+    elif word == "Str":
+        result += "String"
+    else:
+        result += word
+    word = String("")
+
+
+def is_word_char(value: String) -> Bool:
+    return (
+        value == "_"
+        or value == "0" or value == "1" or value == "2" or value == "3"
+        or value == "4" or value == "5" or value == "6" or value == "7"
+        or value == "8" or value == "9"
+        or value == "a" or value == "b" or value == "c" or value == "d"
+        or value == "e" or value == "f" or value == "g" or value == "h"
+        or value == "i" or value == "j" or value == "k" or value == "l"
+        or value == "m" or value == "n" or value == "o" or value == "p"
+        or value == "q" or value == "r" or value == "s" or value == "t"
+        or value == "u" or value == "v" or value == "w" or value == "x"
+        or value == "y" or value == "z"
+        or value == "A" or value == "B" or value == "C" or value == "D"
+        or value == "E" or value == "F" or value == "G" or value == "H"
+        or value == "I" or value == "J" or value == "K" or value == "L"
+        or value == "M" or value == "N" or value == "O" or value == "P"
+        or value == "Q" or value == "R" or value == "S" or value == "T"
+        or value == "U" or value == "V" or value == "W" or value == "X"
+        or value == "Y" or value == "Z"
+    )
+
+
+def strip_leading_spaces(value: String) -> String:
+    var result = String("")
+    var leading = True
+    for codepoint_slice in value.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if leading and (codepoint == " " or codepoint == "\t"):
+            continue
+        leading = False
+        result += codepoint
+    return result
+
+
+def leading_indent(value: String) -> String:
+    result = String("")
+    for codepoint_slice in value.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if codepoint == " " or codepoint == "\t":
+            result += codepoint
+        else:
+            break
+    return result
+
+
+def is_terminal_expression(value: String) -> Bool:
+    if value.byte_length() == 0 or starts_with_text(value, "#"):
+        return False
+    if value == "continue" or value == "break" or value == "return":
+        return False
+    if is_decimal(value) or is_identifier(value):
+        return True
+    return is_zero_argument_call(value)
+
+
+def starts_with_text(value: String, prefix: String) -> Bool:
+    if value.byte_length() < prefix.byte_length():
+        return False
+    var index = 0
+    for codepoint_slice in prefix.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if String(value[byte=index]) != codepoint:
+            return False
+        index += codepoint.byte_length()
+    return True
+
+
+def is_decimal(value: String) -> Bool:
+    if value.byte_length() == 0:
+        return False
+    for codepoint_slice in value.codepoint_slices():
+        if not is_digit(String(codepoint_slice)):
+            return False
+    return True
+
+
+def is_digit(value: String) -> Bool:
+    return (
+        value == "0" or value == "1" or value == "2" or value == "3"
+        or value == "4" or value == "5" or value == "6" or value == "7"
+        or value == "8" or value == "9"
+    )
+
+
+def is_identifier(value: String) -> Bool:
+    if value.byte_length() == 0:
+        return False
+    for codepoint_slice in value.codepoint_slices():
+        if not is_word_char(String(codepoint_slice)):
+            return False
+    return True
+
+
+def is_zero_argument_call(value: String) -> Bool:
+    var name = String("")
+    var state = 0
+    for codepoint_slice in value.codepoint_slices():
+        var codepoint = String(codepoint_slice)
+        if state == 0 and is_word_char(codepoint):
+            name += codepoint
+        elif state == 0 and codepoint == "(":
+            if name.byte_length() == 0:
+                return False
+            state = 1
+        elif state == 1 and codepoint == ")":
+            state = 2
+        else:
+            return False
+    return state == 2

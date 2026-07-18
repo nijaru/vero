@@ -38,6 +38,10 @@ frontend passes and `kero build <files>` writes a `kero.seed.v0` JSON artifact.
 boundary through that seed and executes its restricted driver bridge, writing a
 deterministic source-gate artifact with result 14; this is a pre-stage-2 gate,
 not a self-hosting claim.
+`pixi run stage2-probe` additionally generates and executes a Mojo program from
+the stable Kero source/host overlap, proving the first real Kero-authored pass
+body runs in a seed-built artifact; it is still a probe, not a self-hosted
+compiler.
 `pixi run direct-mlir-suite` also lowers three source-located scalar workloads
 through MLIR/LLVM/Clang and executes the resulting CPU binaries without
 invoking the Mojo compiler.

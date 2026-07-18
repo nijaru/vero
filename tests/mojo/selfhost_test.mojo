@@ -10,6 +10,7 @@ from kero.selfhost import (
     validate_self_host,
     validate_self_host_sources,
 )
+from kero.stage2 import generate_stage2_probe
 from std.testing import assert_equal, assert_true
 
 
@@ -101,6 +102,18 @@ def main() raises:
     assert_true(source_gate.is_valid())
     assert_equal(len(source_gate.source_paths), 3)
     assert_true(source_gate.canonical().find("kero.selfhost.check.v0") >= 0)
+    var stage2 = generate_stage2_probe(seed.sources)
+    assert_true(stage2.is_valid())
+    assert_true(stage2.text.find("def normalize_path") >= 0)
+    assert_true(stage2.text.find("fn normalize_path") < 0)
+    assert_true(stage2.text.find("def stage()") >= 0)
+    var incomplete_stage2_sources: List[ModuleSource] = []
+    incomplete_stage2_sources.append(
+        ModuleSource(String("compiler/source.kero"), SourceId(3002), String(""))
+    )
+    var incomplete_stage2 = generate_stage2_probe(incomplete_stage2_sources)
+    assert_true(not incomplete_stage2.is_valid())
+    assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)

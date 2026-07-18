@@ -12,6 +12,7 @@ from kero.selfhost import (
     execute_self_host_sources,
     validate_self_host_sources,
 )
+from kero.stage2 import generate_stage2_probe
 from kero.source import SourceFile, SourceId, SourceSpan
 from std.sys import argv, exit
 
@@ -45,6 +46,28 @@ def main() raises:
             seed.sources,
             seed.is_valid(),
         )
+        if request.stage2:
+            var probe = generate_stage2_probe(seed.sources)
+            var output = request.output.copy()
+            if output.byte_length() == 0:
+                output = String(".kero-build/kero-stage2.mojo")
+            var facts_output = output + ".seed.json"
+            write_seed_report(seed, facts_output.copy())
+            if probe.is_valid():
+                write_source_file(SourceWrite(output.copy(), probe.text.copy()))
+            print(
+                "selfhost: seed-built stage2 probe\nartifact=" + output
+                + "\nfacts=" + facts_output
+                + "\n" + source_gate.explain()
+                + probe.explain()
+            )
+            if (
+                not seed.is_valid()
+                or not source_gate.is_valid()
+                or not probe.is_valid()
+            ):
+                exit(1)
+            return
         var execution = execute_self_host_sources(seed.sources, String("stage"))
         var output = request.output.copy()
         if output.byte_length() == 0:

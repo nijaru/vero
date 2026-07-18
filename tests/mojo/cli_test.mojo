@@ -39,4 +39,13 @@ def main() raises:
     assert_true(selfhost.is_valid())
     assert_equal(len(command_plan(selfhost)), 5)
     assert_true(render_cli(selfhost).find("source-gate") >= 0)
+
+    var stage2 = parse_cli([String("selfhost"), String("--stage2")])
+    assert_true(stage2.is_valid())
+    assert_true(stage2.stage2)
+    assert_true(command_plan(stage2)[4] == String("stage2-probe"))
+
+    var bad_stage2 = parse_cli([String("check"), String("--stage2")])
+    assert_true(not bad_stage2.is_valid())
+    assert_true(render_cli(bad_stage2).find("C5002") >= 0)
     print("cli tests passed")

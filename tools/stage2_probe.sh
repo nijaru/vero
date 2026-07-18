@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+kero_bin="${KERO_BIN:-$root_dir/.kero-build/kero}"
+mojo_bin="${MOJO:-$(command -v mojo || true)}"
+source_path="${KERO_STAGE2_SOURCE:-$root_dir/.kero-build/kero-stage2.mojo}"
+output_path="${KERO_STAGE2_OUTPUT:-$root_dir/.kero-build/kero-stage2}"
+
+for tool in "$kero_bin" "$mojo_bin"; do
+  if [[ ! -x "$tool" ]]; then
+    echo "stage-2 probe tool is missing or not executable: $tool" >&2
+    exit 2
+  fi
+done
+
+facts_path="${source_path}.seed.json"
+"$kero_bin" selfhost --stage2 --out="$source_path"
+if ! grep -q '"valid": true' "$facts_path"; then
+  echo "stage-2 probe did not produce valid seed facts: $facts_path" >&2
+  exit 1
+fi
+if ! grep -q '^def normalize_path' "$source_path"; then
+  echo "stage-2 probe is missing translated Kero pass: $source_path" >&2
+  exit 1
+fi
+if grep -q '^fn normalize_path' "$source_path"; then
+  echo "stage-2 probe still contains Kero function syntax: $source_path" >&2
+  exit 1
+fi
+
+"$mojo_bin" build "$source_path" -o "$output_path"
+actual="$("$output_path")"
+expected=$'normalized=compiler/source.kero\nstage=14'
+if [[ "$actual" != "$expected" ]]; then
+  printf 'stage-2 probe result mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+printf '%s\n' "$actual"
