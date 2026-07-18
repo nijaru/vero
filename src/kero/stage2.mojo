@@ -68,6 +68,9 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
             "    print(\"source-words=\" + String(source_word_count("
             + quote_mojo_string(source_fixture)
             + ")))\n"
+            "    print(\"source-tokens=\" + String(source_token_count("
+            + quote_mojo_string(source_fixture)
+            + ")))\n"
             "    print(\"stage=\" + String(stage()))\n"
         )
     return probe^

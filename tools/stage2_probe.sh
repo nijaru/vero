@@ -39,6 +39,10 @@ if ! grep -Eq '^source-words=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe lexical fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -Eq '^source-tokens=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^stage=14$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
