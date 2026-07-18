@@ -103,16 +103,16 @@ Mojo-hosted frontend to direct textual MLIR, then `mlir-opt`, MLIR-to-LLVM
 translation, Clang linking, and CPU execution:
 
 ```text
-pixi run direct-mlir
+pixi run direct-mlir-suite
 ```
 
-The workload is intentionally small (`40 + 2`) but real: it produces a native
-CPU executable and verifies exit status 42. The tool protocol records the
-exact executable paths and source, rejects Mojo compiler tools, and retains the
-pre-translation MLIR plus `kero.seed.v0` facts sidecars. This proves the first
-direct-MLIR backend slice, not full Kero backend coverage; ownership, effects,
-and target debug metadata still need preservation tests beyond the scalar
-module.
+The workloads are intentionally small (`40 + 2`, `40 - 2`, and `6 * 7`) but
+real: they produce native CPU executables and verify exit statuses 42, 38, and
+42. The tool protocol records the exact executable paths and source, rejects
+Mojo compiler tools, and retains the pre-translation MLIR plus `kero.seed.v0`
+facts sidecars. This proves a source-located direct-MLIR scalar slice, not full
+Kero backend coverage; ownership, effects, mixed-expression semantics, and
+target debug metadata still need preservation tests beyond these workloads.
 
 ### Integration gate after compiler opening
 
@@ -135,6 +135,24 @@ The source-only frontend is intentionally allowed before this gate. It may
 compile Kero-owned source, syntax, arenas, diagnostics, and semantic facts with
 the pinned Mojo language/runtime, but it must not depend on guessed parser,
 elaborator, package, or compiler-IR APIs.
+
+### Verified Kero-authored source gate
+
+The first compiler source boundary is now committed in `compiler/` and checked
+through the seed:
+
+```text
+pixi run selfhost
+```
+
+This compiles `compiler/source.kero`, `compiler/passes.kero`, and
+`compiler/driver.kero` with the complete seed semantic scope, verifies that the
+declared `kero.selfhost.v0` pass ledger names real source modules, and emits a
+`kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is deliberately a
+pre-stage-2 source gate: the seed still executes the frontend, and the files do
+not yet constitute a self-hosted compiler. The next gate is to give these
+Kero-authored passes executable semantics and have the seed build a stage-2
+compiler from them.
 
 ### Bootstrap and independence
 

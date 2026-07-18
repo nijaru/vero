@@ -118,11 +118,12 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` is the first executable backend case. It runs
-`examples/scalar_add.kero` through the pinned direct-MLIR scalar pipeline and
-expects the native CPU result recorded in the adjacent `.run.txt` artifact.
-The case proves the tool boundary and source-level facts sidecars, not full
-ownership/effect lowering or target debug metadata.
+`W-MLIR-001` through `W-MLIR-003` are the first executable backend cases. They
+run `examples/scalar_add.kero`, `examples/scalar_sub.kero`, and
+`examples/scalar_mul.kero` through the pinned direct-MLIR scalar pipeline and
+expect the native CPU results recorded in the adjacent `.run.txt` artifacts.
+The cases prove source-located arithmetic, the tool boundary, and source-level
+facts sidecars, not full ownership/effect lowering or target debug metadata.
 
 Formatter cases must satisfy:
 
@@ -204,11 +205,17 @@ through cleanup. Each pass declares fact schemas and must preserve IDs,
 diagnostics, and origins. This ledger is checked as coverage evidence; it does
 not waive the later requirement to build and compare stage 2 and stage 3.
 
-The direct-MLIR fixture set begins with the scalar subset: one integer literal
-or literal addition, source-located textual MLIR, and an explicit optimizer /
-translation / linker command plan. A valid run must be complete, return zero,
-and prove that no Mojo compiler command was invoked. Generating a plan without
-the tools installed is not counted as a CPU execution result.
+The committed source-gate command `pixi run selfhost` binds that ledger to the
+Kero files under `compiler/` and runs the complete seed semantic scope over
+them. Its `kero.selfhost.check.v0` artifact proves source presence and seed
+validity only; it is not stage-2 or stage-3 bootstrap evidence.
+
+The direct-MLIR fixture set begins with the scalar subset: integer literals and
+uniform addition, subtraction, or multiplication expressions, source-located
+textual MLIR, and an explicit optimizer / translation / linker command plan. A
+valid run must be complete, return the fixture's expected result, and prove
+that no Mojo compiler command was invoked. Generating a plan without the tools
+installed is not counted as a CPU execution result.
 
 ## Updating evidence
 

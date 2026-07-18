@@ -5,6 +5,12 @@ from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
 from kero.seed import compile_seed, write_seed_report
+from kero.selfhost import (
+    canonical_self_host_check,
+    default_self_host_manifest,
+    default_self_host_sources,
+    validate_self_host_sources,
+)
 from kero.source import SourceFile, SourceId, SourceSpan
 from std.sys import argv, exit
 
@@ -19,6 +25,41 @@ def main() raises:
     if not request.is_valid():
         print(render_cli(request))
         exit(2)
+
+    if request.command == "selfhost":
+        var paths = request.positionals.copy()
+        if len(paths) == 0:
+            paths = default_self_host_sources()
+        var seed = compile_seed(
+            String("selfhost"),
+            request.package.copy(),
+            request.target.copy(),
+            request.edition.copy(),
+            request.profile.copy(),
+            paths,
+        )
+        var manifest = default_self_host_manifest()
+        var source_gate = validate_self_host_sources(
+            manifest,
+            seed.sources,
+            seed.is_valid(),
+        )
+        var output = request.output.copy()
+        if output.byte_length() == 0:
+            output = String(".kero-build/kero-selfhost.check")
+        var facts_output = output + ".seed.json"
+        write_seed_report(seed, facts_output.copy())
+        write_source_file(
+            SourceWrite(output.copy(), canonical_self_host_check(manifest, source_gate))
+        )
+        print(
+            "selfhost: seed source gate\nartifact=" + output
+            + "\nfacts=" + facts_output
+            + "\n" + source_gate.explain()
+        )
+        if not seed.is_valid() or not source_gate.is_valid():
+            exit(1)
+        return
 
     if request.command == "check" or request.command == "build":
         if request.backend == "mlir" and request.command != "build":

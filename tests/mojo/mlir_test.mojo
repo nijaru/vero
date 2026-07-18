@@ -53,9 +53,34 @@ def main() raises:
 
     var unsupported = SourceFile(
         SourceId(2701),
-        String("fn main() -> I32:\n    1 * 2\n"),
+        String("fn main() -> I32:\n    1 / 2\n"),
     )
     var bad_module = lower_scalar_module(parse_source(unsupported), tools)
     assert_true(not bad_module.is_valid())
     assert_equal(bad_module.diagnostics.records[0].code, String("M9003"))
+
+    var subtraction = SourceFile(
+        SourceId(2702),
+        String("fn main() -> I32:\n    40 - 2\n"),
+    )
+    var subtraction_module = lower_scalar_module(parse_source(subtraction), tools)
+    assert_true(subtraction_module.is_valid())
+    assert_true(subtraction_module.text.find("arith.subi") >= 0)
+    assert_true(subtraction_module.text.find("kero:2702:") >= 0)
+
+    var multiplication = SourceFile(
+        SourceId(2703),
+        String("fn main() -> I32:\n    6 * 7\n"),
+    )
+    var multiplication_module = lower_scalar_module(parse_source(multiplication), tools)
+    assert_true(multiplication_module.is_valid())
+    assert_true(multiplication_module.text.find("arith.muli") >= 0)
+
+    var mixed = SourceFile(
+        SourceId(2704),
+        String("fn main() -> I32:\n    1 + 2 * 3\n"),
+    )
+    var mixed_module = lower_scalar_module(parse_source(mixed), tools)
+    assert_true(not mixed_module.is_valid())
+    assert_equal(mixed_module.diagnostics.records[0].code, String("M9003"))
     print("mlir tests passed")

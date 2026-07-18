@@ -566,6 +566,22 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "integer_literal", "additive_expression"]
 
 [[case]]
+id = "W-MLIR-002"
+source = "../../examples/scalar_sub.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "integer_literal", "additive_expression"]
+
+[[case]]
+id = "W-MLIR-003"
+source = "../../examples/scalar_mul.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "integer_literal", "multiplicative_expression"]
+
+[[case]]
 id = "W-GENERATED-001"
 source = "workloads/generated_agent.kero"
 phase = "parse"

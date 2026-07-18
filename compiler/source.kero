@@ -1,0 +1,13 @@
+# Kero-authored source boundary for the first bootstrap slice.
+#
+# The seed validates this module today. The bodies intentionally stay small
+# until the stage-2 executor exists; they are not evidence of self-hosting.
+
+fn source() -> Int:
+    0
+
+fn layout() -> Int:
+    1
+
+fn parse() -> Int:
+    2

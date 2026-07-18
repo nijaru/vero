@@ -118,8 +118,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     var function_span = SourceSpan(tree.nodes[0].span.source.copy(), 0, 0)
     var constants: List[String] = []
     var constant_spans: List[SourceSpan] = []
-    var plus_span = SourceSpan(tree.nodes[0].span.source.copy(), 0, 0)
-    var saw_plus = False
+    var operators: List[String] = []
+    var operator_spans: List[SourceSpan] = []
 
     for index in range(len(tree.lexed.tokens)):
         if tree.lexed.tokens[index].text == "fn":
@@ -131,9 +131,21 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         if is_integer_literal(tree.lexed.tokens[index].text):
             constants.append(tree.lexed.tokens[index].text.copy())
             constant_spans.append(tree.lexed.tokens[index].span.copy())
-        if tree.lexed.tokens[index].text == "+":
-            saw_plus = True
-            plus_span = tree.lexed.tokens[index].span.copy()
+        var is_arrow = (
+            tree.lexed.tokens[index].text == "-"
+            and index + 1 < len(tree.lexed.tokens)
+            and tree.lexed.tokens[index + 1].text == ">"
+        )
+        if (
+            not is_arrow
+            and (
+                tree.lexed.tokens[index].text == "+"
+                or tree.lexed.tokens[index].text == "-"
+                or tree.lexed.tokens[index].text == "*"
+            )
+        ):
+            operators.append(tree.lexed.tokens[index].text.copy())
+            operator_spans.append(tree.lexed.tokens[index].span.copy())
 
     if function_name.byte_length() == 0:
         add_mlir_diagnostic(module.diagnostics, "M9001", "scalar MLIR lowering requires a function")
@@ -141,9 +153,22 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     if len(constants) == 0:
         add_mlir_diagnostic(module.diagnostics, "M9002", "scalar MLIR lowering requires an integer literal")
         return module^
-    if len(constants) > 2 or (len(constants) == 2 and not saw_plus):
-        add_mlir_diagnostic(module.diagnostics, "M9003", "scalar MLIR v0 supports one literal or literal addition")
+    if len(constants) > 8 or len(operators) != len(constants) - 1:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9003",
+            "scalar MLIR v0 supports one literal or a uniform binary expression",
+        )
         return module^
+    if len(operators) > 0:
+        for index in range(1, len(operators)):
+            if operators[index] != operators[0]:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 rejects mixed binary operators",
+                )
+                return module^
 
     var text = "module attributes {llvm.target_triple = \""
     text += target.target + "\"} {\n"
@@ -162,19 +187,29 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         )
         text += "    " + result_name + " = arith.constant " + value
         text += " : i32 " + location(span) + "\n"
-    if len(constants) == 1:
-        text += "    return %k0 : i32 " + location(constant_spans[0]) + "\n"
-    else:
-        module.operations.append(
-            MlirOperation(
-                String("arith.addi"),
-                String("%sum"),
-                String("%k0, %k1"),
-                plus_span.copy(),
+    var current = String("%k0")
+    if len(constants) > 1:
+        for index in range(1, len(constants)):
+            var operation = String("arith.addi")
+            if operators[index - 1] == "-":
+                operation = String("arith.subi")
+            elif operators[index - 1] == "*":
+                operation = String("arith.muli")
+            var result_name = String("%v") + String(index)
+            var operands = current + ", %k" + String(index)
+            module.operations.append(
+                MlirOperation(
+                    operation.copy(),
+                    result_name.copy(),
+                    operands.copy(),
+                    operator_spans[index - 1].copy(),
+                )
             )
-        )
-        text += "    %sum = arith.addi %k0, %k1 : i32 " + location(plus_span) + "\n"
-        text += "    return %sum : i32 " + location(function_span) + "\n"
+            text += "    " + result_name + " = " + operation
+            text += " " + operands + " : i32 "
+            text += location(operator_spans[index - 1]) + "\n"
+            current = result_name^
+    text += "    return " + current + " : i32 " + location(function_span) + "\n"
     text += "  }\n}\n"
     module.text = text^
     return module^

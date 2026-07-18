@@ -1,4 +1,12 @@
-from kero.selfhost import SelfHostManifest, SelfHostPass, validate_self_host
+from kero.seed import compile_seed
+from kero.selfhost import (
+    SelfHostManifest,
+    SelfHostPass,
+    default_self_host_manifest,
+    default_self_host_sources,
+    validate_self_host,
+    validate_self_host_sources,
+)
 from std.testing import assert_equal, assert_true
 
 
@@ -72,4 +80,38 @@ def main() raises:
     var bad_provenance = validate_self_host(unpinned)
     assert_true(not bad_provenance.is_valid())
     assert_equal(bad_provenance.diagnostics.records[0].code, String("B8101"))
+
+    var seed = compile_seed(
+        String("selfhost"),
+        String("kero-compiler"),
+        String("aarch64-apple-darwin"),
+        String("0"),
+        String("debug"),
+        default_self_host_sources(),
+    )
+    assert_true(seed.is_valid())
+    var source_gate = validate_self_host_sources(
+        default_self_host_manifest(),
+        seed.sources,
+        seed.is_valid(),
+    )
+    assert_true(source_gate.is_valid())
+    assert_equal(len(source_gate.source_paths), 3)
+    assert_true(source_gate.canonical().find("kero.selfhost.check.v0") >= 0)
+
+    var incomplete_seed = compile_seed(
+        String("selfhost"),
+        String("kero-compiler"),
+        String("aarch64-apple-darwin"),
+        String("0"),
+        String("debug"),
+        [String("compiler/source.kero")],
+    )
+    var incomplete_gate = validate_self_host_sources(
+        default_self_host_manifest(),
+        incomplete_seed.sources,
+        incomplete_seed.is_valid(),
+    )
+    assert_true(not incomplete_gate.is_valid())
+    assert_true(incomplete_gate.explain().find("B8106") >= 0)
     print("self-host tests passed")

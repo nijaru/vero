@@ -1,0 +1,7 @@
+# Kero-authored compiler driver boundary.
+
+fn frontend_pass_count() -> Int:
+    14
+
+fn stage() -> Int:
+    frontend_pass_count()

@@ -107,6 +107,12 @@ def command_plan(request: CliRequest) -> List[String]:
         plan.append(String("format"))
     elif request.command == "clean":
         plan.append(String("clean"))
+    elif request.command == "selfhost":
+        plan.append(String("load"))
+        plan.append(String("resolve"))
+        plan.append(String("frontend"))
+        plan.append(String("source-gate"))
+        plan.append(String("emit"))
     return plan^
 
 
@@ -149,6 +155,7 @@ def known_command(command: String) -> Bool:
         or command == "doc"
         or command == "fix"
         or command == "clean"
+        or command == "selfhost"
     )
 
 

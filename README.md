@@ -34,8 +34,12 @@ The initial reference design is closed for frontend prototyping. The frozen v0
 grammar and conformance manifest cover all 145 productions. The Mojo-hosted
 seed compiler is now source-driven: `kero check <files>` runs the deterministic
 frontend passes and `kero build <files>` writes a `kero.seed.v0` JSON artifact.
-`pixi run direct-mlir` also lowers a scalar workload through MLIR/LLVM/Clang
-and executes the resulting CPU binary without invoking the Mojo compiler.
+`pixi run selfhost` validates the committed Kero-authored frontend source
+boundary through that seed and writes a deterministic source-gate artifact;
+this is a pre-stage-2 gate, not a self-hosting claim.
+`pixi run direct-mlir-suite` also lowers three source-located scalar workloads
+through MLIR/LLVM/Clang and executes the resulting CPU binaries without
+invoking the Mojo compiler.
 These prove the Kero-owned frontend and first direct-backend slice, not full
 native language coverage.
 Compiler-private Mojo/MLIR integration remains deferred until the opened

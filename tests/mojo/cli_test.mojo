@@ -34,4 +34,9 @@ def main() raises:
     )
     assert_true(not unsupported_backend.is_valid())
     assert_true(render_cli(unsupported_backend).find("C5005") >= 0)
+
+    var selfhost = parse_cli([String("selfhost")])
+    assert_true(selfhost.is_valid())
+    assert_equal(len(command_plan(selfhost)), 5)
+    assert_true(render_cli(selfhost).find("source-gate") >= 0)
     print("cli tests passed")

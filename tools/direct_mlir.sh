@@ -38,6 +38,7 @@ if [[ -z "$target" ]]; then
   echo "direct MLIR target must be declared with KERO_TARGET" >&2
   exit 2
 fi
+expected_status="${KERO_EXPECTED_EXIT:-42}"
 
 mlir_path="${output_path}.mlir"
 facts_path="${mlir_path}.seed.json"
@@ -56,6 +57,7 @@ run_log="${output_path}.commands"
   printf 'opt=--convert-arith-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
   printf 'translate=--mlir-to-llvmir\n'
   printf 'link=-o %q\n' "$output_path"
+  printf 'expected-exit=%q\n' "$expected_status"
 } > "$run_log"
 
 "$kero_bin" build --backend=mlir --target="$target" --out="$mlir_path" "$source_path"
@@ -79,7 +81,6 @@ set +e
 "$output_path"
 status=$?
 set -e
-expected_status="${KERO_EXPECTED_EXIT:-42}"
 if [[ "$status" -ne "$expected_status" ]]; then
   printf 'result=%s expected=%s\n' "$status" "$expected_status" >&2
   exit 1
