@@ -118,6 +118,12 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
+`W-MLIR-001` is the first executable backend case. It runs
+`examples/scalar_add.kero` through the pinned direct-MLIR scalar pipeline and
+expects the native CPU result recorded in the adjacent `.run.txt` artifact.
+The case proves the tool boundary and source-level facts sidecars, not full
+ownership/effect lowering or target debug metadata.
+
 Formatter cases must satisfy:
 
 1. formatting is idempotent;
