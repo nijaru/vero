@@ -84,16 +84,34 @@ compiler-private Mojo or MLIR APIs. The executable accepts the first CLI slice:
 kero check path/to/module.kero
 kero check --message-format=json path/to/module.kero
 kero build --out=.kero-build/module.seed.json path/to/module.kero
+kero build --backend=mlir --out=.kero-build/module.mlir path/to/module.kero
 ```
 
 The `kero.seed.v0` artifact is deterministic and records the declared manifest,
 graph cache key, ordered modules, frontend scope, semantic summaries, and
 diagnostics. It is deliberately not the final `kero.facts.v0` envelope: source
-digests, complete ownership/effect facts, and lowering output are still open
-gates. The CLI does return nonzero status for invalid commands or frontend
+digests and lowering output are still open gates. The CLI does return nonzero
+status for invalid commands or frontend
 diagnostics; that status is not evidence of native object generation. This
 distinction keeps the working Mojo host useful without implying that the
 frontend is already a complete compiler.
+
+### Verified direct-MLIR scalar slice
+
+The repository now pins conda-forge MLIR/LLVM/Clang 22.1.8 and exercises a
+Mojo-hosted frontend to direct textual MLIR, then `mlir-opt`, MLIR-to-LLVM
+translation, Clang linking, and CPU execution:
+
+```text
+pixi run direct-mlir
+```
+
+The workload is intentionally small (`40 + 2`) but real: it produces a native
+CPU executable and verifies exit status 42. The tool protocol records the
+exact executable paths and source, and rejects Mojo compiler tools. This proves
+the first direct-MLIR backend slice, not full Kero backend coverage; ownership,
+effects, origins, and the shared semantic suite still need backend-preservation
+tests beyond the scalar module.
 
 ### Integration gate after compiler opening
 
@@ -464,7 +482,8 @@ Deliver:
 
 - Kero compiler source written in Kero and built by the Mojo-hosted seed
 - stage-2/stage-3 reproducibility checks
-- one direct MLIR CPU path that does not invoke the Mojo compiler
+- one direct MLIR CPU path that does not invoke the Mojo compiler (the scalar
+  slice is now the initial implementation)
 - backend conformance tests shared by direct-MLIR and Mojo lowering
 - archived, reproducible seed compiler and toolchain manifest
 

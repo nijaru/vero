@@ -122,9 +122,12 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     var saw_plus = False
 
     for index in range(len(tree.lexed.tokens)):
-        if tree.lexed.tokens[index].text == "fn" and index + 1 < len(tree.lexed.tokens):
-            function_name = tree.lexed.tokens[index + 1].text.copy()
+        if tree.lexed.tokens[index].text == "fn":
             function_span = tree.lexed.tokens[index].span.copy()
+            for candidate in range(index + 1, len(tree.lexed.tokens)):
+                if tree.lexed.tokens[candidate].kind == "WORD":
+                    function_name = tree.lexed.tokens[candidate].text.copy()
+                    break
         if is_integer_literal(tree.lexed.tokens[index].text):
             constants.append(tree.lexed.tokens[index].text.copy())
             constant_spans.append(tree.lexed.tokens[index].span.copy())
@@ -185,9 +188,18 @@ def make_mlir_plan(module: MlirModule, tools: MlirToolchain) -> MlirPlan:
         plan.invokes_mojo = True
         add_mlir_diagnostic(plan.diagnostics, "M9006", "direct MLIR plan must not invoke the Mojo compiler")
         return plan^
-    plan.commands.append("cwd=" + tools.cwd + " " + tools.optimizer + " --verify-each --target=" + module.target)
-    plan.commands.append("cwd=" + tools.cwd + " " + tools.translator + " --mlir-to-llvmir")
-    plan.commands.append("cwd=" + tools.cwd + " " + tools.linker + " --target=" + module.target)
+    plan.commands.append(
+        "cwd=" + tools.cwd + " " + tools.optimizer
+        + " --verify-each --convert-arith-to-llvm"
+        + " --convert-func-to-llvm --reconcile-unrealized-casts"
+    )
+    plan.commands.append(
+        "cwd=" + tools.cwd + " " + tools.translator + " --mlir-to-llvmir"
+    )
+    plan.commands.append(
+        "cwd=" + tools.cwd + " " + tools.linker
+        + " <llvm-ir> -o <binary> --target=" + module.target
+    )
     return plan^
 
 

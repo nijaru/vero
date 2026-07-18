@@ -9,6 +9,7 @@ def main() raises:
             String("--target=aarch64-apple-darwin"),
             String("--edition=0"),
             String("--profile=release"),
+            String("--backend=mlir"),
             String("--out=.kero-build/demo.seed.json"),
             String("--message-format=json"),
         ]
@@ -17,6 +18,7 @@ def main() raises:
     assert_equal(request.target, String("aarch64-apple-darwin"))
     assert_equal(request.edition, String("0"))
     assert_equal(request.profile, String("release"))
+    assert_equal(request.backend, String("mlir"))
     assert_equal(request.output, String(".kero-build/demo.seed.json"))
     assert_equal(len(command_plan(request)), 5)
     assert_true(render_cli(request).find("\"command\":\"build\"") >= 0)
@@ -26,4 +28,10 @@ def main() raises:
     assert_true(not invalid.is_valid())
     assert_equal(cli_exit_code(invalid), 2)
     assert_true(render_cli(invalid).find("C5002") >= 0)
+
+    var unsupported_backend = parse_cli(
+        [String("build"), String("--backend=unknown")]
+    )
+    assert_true(not unsupported_backend.is_valid())
+    assert_true(render_cli(unsupported_backend).find("C5005") >= 0)
     print("cli tests passed")

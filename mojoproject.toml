@@ -7,7 +7,8 @@ version = "0.1.0"
 
 [tasks]
 build = { cmd = "mkdir -p .kero-build && mojo build -I src src/main.mojo -o .kero-build/kero", description = "Build the source-only Kero frontend executable" }
-check = { cmd = "pixi run build && pixi run test", description = "Run the source-only frontend checks" }
+direct-mlir = { cmd = "tools/direct_mlir.sh examples/scalar_add.kero .kero-build/scalar-add", depends-on = ["build"], description = "Lower, link, and run the scalar subset through MLIR without invoking Mojo" }
+check = { cmd = "pixi run build && pixi run test && pixi run direct-mlir", description = "Run source-only frontend and direct MLIR scalar checks" }
 test = { cmd = "mojo -I src tests/mojo/source_model_test.mojo && mojo -I src tests/mojo/layout_test.mojo && mojo -I src tests/mojo/parser_test.mojo && mojo -I src tests/mojo/parser_corpus_test.mojo && mojo -I src tests/mojo/formatter_test.mojo && mojo -I src tests/mojo/formatter_corpus_test.mojo && mojo -I src tests/mojo/expansion_test.mojo && mojo -I src tests/mojo/expansion_corpus_test.mojo && mojo -I src tests/mojo/expansion_semantic_test.mojo && mojo -I src tests/mojo/resolver_test.mojo && mojo -I src tests/mojo/types_test.mojo && mojo -I src tests/mojo/flow_test.mojo && mojo -I src tests/mojo/protocol_test.mojo && mojo -I src tests/mojo/contracts_test.mojo && mojo -I src tests/mojo/semantic_test.mojo && mojo -I src tests/mojo/ownership_test.mojo && mojo -I src tests/mojo/borrow_test.mojo && mojo -I src tests/mojo/effects_test.mojo && mojo -I src tests/mojo/closures_test.mojo && mojo -I src tests/mojo/cleanup_test.mojo && mojo -I src tests/mojo/ffi_test.mojo && mojo -I src tests/mojo/tasks_test.mojo && mojo -I src tests/mojo/sync_test.mojo && mojo -I src tests/mojo/channels_test.mojo && mojo -I src tests/mojo/lowering_test.mojo && mojo -I src tests/mojo/build_graph_test.mojo && mojo -I src tests/mojo/cli_test.mojo && mojo -I src tests/mojo/runners_test.mojo && mojo -I src tests/mojo/service_test.mojo && mojo -I src tests/mojo/bootstrap_test.mojo && mojo -I src tests/mojo/compiler_host_test.mojo && mojo -I src tests/mojo/seed_test.mojo && mojo -I src tests/mojo/selfhost_test.mojo && mojo -I src tests/mojo/mlir_test.mojo", description = "Run source-model, layout, parser, formatter, expansion, semantic expansion, resolver, type, flow, protocol, contract, static semantic, ownership, borrow, effects, closure, cleanup, FFI, task, synchronization, channel, lowering, build-graph, CLI, runner, service, bootstrap, compiler-host, seed compiler, self-host, and MLIR contract tests" }
 
 compat-test = { cmd = "mojo -I src tests/mojo/compat_test.mojo", description = "Run compatibility and migration checks" }
@@ -15,3 +16,5 @@ workflow-test = { cmd = "mojo -I src tests/mojo/workflow_test.mojo", description
 
 [dependencies]
 mojo = "==1.0.0b2"
+mlir = "==22.1.8"
+clang = "==22.1.8"

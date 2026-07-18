@@ -7,7 +7,7 @@ from kero.build_graph import (
 )
 from kero.compiler_host import SourceWrite, read_source_file, write_source_file
 from kero.resolver import ModuleSource, normalized_module_path
-from kero.semantic import StaticSemanticReport, check_sources
+from kero.semantic import StaticSemanticReport, check_complete_sources
 from kero.source import SourceId
 
 
@@ -17,7 +17,8 @@ struct SeedCompilerReport(Movable):
     This is intentionally a seed artifact, not a native object or final facts
     schema. It records the exact frontend boundary that the Mojo-hosted stage
     can prove today: source ingest, resolution, parsing, flow, protocols, and
-    contracts.
+    contracts, ownership, borrows, effects, closures, cleanup, tasks, channels,
+    synchronization, and FFI facts.
     """
 
     var command: String
@@ -73,7 +74,17 @@ struct SeedCompilerReport(Movable):
         result += "    \"resolve\",\n"
         result += "    \"flow\",\n"
         result += "    \"protocols\",\n"
-        result += "    \"contracts\"\n"
+        result += "    \"contracts\",\n"
+        result += "    \"expansion\",\n"
+        result += "    \"ownership\",\n"
+        result += "    \"borrows\",\n"
+        result += "    \"effects\",\n"
+        result += "    \"closures\",\n"
+        result += "    \"cleanup\",\n"
+        result += "    \"tasks\",\n"
+        result += "    \"channels\",\n"
+        result += "    \"sync\",\n"
+        result += "    \"ffi\"\n"
         result += "  ],\n"
         result += "  \"modules\": [\n"
         for index in range(len(self.sources)):
@@ -99,14 +110,17 @@ struct SeedCompilerReport(Movable):
                 result += "      \"api_summary\": "
                 result += json_string(self.semantic.modules[report_index].api_summary) + ",\n"
                 result += "      \"api_fingerprint\": "
-                result += json_string(self.semantic.modules[report_index].api_fingerprint) + "\n"
+                result += json_string(self.semantic.modules[report_index].api_fingerprint) + ",\n"
+                result += "      \"fact_counts\": "
+                result += json_string_list(self.semantic.modules[report_index].fact_counts) + "\n"
             else:
                 result += "      \"flow_facts\": 0,\n"
                 result += "      \"protocols\": 0,\n"
                 result += "      \"functions\": 0,\n"
                 result += "      \"tests\": 0,\n"
                 result += "      \"api_summary\": \"\",\n"
-                result += "      \"api_fingerprint\": \"\"\n"
+                result += "      \"api_fingerprint\": \"\",\n"
+                result += "      \"fact_counts\": []\n"
             result += "    }"
         result += "\n  ],\n"
         result += "  \"diagnostics\": [\n"
@@ -182,7 +196,7 @@ def compile_seed(
         var text = source.text.copy()
         sources.append(ModuleSource(path^, SourceId(index), text^))
     var graph = resolve_build_graph(manifest^, ordered_paths, SourceId(0))
-    var semantic = check_sources(copy_sources(sources))
+    var semantic = check_complete_sources(copy_sources(sources))
     return SeedCompilerReport(command.copy(), package_name^, graph^, sources^, semantic^)
 
 
@@ -234,4 +248,14 @@ def json_string(value: String) -> String:
         else:
             result += String(codepoint)
     result += "\""
+    return result^
+
+
+def json_string_list(values: List[String]) -> String:
+    var result = String("[")
+    for index in range(len(values)):
+        if index > 0:
+            result += ", "
+        result += json_string(values[index])
+    result += "]"
     return result^

@@ -8,6 +8,7 @@ struct CliRequest(Movable):
     var target: String
     var edition: String
     var profile: String
+    var backend: String
     var output: String
     var machine: Bool
     var positionals: List[String]
@@ -19,6 +20,7 @@ struct CliRequest(Movable):
         self.target = String("")
         self.edition = String("")
         self.profile = String("")
+        self.backend = String("")
         self.output = String("")
         self.machine = False
         self.positionals = []
@@ -44,6 +46,8 @@ def parse_cli(arguments: List[String]) -> CliRequest:
             request.edition = option_value(argument)
         elif starts_with(argument, "--profile="):
             request.profile = option_value(argument)
+        elif starts_with(argument, "--backend="):
+            request.backend = option_value(argument)
         elif starts_with(argument, "--out="):
             request.output = option_value(argument)
         elif starts_with(argument, "--package="):
@@ -60,6 +64,8 @@ def parse_cli(arguments: List[String]) -> CliRequest:
             add_cli_error(request, "C5002", "unknown option: " + argument)
         else:
             request.positionals.append(argument^)
+    if request.backend.byte_length() > 0 and not known_backend(request.backend):
+        add_cli_error(request, "C5005", "unsupported backend: " + request.backend)
     return request^
 
 
@@ -144,6 +150,10 @@ def known_command(command: String) -> Bool:
         or command == "fix"
         or command == "clean"
     )
+
+
+def known_backend(backend: String) -> Bool:
+    return backend == "mojo" or backend == "mlir"
 
 
 def starts_with(value: String, prefix: String) -> Bool:

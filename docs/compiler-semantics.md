@@ -144,10 +144,11 @@ indentation from flat source ranges.
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That
-artifact is explicitly provisional and reports only the frontend scope that is
-implemented today. It must not be consumed as the final `kero.facts.v0` schema
-until source digests, complete semantic facts, and the declared origin envelope
-are present.
+artifact is explicitly provisional and records the committed source-level fact
+analyzers through FFI, including their deterministic counts and diagnostics. It
+must not be consumed as the final `kero.facts.v0` schema until source digests,
+complete serialized semantic facts, and the declared origin envelope are
+present.
 
 The source-only formatter now consumes this token boundary directly: it
 normalizes physical indentation to four spaces and operator/delimiter spacing,

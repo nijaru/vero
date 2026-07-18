@@ -24,6 +24,7 @@ def main() raises:
     )
     var module = lower_scalar_module(parse_source(source), tools)
     assert_true(module.is_valid())
+    assert_true(module.text.find("func.func @main") >= 0)
     assert_true(module.text.find("arith.addi") >= 0)
     assert_true(module.text.find("kero:2700:") >= 0)
     assert_equal(len(module.operations), 3)
@@ -32,6 +33,9 @@ def main() raises:
     assert_true(plan.is_valid())
     assert_true(not plan.invokes_mojo)
     assert_equal(len(plan.commands), 3)
+    assert_true(plan.commands[0].find("convert-arith-to-llvm") >= 0)
+    assert_true(plan.commands[1].find("mlir-to-llvmir") >= 0)
+    assert_true(plan.commands[2].find("<llvm-ir>") >= 0)
     var success = MlirRunResult(0, String("cpu result"), String(""), True, False)
     assert_equal(len(validate_mlir_result(plan, success).records), 0)
 

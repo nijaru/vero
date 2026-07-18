@@ -32,6 +32,9 @@ def main() raises:
     assert_true(first.canonical().find("kero.seed.v0") >= 0)
     assert_true(first.canonical().find("\"valid\": true") >= 0)
     assert_true(first.canonical().find("types-composite.kero") >= 0)
+    assert_true(first.canonical().find("\"ownership\"") >= 0)
+    assert_true(first.canonical().find("fact_counts") >= 0)
+    assert_true(first.canonical().find("expansion.origins=") >= 0)
 
     var invalid = compile_seed(
         String("check"),

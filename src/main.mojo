@@ -1,7 +1,10 @@
 from kero.cli import parse_cli, render_cli
 from kero.diagnostics import Diagnostic
+from kero.compiler_host import SourceWrite, write_source_file
+from kero.mlir import MlirToolchain, lower_scalar_module
+from kero.parser import parse_source
 from kero.seed import compile_seed, write_seed_report
-from kero.source import SourceId, SourceSpan
+from kero.source import SourceFile, SourceId, SourceSpan
 from std.sys import argv, exit
 
 
@@ -17,6 +20,16 @@ def main() raises:
         exit(2)
 
     if request.command == "check" or request.command == "build":
+        if request.backend == "mlir" and request.command != "build":
+            request.diagnostics.add(
+                Diagnostic(
+                    "C5006",
+                    SourceSpan(SourceId(0), 0, 0),
+                    "the direct MLIR backend is available only for build",
+                )
+            )
+            print(render_cli(request))
+            exit(2)
         if len(request.positionals) == 0:
             request.diagnostics.add(
                 Diagnostic(
@@ -36,6 +49,44 @@ def main() raises:
             request.profile.copy(),
             request.positionals,
         )
+        if request.backend == "mlir":
+            if not report.is_valid():
+                print(report.summary())
+                exit(1)
+            if len(report.sources) != 1:
+                print("M9010: direct MLIR v0 requires exactly one source module")
+                exit(1)
+            var source = SourceFile(
+                report.sources[0].id.copy(),
+                report.sources[0].text.copy(),
+            )
+            var target = MlirToolchain(
+                String("mlir-opt"),
+                String("mlir-translate"),
+                String("clang"),
+                request.target.copy(),
+                String("."),
+            )
+            var module = lower_scalar_module(parse_source(source), target)
+            if not module.is_valid():
+                for index in range(len(module.diagnostics.records)):
+                    print(
+                        module.diagnostics.records[index].code
+                        + ": "
+                        + module.diagnostics.records[index].message
+                    )
+                exit(1)
+            var output = request.output.copy()
+            if output.byte_length() == 0:
+                output = String(".kero-build/") + report.package + ".mlir"
+            var facts_output = output + ".seed.json"
+            write_seed_report(report, facts_output.copy())
+            write_source_file(SourceWrite(output.copy(), module.text.copy()))
+            print(
+                "mlir: scalar frontend\nartifact=" + output
+                + "\nfacts=" + facts_output
+            )
+            return
         if request.command == "build":
             var output = request.output.copy()
             if output.byte_length() == 0:
