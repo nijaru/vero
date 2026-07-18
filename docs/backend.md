@@ -168,11 +168,12 @@ pixi run stage2-probe
 The seed reads the three committed Kero compiler modules, translates only the
 stable overlap (`fn` to `def` and `Str` to `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
-The probe executes the Kero-authored `normalize_path` body and the driver,
-printing `normalized=compiler/source.kero` and `stage=14`. This is stronger
-than a source ledger but intentionally remains a probe: the generated file is
-not a general Kero compiler, the seed still owns parsing and semantic passes,
-and no stage-2/stage-3 bootstrap claim is made.
+The probe executes the Kero-authored `normalize_path` and
+`source_word_count` bodies plus the driver, printing
+`normalized=compiler/source.kero`, `source-words=3`, and `stage=14`. This is
+stronger than a source ledger but intentionally remains a probe: the generated
+file is not a general Kero compiler, the seed still owns parsing and semantic
+passes, and no stage-2/stage-3 bootstrap claim is made.
 
 ### Bootstrap and independence
 

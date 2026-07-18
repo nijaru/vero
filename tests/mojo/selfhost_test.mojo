@@ -105,6 +105,8 @@ def main() raises:
     var stage2 = generate_stage2_probe(seed.sources)
     assert_true(stage2.is_valid())
     assert_true(stage2.text.find("def normalize_path") >= 0)
+    assert_true(stage2.text.find("def source_word_count") >= 0)
+    assert_true(stage2.text.find("False") >= 0)
     assert_true(stage2.text.find("fn normalize_path") < 0)
     assert_true(stage2.text.find("def stage()") >= 0)
     var incomplete_stage2_sources: List[ModuleSource] = []
@@ -117,7 +119,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 17)
+    assert_equal(execution.functions, 18)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

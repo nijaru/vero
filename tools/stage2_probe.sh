@@ -31,7 +31,7 @@ fi
 
 "$mojo_bin" build "$source_path" -o "$output_path"
 actual="$("$output_path")"
-expected=$'normalized=compiler/source.kero\nstage=14'
+expected=$'normalized=compiler/source.kero\nsource-words=3\nstage=14'
 if [[ "$actual" != "$expected" ]]; then
   printf 'stage-2 probe result mismatch:\n%s\n' "$actual" >&2
   exit 1

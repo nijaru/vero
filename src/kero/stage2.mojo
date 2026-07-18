@@ -61,6 +61,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         probe.text += (
             "def main() raises:\n"
             "    print(\"normalized=\" + normalize_path(\"./compiler\\\\source.kero\"))\n"
+            "    print(\"source-words=\" + String(source_word_count(\"fn a():\\n    1\\n\")))\n"
             "    print(\"stage=\" + String(stage()))\n"
         )
     return probe^
@@ -140,6 +141,10 @@ def flush_word(mut result: String, mut word: String):
         result += "def"
     elif word == "Str":
         result += "String"
+    elif word == "true":
+        result += "True"
+    elif word == "false":
+        result += "False"
     else:
         result += word
     word = String("")
