@@ -20,8 +20,20 @@ def main() raises:
     checker.check_tree(parse_source(source))
     assert_true(len(checker.facts) > 0)
     assert_true(not has_code(checker, String("T2001")))
+    assert_true(not has_code(checker, String("T2002")))
     for index in range(len(checker.facts)):
         assert_true(checker.facts[index].order == index)
+
+    var statement_checker = FlowChecker()
+    statement_checker.check_tree(
+        parse_source(
+            SourceFile(
+                SourceId(902),
+                open("tests/conformance/syntax/pass/layout.kero", "r").read(),
+            )
+        )
+    )
+    assert_true(not has_code(statement_checker, String("T2002")))
 
     var never_source = SourceFile(
         SourceId(901),

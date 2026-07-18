@@ -128,6 +128,7 @@ struct SelfHostReport(Movable):
 
 struct KeroConstantFunction(Movable):
     var name: String
+    var supported: Bool
     var literal: Bool
     var value: Int
     var callee: String
@@ -136,12 +137,14 @@ struct KeroConstantFunction(Movable):
     def __init__(
         out self,
         var name: String,
+        supported: Bool,
         literal: Bool,
         value: Int,
         var callee: String,
         var span: SourceSpan,
     ):
         self.name = name^
+        self.supported = supported
         self.literal = literal
         self.value = value
         self.callee = callee^
@@ -379,6 +382,7 @@ def execute_self_host_sources(
                     KeroConstantFunction(
                         name^,
                         True,
+                        True,
                         parse_decimal(body[0].text),
                         String(""),
                         tree.nodes[node_index].span.copy(),
@@ -393,6 +397,7 @@ def execute_self_host_sources(
                 functions.append(
                     KeroConstantFunction(
                         name^,
+                        True,
                         False,
                         0,
                         body[0].text.copy(),
@@ -400,11 +405,15 @@ def execute_self_host_sources(
                     )
                 )
             else:
-                add_execution_diagnostic(
-                    report.diagnostics,
-                    "B8112",
-                    tree.nodes[node_index].span.copy(),
-                    "function body is outside the executable self-host subset",
+                functions.append(
+                    KeroConstantFunction(
+                        name^,
+                        False,
+                        False,
+                        0,
+                        String(""),
+                        tree.nodes[node_index].span.copy(),
+                    )
                 )
     report.functions = len(functions)
     var entry_index = find_constant_function(functions, entry)
@@ -437,6 +446,14 @@ def evaluate_constant_function(
             "B8114",
             functions[index].span.copy(),
             "executable self-host function calls are cyclic",
+        )
+        return 0
+    if not functions[index].supported:
+        add_execution_diagnostic(
+            diagnostics,
+            "B8112",
+            functions[index].span.copy(),
+            "function body is outside the executable self-host subset",
         )
         return 0
     if functions[index].literal:

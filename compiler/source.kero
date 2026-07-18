@@ -1,7 +1,21 @@
 # Kero-authored source boundary for the first bootstrap slice.
 #
-# The seed validates this module today. The bodies intentionally stay small
-# until the stage-2 executor exists; they are not evidence of self-hosting.
+# The source pass is intentionally kept in the stable Kero/Mojo overlap for
+# the first generated stage-2 probe. The seed validates and translates it;
+# this is the first real pass body, not the complete self-host frontend.
+
+fn normalize_path(path: Str) -> Str:
+    var result = ""
+    for codepoint in path.codepoint_slices():
+        if codepoint == "\\":
+            result += "/"
+        else:
+            result += String(codepoint)
+    while result.byte_length() >= 2 and result[byte=0 : 2] == "./":
+        result = result[byte=2 :]
+    while result.byte_length() > 0 and result[byte=0] == "/":
+        result = result[byte=1 :]
+    result
 
 fn source() -> Int:
     0

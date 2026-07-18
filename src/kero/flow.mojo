@@ -170,6 +170,7 @@ struct FlowChecker(Movable):
     def check_branch_node(mut self, tree: SyntaxTree, node_index: Int):
         var branch_types: List[TypeId] = []
         var suite_count = 0
+        var has_else_branch = False
         for child in range(1, len(tree.nodes)):
             if (
                 tree.nodes[child].kind == "suite"
@@ -179,6 +180,20 @@ struct FlowChecker(Movable):
                 var final_type = self.final_child_type(tree, child)
                 if final_type.raw >= 0:
                     branch_types.append(final_type.copy())
+            if (
+                tree.nodes[child].kind == "else_clause"
+                and tree.nodes[child].parent == node_index
+            ):
+                has_else_branch = True
+                for clause_child in range(1, len(tree.nodes)):
+                    if (
+                        tree.nodes[clause_child].kind == "suite"
+                        and tree.nodes[clause_child].parent == child
+                    ):
+                        suite_count += 1
+                        var final_type = self.final_child_type(tree, clause_child)
+                        if final_type.raw >= 0:
+                            branch_types.append(final_type.copy())
             if (
                 tree.nodes[child].kind == "match_arm"
                 and tree.nodes[child].parent >= 0
@@ -201,7 +216,8 @@ struct FlowChecker(Movable):
         self.node_types[node_index] = combined.copy()
         if (
             tree.nodes[node_index].kind == "if_expression"
-            and suite_count == 1
+            and not has_else_branch
+            and self.is_value_branch(tree, node_index)
             and not self.is_unit(combined)
             and not self.is_never(combined)
         ):
@@ -212,6 +228,18 @@ struct FlowChecker(Movable):
                     "value-producing if expression requires an else branch",
                 )
             )
+
+    def is_value_branch(self, tree: SyntaxTree, node_index: Int) -> Bool:
+        """Only nested `if` nodes can be value-producing expressions.
+
+        The parser represents a statement-level conditional as an
+        `if_expression` item directly under a suite. Treating that node as a
+        value expression caused ordinary control flow to emit T2002. Nested
+        conditional nodes retain the expression context needed for the
+        missing-else check as the parser grows richer expression structure.
+        """
+        var parent = tree.nodes[node_index].parent
+        return parent >= 0 and tree.nodes[parent].kind != "suite"
 
     def final_child_type(self, tree: SyntaxTree, suite: Int) -> TypeId:
         var selected = TypeId(-1)
