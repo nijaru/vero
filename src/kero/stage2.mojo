@@ -7,9 +7,10 @@ struct Stage2Probe(Movable):
     """A deliberately narrow seed-built Kero-to-Mojo execution probe.
 
     This is not the self-hosted compiler. It translates only the stable
-    source/host overlap (`fn`/`def` and `Str`/`String`) so the generated file
-    can execute one real Kero-authored pass before the full Kero frontend is
-    available as a stage-2 implementation.
+    source/host overlap (`fn`/`def`, visibility prefixes, compiler-local
+    imports, and `Str`/`String`) so the generated file can execute one real
+    Kero-authored pass before the full Kero frontend is available as a stage-2
+    implementation.
     """
 
     var text: String

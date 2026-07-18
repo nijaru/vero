@@ -168,7 +168,8 @@ pixi run stage2-probe
 ```
 
 The seed reads the five committed Kero compiler modules, translates only the
-stable overlap (`fn` to `def` and `Str` to `String`), writes
+stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
+`String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
 bodies plus the driver, printing `normalized=compiler/source.kero`,
