@@ -227,6 +227,7 @@ compare_runtime_parity() {
 compare_runtime_parity examples/scalar_add.kero
 compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
+compare_runtime_parity compiler/source.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -268,6 +269,7 @@ printf '%s\n' \
   "executable.sha256=$(hash_file "$output_path")" \
   "runtime.host.sha256=$(hash_file "$root_dir/src/kero/runtime.mojo")" \
   'runtime.compiler.parity=true' \
+  'runtime.compiler.source.parity=true' \
   'reproducible=true' \
   > "$manifest_path"
 if ! grep -q '^schema=kero.stage2.probe.v0$' "$manifest_path"; then
