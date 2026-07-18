@@ -1201,6 +1201,14 @@ def runtime_assignment_additive(
     return assignment > start and tokens[assignment - 1].text == "+"
 
 
+def runtime_assignment_subtractive(
+    tokens: List[SyntaxToken],
+    assignment: Int,
+    start: Int,
+) -> Bool:
+    return assignment > start and tokens[assignment - 1].text == "-"
+
+
 def runtime_eval_if_chain(
     tokens: List[SyntaxToken],
     first: RuntimeLine,
@@ -1430,6 +1438,9 @@ def runtime_eval_line(
         if runtime_assignment_additive(tokens, assignment, statement_start):
             var previous = runtime_frame_get(frame, name.copy())
             value = runtime_add(previous, value)
+        elif runtime_assignment_subtractive(tokens, assignment, statement_start):
+            var previous = runtime_frame_get(frame, name.copy())
+            value = runtime_sub(previous, value)
         runtime_frame_set(frame, name^, value^)
         return RuntimeStep(runtime_normal(runtime_unit()), line.next)
 

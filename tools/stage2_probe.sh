@@ -142,6 +142,14 @@ if ! grep -q '^schema=kero.signatures.v0$' <<<"$actual"; then
   printf 'stage-2 probe signature schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.facts.v0$' <<<"$actual"; then
+  printf 'stage-2 probe syntax schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^delimiters=balanced$' <<<"$actual"; then
+  printf 'stage-2 probe syntax balance mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -Eq '^function=normalize_path params=1 async=false blocking=false using=false@[0-9]+:[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe signature fact mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -248,10 +256,11 @@ printf '%s=%s\n' \
   "compiler/source_model.kero" "$(hash_file "$root_dir/compiler/source_model.kero")" \
   "compiler/diagnostics.kero" "$(hash_file "$root_dir/compiler/diagnostics.kero")" \
   "compiler/scalar.kero" "$(hash_file "$root_dir/compiler/scalar.kero")" \
+  "compiler/syntax.kero" "$(hash_file "$root_dir/compiler/syntax.kero")" \
   > "$source_inputs"
 printf '%s\n' \
   'schema=kero.stage2.probe.v0' \
-  "sources=6" \
+  "sources=7" \
   'input.default=compiler/source.kero' \
   "source.inputs.sha256=$(hash_file "$source_inputs")" \
   "generated.source.sha256=$(hash_file "$source_path")" \

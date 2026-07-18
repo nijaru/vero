@@ -19,6 +19,24 @@ def main() raises:
                 "        result += String(item)\n"
                 "    result\n"
                 "\n"
+                "fn balanced(text: Str) -> Bool:\n"
+                "    var depth = 0\n"
+                "    for item in text.codepoint_slices():\n"
+                "        if item == \"(\":\n"
+                "            depth += 1\n"
+                "        elif item == \")\":\n"
+                "            if depth == 0:\n"
+                "                return false\n"
+                "            depth -= 1\n"
+                "    depth == 0\n"
+                "\n"
+                "\n"
+                "fn choose(item: Str) -> Int:\n"
+                "    if item == \"(\":\n"
+                "        return 1\n"
+                "    elif item == \")\":\n"
+                "        return 2\n"
+                "    return 3\n"
             ),
         )
     )
@@ -26,4 +44,12 @@ def main() raises:
     var report = execute_runtime(sources, String("add"), args)
     assert_true(report.is_valid())
     assert_equal(report.value.text, String("aac"))
+    var balanced_args: List[RuntimeValue] = [runtime_string(String("fn main():\n    40 + 2\n"))]
+    var balanced = execute_runtime(sources, String("balanced"), balanced_args)
+    assert_true(balanced.is_valid())
+    assert_true(balanced.value.bool_value)
+    var choose_args: List[RuntimeValue] = [runtime_string(String(")"))]
+    var choose = execute_runtime(sources, String("choose"), choose_args)
+    assert_true(choose.is_valid())
+    assert_equal(choose.value.int_value, 2)
     print("runtime tests passed")

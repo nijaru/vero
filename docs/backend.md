@@ -146,8 +146,9 @@ pixi run selfhost
 ```
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
-`compiler/diagnostics.kero`, `compiler/scalar.kero`, `compiler/passes.kero`,
-and `compiler/driver.kero` with the complete seed semantic scope, verifies that
+`compiler/diagnostics.kero`, `compiler/scalar.kero`, `compiler/syntax.kero`,
+`compiler/passes.kero`, and `compiler/driver.kero` with the complete seed
+semantic scope, verifies that
 the declared `kero.selfhost.v0` pass ledger names real source modules, and
 emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
 deliberately a pre-stage-2 source gate. The seed now executes the committed
@@ -177,7 +178,7 @@ The first executable generated stage-2 probe is now available:
 pixi run stage2-probe
 ```
 
-The seed reads the six committed Kero compiler modules, translates only the
+The seed reads the seven committed Kero compiler modules, translates only the
 stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
@@ -190,7 +191,9 @@ record, the `kero.diagnostics.v0` valid and invalid origin records, the
 `kero.signatures.v0` record with parameter/effect markers, and the
 `kero.source.facts.v0` record
 (`words=820`, `tokens=1116`, `lines=260`, `indent-max=16`) for the current
-committed source. The source text is embedded deterministically in the
+committed source, and the Kero-authored `kero.syntax.facts.v0` record confirms
+12 function headers and balanced delimiters. The source text is embedded
+deterministically in the
 generated driver, so the lexical/layout facts and their serialization are
 computed over real compiler input. The generated executable defaults to that
 embedded fixture but accepts one source path argument; the probe verifies both
@@ -201,8 +204,8 @@ stage-2/stage-3 bootstrap claim is made.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
-signature, and lexical/layout fact modules. Compiler-local Kero imports are
-removed only at the generated Mojo boundary; the seed still validates their
+signature, syntax, and lexical/layout fact modules. Compiler-local Kero imports
+are removed only at the generated Mojo boundary; the seed still validates their
 module and visibility relationships.
 
 The probe also regenerates the stage-2 source and seed-facts sidecar into a

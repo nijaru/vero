@@ -102,7 +102,7 @@ def main() raises:
         seed.is_valid(),
     )
     assert_true(source_gate.is_valid())
-    assert_equal(len(source_gate.source_paths), 6)
+    assert_equal(len(source_gate.source_paths), 7)
     assert_true(source_gate.canonical().find("kero.selfhost.check.v0") >= 0)
     var stage2 = generate_stage2_probe(seed.sources)
     assert_true(stage2.is_valid())
@@ -128,6 +128,7 @@ def main() raises:
     assert_true(stage2.text.find("def compile_source") >= 0)
     assert_true(stage2.text.find("def scalar_mlir_text") >= 0)
     assert_true(stage2.text.find("def scalar_mlir_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_facts") >= 0)
     assert_true(stage2.text.find("arith.addi") >= 0)
     assert_true(stage2.text.find("--emit-mlir") >= 0)
     assert_true(stage2.text.find("from compiler.") < 0)
@@ -147,7 +148,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 40)
+    assert_equal(execution.functions, 44)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

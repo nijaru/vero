@@ -1,0 +1,108 @@
+# Kero-authored syntax facts for the first parser boundary.
+#
+# This is intentionally a fact pass, not the complete parser. It recognizes
+# function-header lines and checks delimiter balance while honoring comments
+# and quoted strings. The seed and later Kero parser stages still own the full
+# grammar and syntax tree until their source ports are complete.
+
+fn syntax_trim_leading(line: Str) -> Str:
+    var result = ""
+    var leading = true
+    for item in line.codepoint_slices():
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            leading = false
+        result += String(item)
+    result
+
+fn syntax_function_header(line: Str) -> Bool:
+    var trimmed = syntax_trim_leading(line)
+    var prefix = ""
+    for item in trimmed.codepoint_slices():
+        prefix += String(item)
+        if prefix == "fn ":
+            if trimmed.find("(") >= 0 and trimmed.find(":") >= 0:
+                return true
+            return false
+        elif prefix == "pub fn ":
+            if trimmed.find("(") >= 0 and trimmed.find(":") >= 0:
+                return true
+            return false
+    false
+
+fn syntax_delimiters_balanced(text: Str) -> Bool:
+    var paren = 0
+    var bracket = 0
+    var brace = 0
+    var in_string = false
+    var in_comment = false
+    var escaped = false
+    var quote = ""
+    for item in text.codepoint_slices():
+        if in_comment:
+            if item == "\n":
+                in_comment = false
+            continue
+        if in_string:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                in_string = false
+            continue
+        if item == "#":
+            in_comment = true
+            continue
+        if item == "\"":
+            in_string = true
+            quote = String(item)
+            continue
+        elif item == "'":
+            in_string = true
+            quote = String(item)
+            continue
+        if item == "(":
+            paren += 1
+        elif item == ")":
+            if paren == 0:
+                return false
+            paren -= 1
+        elif item == "[":
+            bracket += 1
+        elif item == "]":
+            if bracket == 0:
+                return false
+            bracket -= 1
+        elif item == "{":
+            brace += 1
+        elif item == "}":
+            if brace == 0:
+                return false
+            brace -= 1
+    if paren != 0:
+        return false
+    if bracket != 0:
+        return false
+    if brace != 0:
+        return false
+    if in_string:
+        return false
+    true
+
+pub fn syntax_facts(text: Str) -> Str:
+    var functions = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        if syntax_function_header(line):
+            functions += 1
+    var result = "schema=kero.syntax.facts.v0\n"
+    result += "functions=" + String(functions) + "\n"
+    if syntax_delimiters_balanced(text):
+        result += "delimiters=balanced\n"
+    else:
+        result += "delimiters=invalid\n"
+    result

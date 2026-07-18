@@ -4,6 +4,7 @@ from compiler.source import source_declaration_facts, source_facts
 from compiler.source_model import source_origin_facts, source_signature_facts
 from compiler.diagnostics import diagnostic_facts
 from compiler.scalar import scalar_mlir_facts
+from compiler.syntax import syntax_facts
 
 fn frontend_pass_count() -> Int:
     14
@@ -33,5 +34,6 @@ pub fn compile_source(text: Str) -> Str:
     result += source_declaration_facts(text)
     result += source_signature_facts(text)
     result += source_facts(text)
+    result += syntax_facts(text)
     result += scalar_mlir_facts(text)
     result

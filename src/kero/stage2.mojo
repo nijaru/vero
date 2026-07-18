@@ -23,7 +23,7 @@ struct Stage2Probe(Movable):
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
-        return len(self.diagnostics.records) == 0 and self.modules == 6
+        return len(self.diagnostics.records) == 0 and self.modules == 7
 
     def explain(self) -> String:
         var result = "schema=kero.selfhost.stage2.v0\n"
@@ -43,6 +43,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         String("compiler.source_model"),
         String("compiler.diagnostics"),
         String("compiler.scalar"),
+        String("compiler.syntax"),
         String("compiler.passes"),
         String("compiler.driver"),
     ]
@@ -65,7 +66,7 @@ def generate_stage2_probe(sources: List[ModuleSource]) -> Stage2Probe:
         probe.text += "\n"
         probe.modules += 1
 
-    if probe.modules == 6 and len(probe.diagnostics.records) == 0:
+    if probe.modules == 7 and len(probe.diagnostics.records) == 0:
         probe.text += (
             "from std.sys import argv\n\n"
             "def main() raises:\n"
