@@ -217,8 +217,9 @@ Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored normalization, lexical, and layout fact passes plus driver
 (`normalized=compiler/source.kero`, `source-words=809`, `source-tokens=1105`,
 `source-lines=258`, `source-indent=16`, the `kero.declarations.v0` record,
-the `kero.origin.v0` span-validity record, the `kero.signatures.v0` record,
-the `kero.source.facts.v0` record, and `stage=14` for the current source). The
+the `kero.origin.v0` span-validity record, valid and invalid
+`kero.diagnostics.v0` records, the `kero.signatures.v0` record, the
+`kero.source.facts.v0` record, and `stage=14` for the current source). The
 declaration record preserves the names and byte origins of the 12 top-level
 functions. The generated executable also accepts one source path and the
 probe exercises `examples/scalar_add.kero`, proving that the pass body consumes
@@ -227,7 +228,7 @@ The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
 The probe's `kero.stage2.probe.v0` manifest separately proves that generated
-source and seed facts are byte-reproducible from the four committed compiler
+source and seed facts are byte-reproducible from the five committed compiler
 inputs; it does not compare a self-hosted stage 2 with stage 3.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and

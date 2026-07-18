@@ -1,0 +1,51 @@
+# Kero-owned diagnostics and origin boundary.
+#
+# The seed still owns diagnostic collection today. This module defines the
+# stable source-level record and canonical facts that the generated stage-2
+# artifact can execute without importing compiler-private Mojo objects.
+
+struct Diagnostic:
+    code: Str
+    source: Int
+    start: Int
+    end: Int
+    message: Str
+
+fn diagnostic_span_is_valid(start: Int, end: Int, length: Int) -> Bool:
+    start >= 0 and start <= end and end <= length
+
+fn diagnostic_escape(text: Str) -> Str:
+    var result = ""
+    for item in text.codepoint_slices():
+        if item == "\\":
+            result += "\\\\"
+        elif item == "\n":
+            result += "\\n"
+        elif item == "\r":
+            result += "\\r"
+        elif item == "\t":
+            result += "\\t"
+        else:
+            result += String(item)
+    result
+
+fn diagnostic_facts(
+    code: Str,
+    source: Int,
+    start: Int,
+    end: Int,
+    length: Int,
+    message: Str,
+) -> Str:
+    var result = "schema=kero.diagnostics.v0\n"
+    result += "code=" + diagnostic_escape(code) + "\n"
+    result += "source=" + String(source) + "\n"
+    result += "start=" + String(start) + "\n"
+    result += "end=" + String(end) + "\n"
+    result += "length=" + String(length) + "\n"
+    if diagnostic_span_is_valid(start, end, length):
+        result += "valid=true\n"
+    else:
+        result += "valid=false\n"
+    result += "message=" + diagnostic_escape(message) + "\n"
+    result

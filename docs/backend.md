@@ -146,7 +146,8 @@ pixi run selfhost
 ```
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
-`compiler/passes.kero`, and `compiler/driver.kero` with the complete seed
+`compiler/diagnostics.kero`, `compiler/passes.kero`, and
+`compiler/driver.kero` with the complete seed
 semantic scope, verifies that the
 declared `kero.selfhost.v0` pass ledger names real source modules, and emits a
 `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is deliberately a
@@ -166,7 +167,7 @@ The first executable generated stage-2 probe is now available:
 pixi run stage2-probe
 ```
 
-The seed reads the four committed Kero compiler modules, translates only the
+The seed reads the five committed Kero compiler modules, translates only the
 stable overlap (`fn` to `def` and `Str` to `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
@@ -174,7 +175,8 @@ bodies plus the driver, printing `normalized=compiler/source.kero`,
 `source-words=809`, `source-tokens=1105`, `source-lines=258`,
 `source-indent=16`, the Kero-owned `kero.declarations.v0` record with 12
 function declarations and byte origins, the `kero.origin.v0` span-validity
-record, the `kero.signatures.v0` record with parameter/effect markers, and the
+record, the `kero.diagnostics.v0` valid and invalid origin records, the
+`kero.signatures.v0` record with parameter/effect markers, and the
 `kero.source.facts.v0` record
 (`words=809`, `tokens=1105`, `lines=258`, `indent-max=16`) for the current
 committed source. The source text is embedded deterministically in the

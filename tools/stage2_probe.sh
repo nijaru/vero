@@ -86,6 +86,34 @@ if ! grep -q '^valid=true$' <<<"$actual"; then
   printf 'stage-2 probe origin validity mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.diagnostics.v0$' <<<"$actual"; then
+  printf 'stage-2 probe diagnostic schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^code=K0000$' <<<"$actual"; then
+  printf 'stage-2 probe diagnostic code mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^valid=true$' <<<"$actual"; then
+  printf 'stage-2 probe diagnostic validity mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^message=source accepted$' <<<"$actual"; then
+  printf 'stage-2 probe diagnostic message mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^code=K0001$' <<<"$actual"; then
+  printf 'stage-2 probe invalid diagnostic code mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^valid=false$' <<<"$actual"; then
+  printf 'stage-2 probe invalid diagnostic validity mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^message=invalid\\nspan$' <<<"$actual"; then
+  printf 'stage-2 probe diagnostic escaping mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -178,10 +206,11 @@ printf '%s=%s\n' \
   "compiler/passes.kero" "$(hash_file "$root_dir/compiler/passes.kero")" \
   "compiler/source.kero" "$(hash_file "$root_dir/compiler/source.kero")" \
   "compiler/source_model.kero" "$(hash_file "$root_dir/compiler/source_model.kero")" \
+  "compiler/diagnostics.kero" "$(hash_file "$root_dir/compiler/diagnostics.kero")" \
   > "$source_inputs"
 printf '%s\n' \
   'schema=kero.stage2.probe.v0' \
-  "sources=4" \
+  "sources=5" \
   'input.default=compiler/source.kero' \
   "source.inputs.sha256=$(hash_file "$source_inputs")" \
   "generated.source.sha256=$(hash_file "$source_path")" \
