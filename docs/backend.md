@@ -74,6 +74,25 @@ compiler-private Mojo object. This permits individual passes to move across an
 API or process boundary without changing language meaning, while avoiding a
 premature large Kero IR that merely recreates Mojo.
 
+### Verified Mojo-hosted seed frontend
+
+The repository now has a source-driven Mojo-hosted seed compiler. It uses only
+the pinned Mojo language/runtime and Kero-owned modules; it does not call
+compiler-private Mojo or MLIR APIs. The executable accepts the first CLI slice:
+
+```text
+kero check path/to/module.kero
+kero check --message-format=json path/to/module.kero
+kero build --out=.kero-build/module.seed.json path/to/module.kero
+```
+
+The `kero.seed.v0` artifact is deterministic and records the declared manifest,
+graph cache key, ordered modules, frontend scope, semantic summaries, and
+diagnostics. It is deliberately not the final `kero.facts.v0` envelope: source
+digests, complete ownership/effect facts, lowering output, and native exit-code
+execution are still open gates. This distinction keeps the working Mojo host
+useful without implying that the frontend is already a complete compiler.
+
 ### Integration gate after compiler opening
 
 Before production compiler-integration code:
@@ -390,6 +409,8 @@ Deliver:
 - pretty-printer
 - basic error reporting
 - project CLI skeleton
+- source-driven Mojo-hosted seed compiler and deterministic `kero.seed.v0`
+  artifact (verified before compiler-private integration)
 
 ### Phase 3: semantic core
 

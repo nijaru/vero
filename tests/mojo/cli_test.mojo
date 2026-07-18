@@ -9,6 +9,7 @@ def main() raises:
             String("--target=aarch64-apple-darwin"),
             String("--edition=0"),
             String("--profile=release"),
+            String("--out=.kero-build/demo.seed.json"),
             String("--message-format=json"),
         ]
     )
@@ -16,6 +17,7 @@ def main() raises:
     assert_equal(request.target, String("aarch64-apple-darwin"))
     assert_equal(request.edition, String("0"))
     assert_equal(request.profile, String("release"))
+    assert_equal(request.output, String(".kero-build/demo.seed.json"))
     assert_equal(len(command_plan(request)), 5)
     assert_true(render_cli(request).find("\"command\":\"build\"") >= 0)
     assert_equal(cli_exit_code(request), 0)

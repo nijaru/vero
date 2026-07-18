@@ -31,8 +31,9 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 ## Current state
 
 The initial reference design is closed for frontend prototyping. The frozen v0
-grammar and conformance manifest cover all 145 productions, and the source-only
-Mojo frontend now exercises the parser through semantic/runtime fact contracts
-with `pixi run check`. Compiler-private Mojo/MLIR integration remains deferred
-until the opened compiler surface; self-hosting and direct MLIR are separate
-execution gates.
+grammar and conformance manifest cover all 145 productions. The Mojo-hosted
+seed compiler is now source-driven: `kero check <files>` runs the deterministic
+frontend passes and `kero build <files>` writes a `kero.seed.v0` JSON artifact.
+This proves the Kero-owned frontend boundary, not native object generation.
+Compiler-private Mojo/MLIR integration remains deferred until the opened
+compiler surface; self-hosting and direct MLIR are separate execution gates.

@@ -140,6 +140,15 @@ produce explicit recovery nodes and parser diagnostics.
 Nested suites are children of the statement that introduces them, so a later
 formatter or AST pass can preserve control-flow ownership without reconstructing
 indentation from flat source ranges.
+
+The current executable seed uses this boundary through a source-driven Mojo
+host. `kero check` reads ordered workspace-relative sources and emits the
+deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That
+artifact is explicitly provisional and reports only the frontend scope that is
+implemented today. It must not be consumed as the final `kero.facts.v0` schema
+until source digests, complete semantic facts, and the declared origin envelope
+are present.
+
 The source-only formatter now consumes this token boundary directly: it
 normalizes physical indentation to four spaces and operator/delimiter spacing,
 keeps comments and blank-line order, leaves multiline string payloads byte

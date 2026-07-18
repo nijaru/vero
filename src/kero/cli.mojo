@@ -8,6 +8,7 @@ struct CliRequest(Movable):
     var target: String
     var edition: String
     var profile: String
+    var output: String
     var machine: Bool
     var positionals: List[String]
     var diagnostics: DiagnosticBag
@@ -18,6 +19,7 @@ struct CliRequest(Movable):
         self.target = String("")
         self.edition = String("")
         self.profile = String("")
+        self.output = String("")
         self.machine = False
         self.positionals = []
         self.diagnostics = DiagnosticBag()
@@ -42,6 +44,8 @@ def parse_cli(arguments: List[String]) -> CliRequest:
             request.edition = option_value(argument)
         elif starts_with(argument, "--profile="):
             request.profile = option_value(argument)
+        elif starts_with(argument, "--out="):
+            request.output = option_value(argument)
         elif starts_with(argument, "--package="):
             request.package = option_value(argument)
         elif starts_with(argument, "--message-format="):

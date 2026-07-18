@@ -1,64 +1,54 @@
-from kero.arena import Arena
-from kero.diagnostics import Diagnostic, DiagnosticBag
-from kero.layout import lex_layout
-from kero.parser import parse_source
-from kero.source import NameInterner, SourceFile, SourceId, SourceSpan
+from kero.cli import parse_cli, render_cli
+from kero.diagnostics import Diagnostic
+from kero.seed import compile_seed, write_seed_report
+from kero.source import SourceId, SourceSpan
+from std.sys import argv
 
 
 def main() raises:
-    var source = SourceFile(
-        SourceId(0),
-        String("# source model\nstruct Alpha:\n    βeta: Str\n"),
-    )
-    var names = NameInterner()
-    var first = names.intern("main")
-    var second = names.intern("main")
-    var location = source.line_column(6)
+    var raw = argv()
+    var arguments: List[String] = []
+    for index in range(1, len(raw)):
+        arguments.append(raw[index].copy())
 
-    var arena = Arena()
-    var syntax = arena.syntax()
-    var definition = arena.definition()
-    var type = arena.type()
+    var request = parse_cli(arguments)
+    if not request.is_valid():
+        print(render_cli(request))
+        return
 
-    var diagnostics = DiagnosticBag()
-    diagnostics.add(
-        Diagnostic(
-            "P0000",
-            SourceSpan(source.id.copy(), 0, source.byte_length()),
-            "source model initialized",
+    if request.command == "check" or request.command == "build":
+        if len(request.positionals) == 0:
+            request.diagnostics.add(
+                Diagnostic(
+                    "C5003",
+                    SourceSpan(SourceId(0), 0, 0),
+                    request.command + " requires at least one source path",
+                )
+            )
+            print(render_cli(request))
+            return
+
+        var report = compile_seed(
+            request.command.copy(),
+            request.package.copy(),
+            request.target.copy(),
+            request.edition.copy(),
+            request.profile.copy(),
+            request.positionals,
         )
-    )
+        if request.command == "build":
+            var output = request.output.copy()
+            if output.byte_length() == 0:
+                output = String(".kero-build/") + report.package + ".seed.json"
+            write_seed_report(report, output.copy())
+            if request.machine:
+                print(report.canonical())
+            else:
+                print(report.summary() + "artifact=" + output)
+        elif request.machine:
+            print(report.canonical())
+        else:
+            print(report.summary())
+        return
 
-    print(
-        "bytes=",
-        source.byte_length(),
-        " line=",
-        location.line,
-        " column=",
-        location.column,
-        " interned=",
-        first,
-        "/",
-        second,
-        " ids=",
-        syntax.raw,
-        "/",
-        definition.raw,
-        "/",
-        type.raw,
-        " diagnostics=",
-        diagnostics.count(),
-    )
-
-    var layout = lex_layout(source)
-    print(" layout_tokens=", len(layout.tokens), " layout_diagnostics=", len(layout.diagnostics.records))
-
-    var parsed = parse_source(source)
-    print(
-        " syntax_tokens=",
-        len(parsed.lexed.tokens),
-        " syntax_nodes=",
-        len(parsed.nodes),
-        " parse_diagnostics=",
-        len(parsed.lexed.layout.diagnostics.records),
-    )
+    print(render_cli(request))
