@@ -43,6 +43,7 @@ def main() raises:
         String(
             "extern \"C\" fn c_read(fd: I32, buffer: mut Span[Byte]) -> I64\n"
             "extern \"C\" fn bad(value: Int) -> String\n"
+            "extern \"C\" fn bad128(value: I128) -> I128\n"
             "fn safe(data: mut Span[Byte]):\n"
             "    unsafe:\n"
             "        c_read(1, data)\n"
@@ -65,11 +66,12 @@ def main() raises:
     assert_true(has_fact(report, String("c_read"), True))
     assert_true(has_fact(report, String("c_read"), False))
     assert_true(has_fact(report, String("read_volatile"), False))
-    assert_equal(len(report.declarations), 2)
+    assert_equal(len(report.declarations), 3)
     assert_true(report.declarations[0].c_abi_valid)
     assert_true(report.declarations[0].access == "write")
     assert_true(report.declarations[0].no_capture)
     assert_true(not report.declarations[1].c_abi_valid)
+    assert_true(not report.declarations[2].c_abi_valid)
     assert_equal(report.declarations[0].span.source.raw, 1700)
     assert_true(report.facts[0].span.start >= 0)
 

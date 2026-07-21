@@ -107,6 +107,8 @@ struct SyncReport(Movable):
                 if index != line_start:
                     index = line_end + 1
                     continue
+                if find_word(tree.lexed.tokens, line_start, line_end, "with_lock") >= 0:
+                    line_end = extend_suite_end(tree.lexed.tokens, line_end, end)
                 self.check_mutex(tree, function.copy(), line_start, line_end)
                 self.check_atomics(tree, function.copy(), line_start, line_end)
                 index = line_end + 1
@@ -340,6 +342,33 @@ def line_end_index(tokens: List[SyntaxToken], index: Int, ceiling: Int) -> Int:
     while cursor < ceiling:
         if tokens[cursor].kind == "NEWLINE":
             return cursor
+        cursor += 1
+    return ceiling
+
+
+def extend_suite_end(tokens: List[SyntaxToken], header_end: Int, ceiling: Int) -> Int:
+    var cursor = header_end + 1
+    if cursor <= ceiling and tokens[cursor].kind == "NEWLINE":
+        cursor += 1
+    while (
+        cursor <= ceiling
+        and (
+            tokens[cursor].kind == "WHITESPACE"
+            or tokens[cursor].kind == "COMMENT"
+        )
+    ):
+        cursor += 1
+    if cursor > ceiling or tokens[cursor].kind != "INDENT":
+        return header_end
+    var depth = 1
+    cursor += 1
+    while cursor <= ceiling:
+        if tokens[cursor].kind == "INDENT":
+            depth += 1
+        elif tokens[cursor].kind == "DEDENT":
+            depth -= 1
+            if depth == 0:
+                return cursor
         cursor += 1
     return ceiling
 

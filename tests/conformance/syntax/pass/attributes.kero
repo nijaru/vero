@@ -2,6 +2,11 @@
 pub struct Item:
     pub value: Int
 
+@default[Ready]
+enum State:
+    Ready
+    Done
+
 @inline
 fn make() -> Item:
     Item { value: 1 }

@@ -92,9 +92,12 @@ A physical newline is suppressed when:
    introducer for the current construct; suite-introducing colons always emit
    `NEWLINE`/`INDENT`, even inside delimiters;
 2. the previous significant token requires a following operand or item
-   (`OPERATOR`, `,`, `=`, `=>`, `:`, `->`, or a keyword whose production is
-   incomplete). A comma at delimiter depth zero continues only onto a more
-   indented line; this keeps a trailing import comma from swallowing the next
+   (`OPERATOR`, `,`, `=`, `=>`, `->`, or a keyword whose production is
+   incomplete). A non-suite colon is included only when its enclosing
+   production explicitly requires continuation; a suite-introducing colon
+   always ends the header. A comma at delimiter depth zero continues only onto
+   a more indented line; this keeps a trailing import comma from swallowing
+   the next
    top-level declaration; or
 3. the next nonblank line is more indented and begins with `.` or `?.`.
 

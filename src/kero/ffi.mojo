@@ -163,6 +163,8 @@ def abi_stable(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
         String("Result"),
         String("Optional"),
         String("dyn"),
+        String("I128"),
+        String("U128"),
     ]
     for index in range(start, end + 1):
         if tokens[index].kind != "WORD":

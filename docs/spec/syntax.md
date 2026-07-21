@@ -761,8 +761,10 @@ drop; it fails for a type with a custom destructor.
 
 `Default` is an explicit protocol with `fn default() -> Self`. A struct may
 derive it when every field has a default value or implements `Default`; an enum
-may derive it only when exactly one variant is marked with the explicit
-`@default` attribute. Kero never silently chooses the first enum variant.
+may derive it only when its declaration has exactly one `@default[Variant]`
+attribute naming the default variant. Kero never silently chooses the first
+enum variant. The attribute is declaration-level so the marker remains visible
+to the parser and to API compatibility tooling.
 
 ## Tuples
 

@@ -25,6 +25,29 @@ def test_delimiter_and_comment_continuation() raises:
     assert_true(len(result.tokens) >= 5)
 
 
+def test_suite_inside_delimiter() raises:
+    var source = SourceFile(
+        SourceId(7),
+        String(
+            "fn main():\n"
+            "    let mapped = values.map(fn(item):\n"
+            "        item + 1\n"
+            "    )\n"
+        ),
+    )
+    var result = lex_layout(source)
+    assert_equal(len(result.diagnostics.records), 0)
+    var saw_indent = False
+    var saw_dedent = False
+    for index in range(len(result.tokens)):
+        if result.tokens[index].kind == String("INDENT"):
+            saw_indent = True
+        if result.tokens[index].kind == String("DEDENT"):
+            saw_dedent = True
+    assert_true(saw_indent)
+    assert_true(saw_dedent)
+
+
 def test_mixed_indent_diagnostic() raises:
     var source = SourceFile(SourceId(2), String("fn bad():\n \tvalue\n"))
     var result = lex_layout(source)
@@ -57,6 +80,7 @@ def test_unclosed_delimiter_diagnostic() raises:
 def main() raises:
     test_indentation_tokens()
     test_delimiter_and_comment_continuation()
+    test_suite_inside_delimiter()
     test_mixed_indent_diagnostic()
     test_bad_dedent_and_postfix_continuation()
     test_unclosed_delimiter_diagnostic()

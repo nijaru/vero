@@ -62,6 +62,14 @@ storage, and the JSON example is labeled as a parser-shape contract rather than
 claiming production validation. These remain parse/check workload contracts
 until the corresponding runtime libraries are implemented.
 
+The implementation audit then checked those normative choices against the
+frontend rather than treating the prose as proof. Suite-introducing colons
+inside delimiters now produce a scoped layout stack and are covered by lexer and
+parser tests; synchronization analysis consumes the nested callback suite so
+`await` and escaping lock views still produce diagnostics. The FFI checker now
+rejects the deliberately non-portable `I128`/`U128` C boundary and has a
+regression fixture for both widths.
+
 ## Language-design closure method
 
 Kero reviews language design as a system of interacting contracts, not a list

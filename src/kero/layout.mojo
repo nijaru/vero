@@ -75,6 +75,10 @@ def lex_layout(source: SourceFile) -> LayoutResult:
     var previous_indent = 0
     var previous_requires_continuation = False
     var previous_is_comma = False
+    var previous_suite_colon = False
+    var previous_suite_delimiter_depth = 0
+    var suite_indents: List[Int] = []
+    var suite_delimiter_depths: List[Int] = []
     var triple_string = False
     var saw_mixed_indent = False
     var line_start = 0
@@ -172,16 +176,34 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             )
 
         var postfix_continuation = first == "." or first == "?"
+        var suite_dedent = False
+        while (
+            len(suite_indents) > 0
+            and indent_columns < suite_indents[len(suite_indents) - 1]
+        ):
+            _ = suite_indents.pop()
+            _ = suite_delimiter_depths.pop()
+            suite_dedent = True
         var continuation = False
         if pending_newline:
-            continuation = (
-                delimiter_depth > 0
-                or (
-                    previous_requires_continuation
-                    and (not previous_is_comma or indent_columns > previous_indent)
+            if previous_suite_colon or suite_dedent:
+                continuation = False
+            elif (
+                len(suite_indents) > 0
+                and delimiter_depth
+                    == suite_delimiter_depths[len(suite_delimiter_depths) - 1]
+                and indent_columns >= suite_indents[len(suite_indents) - 1]
+            ):
+                continuation = False
+            else:
+                continuation = (
+                    delimiter_depth > 0
+                    or (
+                        previous_requires_continuation
+                        and (not previous_is_comma or indent_columns > previous_indent)
+                    )
+                    or (postfix_continuation and indent_columns > previous_indent)
                 )
-                or (postfix_continuation and indent_columns > previous_indent)
-            )
             if not continuation:
                 append_token(
                     tokens,
@@ -248,6 +270,16 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             or last == ">"
         )
         previous_is_comma = last == ","
+        if (
+            previous_suite_colon
+            and indent_columns > previous_indent
+            and delimiter_depth > 0
+        ):
+            suite_indents.append(indent_columns)
+            suite_delimiter_depths.append(previous_suite_delimiter_depth)
+        previous_suite_colon = last == ":"
+        if previous_suite_colon:
+            previous_suite_delimiter_depth = local_depth
         if triple_count % 2 == 1:
             triple_string = True
             previous_requires_continuation = True

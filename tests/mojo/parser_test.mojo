@@ -219,6 +219,23 @@ def test_suite_colon_after_capabilities_and_constraints() raises:
     assert_equal(count_nodes(tree, String("suite")), 1)
 
 
+def test_multiline_closure_suite_inside_call() raises:
+    var source = SourceFile(
+        SourceId(25),
+        String(
+            "fn closures(values: List[Int]):\n"
+            "    let mapped = values.map(fn(item):\n"
+            "        item + 1\n"
+            "    )\n"
+            "    mapped\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_true(count_nodes(tree, String("function_decl")) >= 1)
+    assert_true(count_nodes(tree, String("suite")) >= 2)
+
+
 def test_expression_arrows_are_not_assignments() raises:
     var source = SourceFile(
         SourceId(20),
@@ -319,6 +336,7 @@ def main() raises:
     test_clause_parent_links()
     test_match_arm_context()
     test_suite_colon_after_capabilities_and_constraints()
+    test_multiline_closure_suite_inside_call()
     test_expression_arrows_are_not_assignments()
     test_prefixed_and_multiline_strings()
     print("parser tests passed")
