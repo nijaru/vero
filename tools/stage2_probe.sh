@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=24$' <<<"$actual"; then
+if ! grep -q '^stage=25$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=24$/d' \
+    | sed '/^stage=25$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -654,6 +654,14 @@ if ! grep -Eq '^context-atom=[0-9]+:word:[a-z_]+@[0-9]+:[0-9]+ root=[0-9]+ depth
   printf 'stage-2 arithmetic atom-context role mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic reference schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^reference=[0-9]+:next@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic reference candidate mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
 logical_fixture="$($output_path tests/conformance/syntax/pass/expressions-logical.kero)"
 if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=-1 expr=logical suite=false$' <<<"$logical_fixture"; then
   printf 'stage-2 logical expression ownership mismatch:\n%s\n' "$logical_fixture" >&2
@@ -717,6 +725,14 @@ if ! grep -q '^schema=kero.syntax.expression-atom-context.v0$' <<<"$logical_fixt
 fi
 if ! grep -Eq '^context-atom=[0-9]+:literal:false@[0-9]+:[0-9]+ root=[0-9]+ depth=0 role=literal$' <<<"$logical_fixture"; then
   printf 'stage-2 logical atom-context role mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical reference schema mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^reference=[0-9]+:a@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical reference candidate mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
 layout_fixture="$($output_path tests/conformance/syntax/pass/layout.kero)"
@@ -809,6 +825,14 @@ if ! grep -Eq '^context-atom=[0-9]+:keyword:fn@[0-9]+:[0-9]+ root=[0-9]+ depth=0
   printf 'stage-2 closure atom-context role mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure reference schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^reference=[0-9]+:invoke@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure reference candidate mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
 postfix_precedence_fixture="$($output_path tests/conformance/syntax/pass/postfix.kero)"
 if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix precedence schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
@@ -864,6 +888,14 @@ if ! grep -q '^schema=kero.syntax.expression-atom-context.v0$' <<<"$postfix_prec
 fi
 if ! grep -Eq '^context-atom=[0-9]+:word:call@[0-9]+:[0-9]+ root=[0-9]+ depth=0 role=callee$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix atom-context role mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix reference schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^reference=[0-9]+:call@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix reference candidate mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 comments_operator_fixture="$($output_path tests/conformance/syntax/pass/comments.kero)"

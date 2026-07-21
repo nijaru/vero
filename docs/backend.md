@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=24` for `stage` in a
+operators used by the compiler sources), recording `result=25` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -320,6 +320,10 @@ roles (`primary`, `operand`, `argument`, `callee`, `member`, `literal`, or
 `keyword`) plus delimiter depth from those root-local atoms. These roles are
 parser inputs only: they do not resolve names, infer types, decode literals, or
 claim semantic ownership.
+The `kero.syntax.expression-references.v0` pass preserves unresolved word
+candidates inside expression roots with source spans and root IDs. Keywords
+and literals are excluded, while scope lookup, binding-pattern ownership,
+duplicate checking, and reference resolution remain seed-owned.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

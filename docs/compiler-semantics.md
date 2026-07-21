@@ -187,6 +187,11 @@ roles and delimiter depth for those atoms. `primary`, `operand`, `argument`,
 `callee`, and `member` are punctuation-adjacency hints; `literal` and `keyword`
 retain their lexical categories. The record is still below name/reference
 resolution, type inference, literal decoding, and semantic ownership.
+The `kero.syntax.expression-references.v0` record keeps source-located word
+candidates from those roots, excluding lexical keywords and literals. It is a
+name-resolution input, not a binding or lookup result: scope construction,
+imports, duplicate checking, captures, and unresolved-name diagnostics remain
+later semantic passes.
 
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
