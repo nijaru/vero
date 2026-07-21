@@ -250,6 +250,34 @@ if ! grep -Eq '^logical=[1-9][0-9]*:var@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]*
   printf 'stage-2 probe logical ancestry mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.tree.v0$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statements=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree statement count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^suites=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree suite count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^clauses=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree clause count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^orphan-clauses=0$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree orphan clause mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree=0:declaration-function@[0-9]+:[0-9]+ lines=[1-9][0-9]* indent=0 parent=-1 scope=-1 clause=-1 suite=true$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree root mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree=[1-9][0-9]*:var@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=0 scope=0 clause=-1 suite=false$' <<<"$actual"; then
+  printf 'stage-2 probe syntax tree nested statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.statements.v0$' <<<"$actual"; then
   printf 'stage-2 probe statement schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -346,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=14$' <<<"$actual"; then
+if ! grep -q '^stage=15$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -390,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=14$/d' \
+    | sed '/^stage=15$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -409,6 +437,7 @@ compare_runtime_parity compiler/syntax.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero
 compare_runtime_parity tests/conformance/syntax/pass/bindings.kero
 compare_runtime_parity tests/conformance/syntax/pass/layout.kero
+compare_runtime_parity tests/conformance/syntax/pass/branches.kero
 compare_runtime_parity tests/conformance/syntax/pass/loops.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
@@ -478,6 +507,31 @@ if ! grep -Eq '^statement=async-with@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true
   printf 'stage-2 async-with statement mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.tree.v0$' <<<"$loops_fixture"; then
+  printf 'stage-2 loop tree schema mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree=[0-9]+:nobreak@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=[0-9]+ suite=true$' <<<"$loops_fixture"; then
+  printf 'stage-2 loop clause attachment mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+branches_fixture="$($output_path tests/conformance/syntax/pass/branches.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/branches.kero$' <<<"$branches_fixture"; then
+  printf 'stage-2 branch tree fixture input mismatch:\n%s\n' "$branches_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.tree.v0$' <<<"$branches_fixture"; then
+  printf 'stage-2 branch tree schema mismatch:\n%s\n' "$branches_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^orphan-clauses=0$' <<<"$branches_fixture"; then
+  printf 'stage-2 branch orphan clause mismatch:\n%s\n' "$branches_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree=[0-9]+:catch@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=[0-9]+ suite=true$' <<<"$branches_fixture"; then
+  printf 'stage-2 catch clause attachment mismatch:\n%s\n' "$branches_fixture" >&2
+  exit 1
+fi
 layout_fixture="$($output_path tests/conformance/syntax/pass/layout.kero)"
 if ! grep -q '^input=tests/conformance/syntax/pass/layout.kero$' <<<"$layout_fixture"; then
   printf 'stage-2 logical layout fixture input mismatch:\n%s\n' "$layout_fixture" >&2
@@ -485,6 +539,10 @@ if ! grep -q '^input=tests/conformance/syntax/pass/layout.kero$' <<<"$layout_fix
 fi
 if ! grep -Eq '^logical=[0-9]+:expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* indent=[1-9][0-9]* depth=0 parent=[0-9]+ suite=false$' <<<"$layout_fixture"; then
   printf 'stage-2 logical multiline fixture mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree=[0-9]+:else@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=[0-9]+ suite=true$' <<<"$layout_fixture"; then
+  printf 'stage-2 tree clause fixture mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
 fi
 syntax_fixture="$($output_path compiler/syntax.kero)"

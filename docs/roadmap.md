@@ -173,6 +173,12 @@ The pass contracts and executable evidence format are fixed by
     stack is a parser input boundary, not a lossless AST. Full layout recovery,
     malformed-input synchronization, expression parsing, and the lossless AST
     remain seed-owned.
+29. Kero-authored syntax-tree facts turn logical statements into a bounded
+    source-ordered statement tree with suite parents and compatible
+    `else`/`elif`/`nobreak`/`catch` clause parents, retaining enclosing scope,
+    source spans, and zero-orphan validation with seed/runtime/stage-2 parity.
+    Expression parsing, malformed-input recovery, and the lossless AST remain
+    seed-owned until their Kero ports are executable.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

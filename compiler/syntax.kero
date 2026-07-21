@@ -296,6 +296,10 @@ fn syntax_statement_kind(line: Str) -> Str:
         return "elif"
     if syntax_statement_keyword(trimmed, "else"):
         return "else"
+    if syntax_statement_keyword(trimmed, "nobreak"):
+        return "nobreak"
+    if syntax_statement_keyword(trimmed, "catch"):
+        return "catch"
     if syntax_labeled_statement_keyword(trimmed, "for"):
         return "for"
     if syntax_labeled_statement_keyword(trimmed, "while"):
@@ -318,6 +322,8 @@ fn syntax_statement_kind(line: Str) -> Str:
         return "nosuspend"
     if syntax_statement_keyword(trimmed, "comptime"):
         return "comptime"
+    if syntax_statement_keyword(trimmed, "try"):
+        return "try"
     if syntax_statement_keyword(trimmed, "errdefer"):
         return "errdefer"
     if syntax_statement_keyword(trimmed, "defer"):
@@ -586,6 +592,230 @@ pub fn syntax_logical_facts(text: Str) -> Str:
     result += "logical-statements=" + String(logical_statements) + "\n"
     result += "continued-statements=" + String(continued_statements) + "\n"
     result += "continued-lines=" + String(continued_lines) + "\n"
+    result += "max-delimiter-depth=" + String(max_depth) + "\n"
+    result += records
+    result
+
+fn syntax_tree_is_clause(kind: Str) -> Bool:
+    if kind == "else":
+        return true
+    if kind == "elif":
+        return true
+    if kind == "nobreak":
+        return true
+    kind == "catch"
+
+fn syntax_tree_clause_target(clause: Str, candidate: Str, header: Str) -> Bool:
+    if clause == "else":
+        if candidate == "if":
+            return true
+        if candidate == "if-let":
+            return true
+        if candidate == "elif":
+            return true
+        if candidate == "let":
+            if header.find("if ") >= 0:
+                return true
+            if header.find("match ") >= 0:
+                return true
+        return false
+    if clause == "elif":
+        if candidate == "if":
+            return true
+        if candidate == "if-let":
+            return true
+        if candidate == "elif":
+            return true
+        if candidate == "let":
+            if header.find("if ") >= 0:
+                return true
+        return false
+    if clause == "nobreak":
+        if candidate == "for":
+            return true
+        var matches_while = false
+        if candidate == "while":
+            matches_while = true
+        return matches_while
+    if clause == "catch":
+        if candidate == "try":
+            return true
+        if candidate == "let":
+            if header.find("try") >= 0:
+                return true
+        return false
+    false
+
+fn syntax_tree_record(
+    id: Int,
+    kind: Str,
+    start: Int,
+    end: Int,
+    lines: Int,
+    indent: Int,
+    parent: Str,
+    scope: Str,
+    clause: Str,
+    suite: Bool,
+) -> Str:
+    var result = "tree=" + String(id) + ":" + kind
+    result += "@" + String(start) + ":" + String(end)
+    result += " lines=" + String(lines)
+    result += " indent=" + String(indent)
+    result += " parent=" + parent
+    result += " scope=" + scope
+    result += " clause=" + clause
+    if suite:
+        result += " suite=true\n"
+    else:
+        result += " suite=false\n"
+    return result
+
+pub fn syntax_tree_facts(text: Str) -> Str:
+    var statements = 0
+    var suites = 0
+    var clauses = 0
+    var orphan_clauses = 0
+    var depth = 0
+    var max_depth = 0
+    var active = false
+    var current_kind = ""
+    var current_header = ""
+    var current_start = 0
+    var current_end = 0
+    var current_lines = 0
+    var current_indent = 0
+    var current_parent = "-1"
+    var current_scope = "-1"
+    var current_clause = "-1"
+    var current_suite = false
+    var suite_ids: List[Str] = []
+    var suite_keys: List[Str] = []
+    var previous_ids: List[Str] = []
+    var previous_kinds: List[Str] = []
+    var previous_headers: List[Str] = []
+    var previous_indents: List[Str] = []
+    var previous_scopes: List[Str] = []
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var before = depth
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        if after > max_depth:
+            max_depth = after
+        var kind = syntax_logical_kind(line)
+        if not active and kind.byte_length() > 0:
+            var indent = syntax_statement_indent(line)
+            var indent_key = syntax_indent_key(indent)
+            while len(suite_keys) > 0:
+                var top_key = suite_keys[len(suite_keys) - 1]
+                if top_key.byte_length() < indent_key.byte_length():
+                    break
+                _ = suite_keys.pop()
+                _ = suite_ids.pop()
+            active = true
+            current_kind = kind
+            current_header = line
+            current_start = offset
+            current_end = offset + line.byte_length()
+            current_lines = 1
+            current_indent = indent
+            current_scope = "-1"
+            if len(suite_ids) > 0:
+                current_scope = suite_ids[len(suite_ids) - 1]
+            current_parent = current_scope
+            current_clause = "-1"
+            if syntax_tree_is_clause(kind):
+                var candidate = len(previous_ids) - 1
+                while candidate >= 0:
+                    if previous_indents[candidate] == String(indent):
+                        if previous_scopes[candidate] == current_scope:
+                            if syntax_tree_clause_target(
+                                kind,
+                                previous_kinds[candidate],
+                                previous_headers[candidate],
+                            ):
+                                current_clause = previous_ids[candidate]
+                                current_parent = current_clause
+                                break
+                    candidate -= 1
+                clauses += 1
+                if current_clause == "-1":
+                    orphan_clauses += 1
+            current_suite = syntax_suite_header(line)
+        elif active:
+            current_end = offset + line.byte_length()
+            current_lines += 1
+        if active:
+            if before > 0:
+                if not current_suite and syntax_suite_header(line):
+                    current_suite = true
+            elif after > 0:
+                if not current_suite and syntax_suite_header(line):
+                    current_suite = true
+        if active and after == 0:
+            var node_id = statements
+            statements += 1
+            if current_suite:
+                suites += 1
+            records += syntax_tree_record(
+                node_id,
+                current_kind,
+                current_start,
+                current_end,
+                current_lines,
+                current_indent,
+                current_parent,
+                current_scope,
+                current_clause,
+                current_suite,
+            )
+            previous_ids.append(String(node_id))
+            previous_kinds.append(current_kind)
+            previous_headers.append(current_header)
+            previous_indents.append(String(current_indent))
+            previous_scopes.append(current_scope)
+            if current_suite:
+                suite_ids.append(String(node_id))
+                suite_keys.append(syntax_indent_key(current_indent))
+            active = false
+            current_kind = ""
+            current_lines = 0
+        depth = after
+        offset += line.byte_length() + 1
+    if active:
+        var node_id = statements
+        statements += 1
+        if current_suite:
+            suites += 1
+        records += syntax_tree_record(
+            node_id,
+            current_kind,
+            current_start,
+            current_end,
+            current_lines,
+            current_indent,
+            current_parent,
+            current_scope,
+            current_clause,
+            current_suite,
+        )
+        previous_ids.append(String(node_id))
+        previous_kinds.append(current_kind)
+        previous_headers.append(current_header)
+        previous_indents.append(String(current_indent))
+        previous_scopes.append(current_scope)
+        if current_suite:
+            suite_ids.append(String(node_id))
+            suite_keys.append(syntax_indent_key(current_indent))
+    var result = "schema=kero.syntax.tree.v0\n"
+    result += "statements=" + String(statements) + "\n"
+    result += "suites=" + String(suites) + "\n"
+    result += "clauses=" + String(clauses) + "\n"
+    result += "orphan-clauses=" + String(orphan_clauses) + "\n"
     result += "max-delimiter-depth=" + String(max_depth) + "\n"
     result += records
     result

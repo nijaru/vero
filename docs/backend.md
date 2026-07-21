@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=14` for `stage` in a
+operators used by the compiler sources), recording `result=15` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -227,6 +227,15 @@ source ledger but intentionally remains a probe: the generated file is not a
 general Kero compiler, the seed still owns parsing and semantic passes, and no
 stage-2/stage-3 bootstrap claim is made.
 
+The `kero.syntax.tree.v0` pass turns the same logical sequence into a bounded
+statement tree: nested suite bodies point to their introducing suite, and
+`else`/`elif`/`nobreak`/`catch` clauses point to compatible preceding control
+statements while retaining the enclosing scope. The default compiler source
+reports 429 tree statements, 148 suites, and 23 attached clauses with zero
+orphan clauses. This is still not expression parsing, malformed-input recovery,
+or the lossless AST; those remain seed-owned until their Kero implementations
+are executable.
+
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
 signature, module/import, top-level declaration/syntax, and lexical/layout
@@ -257,6 +266,9 @@ deterministic IDs, indentation, and nearest-suite parent IDs so later passes can
 attach work to a stable shallow tree without inventing an AST. The pass does
 not claim the seed's full newline/indentation recovery or lossless AST
 construction.
+The tree pass then records clause ownership and nested-suite parent links over
+that logical sequence; it validates zero orphan clauses but deliberately leaves
+expression parsing, recovery, and lossless token ownership to the seed.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 
