@@ -139,6 +139,11 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_operator_compound") >= 0)
     assert_true(stage2.text.find("def syntax_operator_record") >= 0)
     assert_true(stage2.text.find("def syntax_operator_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_role") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_start") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_end") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_root_record") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_facts") >= 0)
     assert_true(stage2.text.find("def syntax_suite_header") >= 0)
     assert_true(stage2.text.find("def syntax_statement_record") >= 0)
     assert_true(stage2.text.find("def syntax_statement_facts") >= 0)
@@ -182,9 +187,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 17)
-    assert_equal(execution.functions, 94)
-    assert_true(execution.canonical().find("result=17") >= 0)
+    assert_equal(execution.result, 18)
+    assert_equal(execution.functions, 100)
+    assert_true(execution.canonical().find("result=18") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

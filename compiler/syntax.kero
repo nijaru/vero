@@ -1461,6 +1461,287 @@ pub fn syntax_operator_facts(text: Str) -> Str:
     result += records
     result
 
+fn syntax_expression_role(kind: Str) -> Str:
+    if kind == "let":
+        return "binding"
+    if kind == "var":
+        return "binding"
+    if kind == "const":
+        return "binding"
+    if kind == "static":
+        return "binding"
+    if kind == "async-let":
+        return "binding"
+    if kind == "if":
+        return "condition"
+    if kind == "if-let":
+        return "condition"
+    if kind == "elif":
+        return "condition"
+    if kind == "while":
+        return "condition"
+    if kind == "assert":
+        return "condition"
+    if kind == "debug-assert":
+        return "condition"
+    if kind == "for":
+        return "iterable"
+    if kind == "match":
+        return "scrutinee"
+    if kind == "with":
+        return "resource"
+    if kind == "async-with":
+        return "resource"
+    if kind == "try":
+        return "value"
+    if kind == "return":
+        return "value"
+    if kind == "raise":
+        return "value"
+    if kind == "defer":
+        return "value"
+    if kind == "errdefer":
+        return "value"
+    if kind == "expression":
+        return "statement"
+    return ""
+
+fn syntax_expression_start(line: Str, kind: Str) -> Int:
+    var trimmed = syntax_trim_leading(line)
+    var leading = line.byte_length() - trimmed.byte_length()
+    if kind == "let":
+        var assignment = trimmed.find("=")
+        if assignment >= 0:
+            return leading + assignment + 1
+        return line.byte_length()
+    if kind == "var":
+        var assignment = trimmed.find("=")
+        if assignment >= 0:
+            return leading + assignment + 1
+        return line.byte_length()
+    if kind == "const":
+        var assignment = trimmed.find("=")
+        if assignment >= 0:
+            return leading + assignment + 1
+        return line.byte_length()
+    if kind == "static":
+        var assignment = trimmed.find("=")
+        if assignment >= 0:
+            return leading + assignment + 1
+        return line.byte_length()
+    if kind == "async-let":
+        var assignment = trimmed.find("=")
+        if assignment >= 0:
+            return leading + assignment + 1
+        return line.byte_length()
+    if kind == "for":
+        var marker = trimmed.find(" in ")
+        if marker >= 0:
+            return leading + marker + 4
+        return leading + 4
+    if kind == "if":
+        return leading + 3
+    if kind == "if-let":
+        return leading + 3
+    if kind == "elif":
+        return leading + 5
+    if kind == "while":
+        return leading + 6
+    if kind == "match":
+        return leading + 6
+    if kind == "with":
+        return leading + 5
+    if kind == "async-with":
+        return leading + 11
+    if kind == "try":
+        return leading + 3
+    if kind == "return":
+        return leading + 7
+    if kind == "raise":
+        return leading + 6
+    if kind == "defer":
+        return leading + 6
+    if kind == "errdefer":
+        return leading + 9
+    if kind == "assert":
+        return leading + 7
+    if kind == "debug-assert":
+        return leading + 13
+    if kind == "expression":
+        return leading
+    return -1
+
+fn syntax_expression_nonspace(item: Str) -> Bool:
+    if item == " ":
+        return false
+    if item == "\t":
+        return false
+    item != "\r"
+
+fn syntax_expression_end(line: Str) -> Int:
+    var depth = 0
+    var in_string = false
+    var in_comment = false
+    var escaped = false
+    var quote = ""
+    var last_colon = -1
+    var last_nonspace = 0
+    var offset = 0
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        var width = item.byte_length()
+        if in_comment:
+            offset += width
+            continue
+        if in_string:
+            if syntax_expression_nonspace(item):
+                last_nonspace = offset + width
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                in_string = false
+            offset += width
+            continue
+        if item == "#":
+            in_comment = true
+            offset += width
+            continue
+        if item == "\"":
+            last_nonspace = offset + width
+            in_string = true
+            quote = "\""
+            escaped = false
+            offset += width
+            continue
+        if item == "'":
+            last_nonspace = offset + width
+            in_string = true
+            quote = "'"
+            escaped = false
+            offset += width
+            continue
+        if syntax_expression_nonspace(item):
+            last_nonspace = offset + width
+        if item == "(":
+            depth += 1
+        elif item == "[":
+            depth += 1
+        elif item == "{":
+            depth += 1
+        elif item == ")":
+            if depth > 0:
+                depth -= 1
+        elif item == "]":
+            if depth > 0:
+                depth -= 1
+        elif item == "}":
+            if depth > 0:
+                depth -= 1
+        elif item == ":":
+            if depth == 0:
+                last_colon = offset
+        offset += width
+    var result = last_nonspace
+    if syntax_suite_header(line) and last_colon >= 0 and last_colon < result:
+        result = last_colon
+    return result
+
+fn syntax_expression_root_record(
+    id: Int,
+    tree: Int,
+    role: Str,
+    shape: Str,
+    start: Int,
+    end: Int,
+    lines: Int,
+) -> Str:
+    var result = "expression=" + String(id) + ":" + role + ":" + shape
+    result += "@" + String(start) + ":" + String(end)
+    result += " tree=" + String(tree) + " lines=" + String(lines) + "\n"
+    return result
+
+pub fn syntax_expression_facts(text: Str) -> Str:
+    # This pass owns only expression-root spans and header roles. Operator
+    # precedence, token recovery, and the eventual lossless AST remain seed-
+    # owned until the Kero parser can reproduce them.
+    var expressions = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_role = ""
+    var current_shape = ""
+    var current_start = 0
+    var current_expr_start = -1
+    var current_lines = 0
+    var current_last_line = ""
+    var current_last_start = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var kind = syntax_logical_kind(line)
+        if not active and kind.byte_length() > 0:
+            active = true
+            current_role = syntax_expression_role(kind)
+            current_shape = syntax_tree_expression_kind(line, kind)
+            current_start = offset
+            current_expr_start = syntax_expression_start(line, kind)
+            current_lines = 1
+            current_last_line = line
+            current_last_start = offset
+        elif active:
+            current_lines += 1
+            current_last_line = line
+            current_last_start = offset
+        if active and after == 0:
+            if current_role.byte_length() > 0 and current_expr_start >= 0:
+                var expr_start = current_start + current_expr_start
+                var expr_end = current_last_start + syntax_expression_end(current_last_line)
+                if expr_end > expr_start:
+                    records += syntax_expression_root_record(
+                        expressions,
+                        logical_statements,
+                        current_role,
+                        current_shape,
+                        expr_start,
+                        expr_end,
+                        current_lines,
+                    )
+                    expressions += 1
+            logical_statements += 1
+            active = false
+            current_role = ""
+            current_shape = ""
+            current_lines = 0
+        depth = after
+        offset += line.byte_length() + 1
+    if active:
+        if current_role.byte_length() > 0 and current_expr_start >= 0:
+            var expr_start = current_start + current_expr_start
+            var expr_end = current_last_start + syntax_expression_end(current_last_line)
+            if expr_end > expr_start:
+                records += syntax_expression_root_record(
+                    expressions,
+                    logical_statements,
+                    current_role,
+                    current_shape,
+                    expr_start,
+                    expr_end,
+                    current_lines,
+                )
+                expressions += 1
+        logical_statements += 1
+    var result = "schema=kero.syntax.expressions.v0\n"
+    result += "expressions=" + String(expressions) + "\n"
+    result += "logical-statements=" + String(logical_statements) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

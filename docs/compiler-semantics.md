@@ -148,6 +148,13 @@ below expression precedence and contextual classification: punctuation such as
 `.` or `=` may still be a different syntactic role, and malformed operator
 sequences remain seed-owned until the complete lexer/parser port is executable.
 
+The next source-only checkpoint emits `kero.syntax.expressions.v0` root facts.
+Each non-empty logical statement expression keeps a half-open source span, its
+tree ID, logical line count, header role, and conservative root shape. This
+associates the lexical operator candidates with an owning source range without
+claiming precedence, name resolution, semantic typing, or lossless AST
+construction.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

@@ -189,6 +189,12 @@ The pass contracts and executable evidence format are fixed by
     with seed/runtime/stage-2 parity across arithmetic, logical, closure,
     comment, literal, and compiler-source fixtures. Precedence, contextual
     punctuation roles, and malformed operator recovery remain seed-owned.
+32. Kero-authored expression-root facts associate non-empty logical statements
+    with source spans, tree IDs, logical line counts, header roles, and
+    conservative root shapes, with seed/runtime/stage-2 parity across
+    arithmetic, logical, branch, closure, and multiline layout fixtures.
+    Precedence, name resolution, semantic typing, and lossless AST construction
+    remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

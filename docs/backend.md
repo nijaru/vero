@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=17` for `stage` in a
+operators used by the compiler sources), recording `result=18` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -287,6 +287,11 @@ committed symbol compounds (`=>`, comparisons, logical/coalescing operators,
 ranges, postfix/error forms, and assignment compounds) plus the lexical words
 `as` and `consume`; it deliberately does not decide precedence, legality, or
 whether a punctuation token is an operator in context.
+The companion `kero.syntax.expressions.v0` pass associates each non-empty
+logical statement expression with a source span, a role (`binding`, `condition`,
+`iterable`, `scrutinee`, `resource`, `value`, or `statement`), and the existing
+conservative root shape. Multiline spans retain their logical line count; the
+pass does not parse precedence, bind names, or construct the lossless AST.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 
