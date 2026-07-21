@@ -2549,6 +2549,214 @@ pub fn syntax_expression_atom_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_atom_context_role(
+    kind: Str,
+    leading: Str,
+    terminator: Str,
+    first: Bool,
+) -> Str:
+    if kind == "keyword":
+        return "keyword"
+    if kind == "literal":
+        return "literal"
+    if leading == ".":
+        return "member"
+    if leading == "?":
+        return "member"
+    if terminator == "(":
+        return "callee"
+    if leading == ",":
+        return "argument"
+    if first:
+        return "primary"
+    return "operand"
+
+fn syntax_expression_atom_context_record(
+    id: Int,
+    kind: Str,
+    word: Str,
+    start: Int,
+    end: Int,
+    root: Int,
+    depth: Int,
+    role: Str,
+) -> Str:
+    var result = "context-atom=" + String(id) + ":" + kind + ":" + word
+    result += "@" + String(start) + ":" + String(end)
+    result += " root=" + String(root) + " depth=" + String(depth)
+    result += " role=" + role + "\n"
+    return result
+
+pub fn syntax_expression_atom_context_facts(text: Str) -> Str:
+    # Add only conservative lexical context to the source-preserving atom
+    # facts. These roles are parser inputs, not resolved names or typed AST
+    # nodes; punctuation and whitespace never change the atom spans.
+    var atoms = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_expr_start = -1
+    var current_root = -1
+    var expression_depth = 0
+    var first_atom = true
+    var last_significant = ""
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var logical_kind = syntax_logical_kind(line)
+        var expression_end = offset + syntax_expression_end(line)
+        if not active and logical_kind.byte_length() > 0:
+            active = true
+            current_expr_start = offset + syntax_expression_start(line, logical_kind)
+            current_root = logical_statements
+            expression_depth = 0
+            first_atom = true
+            last_significant = ""
+        var state = 0
+        var quote = ""
+        var escaped = false
+        var word = ""
+        var word_start = 0
+        var word_leading = ""
+        var line_offset = 0
+        for item_slice in line.codepoint_slices():
+            var item = String(item_slice)
+            var width = item.byte_length()
+            var absolute = offset + line_offset
+            if state == 3:
+                line_offset += width
+                continue
+            if state == 2:
+                if escaped:
+                    escaped = false
+                elif item == "\\":
+                    escaped = true
+                elif item == quote:
+                    state = 0
+                    last_significant = "string"
+                line_offset += width
+                continue
+            if state == 1:
+                if syntax_operator_word_char(item):
+                    word += item
+                    line_offset += width
+                    continue
+                if syntax_expression_operator_in_root(
+                    offset + word_start,
+                    absolute,
+                    current_expr_start,
+                    expression_end,
+                ):
+                    var kind = syntax_atom_kind(word)
+                    records += syntax_expression_atom_context_record(
+                        atoms,
+                        kind,
+                        word,
+                        offset + word_start,
+                        absolute,
+                        current_root,
+                        expression_depth,
+                        syntax_expression_atom_context_role(
+                            kind,
+                            word_leading,
+                            item,
+                            first_atom,
+                        ),
+                    )
+                    atoms += 1
+                    first_atom = false
+                word = ""
+                state = 0
+                last_significant = "word"
+            if item == "#":
+                state = 3
+                line_offset += width
+                continue
+            if item == "\"":
+                state = 2
+                quote = "\""
+                escaped = false
+                line_offset += width
+                continue
+            if item == "'":
+                state = 2
+                quote = "'"
+                escaped = false
+                line_offset += width
+                continue
+            var valid = syntax_expression_operator_in_root(
+                absolute,
+                absolute + width,
+                current_expr_start,
+                expression_end,
+            )
+            if valid and item == "(":
+                expression_depth += 1
+            elif valid and item == "[":
+                expression_depth += 1
+            elif valid and item == "{":
+                expression_depth += 1
+            elif valid and item == ")":
+                if expression_depth > 0:
+                    expression_depth -= 1
+            elif valid and item == "]":
+                if expression_depth > 0:
+                    expression_depth -= 1
+            elif valid and item == "}":
+                if expression_depth > 0:
+                    expression_depth -= 1
+            if syntax_operator_word_char(item):
+                state = 1
+                word = item
+                word_start = line_offset
+                word_leading = last_significant
+            elif item != " " and item != "\t" and item != "\r":
+                last_significant = item
+            line_offset += width
+        if state == 1:
+            if syntax_expression_operator_in_root(
+                offset + word_start,
+                offset + line_offset,
+                current_expr_start,
+                expression_end,
+            ):
+                var kind = syntax_atom_kind(word)
+                records += syntax_expression_atom_context_record(
+                    atoms,
+                    kind,
+                    word,
+                    offset + word_start,
+                    offset + line_offset,
+                    current_root,
+                    expression_depth,
+                    syntax_expression_atom_context_role(
+                        kind,
+                        word_leading,
+                        "",
+                        first_atom,
+                    ),
+                )
+                atoms += 1
+                first_atom = false
+        if active and after == 0:
+            logical_statements += 1
+            active = false
+            current_expr_start = -1
+            current_root = -1
+            expression_depth = 0
+            first_atom = true
+            last_significant = ""
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.syntax.expression-atom-context.v0\n"
+    result += "atoms=" + String(atoms) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

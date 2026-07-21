@@ -182,6 +182,11 @@ The `kero.syntax.expression-atoms.v0` record adds root-local lexical atom
 spans for words and decimal-leading literals, with coarse lexical kinds. It
 is an input to AST/name elaboration, not name resolution, type inference,
 string/literal decoding, or semantic ownership.
+The `kero.syntax.expression-atom-context.v0` record derives conservative local
+roles and delimiter depth for those atoms. `primary`, `operand`, `argument`,
+`callee`, and `member` are punctuation-adjacency hints; `literal` and `keyword`
+retain their lexical categories. The record is still below name/reference
+resolution, type inference, literal decoding, and semantic ownership.
 
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
