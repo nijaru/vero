@@ -195,7 +195,7 @@ fn syntax_delimiters_balanced(text: Str) -> Bool:
         return false
     true
 
-fn syntax_statement_indent(line: Str) -> Int:
+pub fn syntax_statement_indent(line: Str) -> Int:
     var result = 0
     for item in line.codepoint_slices():
         if item == " ":
@@ -342,7 +342,7 @@ fn syntax_statement_kind(line: Str) -> Str:
         return "assert"
     return "expression"
 
-fn syntax_suite_header(line: Str) -> Bool:
+pub fn syntax_suite_header(line: Str) -> Bool:
     var in_string = false
     var in_comment = false
     var escaped = false
@@ -396,7 +396,7 @@ fn syntax_statement_record(
         result += " suite=false\n"
     return result
 
-fn syntax_line_delimiter_delta(line: Str) -> Int:
+pub fn syntax_line_delimiter_delta(line: Str) -> Int:
     var delta = 0
     var in_string = false
     var in_comment = false
@@ -443,7 +443,7 @@ fn syntax_line_delimiter_delta(line: Str) -> Int:
             delta -= 1
     delta
 
-fn syntax_indent_key(indent: Int) -> Str:
+pub fn syntax_indent_key(indent: Int) -> Str:
     var result = ""
     for _ in range(indent):
         result += "x"
@@ -472,7 +472,7 @@ fn syntax_logical_record(
         result += " suite=false\n"
     return result
 
-fn syntax_logical_kind(line: Str) -> Str:
+pub fn syntax_logical_kind(line: Str) -> Str:
     var kind = syntax_statement_kind(line)
     if kind.byte_length() > 0 and kind != "expression":
         return kind
@@ -2767,7 +2767,8 @@ fn syntax_expression_reference_record(
 ) -> Str:
     var result = "reference=" + String(id) + ":" + word
     result += "@" + String(start) + ":" + String(end)
-    result += " root=" + String(root) + " scope=" + scope + "\n"
+    result += " root=" + String(root) + " scope=" + scope
+    result += " key=" + scope + ":" + word + "\n"
     return result
 
 pub fn syntax_expression_reference_facts(text: Str) -> Str:

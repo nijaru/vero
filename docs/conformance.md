@@ -234,7 +234,8 @@ the `kero.layout.lines.v0` line-transition record (including significant-line
 indent, dedent, and EOF-dedent facts), and `stage=26` for the current source).
 The `kero.binding-candidates.v0` record preserves six first pattern-name
 candidates on the bindings fixture, including destructuring and `async let`,
-without claiming complete pattern elaboration or scope matching.
+with enclosing suite scopes and deterministic `scope:name` join keys, without
+claiming complete pattern elaboration or semantic scope matching.
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
 origins. The `kero.syntax.logical.v0` record groups these into 429 logical

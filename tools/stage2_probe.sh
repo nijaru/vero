@@ -658,7 +658,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$arithmetic_fix
   printf 'stage-2 arithmetic reference schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:next@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$arithmetic_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:next@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ key=[0-9]+:next$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic reference candidate mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
@@ -731,7 +731,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$logical_fixtur
   printf 'stage-2 logical reference schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:a@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$logical_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:a@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ key=[0-9]+:a$' <<<"$logical_fixture"; then
   printf 'stage-2 logical reference candidate mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -829,7 +829,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$closures_opera
   printf 'stage-2 closure reference schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:invoke@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$closures_operator_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:invoke@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ key=[0-9]+:invoke$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure reference candidate mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
@@ -894,7 +894,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$postfix_preced
   printf 'stage-2 postfix reference schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:call@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$postfix_precedence_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:call@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ key=[0-9]+:call$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix reference candidate mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
@@ -1025,19 +1025,19 @@ if ! grep -q '^candidates=6$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^binding-candidate=[0-9]+:let:left@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+if ! grep -Eq '^binding-candidate=[0-9]+:let:left@[0-9]+:[0-9]+ indent=4 scope=3 key=3:left$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate left mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^binding-candidate=[0-9]+:let:Some@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+if ! grep -Eq '^binding-candidate=[0-9]+:let:Some@[0-9]+:[0-9]+ indent=4 scope=3 key=3:Some$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate pattern mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^binding-candidate=[0-9]+:async-let:pending@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+if ! grep -Eq '^binding-candidate=[0-9]+:async-let:pending@[0-9]+:[0-9]+ indent=4 scope=3 key=3:pending$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate async mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^binding-candidate=[0-9]+:const:answer@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
+if ! grep -Eq '^binding-candidate=[0-9]+:const:answer@[0-9]+:[0-9]+ indent=0 scope=-1 key=-1:answer$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate const mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi

@@ -254,8 +254,9 @@ syntax recognizer but does not yet perform duplicate checking or reference
 resolution. The binding pass emits `kero.bindings.v0` records for binding kind,
 indentation, and byte origin; its companion `kero.binding-candidates.v0` pass
 preserves one first pattern-name candidate per binding with the same source
-origin. Complex pattern elaboration, type inference, ownership checking, and
-scope matching remain seed-owned. The token pass emits `kero.tokens.v0`
+origin, enclosing suite scope, and deterministic `scope:name` join key.
+Complex pattern elaboration, type inference, ownership checking, and semantic
+matching remain seed-owned. The token pass emits `kero.tokens.v0`
 records with source byte spans for the stable word/string/punctuation/newline
 overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
 verifies the binding fixture and compares its generated and runtime facts. The

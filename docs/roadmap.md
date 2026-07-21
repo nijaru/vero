@@ -151,9 +151,10 @@ The pass contracts and executable evidence format are fixed by
     between the seed runtime and generated stage-2 artifact on the bindings
     fixture.
 25. Kero-authored binding-candidate facts preserve one first identifier-like
-    pattern candidate per binding with kind and source origin, including
-    destructuring and `async let`, with seed/runtime/stage-2 parity. Complete
-    pattern elaboration, scope matching, ownership, and type inference remain
+    pattern candidate per binding with kind, source origin, enclosing suite
+    scope, and a deterministic `scope:name` join key, including destructuring
+    and `async let`, with seed/runtime/stage-2 parity. Complete pattern
+    elaboration, scope matching, ownership, and type inference remain
     seed-owned.
 26. Kero-authored lexical token facts classify the stable word, string,
     punctuation, and newline overlap with byte spans, and agree between the

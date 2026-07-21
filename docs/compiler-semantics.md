@@ -196,9 +196,9 @@ later semantic passes.
 
 The `kero.binding-candidates.v0` record is the corresponding source-origin
 input for local and top-level binding statements. It preserves only the first
-identifier-like pattern candidate and binding kind; destructuring, aliases,
-refutability, scope matching, ownership, and type inference remain semantic
-work.
+identifier-like pattern candidate, binding kind, enclosing suite scope, and a
+deterministic `scope:name` join key; destructuring, aliases, refutability,
+scope matching, ownership, and type inference remain semantic work.
 
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
