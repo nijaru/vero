@@ -1181,16 +1181,17 @@ fixed arrays, and collections, while `for pattern in consume(collection)` uses
 an owned cursor. This distinction is part of the built-in elaboration rather
 than a hidden collection copy.
 
-User-defined iteration is narrower in v0. An owned source may implement the
-standard `Iterator`/`Iterable` value protocol with an associated `Item` and a
-mutable `next() -> Item?`; an owned `into_iter()` cursor must yield that same
-value-level item type. A user-defined shared `iter()` cursor may not invent a
-borrow-yielding associated item whose relationship to the cursor is not
-expressible in the v0 type rules. General user-defined borrowing iterators are
-deferred with the broader borrow-return relation. There is no implicit
-collection copy, materialization, or async iteration in v0. Callback-style
-combinators remain the canonical zero-copy escape hatch until borrowing
-iterator evidence is admitted.
+User-defined iteration is narrower in v0. A user-defined owned source may
+provide an `into_iter()` cursor implementing the standard `Iterator` value
+protocol with an associated `Item` and a mutable `next() -> Item?`. That item
+is always a value-level result; it cannot be a cursor-tied borrow. The shared
+`iter()` side of the protocol is reserved for compiler-known standard-library
+views in v0, so a user type cannot introduce a borrowing `Iterable` whose
+associated item has a relationship the v0 type rules cannot express. General
+user-defined borrowing iterators are deferred with the broader borrow-return
+relation. There is no implicit collection copy, materialization, or async
+iteration in v0. Callback-style combinators remain the canonical zero-copy
+escape hatch until borrowing-iterator evidence is admitted.
 
 ## Region blocks
 
