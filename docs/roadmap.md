@@ -143,6 +143,9 @@ The pass contracts and executable evidence format are fixed by
 22. Kero-authored module/import facts classify top-level `import` and `from`
     dependency paths with byte origins, and agree between the seed runtime and
     generated stage-2 artifact on the three-import conformance fixture.
+23. Kero-authored definition/name facts assign source-order IDs, visibility,
+    and byte origins to top-level declarations, and agree between the seed
+    runtime and generated stage-2 artifact on compiler and import fixtures.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

@@ -130,6 +130,14 @@ if ! grep -Eq '^imports=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe import fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.names.v0$' <<<"$actual"; then
+  printf 'stage-2 probe name schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^definitions=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe name fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -305,6 +313,22 @@ if ! grep -Eq '^import=from:collections\.map@[0-9]+:[0-9]+$' <<<"$imports_fixtur
   printf 'stage-2 import fixture path mismatch:\n%s\n' "$imports_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.names.v0$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture name schema mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^definitions=1$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture definition count mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^definition=0:function:imports:public@[0-9]+:[0-9]+$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture definition fact mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^definition=0:struct:SourceId:private@[0-9]+:[0-9]+$' <<<"$source_model_fixture"; then
+  printf 'stage-2 source-model definition fact mismatch:\n%s\n' "$source_model_fixture" >&2
+  exit 1
+fi
 source_inputs="$repro_dir/source-inputs"
 printf '%s=%s\n' \
   "compiler/driver.kero" "$(hash_file "$root_dir/compiler/driver.kero")" \
@@ -313,12 +337,13 @@ printf '%s=%s\n' \
   "compiler/source_model.kero" "$(hash_file "$root_dir/compiler/source_model.kero")" \
   "compiler/diagnostics.kero" "$(hash_file "$root_dir/compiler/diagnostics.kero")" \
   "compiler/imports.kero" "$(hash_file "$root_dir/compiler/imports.kero")" \
+  "compiler/names.kero" "$(hash_file "$root_dir/compiler/names.kero")" \
   "compiler/scalar.kero" "$(hash_file "$root_dir/compiler/scalar.kero")" \
   "compiler/syntax.kero" "$(hash_file "$root_dir/compiler/syntax.kero")" \
   > "$source_inputs"
 printf '%s\n' \
   'schema=kero.stage2.probe.v0' \
-  "sources=8" \
+  "sources=9" \
   'input.default=compiler/source.kero' \
   "source.inputs.sha256=$(hash_file "$source_inputs")" \
   "generated.source.sha256=$(hash_file "$source_path")" \

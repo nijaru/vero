@@ -60,7 +60,7 @@ fn syntax_name_prefix(prefix: Str) -> Bool:
         return true
     false
 
-fn syntax_declaration_kind(line: Str) -> Str:
+pub fn syntax_declaration_kind(line: Str) -> Str:
     if not syntax_is_top_level(line):
         return ""
     var trimmed = syntax_trim_leading(line)
@@ -115,7 +115,7 @@ fn syntax_name_terminator(item: Str) -> Bool:
         return true
     false
 
-fn syntax_declaration_name(line: Str) -> Str:
+pub fn syntax_declaration_name(line: Str) -> Str:
     var kind = syntax_declaration_kind(line)
     if kind.byte_length() == 0:
         return ""

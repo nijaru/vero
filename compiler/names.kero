@@ -1,0 +1,46 @@
+# Kero-owned definition/name facts for the first semantic boundary.
+#
+# This pass consumes the existing top-level syntax recognizer and gives each
+# definition a deterministic source-order identity, visibility, and byte
+# origin. Name lookup, duplicate checking, and reference resolution remain
+# seed-owned until those passes are ported.
+
+from compiler.syntax import syntax_declaration_kind, syntax_declaration_name
+
+fn names_visibility(line: Str) -> Str:
+    if line.find("pub ") == 0:
+        return "public"
+    return "private"
+
+pub fn source_name_facts(text: Str) -> Str:
+    var definitions = 0
+    var public_definitions = 0
+    var private_definitions = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var kind = syntax_declaration_kind(line)
+        if kind.byte_length() > 0:
+            if kind == "import":
+                continue
+            var name = syntax_declaration_name(line)
+            if name.byte_length() > 0:
+                var visibility = names_visibility(line)
+                var definition_id = definitions
+                definitions += 1
+                if visibility == "public":
+                    public_definitions += 1
+                else:
+                    private_definitions += 1
+                records += "definition=" + String(definition_id)
+                records += ":" + kind + ":" + name + ":" + visibility
+                records += "@" + String(offset) + ":"
+                records += String(offset + line.byte_length()) + "\n"
+        offset += line.byte_length() + 1
+    var result = "schema=kero.names.v0\n"
+    result += "definitions=" + String(definitions) + "\n"
+    result += "public=" + String(public_definitions) + "\n"
+    result += "private=" + String(private_definitions) + "\n"
+    result += records
+    result
