@@ -137,6 +137,9 @@ The pass contracts and executable evidence format are fixed by
     views, the value-level v0 user `Iterator` contract, callback-style
     zero-copy combinators, MPSC shutdown/commit behavior, and explicit rejection
     of unscoped `select`/MPMC assumptions.
+21. Kero-authored syntax facts classify top-level function and record-like
+    declarations, preserve names and byte origins, and agree between the seed
+    runtime and generated stage-2 artifact on a struct-bearing source module.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

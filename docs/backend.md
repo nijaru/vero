@@ -192,21 +192,24 @@ record, the `kero.diagnostics.v0` valid and invalid origin records, the
 `kero.source.facts.v0` record
 (`words=820`, `tokens=1116`, `lines=260`, `indent-max=16`) for the current
 committed source, and the Kero-authored `kero.syntax.facts.v0` record confirms
-12 function headers and balanced delimiters. The source text is embedded
-deterministically in the
+12 top-level declarations (all functions), their byte origins, and balanced
+delimiters. The same pass is exercised over `compiler/source_model.kero`,
+where it reports two `struct` and four `function` declarations. The source
+text is embedded deterministically in the
 generated driver, so the lexical/layout facts and their serialization are
 computed over real compiler input. The generated executable defaults to that
 embedded fixture but accepts one source path argument; the probe verifies both
-the default and `examples/scalar_add.kero` input paths. This is stronger than a
+the default, `compiler/source_model.kero`, and `examples/scalar_add.kero` input
+paths. This is stronger than a
 source ledger but intentionally remains a probe: the generated file is not a
 general Kero compiler, the seed still owns parsing and semantic passes, and no
 stage-2/stage-3 bootstrap claim is made.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
-signature, syntax, and lexical/layout fact modules. Compiler-local Kero imports
-are removed only at the generated Mojo boundary; the seed still validates their
-module and visibility relationships.
+signature, top-level declaration/syntax, and lexical/layout fact modules.
+Compiler-local Kero imports are removed only at the generated Mojo boundary;
+the seed still validates their module and visibility relationships.
 
 The probe also regenerates the stage-2 source and seed-facts sidecar into a
 fresh temporary directory and requires byte equality before building the

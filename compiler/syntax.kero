@@ -1,9 +1,9 @@
 # Kero-authored syntax facts for the first parser boundary.
 #
 # This is intentionally a fact pass, not the complete parser. It recognizes
-# function-header lines and checks delimiter balance while honoring comments
-# and quoted strings. The seed and later Kero parser stages still own the full
-# grammar and syntax tree until their source ports are complete.
+# top-level declaration headers and checks delimiter balance while honoring
+# comments and quoted strings. The seed and later Kero parser stages still own
+# the full grammar and syntax tree until their source ports are complete.
 
 fn syntax_trim_leading(line: Str) -> Str:
     var result = ""
@@ -18,20 +18,148 @@ fn syntax_trim_leading(line: Str) -> Str:
         result += String(item)
     result
 
-fn syntax_function_header(line: Str) -> Bool:
+fn syntax_is_top_level(line: Str) -> Bool:
+    for item in line.codepoint_slices():
+        if item == " ":
+            return false
+        if item == "\t":
+            return false
+        if item == "#":
+            return false
+        return true
+    false
+
+fn syntax_name_prefix(prefix: Str) -> Bool:
+    if prefix == "fn ":
+        return true
+    if prefix == "pub fn ":
+        return true
+    if prefix == "priv fn ":
+        return true
+    if prefix == "struct ":
+        return true
+    if prefix == "pub struct ":
+        return true
+    if prefix == "priv struct ":
+        return true
+    if prefix == "enum ":
+        return true
+    if prefix == "pub enum ":
+        return true
+    if prefix == "priv enum ":
+        return true
+    if prefix == "protocol ":
+        return true
+    if prefix == "pub protocol ":
+        return true
+    if prefix == "priv protocol ":
+        return true
+    if prefix == "type ":
+        return true
+    if prefix == "pub type ":
+        return true
+    if prefix == "priv type ":
+        return true
+    if prefix == "const ":
+        return true
+    if prefix == "pub const ":
+        return true
+    if prefix == "priv const ":
+        return true
+    if prefix == "import ":
+        return true
+    if prefix == "from ":
+        return true
+    false
+
+fn syntax_declaration_kind(line: Str) -> Str:
+    if not syntax_is_top_level(line):
+        return ""
+    var trimmed = syntax_trim_leading(line)
+    if trimmed.find("fn ") == 0:
+        if trimmed.find("(") >= 0:
+            if trimmed.find(":") >= 0:
+                return "function"
+        return ""
+    if trimmed.find("pub fn ") == 0:
+        if trimmed.find("(") >= 0:
+            if trimmed.find(":") >= 0:
+                return "function"
+        return ""
+    if trimmed.find("priv fn ") == 0:
+        if trimmed.find("(") >= 0:
+            if trimmed.find(":") >= 0:
+                return "function"
+        return ""
+    if trimmed.find("struct ") == 0:
+        return "struct"
+    if trimmed.find("pub struct ") == 0:
+        return "struct"
+    if trimmed.find("priv struct ") == 0:
+        return "struct"
+    if trimmed.find("enum ") == 0:
+        return "enum"
+    if trimmed.find("pub enum ") == 0:
+        return "enum"
+    if trimmed.find("priv enum ") == 0:
+        return "enum"
+    if trimmed.find("protocol ") == 0:
+        return "protocol"
+    if trimmed.find("pub protocol ") == 0:
+        return "protocol"
+    if trimmed.find("priv protocol ") == 0:
+        return "protocol"
+    if trimmed.find("type ") == 0:
+        return "type"
+    if trimmed.find("pub type ") == 0:
+        return "type"
+    if trimmed.find("priv type ") == 0:
+        return "type"
+    if trimmed.find("const ") == 0:
+        return "const"
+    if trimmed.find("pub const ") == 0:
+        return "const"
+    if trimmed.find("priv const ") == 0:
+        return "const"
+    if trimmed.find("import ") == 0:
+        return "import"
+    if trimmed.find("from ") == 0:
+        return "import"
+    return ""
+
+fn syntax_name_terminator(item: Str) -> Bool:
+    if item == " ":
+        return true
+    if item == "\t":
+        return true
+    if item == "(":
+        return true
+    if item == "[":
+        return true
+    if item == ":":
+        return true
+    if item == "=":
+        return true
+    false
+
+fn syntax_declaration_name(line: Str) -> Str:
+    var kind = syntax_declaration_kind(line)
+    if kind.byte_length() == 0:
+        return ""
     var trimmed = syntax_trim_leading(line)
     var prefix = ""
+    var reading_name = false
+    var result = ""
     for item in trimmed.codepoint_slices():
-        prefix += String(item)
-        if prefix == "fn ":
-            if trimmed.find("(") >= 0 and trimmed.find(":") >= 0:
-                return true
-            return false
-        elif prefix == "pub fn ":
-            if trimmed.find("(") >= 0 and trimmed.find(":") >= 0:
-                return true
-            return false
-    false
+        if not reading_name:
+            prefix += String(item)
+            if syntax_name_prefix(prefix):
+                reading_name = true
+            continue
+        if syntax_name_terminator(String(item)):
+            break
+        result += String(item)
+    result
 
 fn syntax_delimiters_balanced(text: Str) -> Bool:
     var paren = 0
@@ -95,12 +223,49 @@ fn syntax_delimiters_balanced(text: Str) -> Bool:
 
 pub fn syntax_facts(text: Str) -> Str:
     var functions = 0
+    var declarations = 0
+    var structs = 0
+    var enums = 0
+    var protocols = 0
+    var types = 0
+    var constants = 0
+    var imports = 0
+    var declaration_records = ""
+    var offset = 0
     for line_slice in text.split("\n"):
         var line = String(line_slice)
-        if syntax_function_header(line):
-            functions += 1
+        var kind = syntax_declaration_kind(line)
+        if kind.byte_length() > 0:
+            declarations += 1
+            if kind == "function":
+                functions += 1
+            elif kind == "struct":
+                structs += 1
+            elif kind == "enum":
+                enums += 1
+            elif kind == "protocol":
+                protocols += 1
+            elif kind == "type":
+                types += 1
+            elif kind == "const":
+                constants += 1
+            elif kind == "import":
+                imports += 1
+            declaration_records += "declaration=" + kind + ":"
+            declaration_records += syntax_declaration_name(line)
+            declaration_records += "@" + String(offset) + ":"
+            declaration_records += String(offset + line.byte_length()) + "\n"
+        offset += line.byte_length() + 1
     var result = "schema=kero.syntax.facts.v0\n"
+    result += "declarations=" + String(declarations) + "\n"
     result += "functions=" + String(functions) + "\n"
+    result += "structs=" + String(structs) + "\n"
+    result += "enums=" + String(enums) + "\n"
+    result += "protocols=" + String(protocols) + "\n"
+    result += "types=" + String(types) + "\n"
+    result += "constants=" + String(constants) + "\n"
+    result += "imports=" + String(imports) + "\n"
+    result += declaration_records
     if syntax_delimiters_balanced(text):
         result += "delimiters=balanced\n"
     else:

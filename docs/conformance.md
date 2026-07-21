@@ -226,11 +226,14 @@ the `kero.origin.v0` span-validity record, valid and invalid
 `kero.diagnostics.v0` records, the `kero.signatures.v0` record, the
 `kero.source.facts.v0` record, and `stage=14` for the current source). The
 declaration record preserves the names and byte origins of the 12 top-level
-functions. The Kero-authored `kero.syntax.facts.v0` record preserves the
-function-header count and delimiter-balance result. The generated executable
-also accepts one source path and the
-probe exercises `examples/scalar_add.kero`, proving that the pass body consumes
-external source input as well as the embedded fixture.
+functions. The Kero-authored `kero.syntax.facts.v0` record classifies
+top-level declarations, preserves their names and byte origins, and retains
+the delimiter-balance result. The probe also runs that record over
+`compiler/source_model.kero`, proving that the Kero pass distinguishes its two
+struct declarations from its four functions. The generated executable accepts
+one source path and the probe exercises both compiler and example inputs,
+proving that the pass body consumes external source input as well as the
+embedded fixture.
 The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.

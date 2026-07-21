@@ -146,6 +146,18 @@ if ! grep -q '^schema=kero.syntax.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe syntax schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^declarations=12$' <<<"$actual"; then
+  printf 'stage-2 probe syntax declaration count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^structs=0$' <<<"$actual"; then
+  printf 'stage-2 probe syntax struct count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^declaration=function:normalize_path@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe syntax declaration origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^delimiters=balanced$' <<<"$actual"; then
   printf 'stage-2 probe syntax balance mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -228,8 +240,26 @@ compare_runtime_parity examples/scalar_add.kero
 compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity compiler/source.kero
+compare_runtime_parity compiler/source_model.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
+  exit 1
+fi
+source_model_fixture="$($output_path compiler/source_model.kero)"
+if ! grep -q '^input=compiler/source_model.kero$' <<<"$source_model_fixture"; then
+  printf 'stage-2 probe struct fixture input mismatch:\n%s\n' "$source_model_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^declarations=6$' <<<"$source_model_fixture"; then
+  printf 'stage-2 probe struct fixture declaration count mismatch:\n%s\n' "$source_model_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^structs=2$' <<<"$source_model_fixture"; then
+  printf 'stage-2 probe struct fixture struct count mismatch:\n%s\n' "$source_model_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^declaration=struct:SourceId@[0-9]+:[0-9]+$' <<<"$source_model_fixture"; then
+  printf 'stage-2 probe struct fixture declaration origin mismatch:\n%s\n' "$source_model_fixture" >&2
   exit 1
 fi
 functions_fixture="$($output_path tests/conformance/syntax/pass/functions.kero)"
