@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=15` for `stage` in a
+operators used by the compiler sources), recording `result=16` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -234,7 +234,11 @@ statements while retaining the enclosing scope. The default compiler source
 reports 429 tree statements, 148 suites, and 23 attached clauses with zero
 orphan clauses. This is still not expression parsing, malformed-input recovery,
 or the lossless AST; those remain seed-owned until their Kero implementations
-are executable.
+are executable. Each tree record also carries a conservative expression-root
+shape (`literal`, `binding`, `call`, `binary`, `comparison`, `conditional`,
+`closure`, `range`, `cast`, `consume`, and related header roles). These labels
+give later ownership/type passes a stable handoff without pretending to parse
+precedence or resolve names.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
@@ -268,7 +272,14 @@ not claim the seed's full newline/indentation recovery or lossless AST
 construction.
 The tree pass then records clause ownership and nested-suite parent links over
 that logical sequence; it validates zero orphan clauses but deliberately leaves
-expression parsing, recovery, and lossless token ownership to the seed.
+expression parsing, precedence, recovery, and lossless token ownership to the
+seed. Its expression-shape annotation is intentionally conservative and
+source-preserving.
+The companion `kero.syntax.diagnostics.v0` pass emits only three bounded,
+source-preserving structural diagnostics: unbalanced delimiters (`P1001`), a
+binding without an initializer (`P1002`), and a suite header without its colon
+(`P1003`). Detailed parser diagnostics, malformed-token recovery, and semantic
+diagnostics remain seed-owned.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

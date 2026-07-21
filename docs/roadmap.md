@@ -179,6 +179,11 @@ The pass contracts and executable evidence format are fixed by
     source spans, and zero-orphan validation with seed/runtime/stage-2 parity.
     Expression parsing, malformed-input recovery, and the lossless AST remain
     seed-owned until their Kero ports are executable.
+30. Kero-authored tree records annotate conservative expression-root shapes
+    and header roles with source spans and seed/runtime/stage-2 parity across
+    arithmetic, logical, closure, branch, and layout fixtures. Precedence,
+    name resolution, malformed-input recovery, and lossless expression nodes
+    remain seed-owned until the Kero expression parser is executable.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

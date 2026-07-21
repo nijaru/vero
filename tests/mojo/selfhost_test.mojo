@@ -128,9 +128,13 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_logical_kind") >= 0)
     assert_true(stage2.text.find("def syntax_logical_facts") >= 0)
     assert_true(stage2.text.find("def syntax_tree_is_clause") >= 0)
+    assert_true(stage2.text.find("def syntax_tree_binding_expression_kind") >= 0)
+    assert_true(stage2.text.find("def syntax_tree_expression_kind") >= 0)
     assert_true(stage2.text.find("def syntax_tree_clause_target") >= 0)
     assert_true(stage2.text.find("def syntax_tree_record") >= 0)
     assert_true(stage2.text.find("def syntax_tree_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_diagnostic_record") >= 0)
+    assert_true(stage2.text.find("def syntax_diagnostic_facts") >= 0)
     assert_true(stage2.text.find("def syntax_suite_header") >= 0)
     assert_true(stage2.text.find("def syntax_statement_record") >= 0)
     assert_true(stage2.text.find("def syntax_statement_facts") >= 0)
@@ -174,9 +178,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 15)
-    assert_equal(execution.functions, 82)
-    assert_true(execution.canonical().find("result=15") >= 0)
+    assert_equal(execution.result, 16)
+    assert_equal(execution.functions, 89)
+    assert_true(execution.canonical().find("result=16") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

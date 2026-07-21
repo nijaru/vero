@@ -605,6 +605,152 @@ fn syntax_tree_is_clause(kind: Str) -> Bool:
         return true
     kind == "catch"
 
+fn syntax_tree_binding_expression_kind(line: Str) -> Str:
+    if line.find("=>") >= 0:
+        return "closure"
+    if line.find("fn(") >= 0:
+        return "closure"
+    if line.find("fn[") >= 0:
+        return "closure"
+    if line.find("fn ") >= 0:
+        return "closure"
+    if line.find("if ") >= 0:
+        return "conditional"
+    if line.find("match ") >= 0:
+        return "match"
+    if line.find("try") >= 0:
+        return "try"
+    if line.find(" as ") >= 0:
+        return "cast"
+    if line.find("consume(") >= 0:
+        return "consume"
+    if line.find("..") >= 0:
+        return "range"
+    if line.find("||") >= 0:
+        return "logical"
+    if line.find("&&") >= 0:
+        return "logical"
+    if line.find("==") >= 0:
+        return "comparison"
+    if line.find("!=") >= 0:
+        return "comparison"
+    if line.find("<") >= 0:
+        return "comparison"
+    if line.find(">") >= 0:
+        return "comparison"
+    if line.find("+") >= 0:
+        return "binary"
+    if line.find("-") >= 0:
+        return "binary"
+    if line.find("*") >= 0:
+        return "binary"
+    if line.find("/") >= 0:
+        return "binary"
+    if line.find("[") >= 0:
+        return "bracket"
+    if line.find("(") >= 0:
+        return "call"
+    if line.find("\"") >= 0:
+        return "literal"
+    if line.find("'") >= 0:
+        return "literal"
+    return "binding"
+
+fn syntax_tree_expression_kind(line: Str, kind: Str) -> Str:
+    if kind.find("declaration-") == 0:
+        return "none"
+    if syntax_tree_is_clause(kind):
+        return "none"
+    if kind == "break":
+        return "none"
+    if kind == "continue":
+        return "none"
+    if kind == "let":
+        return syntax_tree_binding_expression_kind(line)
+    if kind == "var":
+        return syntax_tree_binding_expression_kind(line)
+    if kind == "const":
+        return syntax_tree_binding_expression_kind(line)
+    if kind == "static":
+        return syntax_tree_binding_expression_kind(line)
+    if kind == "async-let":
+        return syntax_tree_binding_expression_kind(line)
+    if kind == "if":
+        return "condition"
+    if kind == "if-let":
+        return "condition"
+    if kind == "elif":
+        return "condition"
+    if kind == "for":
+        return "iterable"
+    if kind == "while":
+        return "condition"
+    if kind == "match":
+        return "scrutinee"
+    if kind == "with":
+        return "resource"
+    if kind == "async-with":
+        return "resource"
+    if kind == "try":
+        return "value"
+    if kind == "return":
+        return "value"
+    if kind == "raise":
+        return "value"
+    if kind == "assert":
+        return "condition"
+    if kind == "debug-assert":
+        return "condition"
+    if kind == "defer":
+        return "value"
+    if kind == "errdefer":
+        return "value"
+    if kind == "expression":
+        if line.find("=>") >= 0:
+            return "closure"
+        if line.find("if ") >= 0:
+            return "conditional"
+        if line.find("match ") >= 0:
+            return "match"
+        if line.find("try") >= 0:
+            return "try"
+        if line.find(" as ") >= 0:
+            return "cast"
+        if line.find("consume(") >= 0:
+            return "consume"
+        if line.find("..") >= 0:
+            return "range"
+        if line.find("||") >= 0:
+            return "logical"
+        if line.find("&&") >= 0:
+            return "logical"
+        if line.find("==") >= 0:
+            return "comparison"
+        if line.find("!=") >= 0:
+            return "comparison"
+        if line.find("<") >= 0:
+            return "comparison"
+        if line.find(">") >= 0:
+            return "comparison"
+        if line.find("[") >= 0:
+            return "bracket"
+        if line.find("(") >= 0:
+            return "call"
+        if line.find("+") >= 0:
+            return "binary"
+        if line.find("-") >= 0:
+            return "binary"
+        if line.find("*") >= 0:
+            return "binary"
+        if line.find("/") >= 0:
+            return "binary"
+        if line.find("\"") >= 0:
+            return "literal"
+        if line.find("'") >= 0:
+            return "literal"
+        return "name"
+    return "none"
+
 fn syntax_tree_clause_target(clause: Str, candidate: Str, header: Str) -> Bool:
     if clause == "else":
         if candidate == "if":
@@ -656,6 +802,7 @@ fn syntax_tree_record(
     parent: Str,
     scope: Str,
     clause: Str,
+    expression: Str,
     suite: Bool,
 ) -> Str:
     var result = "tree=" + String(id) + ":" + kind
@@ -665,6 +812,7 @@ fn syntax_tree_record(
     result += " parent=" + parent
     result += " scope=" + scope
     result += " clause=" + clause
+    result += " expr=" + expression
     if suite:
         result += " suite=true\n"
     else:
@@ -688,6 +836,7 @@ pub fn syntax_tree_facts(text: Str) -> Str:
     var current_parent = "-1"
     var current_scope = "-1"
     var current_clause = "-1"
+    var current_expression = "none"
     var current_suite = false
     var suite_ids: List[Str] = []
     var suite_keys: List[Str] = []
@@ -728,6 +877,7 @@ pub fn syntax_tree_facts(text: Str) -> Str:
                 current_scope = suite_ids[len(suite_ids) - 1]
             current_parent = current_scope
             current_clause = "-1"
+            current_expression = syntax_tree_expression_kind(line, kind)
             if syntax_tree_is_clause(kind):
                 var candidate = len(previous_ids) - 1
                 while candidate >= 0:
@@ -771,6 +921,7 @@ pub fn syntax_tree_facts(text: Str) -> Str:
                 current_parent,
                 current_scope,
                 current_clause,
+                current_expression,
                 current_suite,
             )
             previous_ids.append(String(node_id))
@@ -801,6 +952,7 @@ pub fn syntax_tree_facts(text: Str) -> Str:
             current_parent,
             current_scope,
             current_clause,
+            current_expression,
             current_suite,
         )
         previous_ids.append(String(node_id))
@@ -817,6 +969,178 @@ pub fn syntax_tree_facts(text: Str) -> Str:
     result += "clauses=" + String(clauses) + "\n"
     result += "orphan-clauses=" + String(orphan_clauses) + "\n"
     result += "max-delimiter-depth=" + String(max_depth) + "\n"
+    result += records
+    result
+
+fn syntax_diagnostic_record(
+    code: Str,
+    start: Int,
+    end: Int,
+    message: Str,
+) -> Str:
+    var result = "diagnostic=" + code
+    result += "@" + String(start) + ":" + String(end)
+    result += " message=" + message + "\n"
+    return result
+
+fn syntax_diagnostic_binding(kind: Str) -> Bool:
+    if kind == "let":
+        return true
+    if kind == "var":
+        return true
+    if kind == "const":
+        return true
+    if kind == "static":
+        return true
+    kind == "async-let"
+
+fn syntax_diagnostic_requires_suite(kind: Str) -> Bool:
+    if kind.find("declaration-") == 0:
+        return true
+    if kind == "if":
+        return true
+    if kind == "if-let":
+        return true
+    if kind == "elif":
+        return true
+    if kind == "else":
+        return true
+    if kind == "for":
+        return true
+    if kind == "while":
+        return true
+    if kind == "match":
+        return true
+    if kind == "try":
+        return true
+    if kind == "catch":
+        return true
+    if kind == "nobreak":
+        return true
+    if kind == "region":
+        return true
+    if kind == "unsafe":
+        return true
+    if kind == "with":
+        return true
+    if kind == "async-with":
+        return true
+    if kind == "nosuspend":
+        return true
+    kind == "comptime"
+
+fn syntax_diagnostic_embedded_suite(line: Str) -> Bool:
+    if line.find("if ") >= 0:
+        return true
+    if line.find("match ") >= 0:
+        return true
+    if line.find("try") >= 0:
+        return true
+    if line.find("fn(") >= 0:
+        return true
+    if line.find("fn[") >= 0:
+        return true
+    line.find("fn ") >= 0
+
+pub fn syntax_diagnostic_facts(text: Str) -> Str:
+    var diagnostics = 0
+    var records = ""
+    if not syntax_delimiters_balanced(text):
+        diagnostics += 1
+        records += syntax_diagnostic_record(
+            "P1001",
+            0,
+            text.byte_length(),
+            "unbalanced delimiters",
+        )
+    var depth = 0
+    var active = false
+    var current_kind = ""
+    var current_header = ""
+    var current_start = 0
+    var current_end = 0
+    var current_suite = false
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var kind = syntax_logical_kind(line)
+        if not active and kind.byte_length() > 0:
+            active = true
+            current_kind = kind
+            current_header = line
+            current_start = offset
+            current_end = offset + line.byte_length()
+            current_suite = syntax_suite_header(line)
+        elif active:
+            current_end = offset + line.byte_length()
+        if active:
+            if not current_suite and syntax_suite_header(line):
+                current_suite = true
+        if active and after == 0:
+            if syntax_diagnostic_binding(current_kind):
+                if current_header.find("=") < 0:
+                    diagnostics += 1
+                    records += syntax_diagnostic_record(
+                        "P1002",
+                        current_start,
+                        current_end,
+                        "binding requires an initializer",
+                    )
+                elif syntax_diagnostic_embedded_suite(current_header):
+                    if not current_suite:
+                        diagnostics += 1
+                        records += syntax_diagnostic_record(
+                            "P1003",
+                            current_start,
+                            current_end,
+                            "suite header requires ':'",
+                        )
+            elif syntax_diagnostic_requires_suite(current_kind):
+                if not current_suite:
+                    diagnostics += 1
+                    records += syntax_diagnostic_record(
+                        "P1003",
+                        current_start,
+                        current_end,
+                        "suite header requires ':'",
+                    )
+            active = false
+            current_kind = ""
+        depth = after
+        offset += line.byte_length() + 1
+    if active:
+        if syntax_diagnostic_binding(current_kind):
+            if current_header.find("=") < 0:
+                diagnostics += 1
+                records += syntax_diagnostic_record(
+                    "P1002",
+                    current_start,
+                    current_end,
+                    "binding requires an initializer",
+                )
+            elif syntax_diagnostic_embedded_suite(current_header):
+                if not current_suite:
+                    diagnostics += 1
+                    records += syntax_diagnostic_record(
+                        "P1003",
+                        current_start,
+                        current_end,
+                        "suite header requires ':'",
+                    )
+        elif syntax_diagnostic_requires_suite(current_kind):
+            if not current_suite:
+                diagnostics += 1
+                records += syntax_diagnostic_record(
+                    "P1003",
+                    current_start,
+                    current_end,
+                    "suite header requires ':'",
+                )
+    var result = "schema=kero.syntax.diagnostics.v0\n"
+    result += "diagnostics=" + String(diagnostics) + "\n"
     result += records
     result
 

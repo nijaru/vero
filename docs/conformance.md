@@ -231,7 +231,7 @@ byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=15` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=16` for the current source).
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
 origins. The `kero.syntax.logical.v0` record groups these into 429 logical
@@ -241,8 +241,13 @@ nearest-suite parent IDs (`parent=-1` for roots), and maximum delimiter depth
 one. The
 `kero.syntax.tree.v0` record turns these into 429 bounded statement-tree nodes
 with 148 suites and 23 attached clauses, retaining enclosing scope and
-reporting zero orphan clauses. Expression parsing, malformed-input recovery,
-and the lossless AST remain seed-owned.
+reporting zero orphan clauses. Tree records also carry conservative expression
+root shapes for binding, call, binary, comparison, closure, and header roles;
+precedence, name resolution, malformed-input recovery, and the lossless AST
+remain seed-owned.
+The `kero.syntax.diagnostics.v0` record adds only bounded structural checks for
+delimiter balance, missing binding initializers, and missing suite colons;
+detailed parser and semantic diagnostics remain seed-owned.
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains
