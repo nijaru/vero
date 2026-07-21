@@ -321,9 +321,10 @@ roles (`primary`, `operand`, `argument`, `callee`, `member`, `literal`, or
 parser inputs only: they do not resolve names, infer types, decode literals, or
 claim semantic ownership.
 The `kero.syntax.expression-references.v0` pass preserves unresolved word
-candidates inside expression roots with source spans and root IDs. Keywords
-and literals are excluded, while scope lookup, binding-pattern ownership,
-duplicate checking, and reference resolution remain seed-owned.
+candidates inside expression roots with source spans, root IDs, and the
+enclosing syntax-tree suite scope. Keywords and literals are excluded, while
+scope lookup, binding-pattern ownership, duplicate checking, and reference
+resolution remain seed-owned.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

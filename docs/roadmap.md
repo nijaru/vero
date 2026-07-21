@@ -226,11 +226,11 @@ The pass contracts and executable evidence format are fixed by
     parser inputs only; name/reference resolution, type inference, literal
     decoding, and semantic ownership remain seed-owned.
 39. Kero-authored expression-reference facts preserve unresolved word
-    candidates inside expression roots with spans and root IDs, excluding
-    keywords and literals, with seed/runtime/stage-2 parity across arithmetic,
-    logical, closure, and postfix fixtures. Scope lookup, binding ownership,
-    duplicate checking, captures, and unresolved-name diagnostics remain
-    seed-owned.
+    candidates inside expression roots with spans, root IDs, and enclosing
+    syntax-tree suite scopes, excluding keywords and literals, with
+    seed/runtime/stage-2 parity across arithmetic, logical, closure, and
+    postfix fixtures. Scope lookup, binding ownership, duplicate checking,
+    captures, and unresolved-name diagnostics remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

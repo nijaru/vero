@@ -188,7 +188,8 @@ roles and delimiter depth for those atoms. `primary`, `operand`, `argument`,
 retain their lexical categories. The record is still below name/reference
 resolution, type inference, literal decoding, and semantic ownership.
 The `kero.syntax.expression-references.v0` record keeps source-located word
-candidates from those roots, excluding lexical keywords and literals. It is a
+candidates from those roots, excluding lexical keywords and literals, and
+joins each candidate to the enclosing syntax-tree suite scope. It is a
 name-resolution input, not a binding or lookup result: scope construction,
 imports, duplicate checking, captures, and unresolved-name diagnostics remain
 later semantic passes.

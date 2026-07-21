@@ -658,7 +658,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$arithmetic_fix
   printf 'stage-2 arithmetic reference schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:next@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:next@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic reference candidate mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
@@ -731,7 +731,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$logical_fixtur
   printf 'stage-2 logical reference schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:a@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$logical_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:a@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$logical_fixture"; then
   printf 'stage-2 logical reference candidate mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -829,7 +829,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$closures_opera
   printf 'stage-2 closure reference schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:invoke@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$closures_operator_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:invoke@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure reference candidate mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
@@ -894,7 +894,7 @@ if ! grep -q '^schema=kero.syntax.expression-references.v0$' <<<"$postfix_preced
   printf 'stage-2 postfix reference schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^reference=[0-9]+:call@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$postfix_precedence_fixture"; then
+if ! grep -Eq '^reference=[0-9]+:call@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix reference candidate mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi

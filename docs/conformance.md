@@ -278,9 +278,10 @@ punctuation-adjacency roles and delimiter depth for the same atoms, preserving
 source order without resolving names, types, literals, or ownership. Parity
 covers arithmetic, logical, closure, and postfix fixtures.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
-candidates inside expression roots with source spans and root IDs, excluding
-keywords and literals. It does not claim scope lookup, binding ownership,
-duplicate checking, captures, or unresolved-name diagnostics.
+candidates inside expression roots with source spans, root IDs, and enclosing
+syntax-tree suite scopes, excluding keywords and literals. It does not claim
+scope lookup, binding ownership, duplicate checking, captures, or
+unresolved-name diagnostics.
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains

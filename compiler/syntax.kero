@@ -2763,10 +2763,11 @@ fn syntax_expression_reference_record(
     start: Int,
     end: Int,
     root: Int,
+    scope: Str,
 ) -> Str:
     var result = "reference=" + String(id) + ":" + word
     result += "@" + String(start) + ":" + String(end)
-    result += " root=" + String(root) + "\n"
+    result += " root=" + String(root) + " scope=" + scope + "\n"
     return result
 
 pub fn syntax_expression_reference_facts(text: Str) -> Str:
@@ -2779,6 +2780,11 @@ pub fn syntax_expression_reference_facts(text: Str) -> Str:
     var active = false
     var current_expr_start = -1
     var current_root = -1
+    var current_scope = "-1"
+    var current_indent = 0
+    var current_suite = false
+    var suite_ids: List[Str] = []
+    var suite_keys: List[Str] = []
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -2789,9 +2795,25 @@ pub fn syntax_expression_reference_facts(text: Str) -> Str:
         var logical_kind = syntax_logical_kind(line)
         var expression_end = offset + syntax_expression_end(line)
         if not active and logical_kind.byte_length() > 0:
+            var indent = syntax_statement_indent(line)
+            var indent_key = syntax_indent_key(indent)
+            while len(suite_keys) > 0:
+                var top_key = suite_keys[len(suite_keys) - 1]
+                if top_key.byte_length() < indent_key.byte_length():
+                    break
+                _ = suite_keys.pop()
+                _ = suite_ids.pop()
             active = true
             current_expr_start = offset + syntax_expression_start(line, logical_kind)
             current_root = logical_statements
+            current_indent = indent
+            current_scope = "-1"
+            if len(suite_ids) > 0:
+                current_scope = suite_ids[len(suite_ids) - 1]
+            current_suite = syntax_suite_header(line)
+        elif active:
+            if not current_suite and syntax_suite_header(line):
+                current_suite = true
         var state = 0
         var quote = ""
         var escaped = false
@@ -2832,6 +2854,7 @@ pub fn syntax_expression_reference_facts(text: Str) -> Str:
                             offset + word_start,
                             absolute,
                             current_root,
+                            current_scope,
                         )
                         references += 1
                 word = ""
@@ -2871,13 +2894,20 @@ pub fn syntax_expression_reference_facts(text: Str) -> Str:
                         offset + word_start,
                         offset + line_offset,
                         current_root,
+                        current_scope,
                     )
                     references += 1
         if active and after == 0:
             logical_statements += 1
+            if current_suite:
+                suite_ids.append(String(current_root))
+                suite_keys.append(syntax_indent_key(current_indent))
             active = false
             current_expr_start = -1
             current_root = -1
+            current_scope = "-1"
+            current_indent = 0
+            current_suite = false
         depth = after
         offset += line.byte_length() + 1
     var result = "schema=kero.syntax.expression-references.v0\n"
