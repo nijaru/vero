@@ -146,11 +146,51 @@ if ! grep -Eq '^bindings=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe binding fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.tokens.v0$' <<<"$actual"; then
+  printf 'stage-2 probe token schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^tokens=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^words=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token word count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^strings=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token string count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^punctuation=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token punctuation count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^newlines=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe token newline count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^token=word@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe token word origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^token=string@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe token string origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^token=punct@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe token punctuation origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^token=newline@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe token newline origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^functions=12$' <<<"$actual"; then
+if ! grep -q '^functions=15$' <<<"$actual"; then
   printf 'stage-2 probe declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -170,7 +210,7 @@ if ! grep -q '^schema=kero.syntax.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe syntax schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^declarations=12$' <<<"$actual"; then
+if ! grep -q '^declarations=15$' <<<"$actual"; then
   printf 'stage-2 probe syntax declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi

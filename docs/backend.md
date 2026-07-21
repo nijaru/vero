@@ -185,15 +185,18 @@ stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
 bodies plus the driver, printing `normalized=compiler/source.kero`,
-`source-words=820`, `source-tokens=1116`, `source-lines=260`,
-`source-indent=16`, the Kero-owned `kero.declarations.v0` record with 12
+`source-words=1259`, `source-tokens=1703`, `source-lines=383`,
+`source-indent=16`, the Kero-owned `kero.declarations.v0` record with 15
 function declarations and byte origins, the `kero.origin.v0` span-validity
 record, the `kero.diagnostics.v0` valid and invalid origin records, the
 `kero.signatures.v0` record with parameter/effect markers, and the
 `kero.source.facts.v0` record
-(`words=820`, `tokens=1116`, `lines=260`, `indent-max=16`) for the current
-committed source, and the Kero-authored `kero.syntax.facts.v0` record confirms
-12 top-level declarations (all functions), their byte origins, and balanced
+(`words=1259`, `tokens=1703`, `lines=383`, `indent-max=16`) for the current
+committed source. The Kero-authored `kero.tokens.v0` record adds source-located
+`word`, `string`, `punct`, and `newline` spans with deterministic counts
+(`tokens=2085`, `words=846`, `strings=113`, `punctuation=744`,
+`newlines=382`). The Kero-authored `kero.syntax.facts.v0` record confirms
+15 top-level declarations (all functions), their byte origins, and balanced
 delimiters. The same pass is exercised over `compiler/source_model.kero`,
 where it reports two `struct` and four `function` declarations. The source
 text is embedded deterministically in the
@@ -218,8 +221,10 @@ records with source-order IDs, visibility, and byte origins; it consumes the
 syntax recognizer but does not yet perform duplicate checking or reference
 resolution. The binding pass emits `kero.bindings.v0` records for binding kind,
 indentation, and byte origin; pattern elaboration, type inference, and
-ownership checking remain seed-owned. The stage-2 script verifies the binding
-fixture and compares its generated and runtime facts.
+ownership checking remain seed-owned. The token pass emits `kero.tokens.v0`
+records with source byte spans for the stable word/string/punctuation/newline
+overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
+verifies the binding fixture and compares its generated and runtime facts.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

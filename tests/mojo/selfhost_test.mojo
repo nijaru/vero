@@ -110,6 +110,9 @@ def main() raises:
     assert_true(stage2.text.find("def source_word_count") >= 0)
     assert_true(stage2.text.find("def source_token_count") >= 0)
     assert_true(stage2.text.find("def source_is_punctuation") >= 0)
+    assert_true(stage2.text.find("def source_token_is_word_char") >= 0)
+    assert_true(stage2.text.find("def source_token_record") >= 0)
+    assert_true(stage2.text.find("def source_token_facts") >= 0)
     assert_true(stage2.text.find("def source_facts") >= 0)
     assert_true(stage2.text.find("def source_line_count") >= 0)
     assert_true(stage2.text.find("def source_indent_max") >= 0)
@@ -151,7 +154,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 58)
+    assert_equal(execution.functions, 61)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

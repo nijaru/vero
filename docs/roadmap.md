@@ -150,6 +150,11 @@ The pass contracts and executable evidence format are fixed by
     and `async let` statements with indentation and byte origins, and agree
     between the seed runtime and generated stage-2 artifact on the bindings
     fixture.
+25. Kero-authored lexical token facts classify the stable word, string,
+    punctuation, and newline overlap with byte spans, and agree between the
+    seed runtime and generated stage-2 artifact on compiler and conformance
+    inputs. Malformed-token diagnostics and complete parser authority remain
+    seed-owned until the Kero lexer/parser boundary is executable.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

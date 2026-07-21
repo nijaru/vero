@@ -99,6 +99,129 @@ fn source_is_punctuation(item: Str) -> Bool:
         return true
     false
 
+fn source_token_is_word_char(item: Str) -> Bool:
+    if item == " ":
+        return false
+    if item == "\t":
+        return false
+    if item == "\r":
+        return false
+    if item == "\n":
+        return false
+    if item == "#":
+        return false
+    if item == "\"":
+        return false
+    if item == "'":
+        return false
+    if source_is_punctuation(item):
+        return false
+    true
+
+fn source_token_record(kind: Str, start: Int, end: Int) -> Str:
+    return "token=" + kind + "@" + String(start) + ":" + String(end) + "\n"
+
+pub fn source_token_facts(text: Str) -> Str:
+    # This is a source-located overlap fact, not the authoritative lexer. The
+    # seed owns malformed-string/comment diagnostics until the Kero lexer is
+    # executable and conformance-complete.
+    var count = 0
+    var words = 0
+    var strings = 0
+    var punctuation = 0
+    var newlines = 0
+    var records = ""
+    var state = 0
+    var quote = ""
+    var escaped = false
+    var start = 0
+    var offset = 0
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        var width = item.byte_length()
+        if state == 3:
+            if item == "\n":
+                state = 0
+                records += source_token_record("newline", offset, offset + width)
+                count += 1
+                newlines += 1
+            offset += width
+            continue
+        if state == 2:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                state = 0
+                records += source_token_record("string", start, offset + width)
+                count += 1
+                strings += 1
+            offset += width
+            continue
+        if state == 1:
+            if source_token_is_word_char(item):
+                offset += width
+                continue
+            records += source_token_record("word", start, offset)
+            count += 1
+            words += 1
+            state = 0
+        if item == "#":
+            state = 3
+            offset += width
+            continue
+        if item == "\"":
+            state = 2
+            quote = "\""
+            escaped = false
+            start = offset
+            offset += width
+            continue
+        if item == "'":
+            state = 2
+            quote = "'"
+            escaped = false
+            start = offset
+            offset += width
+            continue
+        if item == "\n":
+            records += source_token_record("newline", offset, offset + width)
+            count += 1
+            newlines += 1
+            offset += width
+            continue
+        if item == " ":
+            offset += width
+            continue
+        if item == "\t":
+            offset += width
+            continue
+        if item == "\r":
+            offset += width
+            continue
+        if source_is_punctuation(item):
+            records += source_token_record("punct", offset, offset + width)
+            count += 1
+            punctuation += 1
+            offset += width
+            continue
+        state = 1
+        start = offset
+        offset += width
+    if state == 1:
+        records += source_token_record("word", start, offset)
+        count += 1
+        words += 1
+    var result = "schema=kero.tokens.v0\n"
+    result += "tokens=" + String(count) + "\n"
+    result += "words=" + String(words) + "\n"
+    result += "strings=" + String(strings) + "\n"
+    result += "punctuation=" + String(punctuation) + "\n"
+    result += "newlines=" + String(newlines) + "\n"
+    result += records
+    result
+
 fn source_token_count(text: Str) -> Int:
     var count = 0
     var in_word = false

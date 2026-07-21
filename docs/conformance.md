@@ -221,16 +221,17 @@ Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored `compile_source` driver, which composes normalization,
 lexical, layout, origin, diagnostic, declaration, signature, module/import,
 definition/name, and local-binding facts
-(`normalized=compiler/source.kero`, `source-words=820`, `source-tokens=1116`,
-`source-lines=260`, `source-indent=16`, the `kero.declarations.v0` record,
+(`normalized=compiler/source.kero`, `source-words=1259`, `source-tokens=1703`,
+`source-lines=383`, `source-indent=16`, the `kero.declarations.v0` record,
 the `kero.origin.v0` span-validity record, valid and invalid
 `kero.diagnostics.v0` records, the `kero.signatures.v0` record, and the
 `kero.imports.v0` dependency-path record (including source byte origins), the
 `kero.names.v0` definition record (including source-order IDs, visibility, and
 byte origins), the `kero.bindings.v0` local-binding record (including kind,
-indentation, and byte origins), the `kero.source.facts.v0` record, and
-`stage=14` for the current source). The
-declaration record preserves the names and byte origins of the 12 top-level
+indentation, and byte origins), the `kero.tokens.v0` record (including word,
+string, punctuation, and newline spans), the `kero.source.facts.v0` record,
+and `stage=14` for the current source). The
+declaration record preserves the names and byte origins of the 15 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains
 the delimiter-balance result. The probe also runs that record over
