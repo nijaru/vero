@@ -2188,6 +2188,155 @@ pub fn syntax_expression_precedence_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_group_record(
+    id: Str,
+    kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+    parent: Str,
+    depth: Str,
+) -> Str:
+    var result = "group=" + id + ":" + kind + "@" + start + ":" + end
+    result += " root=" + root + " parent=" + parent + " depth=" + depth + "\n"
+    return result
+
+pub fn syntax_expression_group_facts(text: Str) -> Str:
+    # Record only balanced delimiter groups inside an owned expression root.
+    # Unmatched/mismatched delimiters remain seed-owned diagnostics and do not
+    # become speculative AST nodes in this overlap pass.
+    var groups = 0
+    var next_group_id = 0
+    var depth = 0
+    var logical_statements = 0
+    var active = false
+    var current_expr_start = -1
+    var current_root = "-1"
+    var group_ids: List[Str] = []
+    var group_kinds: List[Str] = []
+    var group_starts: List[Str] = []
+    var group_roots: List[Str] = []
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var kind = syntax_logical_kind(line)
+        var expression_end = offset + syntax_expression_end(line)
+        if not active and kind.byte_length() > 0:
+            active = true
+            current_expr_start = offset + syntax_expression_start(line, kind)
+            current_root = String(logical_statements)
+        var state = 0
+        var quote = ""
+        var escaped = false
+        var line_offset = 0
+        for item_slice in line.codepoint_slices():
+            var item = String(item_slice)
+            var width = item.byte_length()
+            var absolute = offset + line_offset
+            if state == 3:
+                line_offset += width
+                continue
+            if state == 2:
+                if escaped:
+                    escaped = false
+                elif item == "\\":
+                    escaped = true
+                elif item == quote:
+                    state = 0
+                line_offset += width
+                continue
+            if item == "#":
+                state = 3
+                line_offset += width
+                continue
+            if item == "\"":
+                state = 2
+                quote = "\""
+                escaped = false
+                line_offset += width
+                continue
+            if item == "'":
+                state = 2
+                quote = "'"
+                escaped = false
+                line_offset += width
+                continue
+            var valid = syntax_expression_operator_in_root(
+                absolute,
+                absolute + width,
+                current_expr_start,
+                expression_end,
+            )
+            if valid and item == "(":
+                group_ids.append(String(next_group_id))
+                group_kinds.append("paren")
+                group_starts.append(String(absolute))
+                group_roots.append(current_root)
+                next_group_id += 1
+            elif valid and item == "[":
+                group_ids.append(String(next_group_id))
+                group_kinds.append("bracket")
+                group_starts.append(String(absolute))
+                group_roots.append(current_root)
+                next_group_id += 1
+            elif valid and item == "{":
+                group_ids.append(String(next_group_id))
+                group_kinds.append("brace")
+                group_starts.append(String(absolute))
+                group_roots.append(current_root)
+                next_group_id += 1
+            else:
+                var closing = ""
+                if item == ")":
+                    closing = "paren"
+                elif item == "]":
+                    closing = "bracket"
+                elif item == "}":
+                    closing = "brace"
+                if valid:
+                    if closing.byte_length() > 0:
+                        if len(group_ids) > 0:
+                            var top = len(group_ids) - 1
+                            if group_kinds[top] == closing:
+                                var parent = "-1"
+                                if top > 0:
+                                    parent = group_ids[top - 1]
+                                records += syntax_expression_group_record(
+                                    group_ids[top],
+                                    closing,
+                                    group_starts[top],
+                                    String(absolute + width),
+                                    group_roots[top],
+                                    parent,
+                                    String(top + 1),
+                                )
+                                groups += 1
+                                _ = group_ids.pop()
+                                _ = group_kinds.pop()
+                                _ = group_starts.pop()
+                                _ = group_roots.pop()
+            line_offset += width
+        if active and after == 0:
+            logical_statements += 1
+            active = false
+            current_expr_start = -1
+            current_root = "-1"
+            while len(group_ids) > 0:
+                _ = group_ids.pop()
+                _ = group_kinds.pop()
+                _ = group_starts.pop()
+                _ = group_roots.pop()
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.syntax.expression-groups.v0\n"
+    result += "groups=" + String(groups) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

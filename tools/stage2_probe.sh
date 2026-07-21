@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=20$' <<<"$actual"; then
+if ! grep -q '^stage=21$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=20$/d' \
+    | sed '/^stage=21$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -712,6 +712,14 @@ if ! grep -Eq '^expression=[0-9]+:statement:call@[0-9]+:[0-9]+ tree=[0-9]+ lines
   printf 'stage-2 layout expression-root mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$layout_fixture"; then
+  printf 'stage-2 layout group schema mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^group=[0-9]+:paren@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=1$' <<<"$layout_fixture"; then
+  printf 'stage-2 multiline group mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.expression-operators.v0$' <<<"$layout_fixture"; then
   printf 'stage-2 layout expression-operator schema mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
@@ -745,6 +753,14 @@ if ! grep -Eq '^precedence=operator=[0-9]+:=>@[0-9]+:[0-9]+ root=[0-9]+ depth=0 
   printf 'stage-2 closure precedence mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure group schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^group=[0-9]+:bracket@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=1$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure capture group mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
 postfix_precedence_fixture="$($output_path tests/conformance/syntax/pass/postfix.kero)"
 if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix precedence schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
@@ -752,6 +768,18 @@ if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$postfix_preced
 fi
 if ! grep -Eq '^precedence=operator=[0-9]+:\?\.@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=optional-member tier=postfix rank=1 assoc=left context=postfix$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 optional-member precedence mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix group schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^group=[0-9]+:paren@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=1$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix group mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^groups=[1-9][0-9]*$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix group count mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 comments_operator_fixture="$($output_path tests/conformance/syntax/pass/comments.kero)"

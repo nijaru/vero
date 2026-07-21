@@ -205,6 +205,11 @@ The pass contracts and executable evidence format are fixed by
     ambiguity/context labels, with seed/runtime/stage-2 parity across
     arithmetic, logical, postfix, and closure fixtures. Delimiter grouping,
     precedence parsing, and AST construction remain seed-owned.
+35. Kero-authored expression-group facts preserve balanced parenthesis,
+    bracket, and brace spans with root IDs, parent IDs, and delimiter depth,
+    with seed/runtime/stage-2 parity across postfix, closure, and multiline
+    layout fixtures. Malformed recovery, precedence trees, and AST construction
+    remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

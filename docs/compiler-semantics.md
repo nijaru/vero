@@ -167,6 +167,11 @@ associativity, and an explicit context label; ambiguous unary/binary and
 contextual forms are not guessed. This remains below delimiter grouping,
 precedence parsing, and lossless AST construction.
 
+The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
+inside those roots, preserving half-open spans, root IDs, parent group IDs, and
+depth. It intentionally omits malformed groups instead of inventing recovery
+nodes; the seed still owns delimiter diagnostics and the lossless AST.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

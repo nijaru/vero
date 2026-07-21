@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=20` for `stage` in a
+operators used by the compiler sources), recording `result=21` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -303,6 +303,10 @@ Unary/binary `-`, postfix/contextual `?`, and cast/binder `as` retain explicit
 ambiguity labels; no grouping tree or AST is constructed.
 Each line embeds its root-local operator fact so the classification remains
 origin-bearing rather than becoming a detached operator summary.
+The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
+bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
+Unmatched or mismatched delimiters are omitted and remain seed-owned
+diagnostics.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 
