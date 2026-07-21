@@ -40,6 +40,7 @@ pub fn compile_source(text: Str) -> Str:
     result += source_name_facts(text)
     result += source_binding_facts(text)
     result += source_token_facts(text)
+    result += source_layout_facts(text)
     result += source_facts(text)
     result += syntax_facts(text)
     result += scalar_mlir_facts(text)

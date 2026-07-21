@@ -185,19 +185,23 @@ stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
 The probe executes the Kero-authored normalization, lexical, and layout fact
 bodies plus the driver, printing `normalized=compiler/source.kero`,
-`source-words=1259`, `source-tokens=1703`, `source-lines=383`,
-`source-indent=16`, the Kero-owned `kero.declarations.v0` record with 15
+`source-words=1529`, `source-tokens=2106`, `source-lines=467`,
+`source-indent=20`, the Kero-owned `kero.declarations.v0` record with 19
 function declarations and byte origins, the `kero.origin.v0` span-validity
 record, the `kero.diagnostics.v0` valid and invalid origin records, the
 `kero.signatures.v0` record with parameter/effect markers, and the
 `kero.source.facts.v0` record
-(`words=1259`, `tokens=1703`, `lines=383`, `indent-max=16`) for the current
+(`words=1529`, `tokens=2106`, `lines=467`, `indent-max=20`) for the current
 committed source. The Kero-authored `kero.tokens.v0` record adds source-located
 `word`, `string`, `punct`, and `newline` spans with deterministic counts
-(`tokens=2085`, `words=846`, `strings=113`, `punctuation=744`,
-`newlines=382`). The Kero-authored `kero.syntax.facts.v0` record confirms
-15 top-level declarations (all functions), their byte origins, and balanced
-delimiters. The same pass is exercised over `compiler/source_model.kero`,
+(`tokens=2572`, `words=1041`, `strings=140`, `punctuation=925`,
+`newlines=466`). The Kero-authored `kero.layout.lines.v0` record adds
+significant-line indentation transitions and EOF dedent facts
+(`significant=439`, `indents=150`, `dedents=138`). It deliberately does not
+replace the seed's delimiter-aware layout lexer. The Kero-authored
+`kero.syntax.facts.v0` record confirms 19 top-level declarations (all
+functions), their byte origins, and balanced delimiters. The same pass is
+exercised over `compiler/source_model.kero`,
 where it reports two `struct` and four `function` declarations. The source
 text is embedded deterministically in the
 generated driver, so the lexical/layout facts and their serialization are
@@ -224,7 +228,10 @@ indentation, and byte origin; pattern elaboration, type inference, and
 ownership checking remain seed-owned. The token pass emits `kero.tokens.v0`
 records with source byte spans for the stable word/string/punctuation/newline
 overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
-verifies the binding fixture and compares its generated and runtime facts.
+verifies the binding fixture and compares its generated and runtime facts. The
+layout pass emits `kero.layout.lines.v0` line-transition records; delimiter
+continuation, mixed-indentation diagnostics, and authoritative virtual layout
+tokens remain seed-owned until the complete Kero layout port is executable.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

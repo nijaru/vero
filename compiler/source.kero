@@ -222,6 +222,90 @@ pub fn source_token_facts(text: Str) -> Str:
     result += records
     result
 
+fn source_layout_significant(line: Str) -> Bool:
+    var leading = true
+    for item in line.codepoint_slices():
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            if item == "\r":
+                continue
+            if item == "#":
+                return false
+            return true
+        return true
+    false
+
+fn source_layout_indent(line: Str) -> Int:
+    var result = 0
+    for item in line.codepoint_slices():
+        if item == " ":
+            result += 1
+            continue
+        if item == "\t":
+            result += 8
+            continue
+        if item == "\r":
+            continue
+        break
+    result
+
+fn source_layout_record(kind: Str, start: Int, end: Int, indent: Int) -> Str:
+    var result = "layout=" + kind + "@" + String(start) + ":" + String(end)
+    result += " indent=" + String(indent) + "\n"
+    return result
+
+pub fn source_layout_facts(text: Str) -> Str:
+    var significant = 0
+    var indents = 0
+    var dedents = 0
+    var records = ""
+    var offset = 0
+    var previous_indent = 0
+    var saw_significant = false
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        if source_layout_significant(line):
+            var current_indent = source_layout_indent(line)
+            var kind = "same"
+            if not saw_significant:
+                if current_indent == 0:
+                    kind = "root"
+                else:
+                    kind = "initial-indent"
+            elif current_indent > previous_indent:
+                kind = "indent"
+                indents += 1
+            elif current_indent < previous_indent:
+                kind = "dedent"
+                dedents += 1
+            records += source_layout_record(
+                kind,
+                offset,
+                offset + line.byte_length(),
+                current_indent,
+            )
+            significant += 1
+            previous_indent = current_indent
+            saw_significant = true
+        offset += line.byte_length() + 1
+    if saw_significant and previous_indent > 0:
+        dedents += 1
+        records += source_layout_record(
+            "eof-dedent",
+            text.byte_length(),
+            text.byte_length(),
+            0,
+        )
+    var result = "schema=kero.layout.lines.v0\n"
+    result += "significant=" + String(significant) + "\n"
+    result += "indents=" + String(indents) + "\n"
+    result += "dedents=" + String(dedents) + "\n"
+    result += records
+    result
+
 fn source_token_count(text: Str) -> Int:
     var count = 0
     var in_word = false

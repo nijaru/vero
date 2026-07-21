@@ -155,6 +155,11 @@ The pass contracts and executable evidence format are fixed by
     seed runtime and generated stage-2 artifact on compiler and conformance
     inputs. Malformed-token diagnostics and complete parser authority remain
     seed-owned until the Kero lexer/parser boundary is executable.
+26. Kero-authored line-layout facts classify significant-line indentation
+    transitions and EOF dedent with byte spans, and agree between the seed
+    runtime and generated stage-2 artifact. Delimiter-aware continuation,
+    mixed-indentation diagnostics, and authoritative virtual layout tokens
+    remain seed-owned until the complete Kero layout port is executable.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

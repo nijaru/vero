@@ -186,11 +186,43 @@ if ! grep -Eq '^token=newline@[0-9]+:[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe token newline origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.layout.lines.v0$' <<<"$actual"; then
+  printf 'stage-2 probe layout schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^significant=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe layout significant-line mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^indents=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe layout indent mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^dedents=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe layout dedent mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^layout=root@[0-9]+:[0-9]+ indent=0$' <<<"$actual"; then
+  printf 'stage-2 probe layout root origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^layout=indent@[0-9]+:[0-9]+ indent=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe layout indent origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^layout=dedent@[0-9]+:[0-9]+ indent=[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe layout dedent origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^layout=eof-dedent@[0-9]+:[0-9]+ indent=0$' <<<"$actual"; then
+  printf 'stage-2 probe layout EOF dedent mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^functions=15$' <<<"$actual"; then
+if ! grep -q '^functions=19$' <<<"$actual"; then
   printf 'stage-2 probe declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -210,7 +242,7 @@ if ! grep -q '^schema=kero.syntax.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe syntax schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^declarations=15$' <<<"$actual"; then
+if ! grep -q '^declarations=19$' <<<"$actual"; then
   printf 'stage-2 probe syntax declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
