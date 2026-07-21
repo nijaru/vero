@@ -390,6 +390,164 @@ fn syntax_statement_record(
         result += " suite=false\n"
     return result
 
+fn syntax_line_delimiter_delta(line: Str) -> Int:
+    var delta = 0
+    var in_string = false
+    var in_comment = false
+    var escaped = false
+    var quote = ""
+    for item in line.codepoint_slices():
+        if in_comment:
+            continue
+        if in_string:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                in_string = false
+            continue
+        if item == "#":
+            in_comment = true
+            continue
+        if item == "\"":
+            in_string = true
+            quote = "\""
+            continue
+        if item == "'":
+            in_string = true
+            quote = "'"
+            continue
+        if item == "(":
+            delta += 1
+            continue
+        if item == "[":
+            delta += 1
+            continue
+        if item == "{":
+            delta += 1
+            continue
+        if item == ")":
+            delta -= 1
+            continue
+        if item == "]":
+            delta -= 1
+            continue
+        if item == "}":
+            delta -= 1
+    delta
+
+fn syntax_logical_record(
+    kind: Str,
+    start: Int,
+    end: Int,
+    lines: Int,
+    depth: Int,
+    suite: Bool,
+) -> Str:
+    var result = "logical=" + kind + "@" + String(start) + ":" + String(end)
+    result += " lines=" + String(lines)
+    result += " depth=" + String(depth)
+    if suite:
+        result += " suite=true\n"
+    else:
+        result += " suite=false\n"
+    return result
+
+fn syntax_logical_kind(line: Str) -> Str:
+    var kind = syntax_statement_kind(line)
+    if kind.byte_length() > 0 and kind != "expression":
+        return kind
+    if not syntax_is_top_level(line):
+        return kind
+    var trimmed = syntax_trim_leading(line)
+    if trimmed.find("fn ") == 0:
+        return "declaration-function"
+    if trimmed.find("pub fn ") == 0:
+        return "declaration-function"
+    return kind
+
+pub fn syntax_logical_facts(text: Str) -> Str:
+    var logical_statements = 0
+    var continued_statements = 0
+    var continued_lines = 0
+    var max_depth = 0
+    var depth = 0
+    var active = false
+    var current_kind = ""
+    var current_start = 0
+    var current_end = 0
+    var current_lines = 0
+    var current_depth = 0
+    var current_suite = false
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var before = depth
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        if after > max_depth:
+            max_depth = after
+        var kind = syntax_logical_kind(line)
+        if not active and kind.byte_length() > 0:
+            active = true
+            current_kind = kind
+            current_start = offset
+            current_end = offset + line.byte_length()
+            current_lines = 1
+            current_depth = before
+            current_suite = syntax_suite_header(line)
+        elif active:
+            current_end = offset + line.byte_length()
+            current_lines += 1
+        if active:
+            if before > 0:
+                if not current_suite and syntax_suite_header(line):
+                    current_suite = true
+            elif after > 0:
+                if not current_suite and syntax_suite_header(line):
+                    current_suite = true
+        if active and after == 0:
+            logical_statements += 1
+            if current_lines > 1:
+                continued_statements += 1
+                continued_lines += current_lines - 1
+            records += syntax_logical_record(
+                current_kind,
+                current_start,
+                current_end,
+                current_lines,
+                current_depth,
+                current_suite,
+            )
+            active = false
+            current_kind = ""
+            current_lines = 0
+        depth = after
+        offset += line.byte_length() + 1
+    if active:
+        logical_statements += 1
+        if current_lines > 1:
+            continued_statements += 1
+            continued_lines += current_lines - 1
+        records += syntax_logical_record(
+            current_kind,
+            current_start,
+            current_end,
+            current_lines,
+            current_depth,
+            current_suite,
+        )
+    var result = "schema=kero.syntax.logical.v0\n"
+    result += "logical-statements=" + String(logical_statements) + "\n"
+    result += "continued-statements=" + String(continued_statements) + "\n"
+    result += "continued-lines=" + String(continued_lines) + "\n"
+    result += "max-delimiter-depth=" + String(max_depth) + "\n"
+    result += records
+    result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

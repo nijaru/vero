@@ -205,6 +205,11 @@ functions), their byte origins, and balanced delimiters. The
 starters, 148 suite headers, and 164 expression-shaped lines while preserving
 indentation and byte spans. It is a parser input boundary, not a lossless AST:
 recovery, expression parsing, and semantic legality remain seed-owned. The
+`kero.syntax.logical.v0` record then groups those physical lines into 429
+logical statements, including two delimiter-continued statements spanning ten
+extra physical lines at a maximum delimiter depth of one. It preserves the
+logical record's first-line kind and full byte span; malformed delimiter
+recovery and authoritative layout tokens remain seed-owned. The
 same pass is exercised over `compiler/source_model.kero`,
 where it reports two `struct` and four `function` declarations. The source
 text is embedded deterministically in the
@@ -241,6 +246,9 @@ declarations, bindings, control-flow starters, and expression-shaped lines;
 keyword matching is boundary-aware and recognizes optional loop labels. It
 does not resolve clauses, parse expressions, recover malformed input, or
 construct the eventual lossless tree.
+The logical pass emits `kero.syntax.logical.v0` records that join physical lines
+while delimiters remain open and retain continuation spans; it does not claim
+the seed's full newline/indentation recovery or lossless AST construction.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

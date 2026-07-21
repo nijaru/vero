@@ -7,7 +7,7 @@ from compiler.diagnostics import diagnostic_facts
 from compiler.imports import source_import_facts
 from compiler.names import source_name_facts
 from compiler.scalar import scalar_mlir_facts
-from compiler.syntax import syntax_facts
+from compiler.syntax import syntax_facts, syntax_logical_facts
 
 fn frontend_pass_count() -> Int:
     14
@@ -43,6 +43,7 @@ pub fn compile_source(text: Str) -> Str:
     result += source_layout_facts(text)
     result += source_facts(text)
     result += syntax_facts(text)
+    result += syntax_logical_facts(text)
     result += syntax_statement_facts(text)
     result += scalar_mlir_facts(text)
     result

@@ -166,6 +166,11 @@ The pass contracts and executable evidence format are fixed by
     seed/runtime/stage-2 parity. Expression parsing, recovery, clause
     attachment, and the lossless AST remain seed-owned until their Kero ports
     are executable.
+28. Kero-authored logical syntax facts group delimiter-continued physical lines
+    into source-located records with first-line kind, suite marker, line count,
+    and delimiter depth, with seed/runtime/stage-2 parity. Full layout recovery,
+    malformed-input synchronization, expression parsing, and the lossless AST
+    remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

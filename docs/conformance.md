@@ -234,7 +234,9 @@ the `kero.layout.lines.v0` line-transition record (including significant-line
 indent, dedent, and EOF-dedent facts), and `stage=14` for the current source).
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
-origins. The
+origins. The `kero.syntax.logical.v0` record groups these into 429 logical
+statements, including two continued statements and ten continued physical
+lines, with maximum delimiter depth one. The
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains

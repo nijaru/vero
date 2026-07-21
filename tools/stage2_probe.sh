@@ -218,6 +218,34 @@ if ! grep -Eq '^layout=eof-dedent@[0-9]+:[0-9]+ indent=0$' <<<"$actual"; then
   printf 'stage-2 probe layout EOF dedent mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.logical.v0$' <<<"$actual"; then
+  printf 'stage-2 probe logical syntax schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical-statements=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe logical statement count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^continued-statements=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe continued statement count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^continued-lines=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe continued line count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^max-delimiter-depth=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe delimiter depth mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical=declaration-function@[0-9]+:[0-9]+ lines=[1-9][0-9]* depth=0 suite=true$' <<<"$actual"; then
+  printf 'stage-2 probe logical declaration mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical=expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=false$' <<<"$actual"; then
+  printf 'stage-2 probe logical continuation mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.statements.v0$' <<<"$actual"; then
   printf 'stage-2 probe statement schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -444,6 +472,24 @@ if ! grep -Eq '^statement=while@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<
 fi
 if ! grep -Eq '^statement=async-with@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$loops_fixture"; then
   printf 'stage-2 async-with statement mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+layout_fixture="$($output_path tests/conformance/syntax/pass/layout.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/layout.kero$' <<<"$layout_fixture"; then
+  printf 'stage-2 logical layout fixture input mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical=expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=false$' <<<"$layout_fixture"; then
+  printf 'stage-2 logical multiline fixture mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
+syntax_fixture="$($output_path compiler/syntax.kero)"
+if ! grep -q '^input=compiler/syntax.kero$' <<<"$syntax_fixture"; then
+  printf 'stage-2 logical syntax fixture input mismatch:\n%s\n' "$syntax_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical=declaration-function@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=true$' <<<"$syntax_fixture"; then
+  printf 'stage-2 logical multiline declaration mismatch:\n%s\n' "$syntax_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^import=from:collections\.map@[0-9]+:[0-9]+$' <<<"$imports_fixture"; then
