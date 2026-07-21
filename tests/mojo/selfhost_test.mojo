@@ -123,6 +123,7 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_labeled_statement_keyword") >= 0)
     assert_true(stage2.text.find("def syntax_statement_kind") >= 0)
     assert_true(stage2.text.find("def syntax_line_delimiter_delta") >= 0)
+    assert_true(stage2.text.find("def syntax_indent_key") >= 0)
     assert_true(stage2.text.find("def syntax_logical_record") >= 0)
     assert_true(stage2.text.find("def syntax_logical_kind") >= 0)
     assert_true(stage2.text.find("def syntax_logical_facts") >= 0)
@@ -170,7 +171,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 14)
-    assert_equal(execution.functions, 77)
+    assert_equal(execution.functions, 78)
     assert_true(execution.canonical().find("result=14") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

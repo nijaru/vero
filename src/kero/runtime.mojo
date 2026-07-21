@@ -661,6 +661,12 @@ def runtime_builtin_or_call(
             return runtime_int(args[0].text.byte_length())
         if args[0].kind == "list":
             return runtime_int(len(args[0].items))
+    if name == "range" and len(args) == 1 and args[0].kind == "int":
+        var values: List[String] = []
+        if args[0].int_value >= 0:
+            for index in range(args[0].int_value):
+                values.append(String(index))
+        return runtime_list(values^)
     var target = runtime_find_function(functions, name)
     if target < 0:
         runtime_add_diagnostic(
@@ -1487,6 +1493,66 @@ def runtime_eval_for(
     return runtime_normal(last^)
 
 
+def runtime_eval_while(
+    tokens: List[SyntaxToken],
+    line: RuntimeLine,
+    functions: List[RuntimeFunction],
+    mut frame: RuntimeFrame,
+    depth: Int,
+    mut diagnostics: DiagnosticBag,
+) -> RuntimeControl:
+    var colon = runtime_find_colon(tokens, line.start + 1, line.end + 1)
+    if colon < 0 or line.nested_start < 0:
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            tokens[line.start].span.copy(),
+            String("while statement has invalid syntax"),
+        )
+        return runtime_error()
+    var last = runtime_unit()
+    var iterations = 0
+    while iterations < 100000:
+        var expression_index = line.start + 1
+        var condition = runtime_parse_expression(
+            tokens,
+            expression_index,
+            colon,
+            functions,
+            frame,
+            depth,
+            diagnostics,
+        )
+        if not runtime_truthy(condition):
+            break
+        var nested = runtime_eval_block(
+            tokens,
+            line.nested_start,
+            line.nested_end,
+            functions,
+            frame,
+            depth,
+            diagnostics,
+        )
+        var nested_kind = nested.control.kind.copy()
+        if nested_kind == "return" or nested_kind == "error":
+            return nested.control.copy()
+        if nested_kind == "break":
+            break
+        if nested_kind != "continue":
+            last = nested.control.value.copy()
+        iterations += 1
+    if iterations >= 100000:
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8114"),
+            tokens[line.start].span.copy(),
+            String("runtime while loop exceeded its execution limit"),
+        )
+        return runtime_error()
+    return runtime_normal(last^)
+
+
 def runtime_eval_line(
     tokens: List[SyntaxToken],
     line: RuntimeLine,
@@ -1538,10 +1604,17 @@ def runtime_eval_line(
             )
             return RuntimeStep(runtime_error(), line.next)
     else:
-        if assignment >= 0 and tokens[line.start].kind == "WORD":
+        if (
+            assignment >= 0
+            and (
+                tokens[line.start].kind == "WORD"
+                or tokens[line.start].text == "_"
+            )
+        ):
             name = tokens[line.start].text.copy()
             statement_start = line.start
     if assignment >= 0 and name.byte_length() > 0:
+        var receiver_index = assignment + 1
         var expression_index = assignment + 1
         var value = runtime_parse_expression(
             tokens,
@@ -1558,6 +1631,20 @@ def runtime_eval_line(
         elif runtime_assignment_subtractive(tokens, assignment, statement_start):
             var previous = runtime_frame_get(frame, name.copy())
             value = runtime_sub(previous, value)
+        if (
+            receiver_index + 2 <= line.end
+            and tokens[receiver_index].kind == "WORD"
+            and tokens[receiver_index + 1].text == "."
+            and (
+                tokens[receiver_index + 2].text == "append"
+                or tokens[receiver_index + 2].text == "pop"
+            )
+        ):
+            runtime_frame_set(
+                frame,
+                tokens[receiver_index].text.copy(),
+                value.copy(),
+            )
         runtime_frame_set(frame, name^, value^)
         return RuntimeStep(runtime_normal(runtime_unit()), line.next)
 
@@ -1605,6 +1692,18 @@ def runtime_eval_block(
                 frame,
                 depth,
                 diagnostics,
+            )
+        elif tokens[line.start].text == "while":
+            step = RuntimeStep(
+                runtime_eval_while(
+                    tokens,
+                    line^,
+                    functions,
+                    frame,
+                    depth,
+                    diagnostics,
+                ),
+                line.next,
             )
         else:
             step = runtime_eval_line(

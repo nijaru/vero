@@ -238,12 +238,16 @@ if ! grep -Eq '^max-delimiter-depth=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe delimiter depth mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -Eq '^logical=declaration-function@[0-9]+:[0-9]+ lines=[1-9][0-9]* depth=0 suite=true$' <<<"$actual"; then
+if ! grep -Eq '^logical=[0-9]+:declaration-function@[0-9]+:[0-9]+ lines=[1-9][0-9]* indent=0 depth=0 parent=-1 suite=true$' <<<"$actual"; then
   printf 'stage-2 probe logical declaration mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -Eq '^logical=expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=false$' <<<"$actual"; then
+if ! grep -Eq '^logical=[0-9]+:expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* indent=[1-9][0-9]* depth=0 parent=[0-9]+ suite=false$' <<<"$actual"; then
   printf 'stage-2 probe logical continuation mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^logical=[1-9][0-9]*:var@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* depth=0 parent=0 suite=false$' <<<"$actual"; then
+  printf 'stage-2 probe logical ancestry mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.statements.v0$' <<<"$actual"; then
@@ -479,7 +483,7 @@ if ! grep -q '^input=tests/conformance/syntax/pass/layout.kero$' <<<"$layout_fix
   printf 'stage-2 logical layout fixture input mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^logical=expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=false$' <<<"$layout_fixture"; then
+if ! grep -Eq '^logical=[0-9]+:expression@[0-9]+:[0-9]+ lines=[2-9][0-9]* indent=[1-9][0-9]* depth=0 parent=[0-9]+ suite=false$' <<<"$layout_fixture"; then
   printf 'stage-2 logical multiline fixture mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
 fi
@@ -488,7 +492,7 @@ if ! grep -q '^input=compiler/syntax.kero$' <<<"$syntax_fixture"; then
   printf 'stage-2 logical syntax fixture input mismatch:\n%s\n' "$syntax_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^logical=declaration-function@[0-9]+:[0-9]+ lines=[2-9][0-9]* depth=0 suite=true$' <<<"$syntax_fixture"; then
+if ! grep -Eq '^logical=[0-9]+:declaration-function@[0-9]+:[0-9]+ lines=[2-9][0-9]* indent=0 depth=0 parent=-1 suite=true$' <<<"$syntax_fixture"; then
   printf 'stage-2 logical multiline declaration mismatch:\n%s\n' "$syntax_fixture" >&2
   exit 1
 fi

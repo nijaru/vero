@@ -167,8 +167,10 @@ The pass contracts and executable evidence format are fixed by
     attachment, and the lossless AST remain seed-owned until their Kero ports
     are executable.
 28. Kero-authored logical syntax facts group delimiter-continued physical lines
-    into source-located records with first-line kind, suite marker, line count,
-    and delimiter depth, with seed/runtime/stage-2 parity. Full layout recovery,
+    into source-located records with deterministic source-order IDs, first-line
+    kind, indentation, nearest-suite parent ID, suite marker, line count, and
+    delimiter depth, with seed/runtime/stage-2 parity. The bounded ancestry
+    stack is a parser input boundary, not a lossless AST. Full layout recovery,
     malformed-input synchronization, expression parsing, and the lossless AST
     remain seed-owned.
 

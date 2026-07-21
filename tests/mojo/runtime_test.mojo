@@ -52,6 +52,25 @@ def main() raises:
                 "        if item == \"2\":\n"
                 "            total += 1\n"
                 "    total\n"
+                "\n"
+                "fn range_total() -> Int:\n"
+                "    var total = 0\n"
+                "    for item in range(3):\n"
+                "        total += 1\n"
+                "    total\n"
+                "\n"
+                "fn while_total() -> Int:\n"
+                "    var remaining = 3\n"
+                "    var total = 0\n"
+                "    while remaining > 0:\n"
+                "        total += 1\n"
+                "        remaining -= 1\n"
+                "    total\n"
+                "\n"
+                "fn discard_pop() -> Int:\n"
+                "    var values = [\"a\", \"b\"]\n"
+                "    _ = values.pop()\n"
+                "    len(values)\n"
             ),
         )
     )
@@ -74,4 +93,15 @@ def main() raises:
     var list_total = execute_runtime(sources, String("list_total"), [])
     assert_true(list_total.is_valid())
     assert_equal(list_total.value.int_value, 1)
+    var range_total = execute_runtime(sources, String("range_total"), [])
+    assert_true(range_total.is_valid())
+    assert_equal(range_total.value.int_value, 3)
+    var while_total = execute_runtime(sources, String("while_total"), [])
+    assert_true(while_total.is_valid())
+    assert_equal(while_total.value.int_value, 3)
+    var discard_pop = execute_runtime(sources, String("discard_pop"), [])
+    if not discard_pop.is_valid():
+        print(discard_pop.explain())
+    assert_true(discard_pop.is_valid())
+    assert_equal(discard_pop.value.int_value, 1)
     print("runtime tests passed")

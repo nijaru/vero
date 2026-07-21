@@ -154,9 +154,9 @@ the declared `kero.selfhost.v0` pass ledger names real source modules, and
 emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
 deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
-branching, loops, `break`/`continue`, calls, string methods, string-valued list
-literals, list indexing, append/pop mutation, and the operators used by the
-compiler sources), recording `result=14` for `stage` in a
+branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
+string-valued list literals, list indexing, append/pop mutation, and the
+operators used by the compiler sources), recording `result=14` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -209,8 +209,12 @@ recovery, expression parsing, and semantic legality remain seed-owned. The
 `kero.syntax.logical.v0` record then groups those physical lines into 429
 logical statements, including two delimiter-continued statements spanning ten
 extra physical lines at a maximum delimiter depth of one. It preserves the
-logical record's first-line kind and full byte span; malformed delimiter
-recovery and authoritative layout tokens remain seed-owned. The
+logical record's deterministic source-order node ID, first-line kind, full
+byte span, and first-line indentation. Each record also names the nearest
+enclosing suite's node ID (`parent=-1` for a root statement). The ancestry
+stack is intentionally bounded and indentation-based; malformed delimiter
+recovery, mixed-indentation diagnostics, and authoritative layout tokens
+remain seed-owned. The
 same pass is exercised over `compiler/source_model.kero`,
 where it reports two `struct` and four `function` declarations. The source
 text is embedded deterministically in the
@@ -248,8 +252,11 @@ keyword matching is boundary-aware and recognizes optional loop labels. It
 does not resolve clauses, parse expressions, recover malformed input, or
 construct the eventual lossless tree.
 The logical pass emits `kero.syntax.logical.v0` records that join physical lines
-while delimiters remain open and retain continuation spans; it does not claim
-the seed's full newline/indentation recovery or lossless AST construction.
+while delimiters remain open and retain continuation spans. Records carry
+deterministic IDs, indentation, and nearest-suite parent IDs so later passes can
+attach work to a stable shallow tree without inventing an AST. The pass does
+not claim the seed's full newline/indentation recovery or lossless AST
+construction.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

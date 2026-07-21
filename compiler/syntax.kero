@@ -437,17 +437,29 @@ fn syntax_line_delimiter_delta(line: Str) -> Int:
             delta -= 1
     delta
 
+fn syntax_indent_key(indent: Int) -> Str:
+    var result = ""
+    for _ in range(indent):
+        result += "x"
+    result
+
 fn syntax_logical_record(
+    id: Int,
     kind: Str,
     start: Int,
     end: Int,
     lines: Int,
+    indent: Int,
     depth: Int,
+    parent: Str,
     suite: Bool,
 ) -> Str:
-    var result = "logical=" + kind + "@" + String(start) + ":" + String(end)
+    var result = "logical=" + String(id) + ":" + kind
+    result += "@" + String(start) + ":" + String(end)
     result += " lines=" + String(lines)
+    result += " indent=" + String(indent)
     result += " depth=" + String(depth)
+    result += " parent=" + parent
     if suite:
         result += " suite=true\n"
     else:
@@ -478,8 +490,12 @@ pub fn syntax_logical_facts(text: Str) -> Str:
     var current_start = 0
     var current_end = 0
     var current_lines = 0
+    var current_indent = 0
     var current_depth = 0
+    var current_parent = "-1"
     var current_suite = false
+    var suite_ids: List[Str] = []
+    var suite_keys: List[Str] = []
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -492,12 +508,24 @@ pub fn syntax_logical_facts(text: Str) -> Str:
             max_depth = after
         var kind = syntax_logical_kind(line)
         if not active and kind.byte_length() > 0:
+            var indent = syntax_statement_indent(line)
+            var indent_key = syntax_indent_key(indent)
+            while len(suite_keys) > 0:
+                var top_key = suite_keys[len(suite_keys) - 1]
+                if top_key.byte_length() < indent_key.byte_length():
+                    break
+                _ = suite_keys.pop()
+                _ = suite_ids.pop()
             active = true
             current_kind = kind
             current_start = offset
             current_end = offset + line.byte_length()
             current_lines = 1
+            current_indent = indent
             current_depth = before
+            current_parent = "-1"
+            if len(suite_ids) > 0:
+                current_parent = suite_ids[len(suite_ids) - 1]
             current_suite = syntax_suite_header(line)
         elif active:
             current_end = offset + line.byte_length()
@@ -510,36 +538,50 @@ pub fn syntax_logical_facts(text: Str) -> Str:
                 if not current_suite and syntax_suite_header(line):
                     current_suite = true
         if active and after == 0:
+            var node_id = logical_statements
             logical_statements += 1
             if current_lines > 1:
                 continued_statements += 1
                 continued_lines += current_lines - 1
             records += syntax_logical_record(
+                node_id,
                 current_kind,
                 current_start,
                 current_end,
                 current_lines,
+                current_indent,
                 current_depth,
+                current_parent,
                 current_suite,
             )
+            if current_suite:
+                suite_ids.append(String(node_id))
+                suite_keys.append(syntax_indent_key(current_indent))
             active = false
             current_kind = ""
             current_lines = 0
         depth = after
         offset += line.byte_length() + 1
     if active:
+        var node_id = logical_statements
         logical_statements += 1
         if current_lines > 1:
             continued_statements += 1
             continued_lines += current_lines - 1
         records += syntax_logical_record(
+            node_id,
             current_kind,
             current_start,
             current_end,
             current_lines,
+            current_indent,
             current_depth,
+            current_parent,
             current_suite,
         )
+        if current_suite:
+            suite_ids.append(String(node_id))
+            suite_keys.append(syntax_indent_key(current_indent))
     var result = "schema=kero.syntax.logical.v0\n"
     result += "logical-statements=" + String(logical_statements) + "\n"
     result += "continued-statements=" + String(continued_statements) + "\n"
