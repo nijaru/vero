@@ -155,6 +155,11 @@ associates the lexical operator candidates with an owning source range without
 claiming precedence, name resolution, semantic typing, or lossless AST
 construction.
 
+`kero.syntax.expression-operators.v0` associates the existing lexical operator
+candidates with the owning root tree ID while preserving their half-open spans
+and delimiter depth. It deliberately does not assign precedence, contextual
+punctuation roles, or AST ownership.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

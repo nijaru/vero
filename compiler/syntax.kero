@@ -1742,6 +1742,298 @@ pub fn syntax_expression_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_operator_record(
+    id: Int,
+    root: Int,
+    operator: Str,
+    start: Int,
+    end: Int,
+    depth: Int,
+) -> Str:
+    var result = "operator=" + String(id) + ":" + operator
+    result += "@" + String(start) + ":" + String(end)
+    result += " root=" + String(root) + " depth=" + String(depth) + "\n"
+    return result
+
+fn syntax_expression_operator_in_root(
+    start: Int,
+    end: Int,
+    root_start: Int,
+    root_end: Int,
+) -> Bool:
+    if root_start < 0:
+        return false
+    if start < root_start:
+        return false
+    if end > root_end:
+        return false
+    return true
+
+pub fn syntax_expression_operator_facts(text: Str) -> Str:
+    # Associate lexical operator candidates with an expression root without
+    # assigning precedence, contextual roles, or AST ownership. The scanner is
+    # deliberately line-local; the enclosing logical-statement depth and root
+    # span provide the only cross-line state needed for this input boundary.
+    var operators = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_expr_start = -1
+    var current_root = -1
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var kind = syntax_logical_kind(line)
+        var expression_end = offset + syntax_expression_end(line)
+        if not active and kind.byte_length() > 0:
+            active = true
+            current_expr_start = offset + syntax_expression_start(line, kind)
+            current_root = logical_statements
+        var state = 0
+        var quote = ""
+        var escaped = false
+        var word = ""
+        var word_start = 0
+        var pending = ""
+        var pending_start = 0
+        var line_offset = 0
+        for item_slice in line.codepoint_slices():
+            var item = String(item_slice)
+            var width = item.byte_length()
+            var absolute = offset + line_offset
+            if state == 3:
+                line_offset += width
+                continue
+            if state == 2:
+                if escaped:
+                    escaped = false
+                elif item == "\\":
+                    escaped = true
+                elif item == quote:
+                    state = 0
+                line_offset += width
+                continue
+            if state == 1:
+                if syntax_operator_word_char(item):
+                    word += item
+                    line_offset += width
+                    continue
+                if syntax_expression_operator_in_root(
+                    offset + word_start,
+                    absolute,
+                    current_expr_start,
+                    expression_end,
+                ):
+                    if word == "as":
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            "as",
+                            offset + word_start,
+                            absolute,
+                            depth,
+                        )
+                        operators += 1
+                    if word == "consume":
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            "consume",
+                            offset + word_start,
+                            absolute,
+                            depth,
+                        )
+                        operators += 1
+                word = ""
+                state = 0
+            if item == "#":
+                if pending.byte_length() > 0:
+                    if syntax_expression_operator_in_root(
+                        offset + pending_start,
+                        offset + pending_start + pending.byte_length(),
+                        current_expr_start,
+                        expression_end,
+                    ):
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            pending,
+                            offset + pending_start,
+                            offset + pending_start + pending.byte_length(),
+                            depth,
+                        )
+                        operators += 1
+                pending = ""
+                state = 3
+                line_offset += width
+                continue
+            if item == "\"":
+                if pending.byte_length() > 0:
+                    if syntax_expression_operator_in_root(
+                        offset + pending_start,
+                        offset + pending_start + pending.byte_length(),
+                        current_expr_start,
+                        expression_end,
+                    ):
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            pending,
+                            offset + pending_start,
+                            offset + pending_start + pending.byte_length(),
+                            depth,
+                        )
+                        operators += 1
+                pending = ""
+                state = 2
+                quote = "\""
+                escaped = false
+                line_offset += width
+                continue
+            if item == "'":
+                if pending.byte_length() > 0:
+                    if syntax_expression_operator_in_root(
+                        offset + pending_start,
+                        offset + pending_start + pending.byte_length(),
+                        current_expr_start,
+                        expression_end,
+                    ):
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            pending,
+                            offset + pending_start,
+                            offset + pending_start + pending.byte_length(),
+                            depth,
+                        )
+                        operators += 1
+                pending = ""
+                state = 2
+                quote = "'"
+                escaped = false
+                line_offset += width
+                continue
+            if syntax_operator_symbol(item):
+                if pending.byte_length() > 0:
+                    if syntax_operator_compound(pending, item):
+                        pending += item
+                        line_offset += width
+                        continue
+                    if syntax_expression_operator_in_root(
+                        offset + pending_start,
+                        offset + pending_start + pending.byte_length(),
+                        current_expr_start,
+                        expression_end,
+                    ):
+                        records += syntax_expression_operator_record(
+                            operators,
+                            current_root,
+                            pending,
+                            offset + pending_start,
+                            offset + pending_start + pending.byte_length(),
+                            depth,
+                        )
+                        operators += 1
+                pending = item
+                pending_start = line_offset
+                line_offset += width
+                continue
+            if pending.byte_length() > 0:
+                if syntax_expression_operator_in_root(
+                    offset + pending_start,
+                    offset + pending_start + pending.byte_length(),
+                    current_expr_start,
+                    expression_end,
+                ):
+                    records += syntax_expression_operator_record(
+                        operators,
+                        current_root,
+                        pending,
+                        offset + pending_start,
+                        offset + pending_start + pending.byte_length(),
+                        depth,
+                    )
+                    operators += 1
+                pending = ""
+            if item == "(":
+                depth += 1
+            elif item == "[":
+                depth += 1
+            elif item == "{":
+                depth += 1
+            elif item == ")":
+                if depth > 0:
+                    depth -= 1
+            elif item == "]":
+                if depth > 0:
+                    depth -= 1
+            elif item == "}":
+                if depth > 0:
+                    depth -= 1
+            elif syntax_operator_word_char(item):
+                state = 1
+                word = item
+                word_start = line_offset
+            line_offset += width
+        if state == 1:
+            if syntax_expression_operator_in_root(
+                offset + word_start,
+                offset + line_offset,
+                current_expr_start,
+                expression_end,
+            ):
+                if word == "as":
+                    records += syntax_expression_operator_record(
+                        operators,
+                        current_root,
+                        "as",
+                        offset + word_start,
+                        offset + line_offset,
+                        depth,
+                    )
+                    operators += 1
+                if word == "consume":
+                    records += syntax_expression_operator_record(
+                        operators,
+                        current_root,
+                        "consume",
+                        offset + word_start,
+                        offset + line_offset,
+                        depth,
+                    )
+                    operators += 1
+        if pending.byte_length() > 0:
+            if syntax_expression_operator_in_root(
+                offset + pending_start,
+                offset + pending_start + pending.byte_length(),
+                current_expr_start,
+                expression_end,
+            ):
+                records += syntax_expression_operator_record(
+                    operators,
+                    current_root,
+                    pending,
+                    offset + pending_start,
+                    offset + pending_start + pending.byte_length(),
+                    depth,
+                )
+                operators += 1
+        if active and after == 0:
+            logical_statements += 1
+            active = false
+            current_expr_start = -1
+            current_root = -1
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.syntax.expression-operators.v0\n"
+    result += "operators=" + String(operators) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

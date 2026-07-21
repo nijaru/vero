@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=18` for `stage` in a
+operators used by the compiler sources), recording `result=19` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -292,6 +292,10 @@ logical statement expression with a source span, a role (`binding`, `condition`,
 `iterable`, `scrutinee`, `resource`, `value`, or `statement`), and the existing
 conservative root shape. Multiline spans retain their logical line count; the
 pass does not parse precedence, bind names, or construct the lossless AST.
+The `kero.syntax.expression-operators.v0` pass then associates each lexical
+operator candidate that falls inside a root span with that root's tree ID and
+delimiter depth. It remains a source-range ownership record, not precedence or
+contextual operator classification.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

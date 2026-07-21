@@ -195,6 +195,11 @@ The pass contracts and executable evidence format are fixed by
     arithmetic, logical, branch, closure, and multiline layout fixtures.
     Precedence, name resolution, semantic typing, and lossless AST construction
     remain seed-owned.
+33. Kero-authored root-local operator facts associate lexical candidates with
+    expression tree IDs while retaining source spans and delimiter depth, with
+    seed/runtime/stage-2 parity across arithmetic, logical, branch, closure,
+    and multiline layout fixtures. Precedence, contextual punctuation roles,
+    and AST ownership remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=18$' <<<"$actual"; then
+if ! grep -q '^stage=19$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=18$/d' \
+    | sed '/^stage=19$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -560,6 +560,10 @@ if ! grep -Eq '^expression=[0-9]+:binding:try@[0-9]+:[0-9]+ tree=[0-9]+ lines=1$
   printf 'stage-2 try expression-root mismatch:\n%s\n' "$branches_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-operators.v0$' <<<"$branches_fixture"; then
+  printf 'stage-2 branch expression-operator schema mismatch:\n%s\n' "$branches_fixture" >&2
+  exit 1
+fi
 closures_fixture="$($output_path tests/conformance/syntax/pass/closures.kero)"
 if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=-1 expr=closure suite=false$' <<<"$closures_fixture"; then
   printf 'stage-2 closure expression ownership mismatch:\n%s\n' "$closures_fixture" >&2
@@ -598,6 +602,18 @@ if ! grep -Eq '^expression=[0-9]+:binding:range@[0-9]+:[0-9]+ tree=[0-9]+ lines=
   printf 'stage-2 arithmetic expression-root mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
+if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-operator schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator=[0-9]+:\.\.@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 range root-operator mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator=[0-9]+:as@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 cast root-operator mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
 logical_fixture="$($output_path tests/conformance/syntax/pass/expressions-logical.kero)"
 if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=-1 expr=logical suite=false$' <<<"$logical_fixture"; then
   printf 'stage-2 logical expression ownership mismatch:\n%s\n' "$logical_fixture" >&2
@@ -627,6 +643,14 @@ if ! grep -Eq '^expression=[0-9]+:binding:logical@[0-9]+:[0-9]+ tree=[0-9]+ line
   printf 'stage-2 logical expression-root mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
+if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical expression-operator schema mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical root-operator mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
 layout_fixture="$($output_path tests/conformance/syntax/pass/layout.kero)"
 if ! grep -q '^input=tests/conformance/syntax/pass/layout.kero$' <<<"$layout_fixture"; then
   printf 'stage-2 logical layout fixture input mismatch:\n%s\n' "$layout_fixture" >&2
@@ -652,6 +676,10 @@ if ! grep -Eq '^expression=[0-9]+:statement:call@[0-9]+:[0-9]+ tree=[0-9]+ lines
   printf 'stage-2 layout expression-root mismatch:\n%s\n' "$layout_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-operators.v0$' <<<"$layout_fixture"; then
+  printf 'stage-2 layout expression-operator schema mismatch:\n%s\n' "$layout_fixture" >&2
+  exit 1
+fi
 closures_operator_fixture="$($output_path tests/conformance/syntax/pass/closures.kero)"
 if ! grep -Eq '^operator=[0-9]+:=>@[0-9]+:[0-9]+ depth=0$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure operator fact mismatch:\n%s\n' "$closures_operator_fixture" >&2
@@ -663,6 +691,14 @@ if ! grep -Eq '^schema=kero.syntax.expressions.v0$' <<<"$closures_operator_fixtu
 fi
 if ! grep -Eq '^expression=[0-9]+:binding:closure@[0-9]+:[0-9]+ tree=[0-9]+ lines=1$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure expression-root mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure expression-operator schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator=[0-9]+:=>@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure root-operator mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
 comments_operator_fixture="$($output_path tests/conformance/syntax/pass/comments.kero)"
