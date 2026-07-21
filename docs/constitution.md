@@ -46,6 +46,9 @@ hide an ambiguous public contract behind inference.
   storage in bulk.
 - Allocation is summarized by the compiler. `@no_alloc` is verified for checked
   code, not inferred from a superficial source scan.
+- The active `alloc` provider is the one closed compiler-reserved implicit slot:
+  its provenance flows through owning values and is visible in effect facts;
+  other capabilities never become implicit by precedent.
 - `unsafe` and foreign contracts are narrow, named boundaries.
 - An `unsafe protocol` marks a contract whose invariant may require an author
   promise. Compiler-derived structural conformances remain safe; a

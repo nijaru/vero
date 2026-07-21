@@ -192,6 +192,13 @@ contract restores a stronger guarantee; an `@assume_no_block` declaration is an
 explicit unsafe promise. `nosuspend:` checks suspension locally but does not
 imply nonblocking.
 
+There is intentionally no separate `noblocking:` lexical assertion in v0.
+Checked Kero callables are nonblocking unless they declare `blocking`, and the
+ordinary `CallableOnce`/`CallableMut`/`Callable` families enforce that default
+at callback boundaries. This is sufficient for the v0 lock and cleanup APIs;
+future APIs that accept arbitrary suites or provide blocking offload must
+revisit whether a local assertion is worth adding.
+
 This conservative rule applies to a direct foreign declaration, not to an
 already-typed function pointer. An unannotated `extern` declaration cannot be
 coerced to an unmarked `extern "C" fn` pointer; the declaration must carry
@@ -230,4 +237,9 @@ callback aborts before unwinding into foreign frames.
 
 Algebraic effect handlers remain deferred. Capability passing covers resource
 provision without continuations or hidden control flow; `async`, `unsafe`, and
-foreign calls remain explicit language markers.
+foreign calls remain explicit language markers. Kero also has no `pure` or
+`total` source annotation in v0: `@no_alloc`, nonblocking execution, absence of
+capabilities, mutation, foreign behavior, and termination are independent
+properties. A future purity/totality contract must define each property and its
+optimizer and diagnostic obligations instead of treating one effect bit as a
+functional proof.

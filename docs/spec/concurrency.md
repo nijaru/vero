@@ -196,6 +196,15 @@ async code must use a non-blocking design or a later `AsyncMutex`; that type is
 deferred until a real cancellation, fairness, and lock-order contract is
 specified.
 
+`CallableOnce` is the ordinary effect-safe callback family: it is synchronous,
+nonblocking, and capability-free in v0. Therefore the callback itself cannot
+call a `blocking` operation, even though `with_lock` may block while acquiring
+the mutex and consequently has a `blocking` effect on its caller. This is the
+v0 critical-section rule; a separate `noblocking:` lexical assertion is not
+needed for this API. If a future synchronization primitive accepts an
+arbitrary suite rather than an effect-safe callable, that design must revisit
+the local assertion before it is admitted.
+
 ### Atomics and memory order
 
 The standard library provides `AtomicBool`, fixed-width unsigned and signed
@@ -390,6 +399,16 @@ run inside kernels.
 
 ## Deferred
 
-Actors, supervision trees, detached tasks, distributed tasks, and automatic
-parallelization are deferred. They belong above the safe structured-concurrency
-core and must not weaken its ownership or cleanup guarantees.
+Actors, supervision trees, detached tasks, distributed tasks, automatic
+parallelization, and a general blocking offload pool (`spawn_blocking` /
+`block_in_place`) are deferred. The `blocking` effect remains caller-visible
+and propagates through task boundaries; v0 does not pretend that a task group
+isolates host-thread blocking from an executor. Offload admission needs a
+runtime capacity, shutdown, cancellation, and ownership contract.
+
+Channels are deliberately MPSC with one receiver in v0. There is no implicit
+`select` or MPMC endpoint: `select` needs a deterministic winner, cancellation
+commit points, and a starvation/fairness contract, while MPMC needs explicit
+receiver ownership and wake-up semantics. A future channel design may add
+these only after a workload corpus demonstrates that the contracts reduce more
+complexity than explicit task coordination.

@@ -299,7 +299,7 @@ position:
 - `!` is prefix logical negation in expression grammar, the standalone `Never`
   alias in atomic type grammar, and the infix `Result` constructor only between
   complete type expressions. `T!E` is not a special lexer token.
-- `r'…'`, `'…'`, and `f"…"` are distinct literal prefixes recognized
+- `r"…"`, `'…'`, `b'…'`, and `f"…"` are distinct literal prefixes recognized
   before identifier tokenization; whitespace separates an identifier from a
   following literal.
 - `using` in a function/test header introduces requirements, `region` starts
@@ -324,6 +324,12 @@ formatter must round-trip each form without symbol-table feedback.
 ## Functions
 
 Functions use `fn` with explicitly typed boundaries. Parameters are **borrowed by default** — no annotation needed. Use `mut` for exclusive mutation and `owned` for ownership transfer.
+
+Ordinary recursion is allowed, but v0 does not promise tail-call elimination or
+constant stack use. `Drop`, `defer`, error paths, and foreign boundaries can
+make a tail call observably non-tail; an optimizer may eliminate a call only
+when the cleanup and ownership semantics remain unchanged. Programs that need
+bounded stack use write an iterative loop or an explicit work stack.
 
 The body is an expression (see [Expression orientation](#expression-orientation)). Markers that change control flow or capability appear in the header in this order:
 
@@ -1036,20 +1042,26 @@ let query = """
     """
 ```
 
-### Byte literals
+### Rune and byte literals
 
-Single quotes produce a `Byte` value. There is no separate `Char` type — use `Byte` for ASCII values, `Str` for Unicode text.
+Bare single quotes produce a `Rune` value containing exactly one Unicode
+scalar. The `b` prefix produces a `Byte` value containing exactly one byte;
+there is no separate `Char` type. Keeping the prefixes explicit prevents an
+ASCII-looking source literal from silently changing between text and raw-byte
+APIs.
 
 ```text
-let newline = '\n'        # type: Byte
-let a = 'a'               # type: Byte (97)
+let lambda: Rune = 'λ'
+let newline: Byte = b'\n'
+let a: Byte = b'a'        # 97
 ```
 
-`r'…'` is a Unicode-scalar literal and has type `Rune`; it must contain exactly
-one scalar value, not an arbitrary grapheme cluster.
+`r"…"` is a raw `Str` literal. Backslashes have no escape meaning inside it;
+the delimiter must be closed by the matching double quote. Raw strings are
+text, not bytes, and a raw byte buffer still uses `[Byte]` or `b'…'` literals.
 
 ```text
-let lambda: Rune = r'λ'
+let raw: Str = r"raw\ntext"
 ```
 
 `Str.runes()` iterates Unicode scalar values without allocating, and
@@ -1083,7 +1095,7 @@ Byte indexing, not character indexing:
 
 ```text
 let s: Str = "café"
-s[0]    # 'c' (byte 0)
+s[0]    # b'c' (byte 0)
 # s.len is 5 (bytes), not 4 (characters)
 ```
 
@@ -1101,7 +1113,7 @@ Array literals `[1, 2, 3]` create a `List[T]` — a growable collection allocate
 through the active `alloc` capability (see [Memory](memory.md)).
 
 ```text
-let numbers = [1, 2, 3]       # type: List[I32]
+let numbers = [1, 2, 3]       # type: List[Int]
 let names = ["a", "b", "c"]   # type: List[Str]
 ```
 
@@ -1122,7 +1134,7 @@ struct Packet:
 
 ```text
 type i32 = I32                       # lowercase alias
-type UserId = U64                    # domain-specific name
+type UserId = U64                    # alias; not a distinct type
 type Callback = fn(I32) -> ()        # shorten complex types
 type Handler = fn(Request) async -> Response
 ```
@@ -1164,12 +1176,21 @@ captures an iteration binding captures that iteration's place, never one loop
 slot whose value changes on the next iteration. The binding and any borrow it
 contains remain subject to the ordinary closure and task escape rules.
 
-User-defined iteration uses the standard library's `Iterator` and `Iterable`
-protocols. An iterator has an associated `Item` and a mutable
-`next() -> Item?`; an iterable's `iter()` cursor and optional owned
-`into_iter()` cursor must yield that same item type. The compiler verifies this
-relationship when checking a `for` loop. There is no implicit collection copy,
-materialization, or async iteration in v0.
+Compiler-known standard-library cursors provide borrowed iteration for `Span`,
+fixed arrays, and collections, while `for pattern in consume(collection)` uses
+an owned cursor. This distinction is part of the built-in elaboration rather
+than a hidden collection copy.
+
+User-defined iteration is narrower in v0. An owned source may implement the
+standard `Iterator`/`Iterable` value protocol with an associated `Item` and a
+mutable `next() -> Item?`; an owned `into_iter()` cursor must yield that same
+value-level item type. A user-defined shared `iter()` cursor may not invent a
+borrow-yielding associated item whose relationship to the cursor is not
+expressible in the v0 type rules. General user-defined borrowing iterators are
+deferred with the broader borrow-return relation. There is no implicit
+collection copy, materialization, or async iteration in v0. Callback-style
+combinators remain the canonical zero-copy escape hatch until borrowing
+iterator evidence is admitted.
 
 ## Region blocks
 
@@ -1657,8 +1678,10 @@ substitution. Kero has no import-order-dependent extension resolution and no
 downstream override of a foreign protocol on a foreign type.
 
 This orphan-and-overlap rule makes method lookup, incremental compilation, and
-published APIs deterministic. Newtypes are the explicit adaptation mechanism
-when a package needs a foreign protocol for a foreign type.
+published APIs deterministic. A one-field nominal `struct` is the v0 wrapper
+for adapting a foreign type to a local protocol; `type` aliases do not create a
+new nominal type or bypass coherence. A dedicated transparent `newtype` ABI
+promise is not part of v0.
 
 ### Hashing and collection order
 

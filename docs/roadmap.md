@@ -133,6 +133,10 @@ The pass contracts and executable evidence format are fixed by
     restrictions, unsafe invocation, and effect propagation.
 19. Edition-selection, mixed-edition dependency, and automated migration tests
     proving a toolchain/backend update cannot silently change source meaning.
+20. Iterator and channel composition fixtures proving compiler-known borrowed
+    views, the value-level v0 user `Iterator` contract, callback-style
+    zero-copy combinators, MPSC shutdown/commit behavior, and explicit rejection
+    of unscoped `select`/MPMC assumptions.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
@@ -153,6 +157,8 @@ integration remains a separate gate.
 - transfer/disconnection analysis beyond `Send`/`Sync`
 - actors, supervision, detached/distributed tasks, and automatic parallelism
 - algebraic effect handlers, macros, richer comptime, HKTs, and variadics
+- purity/totality annotations, implicit laziness, general borrowed-yielding
+  iterators, channel `select`, MPMC endpoints, and blocking offload pools
 - explicit `Simd[T, N]`, deterministic `parallel.map`/`reduce`/`scan`, and GPU kernels
 - typed GPU execution granularity, device address spaces, and tensor layouts
 - refinement types and verification-oriented extensions

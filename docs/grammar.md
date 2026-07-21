@@ -66,7 +66,7 @@ byte_literal    = BYTE_LITERAL ;
 
 Numeric suffixes are part of the literal token. Radix prefixes and separators
 follow `docs/spec/syntax.md`; separators must occur between digits and cannot be
-repeated. `r'…'`, `'…'`, `b'…'`, ordinary strings, triple strings, and `f"…"`
+repeated. `r"…"`, `'…'`, `b'…'`, ordinary strings, triple strings, and `f"…"`
 are recognized before identifier tokenization. Interpolation contents are
 lexed as nested expression token streams with balanced delimiters; format
 specifiers remain literal-token payload for the formatter and later checker.

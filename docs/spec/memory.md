@@ -59,8 +59,11 @@ User-defined stored `borrow` or `mut` fields are rejected in v0; stored fields
 are owning by default, with an explicit `owned` marker permitted only as
 redundant documentation. `Str` and `Span[T]` are standard-library view types
 with compiler-known hidden lifetime relationships and are the only stored-view
-exceptions. This keeps ordinary APIs readable while avoiding unnameable,
-cross-module borrow contracts.
+exceptions. A user-defined struct may therefore contain a `Str` or `Span[T]`
+field, but that exception does not make the aggregate a general multi-input
+borrow-return carrier: returned views still obey the v0 anchor rule, and a
+cursor-tied borrowed associated item remains deferred. This keeps ordinary APIs
+readable while avoiding unnameable, cross-module borrow contracts.
 
 ## Allocation
 
@@ -72,10 +75,15 @@ checked public guarantee.
 
 `with alloc = provider:` temporarily replaces the active allocator, while
 `region name:` creates a bounded provider and installs it for that block.
-This reserved allocation slot is the only implicit provider in Kero; ordinary
-capabilities still require a named `using` clause. A function that needs two
-allocators or requires a particular allocator identity accepts an explicit
-`Alloc` value under a non-reserved parameter or capability name.
+This reserved allocation slot is a closed compiler-reserved exception, not an
+extensible class of implicit capabilities. Built-in owning allocation needs one
+active storage provider, and the compiler must track that provider's provenance
+for region escape and `@no_alloc` checks. Ordinary capabilities still require a
+named `using` clause. A function that needs two allocators or requires a
+particular allocator identity accepts an explicit `Alloc` value under a
+non-reserved parameter or capability name. No user or future library capability
+acquires reserved-slot behavior by analogy; another exception requires a
+language revision with its own source-visibility and provenance argument.
 
 Owning values remember the allocator provenance of storage they contain. A
 public function's effect summary records whether each returned owning component

@@ -239,7 +239,7 @@ def test_prefixed_and_multiline_strings() raises:
     var source = SourceFile(
         SourceId(22),
         String(
-            "const raw: Str = r'raw\\ntext'\n"
+            "const raw: Str = r\"raw\\ntext\"\n"
             "const byte: Byte = b'\\n'\n"
             "const formatted: Str = f\"value={items[0]}\"\n"
             "const multiline: Str = \"\"\"line one\n"

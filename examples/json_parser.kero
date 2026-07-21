@@ -29,11 +29,11 @@ extend Parser:
         let current = self.peek()?
 
         match current:
-            'n' => self.parse_null()
-            't' | 'f' => self.parse_bool()
-            '"' => self.parse_string()
-            '[' => self.parse_array()
-            '{' => self.parse_object()
+            b'n' => self.parse_null()
+            b't' | b'f' => self.parse_bool()
+            b'"' => self.parse_string()
+            b'[' => self.parse_array()
+            b'{' => self.parse_object()
             _ => self.parse_number()
 
     fn peek(self) -> Byte!JsonError:
@@ -44,7 +44,7 @@ extend Parser:
     fn skip_whitespace(self: mut):
         while self.position < self.source.len:
             let c = self.source[self.position]
-            if c == ' ' || c == '\n' || c == '\t' || c == '\r':
+            if c == b' ' || c == b'\n' || c == b'\t' || c == b'\r':
                 self.position += 1
             else:
                 break

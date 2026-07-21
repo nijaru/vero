@@ -256,24 +256,67 @@ at the lowest level.
 | Bend | Backend-selected automatic parallelism over recursive, immutable work | The project documents lower single-core performance and current backend limits; general mutation/irregular work is a different problem | Do not promise automatic parallelism; expose structured tasks and later bulk-parallel intent, while tooling may discover parallel candidates |
 | Futhark | `map`, `reduce`, `scan`, and uniqueness make bulk parallelism optimizable | Restricted data model; irregular/nested workloads have limits | Adopt deterministic bulk combinators as a future library layer, not as the general concurrency model |
 | Koka | Effect rows and handlers make effects composable and allocation visible | Effects/handlers become part of every function type and need runtime semantics | Keep compiler effect summaries and lexical provision; defer effect rows/handlers until they remove proven v0 friction |
+| Unison | Abilities make effectful computations explicit while preserving a compact immutable functional core | Handlers/continuations and a distributed runtime introduce a different execution and tooling model | Keep abilities as prior art for a future effects gate; do not replace named capabilities or explicit `async`/`await` in v0 |
 | Roc | Host platform separates application semantics from runtime implementation | Platform boundary is a product/ecosystem concept, not a substitute for systems semantics | Keep backend and foreign boundaries explicit; consider platforms only once packaging has real hosts |
 | Gleam | Constrained surface, `Result`-first APIs, excellent tooling ergonomics | GC/runtime model does not meet Kero's cost goals | Adopt explicit results, exhaustive ADTs, and product-quality tooling |
 | Elixir/Erlang | Supervision and bounded concurrent streams | Process runtime and failure semantics do not provide deterministic local RAII | Defer supervision above the language core; retain it as a runtime/library design option |
 | MoonBit | Fast integrated toolchain, snapshots, explicit top-level API boundaries | IDE-only effect/suspension visibility and GC-based memory model | Adopt unified tooling, snapshots, and API summaries; keep `await` and effects visible in source |
 | Mojo/MLIR | Hardware lowering, layout-aware code generation, progressive vector/GPU layers | Mojo 1.0 is in beta and the opened compiler boundary is not yet known | Use it as Kero's first compiler substrate; own only Kero-specific semantic facts, then add self-hosting and direct MLIR lowering |
 
+## Functional-programming follow-up (2026-07)
+
+The follow-up review does not justify adding another FP abstraction to v0.
+Kero already adopts the FP mechanisms that improve local reasoning without
+requiring a tracing runtime or a second control-flow model: algebraic data
+types, exhaustive pattern matching, immutable-by-default bindings,
+expression-oriented blocks, first-class closures, protocol-based parametric
+abstraction, and explicit `Optional`/`Result` composition. `?` is the small
+fail-fast sequencing form for those data types; Kero does not need a general
+monad or `do` notation to make ordinary error paths readable.
+
+The remaining FP ideas are deliberately classified rather than left as
+unexamined omissions:
+
+| Idea | v0 disposition | Reason and evidence gate |
+|---|---|---|
+| Purity / `pure` annotation | Defer | `@no_alloc` does not imply purity: mutation, blocking, foreign calls, global state, traps, and termination are separate facts. Admit only if optimization, deterministic testing, or bulk-parallel workloads need a source-level promise with a complete contract. |
+| Effect rows and algebraic handlers | Defer | Named capabilities plus explicit `async`/`await` and typed errors cover v0 resource provision and suspension without continuation/runtime semantics. Revisit only when a corpus shows repeated capability/result/task boilerplate that libraries cannot remove. |
+| HKTs / `Functor` / `Monad` / generic `do` | Defer | Associated types, protocols, UFCS, and built-in collection combinators cover the systems use cases; higher-kinded inference would add type and diagnostic complexity before a demonstrated workload needs container-polymorphic code. |
+| Lazy evaluation and lazy streams | Defer as a language feature | Ordinary expressions are eager and cost-visible. A future `Lazy`/stream library must specify allocation, cancellation, borrow retention, and scheduler behavior; implicit laziness is rejected. |
+| Applicative/error accumulation | Library-level | `Result` and `?` intentionally preserve causal fail-fast control flow. A validation ADT can accumulate errors without changing the core typing or propagation rules. |
+| Persistent/structurally shared data | Library-level | `Shared`, `Clone`, affine values, and protocols provide the ownership surface. A persistent collection is admitted when its allocation and mutation-sharing costs are measurable, not as a new ownership mode. |
+| Totality, termination, and guaranteed tail calls | Defer | `Never` models divergence, but a systems compiler cannot promise termination or tail-call elimination across cleanup, FFI, and resource boundaries without a separate proof contract. |
+| Borrowing iterator combinators | Evidence-gated | Built-in views may yield borrowed payloads; the v0 user protocol has a value-level `Item`. General cursor-tied borrowed items need a specified relation for associated types and returns. Callback combinators are the canonical zero-copy form until the corpus proves the restriction is a material bottleneck. |
+
+This keeps Kero's functional center coherent: pure-style data modeling and
+composition are ordinary, while effectful resource and ownership facts remain
+visible in the existing systems-oriented contracts. It also prevents importing
+Haskell/Koka abstractions merely because they are expressive in isolation.
+
+The review makes two adjacent omissions explicit. First, v0 channel semantics
+are intentionally MPSC with one receiver; `select` and MPMC are deferred until
+winner selection, cancellation commit points, fairness, and receiver
+ownership are specified. Second, the `blocking` axis is not missing a lock
+assertion: all checked callables are nonblocking by default, and
+`Mutex.with_lock` accepts only the effect-safe `CallableOnce` family. A future
+blocking offload pool is a runtime contract, not an unmarked task escape hatch.
+
 ## Adopted refinements
 
 ### Dependency is not authority
 
 `using fs: FileSystem` is lexical dependency provisioning. It is intentionally
-duplicable and testable; it is not a security claim. Allocation uses one
-reserved lexical `alloc` provider because repeating allocator plumbing on every
-allocating signature would obscure APIs; its use remains visible in effect
-summaries and can be prohibited with `@no_alloc`. An unforgeable right—such as
-exclusive device control, a transaction, or a revocable permit—is an affine
-value passed as `owned` and returned or consumed explicitly. This avoids
-pretending that dependency injection is capability security.
+duplicable and testable; it is not a security claim. Allocation uses one closed,
+compiler-reserved lexical `alloc` provider because built-in owning allocation
+needs one provenance-tracked storage source and repeating allocator plumbing on
+every allocating signature would obscure APIs. Its use remains visible in
+effect summaries and can be prohibited with `@no_alloc`; `region` and `with
+alloc` keep provider selection visible in source. No other capability inherits
+this reserved-slot treatment without a language revision. An unforgeable
+right—such as exclusive device control, a transaction, or a revocable
+permit—is an affine value passed as `owned` and returned or consumed
+explicitly. This avoids pretending that dependency injection is capability
+security.
 
 ### Disjointness is the bridge from safety to performance
 
@@ -310,6 +353,9 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 | Bulk parallel library | at least three CPU and GPU workloads benefit from one deterministic API | it becomes a thin, backend-specific loop annotation |
 | `Simd[T, N]` | IR preserves lane operations and `--explain-lower` reports them | it merely exposes unstable backend vector types |
 | Effect rows/handlers | repeated capability/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
+| Purity/totality promises | optimization, testing, or bulk parallelism needs a source-level guarantee beyond effect summaries | the promise conflates allocation with mutation, foreign behavior, blocking, or termination |
+| Borrowing iterators | parser/numerical corpus needs user-defined lazy views over one or more borrowed sources | associated-item/return relations remain non-local or force lifetime syntax |
+| Channel `select` / MPMC | at least one workload cannot be expressed clearly with explicit task coordination and MPSC ownership | fairness, cancellation, receiver ownership, or deterministic arbitration is underspecified |
 | Actors/supervision | a runtime workload needs restart/isolation beyond scoped tasks | it weakens local RAII or transfer guarantees |
 
 ## Hardware and compiler systems matrix
@@ -350,6 +396,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 - Bend: https://github.com/HigherOrderCO/Bend
 - Futhark: https://futhark-book.readthedocs.io/en/latest/language.html
 - Koka: https://koka-lang.github.io/koka/doc/book.html
+- Unison abilities: https://www.unison-lang.org/docs/fundamentals/abilities/
 - Odin context system: https://github.com/odin-lang/odin-lang.org/blob/master/content/docs/faq.md
 - Austral linear capabilities: https://austral-lang.org/spec/spec.html
 - Hylo bindings: https://hylo-lang.org/docs/user/language-tour/bindings/
