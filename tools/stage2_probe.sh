@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=25$' <<<"$actual"; then
+if ! grep -q '^stage=26$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=25$/d' \
+    | sed '/^stage=26$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -1015,6 +1015,30 @@ if ! grep -Eq '^binding=const@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; t
 fi
 if ! grep -Eq '^binding=static@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding fixture static fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.binding-candidates.v0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate schema mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^candidates=6$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding-candidate=[0-9]+:let:left@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate left mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding-candidate=[0-9]+:let:Some@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate pattern mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding-candidate=[0-9]+:async-let:pending@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate async mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding-candidate=[0-9]+:const:answer@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding candidate const mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
 source_inputs="$repro_dir/source-inputs"

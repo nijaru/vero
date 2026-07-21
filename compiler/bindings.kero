@@ -17,6 +17,69 @@ fn bindings_trim_left(line: Str) -> Str:
         result += String(item)
     result
 
+fn bindings_name_char(item: Str) -> Bool:
+    if item == " ":
+        return false
+    if item == "\t":
+        return false
+    if item == "\r":
+        return false
+    if item == "\n":
+        return false
+    if item == "#":
+        return false
+    if item == "\"":
+        return false
+    if item == "'":
+        return false
+    if item == "(":
+        return false
+    if item == ")":
+        return false
+    if item == "[":
+        return false
+    if item == "]":
+        return false
+    if item == "{":
+        return false
+    if item == "}":
+        return false
+    if item == ":":
+        return false
+    if item == ",":
+        return false
+    if item == ";":
+        return false
+    if item == ".":
+        return false
+    if item == "@":
+        return false
+    if item == "?":
+        return false
+    if item == "!":
+        return false
+    if item == "=":
+        return false
+    if item == "+":
+        return false
+    if item == "-":
+        return false
+    if item == "*":
+        return false
+    if item == "/":
+        return false
+    if item == "%":
+        return false
+    if item == "<":
+        return false
+    if item == ">":
+        return false
+    if item == "&":
+        return false
+    if item == "|":
+        return false
+    return true
+
 fn bindings_kind(line: Str) -> Str:
     var trimmed = bindings_trim_left(line)
     if trimmed.find("#") == 0:
@@ -44,6 +107,75 @@ fn bindings_indent(line: Str) -> Int:
             continue
         break
     result
+
+fn bindings_name(line: Str) -> Str:
+    # Preserve only the first identifier-like pattern candidate. Destructuring,
+    # refutability, aliases, and complete pattern ownership remain later passes.
+    var trimmed = bindings_trim_left(line)
+    var keyword_seen = false
+    var candidate = ""
+    var token = ""
+    for item_slice in (trimmed + " ").codepoint_slices():
+        var item = String(item_slice)
+        if bindings_name_char(item):
+            token += item
+            continue
+        if token.byte_length() > 0:
+            if not keyword_seen:
+                if token == "let":
+                    keyword_seen = true
+                elif token == "var":
+                    keyword_seen = true
+                elif token == "const":
+                    keyword_seen = true
+                elif token == "static":
+                    keyword_seen = true
+            elif candidate.byte_length() == 0:
+                if token != "mut":
+                    candidate = token
+            token = ""
+    candidate
+
+fn bindings_candidate_record(
+    id: Int,
+    kind: Str,
+    name: Str,
+    start: Int,
+    end: Int,
+    indent: Int,
+) -> Str:
+    var result = "binding-candidate=" + String(id) + ":" + kind + ":" + name
+    result += "@" + String(start) + ":" + String(end)
+    result += " indent=" + String(indent) + "\n"
+    return result
+
+pub fn source_binding_candidate_facts(text: Str) -> Str:
+    # This is a source-origin candidate boundary, not complete pattern
+    # elaboration or scope resolution. It deliberately records one first
+    # identifier candidate per binding statement.
+    var candidates = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var kind = bindings_kind(line)
+        if kind.byte_length() > 0:
+            var name = bindings_name(line)
+            if name.byte_length() > 0:
+                records += bindings_candidate_record(
+                    candidates,
+                    kind,
+                    name,
+                    offset,
+                    offset + line.byte_length(),
+                    bindings_indent(line),
+                )
+                candidates += 1
+        offset += line.byte_length() + 1
+    var result = "schema=kero.binding-candidates.v0\n"
+    result += "candidates=" + String(candidates) + "\n"
+    result += records
+    return result
 
 pub fn source_binding_facts(text: Str) -> Str:
     var bindings = 0
