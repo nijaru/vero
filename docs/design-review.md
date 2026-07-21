@@ -20,6 +20,48 @@ It must either establish a foundational invariant, replace recurring incidental
 complexity with one inspectable rule, or open a required performance/interop
 domain—without materially damaging the other criteria.
 
+## 2026-07-20 practical-language closure pass
+
+A fresh Sol review compared the current design against the relevant families of
+systems, functional, concurrent, and newer languages, including Go, Rust, Swift,
+Zig, Odin, Mojo, Pony, Nim, D, Carbon, MoonBit, Roc, OCaml, F#, Haskell, Elm,
+Gleam, Elixir/Erlang, Kotlin, C#, TypeScript, Ada/SPARK, and capability-oriented
+and effect-oriented research languages. The result is a confirmation, not a
+paradigm change: Kero's affine ownership, borrow-by-default APIs, explicit
+`consume`, ADTs, exhaustive matching, named effects/capabilities, regions, and
+structured concurrency compose into a practical systems language without
+requiring strict purity, monadic syntax, implicit laziness, higher-kinded type
+inference, actor-first execution, or algebraic effect handlers.
+
+The review did identify contracts that were too permissive or contradictory.
+They are now normative: `Box[T]` is always affine; bare `[T]` is removed in
+favor of `Span[T]`/`List[T]` and `[T; N]`; `?` consumes affine operands;
+`?.` maps one optional layer; `??` is right-associative; borrowed-return anchors
+count only provenance-carrying inputs; contextual fixed-array literals and
+repeat initialization have one rule; suite colons create layout boundaries even
+inside delimiters; assignment has no expression precedence; `Default`,
+`@must_use`, comptime inspection, `dyn` erasure, generic dispatch cost, UFCS
+evolution, `Byte`, and the C-ABI widths are explicit. `priv` is removed from
+the v0 grammar and implementation because module-private is the unmarked form.
+
+Two useful surfaces remain explicitly gated rather than half-specified: the
+conventional bitwise/shift operator family (`& | ^ ~ << >>`) with checked shift
+laws, and non-allocating `b"..."` byte-string literals backed by static storage.
+They are v0.1 candidates once parser, protocol, lowering, and diagnostics prove
+the complete contract; their absence from v0 is intentional, not an accidental
+hole. Likewise, the no-marker call syntax for `mut` parameters is retained:
+the declaration/API carries the mutability obligation and the checker validates
+the place, avoiding Rust-like call-site annotation noise.
+
+The representative corpus was made semantically honest at the same boundary:
+CLI argument indexing now has a missing-port case, the compiler workload parses
+a nonempty source, the service workload uses a receiver and awaits its handler,
+the numeric workload checks output length and states disjointness, the foreign
+wrapper translates status to a typed error, the matrix example initializes its
+storage, and the JSON example is labeled as a parser-shape contract rather than
+claiming production validation. These remain parse/check workload contracts
+until the corresponding runtime libraries are implemented.
+
 ## Language-design closure method
 
 Kero reviews language design as a system of interacting contracts, not a list

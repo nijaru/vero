@@ -121,8 +121,12 @@ foreign layout: adding a variant or field necessarily changes that ABI unless
 the foreign representation is an explicitly versioned opaque handle.
 
 Adding a required protocol method, narrowing a public ownership/effect
-contract, or changing a public `@c_layout` type is breaking. Adding a
-non-required extension method or widening an internal implementation is not.
+contract, or changing a public `@c_layout` type is breaking. Inherent
+extensions are coherent only in the package that owns the nominal type. Because
+UFCS considers methods and free functions together, adding a viable extension
+method can introduce an ambiguity and is therefore a potentially source-
+breaking API change; compatibility reports classify it explicitly. Widening an
+internal implementation remains non-breaking.
 
 ## Language evolution
 

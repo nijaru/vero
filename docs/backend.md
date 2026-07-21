@@ -394,7 +394,7 @@ wrappers instead.
 
 | Kero C-ABI type | C representation |
 |---|---|
-| `I32`, `I64`, `U32`, `U64` | corresponding `stdint.h` type |
+| `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64` | corresponding `stdint.h` type |
 | `F32`, `F64`, `Bool` | `float`, `double`, `_Bool` |
 | `RawPtr[T]`, `RawPtr[T]?` | non-null or nullable `T*` |
 | `Str` | `KeroStr { const uint8_t *ptr; size_t len; }` |
@@ -402,6 +402,10 @@ wrappers instead.
 | `mut Span[T]` | `{ T *ptr; size_t len; }` |
 | `extern "C" fn(...)` | C-compatible function pointer |
 | `@c_layout` struct | C-compatible fields, alignment, and padding |
+
+`I128` and `U128` remain source-level fixed-width integers but are not v0
+C-ABI types; a target-specific wrapper must expose them as an explicit byte
+layout or status/result structure instead of assuming a platform ABI.
 
 `Str` is validated UTF-8 on the Kero side but C need not preserve that
 invariant. A shared `Span[T]` is read-only for the duration of the call; a

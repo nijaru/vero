@@ -40,9 +40,12 @@ one. The compiler infers local borrow lifetimes and explains failed proofs with
 the borrow origin, last use, and blocking use.
 
 That does not permit ambiguous public APIs. In v0, a borrowed return may be
-anchored only to `self` or to the sole borrowed input. A function with multiple
-borrowed inputs must return an owned value, select an input before the API
-boundary, or wait for a later, explicit transfer feature.
+anchored only to `self` or to the sole borrowed input that can carry the
+returned value's provenance. Scalar indices, flags, and configuration values
+do not become competing anchors merely because parameters are borrowed by
+default. A function with multiple provenance-carrying borrowed inputs must
+return an owned value, select an input before the API boundary, or wait for a
+later, explicit transfer feature.
 
 ```text
 fn first(items: Span[T]) -> borrow T?:
@@ -173,7 +176,9 @@ let value: borrow Tree = node[]
 let tree: Tree = consume(node).into_inner()  # consumes the Box
 ```
 
-`Box[T]` is affine when `T` is affine. The empty postfix `[]` is its only
+`Box[T]` is always affine, regardless of whether `T` is `Copy`: the box is the
+sole owner of its allocation and must never be implicitly duplicated. The
+empty postfix `[]` is its only
 language-level dereference form: in a read context `box[]` is a shared borrow
 of `T`; a mutable-place context may produce an exclusive borrow only from a
 mutable `Box` place. Dereference never transfers the element;
@@ -339,10 +344,11 @@ recoverable runtime trap.
 
 ## String and collection ownership
 
-`String` owns validated UTF-8 storage, `Str` is a borrowed validated view,
-`Rune` is one Unicode scalar value, and `[Byte]` is raw bytes. `String`
-automatically borrows to `Str`. `List[T]` is an owning growable collection;
-`[T; N]` is a fixed-size inline array. `Box[T]` is the owning indirection type
+`Byte` is a prelude alias for `U8`. `String` owns validated UTF-8 storage,
+`Str` is a borrowed validated view, `Rune` is one Unicode scalar value, and
+`Span[Byte]` is a borrowed raw-byte view. `String` automatically borrows to
+`Str`. `List[T]` is an owning growable collection; `[T; N]` is a fixed-size
+inline array. `Box[T]` is the owning indirection type
 described above. `Shared[T]` and `Weak[T]` are the explicit shared-ownership
 types.
 

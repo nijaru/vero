@@ -23,6 +23,7 @@ extend Parser:
             Err(ParseError.InvalidToken)
 
 test "parser token" -> ()!ParseError:
-    var parser = Parser { source: Span.empty(), position: 0 }
+    let source: Str = "0"
+    var parser = Parser { source: source.as_bytes(), position: 0 }
     let _ = parser.next()?
     Ok(())

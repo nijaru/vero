@@ -41,7 +41,7 @@ The reserved words are:
 ```text
 as assert async await blocking break catch comptime const consume continue
 debug_assert borrow defer dyn else enum errdefer export extend extern false fn
-for from if import in is let match mut nobreak nosuspend owned priv protocol pub
+for from if import in is let match mut nobreak nosuspend owned protocol pub
 region return Self self static struct test true try type unsafe using var where
 while with
 ```
@@ -79,14 +79,18 @@ for diagnosing input; canonical output uses four spaces. Mixing tabs and spaces
 in one indentation prefix is an error. Two prefixes that reach the same column
 with different bytes are an ambiguity error until formatted.
 
-At delimiter depth zero, a physical newline normally emits `NEWLINE`. Before
-the first significant token of the next logical line, increased indentation
-emits `INDENT`; decreased indentation emits one or more `DEDENT` tokens and must
-land exactly on a prior stack entry.
+At delimiter depth zero, a physical newline normally emits `NEWLINE`. Inside a
+delimiter it is normally suppressed for expression continuation, except when
+the preceding colon introduces a suite. Before the first significant token of
+the next logical line, increased indentation emits `INDENT`; decreased
+indentation emits one or more `DEDENT` tokens and must land exactly on a prior
+stack entry.
 
 A physical newline is suppressed when:
 
-1. `(`, `[`, or `{` is open;
+1. `(`, `[`, or `{` is open, except when the preceding `:` is the suite
+   introducer for the current construct; suite-introducing colons always emit
+   `NEWLINE`/`INDENT`, even inside delimiters;
 2. the previous significant token requires a following operand or item
    (`OPERATOR`, `,`, `=`, `=>`, `:`, `->`, or a keyword whose production is
    incomplete). A comma at delimiter depth zero continues only onto a more
@@ -116,7 +120,7 @@ attribute     = "@", identifier,
                 [ "[", generic_argument,
                   { ",", generic_argument }, [ "," ], "]" ], NEWLINE ;
 attributes    = { attribute } ;
-visibility    = [ "pub" | "priv" ] ;
+visibility    = [ "pub" ] ;
 
 loop_label    = "@", identifier ;
 ```
@@ -322,7 +326,7 @@ atomic_type   = "!" | "()" | "Self"
               | "(", type, ")" ;
 
 tuple_type    = "(", type, ",", [ type, { ",", type }, [ "," ] ], ")" ;
-array_type    = "[", type, [ ";", expression ], "]" ;
+array_type    = "[", type, ";", expression, "]" ;
 function_type = [ "extern", STRING_LITERAL ], "fn", [ generic_params ],
                 parameter_type_clause,
                 [ "async" ], [ "blocking" ], [ "->", type ],
@@ -334,8 +338,9 @@ dyn_type      = "dyn", type_path ;
 
 `T!E` is right-associative in the grammar but nested error results should be
 parenthesized for readability. Postfix `?` applies to the complete ownership-
-modified type to its left. `[T]` and `[T; N]` are syntactically distinct; static
-semantics decides whether the former names a valid view/container type.
+modified type to its left. Fixed arrays always use `[T; N]`; borrowed views and
+owned dynamic buffers use the named `Span[T]` and `List[T]` types instead of a
+bare bracket type.
 
 ## Statements and control flow
 
@@ -401,7 +406,7 @@ capability provider and is not generalized to arbitrary context managers.
 ```ebnf
 expression    = coalesce_expression ;
 coalesce_expression
-              = or_expression, { "??", or_expression } ;
+              = or_expression, [ "??", coalesce_expression ] ;
 or_expression = and_expression, { "||", and_expression } ;
 and_expression = comparison_expression, { "&&", comparison_expression } ;
 comparison_expression
@@ -463,7 +468,9 @@ Chained comparisons and chained ranges are syntax errors with a fix suggesting
 `&&` or parentheses. Assignment is statement-only in v0 and is not an
 expression operand. Chained forms such as `a = b = c` are rejected; use two
 statements when sequencing updates is intended. Every left side must be a
-valid mutable place, and an assignment statement has type `()`.
+valid mutable place, and an assignment statement has type `()`. Compound
+assignment evaluates the destination place once, evaluates the right side
+once, applies the matching arithmetic protocol, and writes the result once.
 
 `cast_expression` gives the safe `as` cast a fixed position between unary
 operators and multiplication. Cast targets are complete types (including

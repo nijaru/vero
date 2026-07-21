@@ -459,10 +459,7 @@ def add_statement_diagnostics(
             and fn_index != first
             and not (
                 fn_prefix >= first
-                and (
-                    tokens[fn_prefix].text == "pub"
-                    or tokens[fn_prefix].text == "priv"
-                )
+                and tokens[fn_prefix].text == "pub"
             )
         ):
             var close = fn_index
@@ -1453,10 +1450,7 @@ def parse_source(source: SourceFile) -> SyntaxTree:
             current = skip_line(lexed.tokens, current)
             continue
 
-        if lexed.tokens[current].kind == "WORD" and (
-            lexed.tokens[current].text == "pub"
-            or lexed.tokens[current].text == "priv"
-        ):
+        if lexed.tokens[current].kind == "WORD" and lexed.tokens[current].text == "pub":
             current = skip_trivia(lexed.tokens, current + 1)
             if current < len(lexed.tokens):
                 var prefixed_kind = declaration_kind(lexed.tokens[current].text)

@@ -32,7 +32,7 @@ lowering story, diagnostic plan, and executable examples. See the
 - affine ownership: shared borrow by default, explicit `mut` and `owned`
 - conditional `Copy` for `Result`/`Optional` when all components are copyable
 - no user-visible lifetimes; constrained borrowed-return anchors
-- `String` / `Str` / `Rune` / `[Byte]`, `Span[T]`, `List[T]`, `Box[T]`,
+- `String` / `Str` / `Rune` / `Byte`, `Span[T]`, `List[T]`, `Box[T]`,
   `Shared[T]`, `Weak[T]`, and fixed arrays
 - keyed unordered `Map`/`Set` plus deterministic `OrderedMap`/`OrderedSet`
 - explicit ordinary-allocation aborts plus `try_*` APIs returning `AllocError`
@@ -157,6 +157,10 @@ integration remains a separate gate.
 - list/slice rest patterns beyond fixed tuple/struct/enum destructuring
 - runtime type identity and downcasting from `dyn`
 - structured `t"..."` templates pending ownership, storage, and typed-consumer contracts
+- bitwise and shift operators (`& | ^ ~ << >>`) pending checked-shift laws,
+  protocol mappings, and backend parity fixtures
+- static byte-string literals (`b"..."`) pending static-storage, escape, and
+  `Span[Byte]` provenance contracts
 - transfer/disconnection analysis beyond `Send`/`Sync`
 - actors, supervision, detached/distributed tasks, and automatic parallelism
 - algebraic effect handlers, macros, richer comptime, HKTs, and variadics

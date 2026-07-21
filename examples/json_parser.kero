@@ -1,6 +1,11 @@
 from collections.list import List
 from collections.map import Map
 
+# This example is a parser-shape contract for the conformance corpus, not a
+# production JSON implementation. The placeholder branches below deliberately
+# model ownership, error, and region boundaries; executable validation belongs
+# in the runtime workload once the parser library is available.
+
 @derive[PartialEq, Debug]
 pub enum JsonValue:
     Null
@@ -70,7 +75,7 @@ extend Parser:
 
 # ----- Usage Example -----
 
-test "parse simple json" -> ()!JsonError:
+test "parse simple json shape" -> ()!JsonError:
     # The region supplies the lexical `alloc` capability for the JSON DOM.
     region scratch:
         let source: Str = "{\"enabled\": true}"

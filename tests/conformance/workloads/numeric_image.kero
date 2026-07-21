@@ -6,9 +6,14 @@ struct Image:
 fn blend(left: Span[F32], right: Span[F32], output: mut Span[F32]) -> ()!MathError:
     if left.len != right.len:
         return Err(MathError.SizeMismatch)
+    if output.len != left.len:
+        return Err(MathError.OutputSizeMismatch)
+    # The caller must provide a disjoint output span; `mut Span` makes the
+    # exclusivity visible and the ownership checker proves safe slice splits.
     for index in 0..left.len:
         output[index] = (left[index] + right[index]) / 2.0F32
     Ok(())
 
 enum MathError:
     SizeMismatch
+    OutputSizeMismatch

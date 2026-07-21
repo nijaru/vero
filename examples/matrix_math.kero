@@ -12,10 +12,14 @@ pub struct Matrix:
 extend Matrix:
 
     pub fn new(rows: Int, cols: Int) -> Matrix:
+        assert rows >= 0 && cols >= 0
+        var data = List.new()
+        for _ in 0..(rows * cols):
+            data.push(0.0F32)
         Matrix {
             rows: rows,
             cols: cols,
-            data: List.with_capacity(rows * cols),
+            data: data,
         }
 
     # Parameters are borrowed by default — no annotation needed.

@@ -34,37 +34,25 @@ fn syntax_name_prefix(prefix: Str) -> Bool:
         return true
     if prefix == "pub fn ":
         return true
-    if prefix == "priv fn ":
-        return true
     if prefix == "struct ":
         return true
     if prefix == "pub struct ":
-        return true
-    if prefix == "priv struct ":
         return true
     if prefix == "enum ":
         return true
     if prefix == "pub enum ":
         return true
-    if prefix == "priv enum ":
-        return true
     if prefix == "protocol ":
         return true
     if prefix == "pub protocol ":
-        return true
-    if prefix == "priv protocol ":
         return true
     if prefix == "type ":
         return true
     if prefix == "pub type ":
         return true
-    if prefix == "priv type ":
-        return true
     if prefix == "const ":
         return true
     if prefix == "pub const ":
-        return true
-    if prefix == "priv const ":
         return true
     if prefix == "import ":
         return true
@@ -86,40 +74,25 @@ fn syntax_declaration_kind(line: Str) -> Str:
             if trimmed.find(":") >= 0:
                 return "function"
         return ""
-    if trimmed.find("priv fn ") == 0:
-        if trimmed.find("(") >= 0:
-            if trimmed.find(":") >= 0:
-                return "function"
-        return ""
     if trimmed.find("struct ") == 0:
         return "struct"
     if trimmed.find("pub struct ") == 0:
-        return "struct"
-    if trimmed.find("priv struct ") == 0:
         return "struct"
     if trimmed.find("enum ") == 0:
         return "enum"
     if trimmed.find("pub enum ") == 0:
         return "enum"
-    if trimmed.find("priv enum ") == 0:
-        return "enum"
     if trimmed.find("protocol ") == 0:
         return "protocol"
     if trimmed.find("pub protocol ") == 0:
-        return "protocol"
-    if trimmed.find("priv protocol ") == 0:
         return "protocol"
     if trimmed.find("type ") == 0:
         return "type"
     if trimmed.find("pub type ") == 0:
         return "type"
-    if trimmed.find("priv type ") == 0:
-        return "type"
     if trimmed.find("const ") == 0:
         return "const"
     if trimmed.find("pub const ") == 0:
-        return "const"
-    if trimmed.find("priv const ") == 0:
         return "const"
     if trimmed.find("import ") == 0:
         return "import"

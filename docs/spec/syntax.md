@@ -47,6 +47,8 @@ Platform-native types:
 - `UInt` — platform-native unsigned integer
 - Fixed-width integers are `I8`, `I16`, `I32`, `I64`, `I128` and
   `U8`, `U16`, `U32`, `U64`, `U128`; floating-point types are `F32` and `F64`.
+  `Byte` is a prelude alias for `U8`, so byte-oriented APIs have one canonical
+  spelling while fixed-width arithmetic remains explicit.
 - `()` — unit type (the empty tuple). Functions with no return value return `()`. `-> ()` (or `Void`) may be omitted.
 - `Void` — readable alias for `()`. Use `Void` in signatures where it reads better; use `()` as a value (`Ok(())`).
 - `Never` (written `!`) — the bottom type, for computations that do not return (see [The `Never` type](#the-never-type)).
@@ -245,7 +247,8 @@ Kero is indentation-based. At delimiter depth zero, a newline normally ends the
 current logical statement. A statement continues only when one of these
 syntactic conditions holds:
 
-- `(`, `[`, or `{` remains open;
+- `(`, `[`, or `{` remains open, except that a colon which introduces a suite
+  always emits the suite's `NEWLINE`/`INDENT`, even inside a delimiter;
 - the previous line ends in an operator, comma, or another token that requires
   a following operand; or
 - the next more-indented line begins with the postfix continuation token `.` or
@@ -269,6 +272,11 @@ let cfg = Config {
 }
 ```
 
+Trailing closures and match arms use the same rule: the suite-introducing colon
+is a real layout boundary, while ordinary commas and operators may still
+continue an expression inside delimiters. This keeps the documented closure
+form readable without allowing indentation alone to change grouping.
+
 A physical line never contains more than one statement, though one logical
 statement may span several lines under the continuation rules above. Semicolons
 are not part of Kero. This keeps formatting, source maps, and generated edits
@@ -280,7 +288,9 @@ The lexer emits ordinary punctuation plus layout tokens; it does not guess
 semantic types. The parser resolves reused punctuation from grammatical
 position:
 
-- `[` at the start of a type parses an array/view form. In expression position,
+- `[` at the start of a type parses a fixed array form `[T; N]`. Borrowed views
+  use `Span[T]` and owned growable storage uses `List[T]`; bare `[T]` is not a
+  v0 type. In expression position,
   non-empty postfix `[...]` produces one neutral bracket-application syntax node
   because `f[T]()` and `items[i]` cannot be distinguished for all const-generic
   and indexing expressions without name information. Resolution classifies
@@ -749,6 +759,11 @@ floats; `@derive[Hash]` fails when a field does not implement `Hash`.
 `@derive[Copy]` requires every field to be `Copy` and the type to have trivial
 drop; it fails for a type with a custom destructor.
 
+`Default` is an explicit protocol with `fn default() -> Self`. A struct may
+derive it when every field has a default value or implements `Default`; an enum
+may derive it only when exactly one variant is marked with the explicit
+`@default` attribute. Kero never silently chooses the first enum variant.
+
 ## Tuples
 
 Tuples are structural product types, written as parenthesized, comma-separated types.
@@ -1002,9 +1017,12 @@ All strings are UTF-8 encoded. Three distinct concepts:
 | `String` | Owned, growable, heap-allocated | Yes |
 | `Str` | Borrowed, validated UTF-8 view | No |
 | `Rune` | One Unicode scalar value (not a grapheme cluster) | `Copy` |
-| `[Byte]` | Raw byte buffer (no validity guarantee) | depends |
+| `Span[Byte]` | Borrowed raw byte view (no validity guarantee) | No |
+| `List[Byte]` | Owned growable raw byte buffer | Yes |
 
-Separating `Str` (validated text) from `[Byte]` (raw bytes) prevents accidentally handing bytes to a text API. `String` auto-borrows to `Str` at call sites.
+Separating `Str` (validated text) from `Span[Byte]`/`List[Byte]` (raw bytes)
+prevents accidentally handing bytes to a text API. `String` auto-borrows to
+`Str` at call sites.
 
 ```text
 let greeting: Str = "hello"              # string literal is Str
@@ -1013,10 +1031,10 @@ let name = String.new("Alice")           # owned, growable
 fn greet(name: Str):                     # clearly text
     print(f"Hello, {name}")
 
-let raw: [Byte] = read_bytes()           # clearly not text
+let raw: List[Byte] = read_bytes()       # clearly not text
 ```
 
-`String` is **not** FFI-safe — convert to `Str` or `[Byte]` for C interop.
+`String` is **not** FFI-safe — convert to `Str` or `Span[Byte]` for C interop.
 
 ### Escape sequences
 
@@ -1058,7 +1076,8 @@ let a: Byte = b'a'        # 97
 
 `r"…"` is a raw `Str` literal. Backslashes have no escape meaning inside it;
 the delimiter must be closed by the matching double quote. Raw strings are
-text, not bytes, and a raw byte buffer still uses `[Byte]` or `b'…'` literals.
+text, not bytes, and a raw byte buffer uses `Span[Byte]`, `List[Byte]`, or
+`b'…'` literals.
 
 ```text
 let raw: Str = r"raw\ntext"
@@ -1109,12 +1128,19 @@ safe text value.
 
 ## Array literals and fixed-size arrays
 
-Array literals `[1, 2, 3]` create a `List[T]` — a growable collection allocated
-through the active `alloc` capability (see [Memory](memory.md)).
+Array literals are context-sensitive only at the fixed-array boundary. Without
+an expected fixed-array type, `[1, 2, 3]` creates a `List[T]` — a growable
+collection allocated through the active `alloc` capability (see
+[Memory](memory.md)). When the expected type is `[T; N]`, a literal with exactly
+`N` elements initializes that fixed array instead. This keeps ordinary inferred
+code list-oriented while making fixed layouts ergonomic at declarations and
+FFI boundaries.
 
 ```text
 let numbers = [1, 2, 3]       # type: List[Int]
 let names = ["a", "b", "c"]   # type: List[Str]
+
+let magic: [Byte; 4] = [0x7F, 0x45, 0x4C, 0x46]  # contextual fixed array
 ```
 
 Fixed-size arrays use `[T; N]` syntax. They are stack-allocated (or inline in structs), have a compile-time-known length, and implement `Copy` when `T` is `Copy`.
@@ -1129,6 +1155,11 @@ struct Packet:
 ```
 
 `[T; N]` has a `.len` field (always `N`, compile-time constant) and supports indexing. It does not support push/pop (fixed size).
+
+The repeat form `[value; N]` evaluates `value` once. It is valid only when
+`value` is `Copy` (or `N` is zero or one); affine initialization with repeated
+construction uses an explicit `from_fn` helper so each element's ownership is
+visible.
 
 ## Type aliases
 
@@ -1282,6 +1313,12 @@ fn zip_merge[T, U, V](a: List[T], b: List[U], f: fn(T, U) -> V) -> List[V] where
 fn process[const N: Int](buffer: [Byte; N]):
     ...
 ```
+
+Static generic and protocol calls are monomorphized (or equivalent inlined
+specializations) and introduce no hidden allocation, boxing, runtime type
+dictionary, or vtable lookup. Identical generated bodies may be deduplicated
+as an optimization. Runtime dispatch is present only where the source writes
+an explicit `dyn` value.
 
 ### Associated types
 
@@ -1503,13 +1540,16 @@ an executor-host cost in an otherwise synchronous ABI.
 
 ## Optional chaining, null coalescing, and `if let`
 
-`T?` is sugar for `Optional[T]`. `?.` safely accesses a field/method on an optional; if `None`, the whole expression is `None`. `??` provides a default.
+`T?` is sugar for `Optional[T]`. `?.` safely accesses a field/method on an
+optional and maps exactly one layer; it never flattens nested optionals. `??`
+provides a default and is right-associative. Both forms are one short-circuiting
+match: the receiver/left side is evaluated once and the right side is evaluated
+only for `None`.
 
-Both operators short-circuit. `?.` evaluates its receiver once and borrows a
-named optional by default; it cannot move a payload invisibly. `??` evaluates
-its right-hand expression only when the left side is `None`. Moving a payload
-out of a named optional uses `match consume(optional)` rather than optional
-chaining.
+Named affine operands are borrowed by default for `?.` and cannot move a
+payload invisibly. Moving a payload out of a named optional uses
+`consume(optional) ?? fallback` or `match consume(optional)`; a fresh call
+result may be propagated without a redundant marker.
 
 ```text
 fn find(...) -> I32?:
@@ -1549,7 +1589,9 @@ fn handle(value: Expr):
 
 ## Operator precedence
 
-Tightest to loosest. Within a row, equal precedence, left-associative unless noted.
+Tightest to loosest. Within a row, equal precedence is left-associative unless
+noted. Comparisons and ranges are deliberately non-associative: at most one
+operator may appear without parentheses.
 
 | Precedence | Operator | Associativity |
 |-----------|----------|--------------|
@@ -1559,13 +1601,16 @@ Tightest to loosest. Within a row, equal precedence, left-associative unless not
 | 4 | `*` `/` `%` | left |
 | 5 | `+` `-` | left |
 | 6 | `..` `..=` | — |
-| 7 | `==` `!=` `<` `>` `<=` `>=` `is` | left |
+| 7 | `==` `!=` `<` `>` `<=` `>=` `is` | non-associative |
 | 8 | `&&` | left |
 | 9 | `\|\|` | left |
-| 10 | `??` | left |
-| 11 | `=` `+=` `-=` `*=` `/=` `%=` | right |
+| 10 | `??` | right |
 
 `&&` and `||` short-circuit and are not overloadable; they always operate on `Bool`.
+Assignment is statement-only and therefore has no expression precedence. A
+compound assignment evaluates its destination place once, evaluates the right
+side once, applies the corresponding operator, and writes the result back; it
+does not require a separate `AddAssign`-style protocol in v0.
 `consume(place)` is a primary expression rather than a general unary operator,
 so member and call suffixes may follow it. `await` uses a restricted operand
 production and then accepts the outer `?` propagation suffix; this special
@@ -1590,7 +1635,7 @@ Operators are syntactic sugar for protocol methods. No new operators can be defi
 | `[]` | `Index` | `fn index(self, at: I) -> borrow T` |
 | `[]=` | `IndexMut` | `fn index_set(self: mut, at: I, value: owned T)` |
 
-Not overloadable: `&&`, `||`, `.`, `=`, `?`, `??`, `?.`, `as`.
+Not overloadable: `&&`, `||`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
 
 For `PartialOrd`, a missing comparison (`None`, as with `NaN`) makes each
 ordered operator false. Generic code that requires a total ordering must bound
@@ -1712,8 +1757,8 @@ protocol Logger:
 fn emit(logger: borrow dyn Logger, message: Str):
     logger.write(message)             # virtual call
 
-let logger: Box[dyn Logger] = Box.new(FileLogger.open("app.log")?)
-emit(logger, "started")
+let logger: Box[dyn Logger] = Box[dyn Logger].new(FileLogger.open("app.log")?)
+emit(logger[], "started")
 ```
 
 `dyn Logger` is dynamically sized and may appear only behind `borrow`, `Box`,
@@ -1749,7 +1794,9 @@ comptime for i in 0..4:
 comptime assert size_of[Header] == 16
 ```
 
-Comptime-reachable code may inspect type structure, but may not use `async`,
+Comptime-reachable code may inspect const values and ranges, query protocol
+conformance, and use `size_of`/`align_of`; it cannot enumerate fields or methods
+or generate declarations in v0. It may not use `async`,
 `using` capabilities, foreign calls, unsafe operations, mutable statics, or
 host environment state. A future target-query surface may expose only the
 declared build target. Integer widths, layout, and floating-point evaluation use
@@ -1768,12 +1815,14 @@ code sees only the resulting public conformances and methods.
 
 `@` attributes are a fixed, compiler-recognized set (`@derive`, `@c_layout`,
 `@align[N]`, `@inline`, `@no_alloc`, `@assume_no_alloc`, `@assume_no_block`,
-`@must_use`, `@non_exhaustive`). `@inline` is an optimization request on a
+`@must_use`, `@non_exhaustive`, `@default`). `@inline` is an optimization request on a
 callable; it never changes observable semantics, ABI, or the validity of a
 program, and the backend may ignore it. `@must_use` applies only to a
-`struct`, `enum`, or `type` alias and makes bare expression-statement discard
-of that type a compile error; `let _ = expression` remains the explicit
-general escape hatch. Aliases follow the target's obligation, and a function's
+`struct` or `enum`; applying it to a type alias is rejected because an alias
+cannot change the identity of its target. Aliases inherit the target's
+obligation. The attribute makes bare expression-statement discard of that type
+a compile error; `let _ = expression` remains the explicit general escape
+hatch. A function's
 result is must-use only when its static result type is marked (including the
 built-in `Result`, `Optional`, and `Task` types). This type-level rule survives
 calls through generic and function-pointer values; `@must_use` on a callable,

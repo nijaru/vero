@@ -1,7 +1,7 @@
 type Unit = ()
 type One = (Int,)
 type Pair = (Int, Str)
-type View = [Byte]
+type View = Span[Byte]
 type Fixed = [Byte; 16]
 type Callback = fn(Int, Str) async -> Bool using io: IO
 type Dyn = dyn Renderable

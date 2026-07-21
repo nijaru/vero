@@ -275,10 +275,7 @@ def strip_leading_spaces(value: String) -> String:
 def strip_visibility_prefix(value: String) -> String:
     var indent = leading_indent(value)
     var content = strip_leading_spaces(value)
-    if not (
-        starts_with_text(content, "pub ")
-        or starts_with_text(content, "priv ")
-    ):
+    if not starts_with_text(content, "pub "):
         return value
     var result = indent
     var after_prefix = False

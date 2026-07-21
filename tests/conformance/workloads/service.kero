@@ -10,11 +10,11 @@ fn handle(request: owned Request) async -> ()!ServiceError:
     print(request.id, ":", request.payload)
     Ok(())
 
-fn serve(requests: Channel[Request]) async -> ()!ServiceError:
+fn serve(requests: owned Receiver[Request]) async -> ()!ServiceError:
     async with TaskGroup[ServiceError]() as group:
-        let request = await requests.recv()?
-        group.spawn(fn[owned request]() async -> ()!ServiceError:
-            handle(consume(request))
-        )
+        if let Some(request) = await requests.recv()?:
+            group.spawn(fn[owned request]() async -> ()!ServiceError:
+                await handle(consume(request))
+            )
         await group.join()?
     Ok(())

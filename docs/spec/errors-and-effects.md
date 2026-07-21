@@ -15,7 +15,10 @@ enum Optional[T]:
 ```
 
 `T!E` is `Result[T, E]` sugar and `T?` is `Optional[T]` sugar. `?` unwraps
-one layer and performs an early normal return on `Err` or `None`.
+one layer and performs an early normal return on `Err` or `None`. It consumes
+its operand: a named affine result must be written `consume(result)?`, while a
+fresh call result can be propagated directly. The success payload is moved into
+the surrounding expression; no hidden clone or borrow is introduced.
 
 Success is never inserted implicitly. A function returning `T!E` must produce
 `Ok(value)` on a successful path, just as an optional-returning function must
@@ -37,6 +40,13 @@ affine. Must-use and copyability are independent.
 - it may also appear if the enclosing error type implements `From[E]`;
 - `Optional[T]?` may appear only in a function returning an `Optional`;
 - Kero never implicitly converts between `Optional` and `Result`.
+
+`?.` maps exactly one optional layer and never flattens nested optionals.
+`??` is right-associative and evaluates one short-circuiting match: its right
+side is evaluated only for `None`, and a named affine optional must be
+consumed (`consume(maybe) ?? fallback`) before its payload can move. `await`
+also consumes the task operand; `await task?` means `(await task)?`, while
+parentheses are required to propagate before awaiting.
 
 ```text
 protocol From[T]:
