@@ -251,6 +251,14 @@ The pass contracts and executable evidence format are fixed by
     and compiler-source fixtures. This is a parser handoff only; lossless
     recovery, name/type resolution, ownership, and semantic AST construction
     remain seed-owned.
+42. Kero-authored expression-forest facts compose expression roots, balanced
+    groups, precedence nodes, and atom-context records into one bounded parser
+    input with source-preserving spans. Emit only group-containment and
+    precedence-parent edges; preserve atom root/depth/context without guessing
+    operand ownership. Require seed/runtime/stage-2 parity across arithmetic,
+    logical, closure, postfix, and compiler-source fixtures. Lossless token
+    ownership, malformed recovery, names/types, and semantic ownership remain
+    seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

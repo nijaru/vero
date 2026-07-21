@@ -2576,6 +2576,225 @@ pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_forest_span_start(encoded: Str) -> Str:
+    var span = syntax_after_marker(encoded, "@")
+    return syntax_before_marker(span, ":")
+
+fn syntax_expression_forest_span_end(encoded: Str) -> Str:
+    var span = syntax_after_marker(encoded, "@")
+    return syntax_after_marker(span, ":")
+
+fn syntax_expression_forest_group_owner(
+    root: Str,
+    start: Str,
+    end: Str,
+    group_roots: List[Str],
+    group_starts: List[Str],
+    group_ends: List[Str],
+    group_ids: List[Str],
+) -> Str:
+    # Choose only the innermost balanced group containing the item. This is a
+    # lexical container edge, not an expression or operand ownership claim.
+    var owner = "-1"
+    var owner_start = -1
+    var owner_end = -1
+    var index = 0
+    var item_start = syntax_decimal_prefix_value(start)
+    var item_end = syntax_decimal_prefix_value(end)
+    while index < len(group_ids):
+        if group_roots[index] == root:
+            var candidate_start = syntax_decimal_prefix_value(group_starts[index])
+            var candidate_end = syntax_decimal_prefix_value(group_ends[index])
+            if candidate_start <= item_start and candidate_end >= item_end:
+                var narrower = owner == "-1"
+                if candidate_start > owner_start:
+                    narrower = true
+                elif candidate_start == owner_start:
+                    if candidate_end < owner_end:
+                        narrower = true
+                if narrower:
+                    owner = group_ids[index]
+                    owner_start = candidate_start
+                    owner_end = candidate_end
+        index += 1
+    return owner
+
+fn syntax_expression_forest_edge_record(
+    relation: Str,
+    source_kind: Str,
+    source_id: Str,
+    target_kind: Str,
+    target_id: Str,
+    root: Str,
+) -> Str:
+    var result = "forest-edge=" + relation
+    result += " source=" + source_kind + ":" + source_id
+    result += " target=" + target_kind + ":" + target_id
+    result += " root=" + root + "\n"
+    return result
+
+pub fn syntax_expression_forest_from_facts(
+    root_facts: Str,
+    group_facts: Str,
+    precedence_facts: Str,
+    atom_facts: Str,
+) -> Str:
+    # Join the existing source-preserving expression facts into one bounded
+    # parser input forest. Roots, balanced groups, precedence operators, and
+    # lexical atoms retain their original records and spans. Edges are limited
+    # to balanced-group containment and precedence parentage; this pass does
+    # not assign operands, recover malformed input, resolve names, infer types,
+    # or model ownership.
+    var roots = 0
+    var groups = 0
+    var operators = 0
+    var atoms = 0
+    var containers = 0
+    var precedence = 0
+    var ambiguous = 0
+    var records = ""
+
+    for root_slice in root_facts.split("\n"):
+        var line = String(root_slice)
+        if line.find("expression=") == 0:
+            records += "forest-root " + line + "\n"
+            roots += 1
+
+    var group_ids: List[Str] = []
+    var group_roots: List[Str] = []
+    var group_starts: List[Str] = []
+    var group_ends: List[Str] = []
+    var group_parents: List[Str] = []
+    for group_slice in group_facts.split("\n"):
+        var line = String(group_slice)
+        if line.find("group=") == 0:
+            records += "forest-group " + line + "\n"
+            var first = syntax_first_field(line)
+            var encoded = syntax_strip_prefix(first, "group=")
+            var group_id = syntax_before_marker(encoded, ":")
+            var group_root = syntax_record_value(line, "root")
+            group_ids.append(group_id)
+            group_roots.append(group_root)
+            group_starts.append(syntax_expression_forest_span_start(encoded))
+            group_ends.append(syntax_expression_forest_span_end(encoded))
+            group_parents.append(syntax_record_value(line, "parent"))
+            groups += 1
+
+    var operator_ids: List[Str] = []
+    var operator_roots: List[Str] = []
+    var operator_starts: List[Str] = []
+    var operator_ends: List[Str] = []
+    var operator_parents: List[Str] = []
+    for operator_slice in precedence_facts.split("\n"):
+        var line = String(operator_slice)
+        if line.find("precedence-node=") == 0:
+            records += "forest-operator " + line + "\n"
+            var first = syntax_first_field(line)
+            var encoded = syntax_strip_prefix(first, "precedence-node=")
+            operator_ids.append(syntax_before_marker(encoded, ":"))
+            operator_roots.append(syntax_record_value(line, "root"))
+            operator_starts.append(syntax_expression_forest_span_start(encoded))
+            operator_ends.append(syntax_expression_forest_span_end(encoded))
+            operator_parents.append(syntax_record_value(line, "parent"))
+            var status = syntax_record_value(line, "status")
+            if status == "ambiguous":
+                ambiguous += 1
+            operators += 1
+
+    for atom_slice in atom_facts.split("\n"):
+        var line = String(atom_slice)
+        if line.find("context-atom=") == 0:
+            records += "forest-atom " + line + "\n"
+            atoms += 1
+
+    var edges = ""
+    var group_index = 0
+    while group_index < len(group_ids):
+        var group_parent = group_parents[group_index]
+        if group_parent == "-1":
+            edges += syntax_expression_forest_edge_record(
+                "container",
+                "root",
+                group_roots[group_index],
+                "group",
+                group_ids[group_index],
+                group_roots[group_index],
+            )
+        else:
+            edges += syntax_expression_forest_edge_record(
+                "container",
+                "group",
+                group_parent,
+                "group",
+                group_ids[group_index],
+                group_roots[group_index],
+            )
+        containers += 1
+        group_index += 1
+
+    var operator_index = 0
+    while operator_index < len(operator_ids):
+        var operator_parent = operator_parents[operator_index]
+        if operator_parent == "-1":
+            edges += syntax_expression_forest_edge_record(
+                "precedence",
+                "root",
+                operator_roots[operator_index],
+                "operator",
+                operator_ids[operator_index],
+                operator_roots[operator_index],
+            )
+        else:
+            edges += syntax_expression_forest_edge_record(
+                "precedence",
+                "operator",
+                operator_parent,
+                "operator",
+                operator_ids[operator_index],
+                operator_roots[operator_index],
+            )
+            precedence += 1
+        var owner = syntax_expression_forest_group_owner(
+            operator_roots[operator_index],
+            operator_starts[operator_index],
+            operator_ends[operator_index],
+            group_roots,
+            group_starts,
+            group_ends,
+            group_ids,
+        )
+        if owner != "-1":
+            edges += syntax_expression_forest_edge_record(
+                "container",
+                "group",
+                owner,
+                "operator",
+                operator_ids[operator_index],
+                operator_roots[operator_index],
+            )
+            containers += 1
+        operator_index += 1
+
+    var result = "schema=kero.syntax.expression-forest.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "groups=" + String(groups) + "\n"
+    result += "operators=" + String(operators) + "\n"
+    result += "atoms=" + String(atoms) + "\n"
+    result += "containers=" + String(containers) + "\n"
+    result += "precedence=" + String(precedence) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += records
+    result += edges
+    return result
+
+pub fn syntax_expression_forest_facts(text: Str) -> Str:
+    return syntax_expression_forest_from_facts(
+        syntax_expression_facts(text),
+        syntax_expression_group_facts(text),
+        syntax_expression_precedence_tree_facts(text),
+        syntax_expression_atom_context_facts(text),
+    )
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,

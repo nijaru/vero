@@ -316,6 +316,12 @@ records expose operator/node/attachment/ambiguity counts. It does not recover
 malformed syntax, consume balanced groups as AST nodes, resolve names, infer
 types, or model ownership. The seed/runtime and generated stage-2 outputs are
 required to agree on this handoff before a lossless parser port consumes it.
+The `kero.syntax.expression-forest.v0` pass then composes the root, balanced
+group, precedence-node, and atom-context records into one parser input. It
+retains source spans and emits only balanced-group containment and precedence
+parent edges; atom depth/context remains an unowned lexical hint. This is a
+join boundary for the eventual lossless parser, not operand ownership,
+recovery, name/type resolution, or semantic ownership.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

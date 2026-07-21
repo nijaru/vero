@@ -177,6 +177,17 @@ closure delimiters remain explicit boundaries. This is not the lossless AST,
 recovery tree, name-resolution graph, typed expression tree, or ownership
 model: malformed input and unresolved contextual choices remain seed-owned.
 
+`kero.syntax.expression-forest.v0` composes those source-preserving root,
+balanced-group, precedence-operator, and atom-context facts into one bounded
+parser input. It retains each embedded record and emits only two structural
+edge kinds: group containment and precedence parentage. Atom records retain
+their root, span, delimiter depth, and conservative context role, but receive
+no speculative group or operand owner. This makes the next parser pass able to
+join source facts without treating lexical adjacency as a semantic AST. The
+forest is still not lossless, recovery-aware, name/type-resolved, or
+ownership-sensitive; malformed groups and contextual operators remain explicit
+or omitted according to their earlier contracts.
+
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery

@@ -153,6 +153,11 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_precedence_tree_node_record") >= 0)
     assert_true(stage2.text.find("def syntax_precedence_tree_root_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_precedence_tree_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_forest_span_start") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_forest_group_owner") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_forest_edge_record") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_forest_from_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_forest_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_node_facts") >= 0)
@@ -213,9 +218,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 28)
-    assert_equal(execution.functions, 136)
-    assert_true(execution.canonical().find("result=28") >= 0)
+    assert_equal(execution.result, 29)
+    assert_equal(execution.functions, 142)
+    assert_true(execution.canonical().find("result=29") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

@@ -286,6 +286,13 @@ root, depth, parent operator ID, role, precedence classification, and explicit
 ambiguity status; each root reports operator, node, attachment, and ambiguity
 counts. It is a parser handoff only: balanced groups, malformed recovery,
 name/type resolution, and ownership remain seed-owned.
+The `kero.syntax.expression-forest.v0` record composes the root, balanced-group,
+precedence-node, and atom-context records with source-preserving spans. Its
+edges are limited to balanced-group containment and precedence parentage;
+atoms retain root/depth/context but are not assigned speculative owners or
+operands. Seed/runtime/stage-2 parity covers arithmetic, logical, closure, and
+postfix fixtures, while recovery, lossless token ownership, names/types, and
+semantic ownership remain seed-owned.
 The `kero.syntax.expression-groups.v0` record preserves balanced parenthesis,
 bracket, and brace groups with root IDs, parent IDs, and delimiter depth;
 unmatched/mismatched delimiters remain seed-owned.
