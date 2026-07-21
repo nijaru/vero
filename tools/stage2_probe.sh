@@ -138,6 +138,14 @@ if ! grep -Eq '^definitions=[1-9][0-9]*$' <<<"$actual"; then
   printf 'stage-2 probe name fact mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.bindings.v0$' <<<"$actual"; then
+  printf 'stage-2 probe binding schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^bindings=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe binding fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -258,6 +266,7 @@ compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero
+compare_runtime_parity tests/conformance/syntax/pass/bindings.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -329,6 +338,39 @@ if ! grep -Eq '^definition=0:struct:SourceId:private@[0-9]+:[0-9]+$' <<<"$source
   printf 'stage-2 source-model definition fact mismatch:\n%s\n' "$source_model_fixture" >&2
   exit 1
 fi
+bindings_fixture="$($output_path tests/conformance/syntax/pass/bindings.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/bindings.kero$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture input mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.bindings.v0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture schema mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^bindings=6$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding=let@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture let fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding=var@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture var fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding=async-let@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture async-let fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding=const@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture const fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^binding=static@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 binding fixture static fact mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
 source_inputs="$repro_dir/source-inputs"
 printf '%s=%s\n' \
   "compiler/driver.kero" "$(hash_file "$root_dir/compiler/driver.kero")" \
@@ -338,12 +380,13 @@ printf '%s=%s\n' \
   "compiler/diagnostics.kero" "$(hash_file "$root_dir/compiler/diagnostics.kero")" \
   "compiler/imports.kero" "$(hash_file "$root_dir/compiler/imports.kero")" \
   "compiler/names.kero" "$(hash_file "$root_dir/compiler/names.kero")" \
+  "compiler/bindings.kero" "$(hash_file "$root_dir/compiler/bindings.kero")" \
   "compiler/scalar.kero" "$(hash_file "$root_dir/compiler/scalar.kero")" \
   "compiler/syntax.kero" "$(hash_file "$root_dir/compiler/syntax.kero")" \
   > "$source_inputs"
 printf '%s\n' \
   'schema=kero.stage2.probe.v0' \
-  "sources=9" \
+  "sources=10" \
   'input.default=compiler/source.kero' \
   "source.inputs.sha256=$(hash_file "$source_inputs")" \
   "generated.source.sha256=$(hash_file "$source_path")" \

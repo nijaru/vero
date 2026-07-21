@@ -147,7 +147,7 @@ pixi run selfhost
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
 `compiler/diagnostics.kero`, `compiler/imports.kero`, `compiler/names.kero`,
-`compiler/scalar.kero`,
+`compiler/bindings.kero`, `compiler/scalar.kero`,
 `compiler/syntax.kero`, `compiler/passes.kero`, and `compiler/driver.kero` with the complete seed
 semantic scope, verifies that
 the declared `kero.selfhost.v0` pass ledger names real source modules, and
@@ -179,7 +179,7 @@ The first executable generated stage-2 probe is now available:
 pixi run stage2-probe
 ```
 
-The seed reads the nine committed Kero compiler modules, translates only the
+The seed reads the ten committed Kero compiler modules, translates only the
 stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
@@ -216,7 +216,10 @@ checks the three-import conformance fixture and compares its seed-runtime and
 generated-artifact facts. The name pass emits `kero.names.v0` definition
 records with source-order IDs, visibility, and byte origins; it consumes the
 syntax recognizer but does not yet perform duplicate checking or reference
-resolution.
+resolution. The binding pass emits `kero.bindings.v0` records for binding kind,
+indentation, and byte origin; pattern elaboration, type inference, and
+ownership checking remain seed-owned. The stage-2 script verifies the binding
+fixture and compares its generated and runtime facts.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

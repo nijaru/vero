@@ -146,6 +146,10 @@ The pass contracts and executable evidence format are fixed by
 23. Kero-authored definition/name facts assign source-order IDs, visibility,
     and byte origins to top-level declarations, and agree between the seed
     runtime and generated stage-2 artifact on compiler and import fixtures.
+24. Kero-authored local-binding facts classify `let`, `var`, `const`, `static`,
+    and `async let` statements with indentation and byte origins, and agree
+    between the seed runtime and generated stage-2 artifact on the bindings
+    fixture.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

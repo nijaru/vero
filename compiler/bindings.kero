@@ -1,0 +1,65 @@
+# Kero-owned local binding facts for the semantic frontend boundary.
+#
+# This pass records binding statement kind, indentation, and source origin.
+# Pattern elaboration, type inference, ownership, and scope resolution remain
+# seed-owned until their corresponding Kero passes are executable.
+
+fn bindings_trim_left(line: Str) -> Str:
+    var result = ""
+    var leading = true
+    for item in line.codepoint_slices():
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            leading = false
+        result += String(item)
+    result
+
+fn bindings_kind(line: Str) -> Str:
+    var trimmed = bindings_trim_left(line)
+    if trimmed.find("#") == 0:
+        return ""
+    if trimmed.find("async let ") == 0:
+        return "async-let"
+    if trimmed.find("let ") == 0:
+        return "let"
+    if trimmed.find("var ") == 0:
+        return "var"
+    if trimmed.find("const ") == 0:
+        return "const"
+    if trimmed.find("static ") == 0:
+        return "static"
+    return ""
+
+fn bindings_indent(line: Str) -> Int:
+    var result = 0
+    for item in line.codepoint_slices():
+        if item == " ":
+            result += 1
+            continue
+        if item == "\t":
+            result += 8
+            continue
+        break
+    result
+
+pub fn source_binding_facts(text: Str) -> Str:
+    var bindings = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var kind = bindings_kind(line)
+        if kind.byte_length() > 0:
+            bindings += 1
+            records += "binding=" + kind
+            records += "@" + String(offset) + ":"
+            records += String(offset + line.byte_length())
+            records += " indent=" + String(bindings_indent(line)) + "\n"
+        offset += line.byte_length() + 1
+    var result = "schema=kero.bindings.v0\n"
+    result += "bindings=" + String(bindings) + "\n"
+    result += records
+    result

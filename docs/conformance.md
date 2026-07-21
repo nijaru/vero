@@ -220,15 +220,16 @@ The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored `compile_source` driver, which composes normalization,
 lexical, layout, origin, diagnostic, declaration, signature, module/import,
-and definition/name facts
+definition/name, and local-binding facts
 (`normalized=compiler/source.kero`, `source-words=820`, `source-tokens=1116`,
 `source-lines=260`, `source-indent=16`, the `kero.declarations.v0` record,
 the `kero.origin.v0` span-validity record, valid and invalid
 `kero.diagnostics.v0` records, the `kero.signatures.v0` record, and the
 `kero.imports.v0` dependency-path record (including source byte origins), the
 `kero.names.v0` definition record (including source-order IDs, visibility, and
-byte origins), the `kero.source.facts.v0` record, and `stage=14` for the
-current source). The
+byte origins), the `kero.bindings.v0` local-binding record (including kind,
+indentation, and byte origins), the `kero.source.facts.v0` record, and
+`stage=14` for the current source). The
 declaration record preserves the names and byte origins of the 12 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains
@@ -243,7 +244,7 @@ The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
 The probe's `kero.stage2.probe.v0` manifest separately proves that generated
-source and seed facts are byte-reproducible from the nine committed compiler
+source and seed facts are byte-reproducible from the ten committed compiler
 inputs; it does not compare a self-hosted stage 2 with stage 3.
 
 `pixi run stage2-mlir-suite` exercises the Kero-authored scalar lowering from
