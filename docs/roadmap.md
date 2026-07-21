@@ -244,6 +244,13 @@ The pass contracts and executable evidence format are fixed by
     bindings fixture. Complete pattern elaboration, imports, parameters,
     shadowing, captures, ownership, type inference, and diagnostics remain
     seed-owned.
+41. Kero-authored precedence-tree facts attach frozen precedence candidates into
+    bounded, source-located operator trees with root/depth/parent relations,
+    explicit delimiter boundaries, and retained contextual ambiguity, with
+    seed/runtime/stage-2 parity across arithmetic, logical, closure, postfix,
+    and compiler-source fixtures. This is a parser handoff only; lossless
+    recovery, name/type resolution, ownership, and semantic AST construction
+    remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

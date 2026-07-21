@@ -167,6 +167,16 @@ associativity, and an explicit context label; ambiguous unary/binary and
 contextual forms are not guessed. This remains below delimiter grouping,
 precedence parsing, and lossless AST construction.
 
+`kero.syntax.expression-precedence-tree.v0` is the first bounded precedence
+attachment handoff. It consumes only those frozen candidates and emits
+source-located operator nodes with root IDs, delimiter depth, parent IDs,
+operator role, and classified/ambiguous status, together with root, node,
+attachment, and ambiguity counts. Tighter operators attach beneath looser
+operators according to the frozen ranks and associativity; balanced groups and
+closure delimiters remain explicit boundaries. This is not the lossless AST,
+recovery tree, name-resolution graph, typed expression tree, or ownership
+model: malformed input and unresolved contextual choices remain seed-owned.
+
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery

@@ -309,6 +309,13 @@ Unary/binary `-`, postfix/contextual `?`, and cast/binder `as` retain explicit
 ambiguity labels; no grouping tree or AST is constructed.
 Each line embeds its root-local operator fact so the classification remains
 origin-bearing rather than becoming a detached operator summary.
+The `kero.syntax.expression-precedence-tree.v0` pass then attaches those
+classified candidates with a bounded precedence stack. Its operator records
+retain source spans, root/depth, parent IDs, role, and ambiguity status; root
+records expose operator/node/attachment/ambiguity counts. It does not recover
+malformed syntax, consume balanced groups as AST nodes, resolve names, infer
+types, or model ownership. The seed/runtime and generated stage-2 outputs are
+required to agree on this handoff before a lossless parser port consumes it.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

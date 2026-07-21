@@ -231,7 +231,7 @@ byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=27` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=28` for the current source).
 The `kero.binding-candidates.v0` record preserves six first pattern-name
 candidates on the bindings fixture, including destructuring and `async let`,
 with enclosing suite scopes and deterministic `scope:name` join keys, without
@@ -242,6 +242,12 @@ retaining each candidate's source origin, root/scope join key, and matched
 binding ID where one is available. This is a bounded join input, not final name
 resolution: parameters, imports, complete patterns, captures, shadowing,
 ownership, types, and diagnostics remain seed-owned.
+The `kero.syntax.expression-precedence-tree.v0` record also agrees between the
+seed runtime and generated stage-2 executable: arithmetic proves additive and
+multiplicative parent attachments plus retained ambiguity, logical expressions
+prove coalescing roots and boolean attachments, and postfix expressions prove
+contextual ambiguity without guessing. Closure separators remain explicit
+delimiter-role nodes.
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
 origins. The `kero.syntax.logical.v0` record groups these into 429 logical
@@ -274,6 +280,12 @@ The `kero.syntax.expression-precedence.v0` record classifies those owned
 candidates against the frozen precedence ladder with tier, rank,
 associativity, and context labels; it preserves ambiguity and does not build
 groups or AST nodes.
+The `kero.syntax.expression-precedence-tree.v0` record adds a bounded
+source-located attachment tree over those candidates. Each node retains its
+root, depth, parent operator ID, role, precedence classification, and explicit
+ambiguity status; each root reports operator, node, attachment, and ambiguity
+counts. It is a parser handoff only: balanced groups, malformed recovery,
+name/type resolution, and ownership remain seed-owned.
 The `kero.syntax.expression-groups.v0` record preserves balanced parenthesis,
 bracket, and brace groups with root IDs, parent IDs, and delimiter depth;
 unmatched/mismatched delimiters remain seed-owned.

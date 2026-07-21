@@ -2188,6 +2188,394 @@ pub fn syntax_expression_precedence_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_record_value(line: Str, key: Str) -> Str:
+    for field_slice in line.split(" "):
+        var field = String(field_slice)
+        if field.find(key + "=") == 0:
+            var result = ""
+            var seen = false
+            for item_slice in field.codepoint_slices():
+                var item = String(item_slice)
+                if seen:
+                    result += item
+                elif item == "=":
+                    seen = true
+            return result
+    return ""
+
+fn syntax_first_field(line: Str) -> Str:
+    var result = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if item == " ":
+            break
+        result += item
+    return result
+
+fn syntax_strip_prefix(text: Str, prefix: Str) -> Str:
+    var result = ""
+    var offset = 0
+    var prefix_length = prefix.byte_length()
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        if offset >= prefix_length:
+            result += item
+        offset += item.byte_length()
+    return result
+
+fn syntax_before_marker(text: Str, marker: Str) -> Str:
+    var result = ""
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        if item == marker:
+            break
+        result += item
+    return result
+
+fn syntax_after_marker(text: Str, marker: Str) -> Str:
+    var result = ""
+    var seen = false
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        if seen:
+            result += item
+        elif item == marker:
+            seen = true
+    return result
+
+fn syntax_decimal_prefix_value(value: Str) -> Int:
+    var result = 0
+    for item_slice in value.codepoint_slices():
+        var item = String(item_slice)
+        if item == "-":
+            break
+        if item == "0":
+            result = result * 10
+        elif item == "1":
+            result = result * 10 + 1
+        elif item == "2":
+            result = result * 10 + 2
+        elif item == "3":
+            result = result * 10 + 3
+        elif item == "4":
+            result = result * 10 + 4
+        elif item == "5":
+            result = result * 10 + 5
+        elif item == "6":
+            result = result * 10 + 6
+        elif item == "7":
+            result = result * 10 + 7
+        elif item == "8":
+            result = result * 10 + 8
+        elif item == "9":
+            result = result * 10 + 9
+        else:
+            break
+    return result
+
+fn syntax_precedence_tree_role(context: Str) -> Str:
+    if context == "prefix":
+        return "prefix"
+    if context.find("postfix") >= 0:
+        return "postfix"
+    if context == "primary":
+        return "primary"
+    if context == "closure":
+        return "delimiter"
+    return "infix"
+
+fn syntax_precedence_tree_is_ambiguous(classification: Str, context: Str) -> Bool:
+    if classification == "cast-or-binder":
+        return true
+    if classification == "negate-or-subtract":
+        return true
+    if classification == "propagation-or-optional":
+        return true
+    if context == "prefix-or-infix":
+        return true
+    if context == "postfix-or-contextual":
+        return true
+    if context == "cast-or-binding":
+        return true
+    return false
+
+fn syntax_precedence_tree_should_pop(
+    top_rank: Str,
+    current_rank: Str,
+    current_assoc: Str,
+    top_role: Str,
+    current_role: Str,
+) -> Bool:
+    if top_role == "delimiter":
+        return false
+    if current_role == "delimiter":
+        return false
+    var top_value = syntax_decimal_prefix_value(top_rank)
+    var current_value = syntax_decimal_prefix_value(current_rank)
+    # Smaller ranks bind more tightly. A pending tighter operator becomes a
+    # child of the current looser operator; a pending looser operator remains
+    # above the current operator and is therefore not popped yet.
+    if top_value < current_value:
+        return true
+    if top_value > current_value:
+        return false
+    if current_assoc == "right":
+        return false
+    if current_assoc == "none":
+        return false
+    return true
+
+fn syntax_precedence_tree_node_record(
+    operator_text: Str,
+    root: Str,
+    parent: Str,
+    depth: Str,
+    role: Str,
+    classification: Str,
+    tier: Str,
+    rank: Str,
+    assoc: Str,
+    context: Str,
+    status: Str,
+) -> Str:
+    var result = "precedence-node=" + operator_text
+    result += " root=" + root + " parent=" + parent + " depth=" + depth
+    result += " role=" + role + " class=" + classification + " tier=" + tier
+    result += " rank=" + rank + " assoc=" + assoc + " context=" + context
+    result += " status=" + status + "\n"
+    return result
+
+fn syntax_precedence_tree_root_record(
+    root: Str,
+    operators: Int,
+    nodes: Int,
+    ambiguous: Int,
+    status: Str,
+) -> Str:
+    var result = "precedence-root=" + root
+    result += " operators=" + String(operators) + " nodes=" + String(nodes)
+    result += " ambiguous=" + String(ambiguous) + " status=" + status + "\n"
+    return result
+
+pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
+    # Build a bounded operator attachment tree from the frozen precedence
+    # candidates. Groups remain explicit source envelopes; this pass does not
+    # invent recovery nodes or claim a lossless/typed/ownership AST.
+    var roots = 0
+    var operators = 0
+    var nodes = 0
+    var attachments = 0
+    var ambiguous = 0
+    var records = ""
+    var current_root = ""
+    var has_root = false
+    var root_operators = 0
+    var root_nodes = 0
+    var root_ambiguous = 0
+    var stack_ids: List[Str] = []
+    var stack_texts: List[Str] = []
+    var stack_depths: List[Str] = []
+    var stack_roles: List[Str] = []
+    var stack_classes: List[Str] = []
+    var stack_tiers: List[Str] = []
+    var stack_ranks: List[Str] = []
+    var stack_assocs: List[Str] = []
+    var stack_contexts: List[Str] = []
+    var stack_statuses: List[Str] = []
+    var precedence = syntax_expression_precedence_facts(text)
+    for line_slice in precedence.split("\n"):
+        var line = String(line_slice)
+        if line.find("precedence=operator=") == 0:
+            var first = syntax_first_field(line)
+            var encoded = syntax_record_value(first, "precedence")
+            var operator_text = syntax_strip_prefix(encoded, "operator=")
+            var root = syntax_record_value(line, "root")
+            var depth = syntax_record_value(line, "depth")
+            var classification = syntax_record_value(line, "class")
+            var tier = syntax_record_value(line, "tier")
+            var rank = syntax_record_value(line, "rank")
+            var assoc = syntax_record_value(line, "assoc")
+            var context = syntax_record_value(line, "context")
+            var role = syntax_precedence_tree_role(context)
+            var status = "classified"
+            if syntax_precedence_tree_is_ambiguous(classification, context):
+                status = "ambiguous"
+            var new_root = not has_root
+            if root != current_root:
+                new_root = true
+            if new_root:
+                if has_root:
+                    while len(stack_ids) > 0:
+                        var top = len(stack_ids) - 1
+                        var parent = "-1"
+                        if top > 0:
+                            var below = top - 1
+                            if stack_depths[below] == stack_depths[top]:
+                                parent = stack_ids[below]
+                        records += syntax_precedence_tree_node_record(
+                            stack_texts[top],
+                            current_root,
+                            parent,
+                            stack_depths[top],
+                            stack_roles[top],
+                            stack_classes[top],
+                            stack_tiers[top],
+                            stack_ranks[top],
+                            stack_assocs[top],
+                            stack_contexts[top],
+                            stack_statuses[top],
+                        )
+                        _ = stack_ids.pop()
+                        _ = stack_texts.pop()
+                        _ = stack_depths.pop()
+                        _ = stack_roles.pop()
+                        _ = stack_classes.pop()
+                        _ = stack_tiers.pop()
+                        _ = stack_ranks.pop()
+                        _ = stack_assocs.pop()
+                        _ = stack_contexts.pop()
+                        _ = stack_statuses.pop()
+                        if parent != "-1":
+                            attachments += 1
+                        nodes += 1
+                        root_nodes += 1
+                    var root_status = "classified"
+                    if root_ambiguous > 0:
+                        root_status = "ambiguous"
+                    records += syntax_precedence_tree_root_record(
+                        current_root,
+                        root_operators,
+                        root_nodes,
+                        root_ambiguous,
+                        root_status,
+                    )
+                current_root = root
+                has_root = true
+                roots += 1
+                root_operators = 0
+                root_nodes = 0
+                root_ambiguous = 0
+            var current_id = syntax_before_marker(operator_text, ":")
+            var current_depth = syntax_decimal_prefix_value(depth)
+            var pop_remaining = len(stack_ids)
+            var pop_blocked = false
+            while pop_remaining > 0:
+                var top = len(stack_ids) - 1
+                var top_depth = syntax_decimal_prefix_value(stack_depths[top])
+                var parent = current_id
+                if top_depth > current_depth:
+                    parent = "-1"
+                if top_depth < current_depth:
+                    pop_blocked = true
+                elif top_depth == current_depth:
+                    if not syntax_precedence_tree_should_pop(
+                        stack_ranks[top],
+                        rank,
+                        assoc,
+                        stack_roles[top],
+                        role,
+                    ):
+                        pop_blocked = true
+                if pop_blocked:
+                    pop_remaining = 0
+                else:
+                    records += syntax_precedence_tree_node_record(
+                        stack_texts[top],
+                        current_root,
+                        parent,
+                        stack_depths[top],
+                        stack_roles[top],
+                        stack_classes[top],
+                        stack_tiers[top],
+                        stack_ranks[top],
+                        stack_assocs[top],
+                        stack_contexts[top],
+                        stack_statuses[top],
+                    )
+                    if parent != "-1":
+                        attachments += 1
+                    _ = stack_ids.pop()
+                    _ = stack_texts.pop()
+                    _ = stack_depths.pop()
+                    _ = stack_roles.pop()
+                    _ = stack_classes.pop()
+                    _ = stack_tiers.pop()
+                    _ = stack_ranks.pop()
+                    _ = stack_assocs.pop()
+                    _ = stack_contexts.pop()
+                    _ = stack_statuses.pop()
+                    nodes += 1
+                    root_nodes += 1
+                    pop_remaining -= 1
+            stack_ids.append(current_id)
+            stack_texts.append(operator_text)
+            stack_depths.append(depth)
+            stack_roles.append(role)
+            stack_classes.append(classification)
+            stack_tiers.append(tier)
+            stack_ranks.append(rank)
+            stack_assocs.append(assoc)
+            stack_contexts.append(context)
+            stack_statuses.append(status)
+            operators += 1
+            root_operators += 1
+            if status == "ambiguous":
+                ambiguous += 1
+                root_ambiguous += 1
+    if has_root:
+        while len(stack_ids) > 0:
+            var top = len(stack_ids) - 1
+            var parent = "-1"
+            if top > 0:
+                var below = top - 1
+                if stack_depths[below] == stack_depths[top]:
+                    parent = stack_ids[below]
+            records += syntax_precedence_tree_node_record(
+                stack_texts[top],
+                current_root,
+                parent,
+                stack_depths[top],
+                stack_roles[top],
+                stack_classes[top],
+                stack_tiers[top],
+                stack_ranks[top],
+                stack_assocs[top],
+                stack_contexts[top],
+                stack_statuses[top],
+            )
+            _ = stack_ids.pop()
+            _ = stack_texts.pop()
+            _ = stack_depths.pop()
+            _ = stack_roles.pop()
+            _ = stack_classes.pop()
+            _ = stack_tiers.pop()
+            _ = stack_ranks.pop()
+            _ = stack_assocs.pop()
+            _ = stack_contexts.pop()
+            _ = stack_statuses.pop()
+            if parent != "-1":
+                attachments += 1
+            nodes += 1
+            root_nodes += 1
+        var root_status = "classified"
+        if root_ambiguous > 0:
+            root_status = "ambiguous"
+        records += syntax_precedence_tree_root_record(
+            current_root,
+            root_operators,
+            root_nodes,
+            root_ambiguous,
+            root_status,
+        )
+    var result = "schema=kero.syntax.expression-precedence-tree.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "operators=" + String(operators) + "\n"
+    result += "nodes=" + String(nodes) + "\n"
+    result += "attachments=" + String(attachments) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,
