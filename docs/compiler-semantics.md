@@ -178,6 +178,11 @@ parentage as a stable handoff to the eventual AST builder, without claiming
 lossless token ownership, precedence structure, recovery nodes, or semantic
 typing.
 
+The `kero.syntax.expression-atoms.v0` record adds root-local lexical atom
+spans for words and decimal-leading literals, with coarse lexical kinds. It
+is an input to AST/name elaboration, not name resolution, type inference,
+string/literal decoding, or semantic ownership.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

@@ -215,6 +215,11 @@ The pass contracts and executable evidence format are fixed by
     stage-2 parity on postfix and group fixtures. Lossless token ownership,
     precedence trees, recovery nodes, and semantic expression graphs remain
     seed-owned.
+37. Kero-authored expression-atom facts preserve root-local words and
+    decimal-leading literals with spans, root IDs, and coarse lexical kinds,
+    with seed/runtime/stage-2 parity across arithmetic, logical, closure, and
+    postfix fixtures. Name/type resolution, literal decoding, and semantic
+    ownership remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

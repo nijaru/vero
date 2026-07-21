@@ -2366,6 +2366,189 @@ pub fn syntax_expression_node_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_atom_digit(item: Str) -> Bool:
+    if item == "0":
+        return true
+    if item == "1":
+        return true
+    if item == "2":
+        return true
+    if item == "3":
+        return true
+    if item == "4":
+        return true
+    if item == "5":
+        return true
+    if item == "6":
+        return true
+    if item == "7":
+        return true
+    if item == "8":
+        return true
+    if item == "9":
+        return true
+    return false
+
+fn syntax_atom_kind(word: Str) -> Str:
+    var first = ""
+    for item_slice in word.codepoint_slices():
+        first = String(item_slice)
+        break
+    if syntax_atom_digit(first):
+        return "literal"
+    if word == "true":
+        return "literal"
+    if word == "false":
+        return "literal"
+    if word == "none":
+        return "literal"
+    if word == "await":
+        return "keyword"
+    if word == "as":
+        return "keyword"
+    if word == "consume":
+        return "keyword"
+    if word == "is":
+        return "keyword"
+    if word == "fn":
+        return "keyword"
+    if word == "if":
+        return "keyword"
+    if word == "match":
+        return "keyword"
+    if word == "try":
+        return "keyword"
+    return "word"
+
+fn syntax_expression_atom_record(
+    id: Int,
+    kind: Str,
+    word: Str,
+    start: Int,
+    end: Int,
+    root: Int,
+) -> Str:
+    var result = "atom=" + String(id) + ":" + kind + ":" + word
+    result += "@" + String(start) + ":" + String(end)
+    result += " root=" + String(root) + "\n"
+    return result
+
+pub fn syntax_expression_atom_facts(text: Str) -> Str:
+    # Preserve root-local lexical atoms for the future AST/name pass. This
+    # recognizes words and decimal-leading literal atoms only; strings,
+    # comments, punctuation, and semantic name resolution remain elsewhere.
+    var atoms = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_expr_start = -1
+    var current_root = -1
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var logical_kind = syntax_logical_kind(line)
+        var expression_end = offset + syntax_expression_end(line)
+        if not active and logical_kind.byte_length() > 0:
+            active = true
+            current_expr_start = offset + syntax_expression_start(line, logical_kind)
+            current_root = logical_statements
+        var state = 0
+        var quote = ""
+        var escaped = false
+        var word = ""
+        var word_start = 0
+        var line_offset = 0
+        for item_slice in line.codepoint_slices():
+            var item = String(item_slice)
+            var width = item.byte_length()
+            var absolute = offset + line_offset
+            if state == 3:
+                line_offset += width
+                continue
+            if state == 2:
+                if escaped:
+                    escaped = false
+                elif item == "\\":
+                    escaped = true
+                elif item == quote:
+                    state = 0
+                line_offset += width
+                continue
+            if state == 1:
+                if syntax_operator_word_char(item):
+                    word += item
+                    line_offset += width
+                    continue
+                if syntax_expression_operator_in_root(
+                    offset + word_start,
+                    absolute,
+                    current_expr_start,
+                    expression_end,
+                ):
+                    records += syntax_expression_atom_record(
+                        atoms,
+                        syntax_atom_kind(word),
+                        word,
+                        offset + word_start,
+                        absolute,
+                        current_root,
+                    )
+                    atoms += 1
+                word = ""
+                state = 0
+            if item == "#":
+                state = 3
+                line_offset += width
+                continue
+            if item == "\"":
+                state = 2
+                quote = "\""
+                escaped = false
+                line_offset += width
+                continue
+            if item == "'":
+                state = 2
+                quote = "'"
+                escaped = false
+                line_offset += width
+                continue
+            if syntax_operator_word_char(item):
+                state = 1
+                word = item
+                word_start = line_offset
+            line_offset += width
+        if state == 1:
+            if syntax_expression_operator_in_root(
+                offset + word_start,
+                offset + line_offset,
+                current_expr_start,
+                expression_end,
+            ):
+                records += syntax_expression_atom_record(
+                    atoms,
+                    syntax_atom_kind(word),
+                    word,
+                    offset + word_start,
+                    offset + line_offset,
+                    current_root,
+                )
+                atoms += 1
+        if active and after == 0:
+            logical_statements += 1
+            active = false
+            current_expr_start = -1
+            current_root = -1
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.syntax.expression-atoms.v0\n"
+    result += "atoms=" + String(atoms) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

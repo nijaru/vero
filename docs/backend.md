@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=22` for `stage` in a
+operators used by the compiler sources), recording `result=23` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -311,6 +311,10 @@ The `kero.syntax.expression-nodes.v0` pass derives a source-preserving node
 inventory from root and balanced-group facts. Root and group records retain
 their embedded spans and parentage; this is an AST handoff, not a lossless AST,
 precedence tree, recovery tree, or semantic expression graph.
+The `kero.syntax.expression-atoms.v0` pass preserves root-local word and
+decimal-leading literal atoms with half-open spans and root IDs. It skips
+strings, comments, and punctuation; atom kinds are lexical (`word`, `literal`,
+or `keyword`) and do not resolve names or types.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 
