@@ -231,7 +231,7 @@ byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=21` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=22` for the current source).
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
 origins. The `kero.syntax.logical.v0` record groups these into 429 logical
@@ -267,6 +267,9 @@ groups or AST nodes.
 The `kero.syntax.expression-groups.v0` record preserves balanced parenthesis,
 bracket, and brace groups with root IDs, parent IDs, and delimiter depth;
 unmatched/mismatched delimiters remain seed-owned.
+The `kero.syntax.expression-nodes.v0` record derives root and group node
+envelopes from those facts; it is an AST handoff and does not claim a lossless
+AST, precedence tree, recovery nodes, or semantic expression graph.
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains

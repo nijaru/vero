@@ -10,7 +10,7 @@ from compiler.scalar import scalar_mlir_facts
 from compiler.syntax import syntax_facts, syntax_logical_facts, syntax_tree_facts
 
 fn frontend_pass_count() -> Int:
-    21
+    22
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -51,6 +51,7 @@ pub fn compile_source(text: Str) -> Str:
     result += syntax_expression_operator_facts(text)
     result += syntax_expression_precedence_facts(text)
     result += syntax_expression_group_facts(text)
+    result += syntax_expression_node_facts(text)
     result += syntax_statement_facts(text)
     result += scalar_mlir_facts(text)
     result

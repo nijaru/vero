@@ -172,6 +172,12 @@ inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery
 nodes; the seed still owns delimiter diagnostics and the lossless AST.
 
+The `kero.syntax.expression-nodes.v0` record derives a node inventory from
+those roots and groups. It preserves embedded source facts and root/group
+parentage as a stable handoff to the eventual AST builder, without claiming
+lossless token ownership, precedence structure, recovery nodes, or semantic
+typing.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

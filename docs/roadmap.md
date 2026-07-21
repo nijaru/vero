@@ -210,6 +210,11 @@ The pass contracts and executable evidence format are fixed by
     with seed/runtime/stage-2 parity across postfix, closure, and multiline
     layout fixtures. Malformed recovery, precedence trees, and AST construction
     remain seed-owned.
+36. Kero-authored expression-node envelopes derive root and balanced-group
+    records into a stable source-preserving node inventory with seed/runtime/
+    stage-2 parity on postfix and group fixtures. Lossless token ownership,
+    precedence trees, recovery nodes, and semantic expression graphs remain
+    seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

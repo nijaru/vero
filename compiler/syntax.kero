@@ -2337,6 +2337,35 @@ pub fn syntax_expression_group_facts(text: Str) -> Str:
     result += records
     return result
 
+pub fn syntax_expression_node_facts(text: Str) -> Str:
+    # Build only a source-preserving node inventory from already-owned roots and
+    # balanced groups. Precedence trees, token ownership, names/types, recovery,
+    # and semantic expression nodes remain seed-owned.
+    var roots = 0
+    var groups = 0
+    var nodes = 0
+    var records = ""
+    var roots_facts = syntax_expression_facts(text)
+    for root_slice in roots_facts.split("\n"):
+        var root_line = String(root_slice)
+        if root_line.find("expression=") == 0:
+            records += "node=root " + root_line + " parent=-1\n"
+            roots += 1
+            nodes += 1
+    var groups_facts = syntax_expression_group_facts(text)
+    for group_slice in groups_facts.split("\n"):
+        var group_line = String(group_slice)
+        if group_line.find("group=") == 0:
+            records += "node=group " + group_line + "\n"
+            groups += 1
+            nodes += 1
+    var result = "schema=kero.syntax.expression-nodes.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "groups=" + String(groups) + "\n"
+    result += "nodes=" + String(nodes) + "\n"
+    result += records
+    return result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0

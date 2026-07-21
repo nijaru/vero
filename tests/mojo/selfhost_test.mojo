@@ -150,6 +150,7 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_expression_precedence_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_node_facts") >= 0)
     assert_true(stage2.text.find("def syntax_suite_header") >= 0)
     assert_true(stage2.text.find("def syntax_statement_record") >= 0)
     assert_true(stage2.text.find("def syntax_statement_facts") >= 0)
@@ -193,9 +194,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 21)
-    assert_equal(execution.functions, 108)
-    assert_true(execution.canonical().find("result=21") >= 0)
+    assert_equal(execution.result, 22)
+    assert_equal(execution.functions, 109)
+    assert_true(execution.canonical().find("result=22") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

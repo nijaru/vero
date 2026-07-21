@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=21$' <<<"$actual"; then
+if ! grep -q '^stage=22$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=21$/d' \
+    | sed '/^stage=22$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -780,6 +780,26 @@ if ! grep -Eq '^group=[0-9]+:paren@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=1$'
 fi
 if ! grep -Eq '^groups=[1-9][0-9]*$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix group count mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-nodes.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix node schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^roots=[1-9][0-9]*$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix node-root count mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^nodes=[1-9][0-9]*$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix node count mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^node=root expression=[0-9]+:binding:[a-z-]+@[0-9]+:[0-9]+ tree=[0-9]+ lines=1 parent=-1$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix root-node mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^node=group group=[0-9]+:paren@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=1$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix group-node mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 comments_operator_fixture="$($output_path tests/conformance/syntax/pass/comments.kero)"
