@@ -219,11 +219,13 @@ passes, and runtime host are still Mojo implementations.
 The `pixi run stage2-probe` command is the next evidence rung. It generates a
 Mojo source file from the stable Kero/host overlap, compiles it, and executes
 the Kero-authored `compile_source` driver, which composes normalization,
-lexical, layout, origin, diagnostic, declaration, and signature facts
+lexical, layout, origin, diagnostic, declaration, signature, and module/import
+facts
 (`normalized=compiler/source.kero`, `source-words=820`, `source-tokens=1116`,
 `source-lines=260`, `source-indent=16`, the `kero.declarations.v0` record,
 the `kero.origin.v0` span-validity record, valid and invalid
-`kero.diagnostics.v0` records, the `kero.signatures.v0` record, the
+`kero.diagnostics.v0` records, the `kero.signatures.v0` record, and the
+`kero.imports.v0` dependency-path record (including source byte origins), the
 `kero.source.facts.v0` record, and `stage=14` for the current source). The
 declaration record preserves the names and byte origins of the 12 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
@@ -231,14 +233,15 @@ top-level declarations, preserves their names and byte origins, and retains
 the delimiter-balance result. The probe also runs that record over
 `compiler/source_model.kero`, proving that the Kero pass distinguishes its two
 struct declarations from its four functions. The generated executable accepts
-one source path and the probe exercises both compiler and example inputs,
+one source path and the probe exercises compiler, example, and import-fixture
+inputs,
 proving that the pass body consumes external source input as well as the
 embedded fixture.
 The lexical/layout facts and canonical serialization consume real compiler
 source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
 The probe's `kero.stage2.probe.v0` manifest separately proves that generated
-source and seed facts are byte-reproducible from the seven committed compiler
+source and seed facts are byte-reproducible from the eight committed compiler
 inputs; it does not compare a self-hosted stage 2 with stage 3.
 
 `pixi run stage2-mlir-suite` exercises the Kero-authored scalar lowering from

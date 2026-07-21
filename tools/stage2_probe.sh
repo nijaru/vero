@@ -122,6 +122,14 @@ if ! grep -q '^message=invalid\\nspan$' <<<"$actual"; then
   printf 'stage-2 probe diagnostic escaping mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.imports.v0$' <<<"$actual"; then
+  printf 'stage-2 probe import schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^imports=[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe import fact mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -241,6 +249,7 @@ compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
+compare_runtime_parity tests/conformance/syntax/pass/imports.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -279,6 +288,23 @@ if ! grep -Eq '^function=generic params=2 async=true blocking=false using=true@[
   printf 'stage-2 probe signature fixture mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
+imports_fixture="$($output_path tests/conformance/syntax/pass/imports.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/imports.kero$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture input mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.imports.v0$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture schema mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^imports=3$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture count mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^import=from:collections\.map@[0-9]+:[0-9]+$' <<<"$imports_fixture"; then
+  printf 'stage-2 import fixture path mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
 source_inputs="$repro_dir/source-inputs"
 printf '%s=%s\n' \
   "compiler/driver.kero" "$(hash_file "$root_dir/compiler/driver.kero")" \
@@ -286,12 +312,13 @@ printf '%s=%s\n' \
   "compiler/source.kero" "$(hash_file "$root_dir/compiler/source.kero")" \
   "compiler/source_model.kero" "$(hash_file "$root_dir/compiler/source_model.kero")" \
   "compiler/diagnostics.kero" "$(hash_file "$root_dir/compiler/diagnostics.kero")" \
+  "compiler/imports.kero" "$(hash_file "$root_dir/compiler/imports.kero")" \
   "compiler/scalar.kero" "$(hash_file "$root_dir/compiler/scalar.kero")" \
   "compiler/syntax.kero" "$(hash_file "$root_dir/compiler/syntax.kero")" \
   > "$source_inputs"
 printf '%s\n' \
   'schema=kero.stage2.probe.v0' \
-  "sources=7" \
+  "sources=8" \
   'input.default=compiler/source.kero' \
   "source.inputs.sha256=$(hash_file "$source_inputs")" \
   "generated.source.sha256=$(hash_file "$source_path")" \

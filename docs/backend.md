@@ -146,8 +146,8 @@ pixi run selfhost
 ```
 
 This compiles `compiler/source.kero`, `compiler/source_model.kero`,
-`compiler/diagnostics.kero`, `compiler/scalar.kero`, `compiler/syntax.kero`,
-`compiler/passes.kero`, and `compiler/driver.kero` with the complete seed
+`compiler/diagnostics.kero`, `compiler/imports.kero`, `compiler/scalar.kero`,
+`compiler/syntax.kero`, `compiler/passes.kero`, and `compiler/driver.kero` with the complete seed
 semantic scope, verifies that
 the declared `kero.selfhost.v0` pass ledger names real source modules, and
 emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
@@ -178,7 +178,7 @@ The first executable generated stage-2 probe is now available:
 pixi run stage2-probe
 ```
 
-The seed reads the seven committed Kero compiler modules, translates only the
+The seed reads the eight committed Kero compiler modules, translates only the
 stable overlap (`fn`/visibility to `def`, compiler-local imports, and `Str` to
 `String`), writes
 `.kero-build/kero-stage2.mojo`, and compiles/runs that generated Mojo program.
@@ -207,7 +207,12 @@ stage-2/stage-3 bootstrap claim is made.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
-signature, top-level declaration/syntax, and lexical/layout fact modules.
+signature, module/import, top-level declaration/syntax, and lexical/layout
+fact modules. The module/import pass emits `kero.imports.v0` dependency-path
+records with source byte origins; it is intentionally a fact boundary while
+the seed continues to own complete module resolution. The stage-2 script
+checks the three-import conformance fixture and compares its seed-runtime and
+generated-artifact facts.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

@@ -1,0 +1,65 @@
+# Kero-owned module/import facts for the compiler package boundary.
+#
+# This pass deliberately records only top-level dependency declarations. The
+# seed still resolves the complete module graph; the stage-2 overlap uses this
+# stable fact to make the Kero-authored package boundary executable first.
+
+fn imports_is_top_level(line: Str) -> Bool:
+    for item in line.codepoint_slices():
+        if item == " ":
+            return false
+        if item == "\t":
+            return false
+        if item == "#":
+            return false
+        return true
+    false
+
+fn imports_kind(line: Str) -> Str:
+    if not imports_is_top_level(line):
+        return ""
+    if line.find("import ") == 0:
+        return "import"
+    if line.find("from ") == 0:
+        return "from"
+    return ""
+
+fn imports_path(line: Str, kind: Str) -> Str:
+    var prefix = ""
+    var reading = false
+    var result = ""
+    var expected = kind + " "
+    for item in line.codepoint_slices():
+        if not reading:
+            prefix += String(item)
+            if prefix == expected:
+                reading = true
+            continue
+        if item == " ":
+            break
+        if item == "\t":
+            break
+        if item == "\r":
+            break
+        result += String(item)
+    result
+
+pub fn source_import_facts(text: Str) -> Str:
+    var count = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var kind = imports_kind(line)
+        if kind.byte_length() > 0:
+            var path = imports_path(line, kind)
+            if path.byte_length() > 0:
+                count += 1
+                records += "import=" + kind + ":" + path
+                records += "@" + String(offset) + ":"
+                records += String(offset + line.byte_length()) + "\n"
+        offset += line.byte_length() + 1
+    var result = "schema=kero.imports.v0\n"
+    result += "imports=" + String(count) + "\n"
+    result += records
+    result
