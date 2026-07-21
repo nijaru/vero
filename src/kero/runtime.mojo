@@ -616,6 +616,28 @@ def runtime_method(
         return runtime_list(result^)
     if name == "find" and receiver.kind == "string" and len(args) == 1:
         return runtime_int(receiver.text.find(runtime_to_string(args[0])))
+    if (
+        name == "append"
+        and receiver.kind == "list"
+        and len(args) == 1
+        and args[0].kind == "string"
+    ):
+        var result = receiver.copy()
+        result.items.append(runtime_to_string(args[0]))
+        return result^
+    if name == "pop" and receiver.kind == "list" and len(args) == 0:
+        if len(receiver.items) == 0:
+            runtime_add_diagnostic(
+                diagnostics,
+                String("B8116"),
+                runtime_zero_span(),
+                String("runtime list pop is empty"),
+            )
+            return runtime_unit()
+        var result: List[String] = []
+        for index in range(len(receiver.items) - 1):
+            result.append(receiver.items[index].copy())
+        return runtime_list(result^)
     runtime_add_diagnostic(
         diagnostics,
         String("B8116"),
@@ -680,6 +702,59 @@ def runtime_builtin_or_call(
     )
     var result = control.value.copy()
     return result^
+
+
+def runtime_parse_list_literal(
+    tokens: List[SyntaxToken],
+    mut index: Int,
+    end: Int,
+    functions: List[RuntimeFunction],
+    frame: RuntimeFrame,
+    depth: Int,
+    mut diagnostics: DiagnosticBag,
+) -> RuntimeValue:
+    var values: List[String] = []
+    index += 1
+    while index < end:
+        index = runtime_skip_expression(tokens, index, end)
+        if index >= end:
+            break
+        if tokens[index].text == "]":
+            index += 1
+            break
+        var value = runtime_parse_expression(
+            tokens,
+            index,
+            end,
+            functions,
+            frame,
+            depth,
+            diagnostics,
+        )
+        if value.kind != "string":
+            runtime_add_diagnostic(
+                diagnostics,
+                String("B8116"),
+                runtime_zero_span(),
+                String("runtime list literals require string elements"),
+            )
+            break
+        values.append(value.text.copy())
+        index = runtime_skip_expression(tokens, index, end)
+        if index < end and tokens[index].text == ",":
+            index += 1
+            continue
+        if index < end and tokens[index].text == "]":
+            index += 1
+            break
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("runtime list literal is missing a separator"),
+        )
+        break
+    return runtime_list(values^)
 
 
 def runtime_find_colon(
@@ -815,6 +890,16 @@ def runtime_parse_primary(
         index = runtime_skip_expression(tokens, index, end)
         if index < end and tokens[index].text == ")":
             index += 1
+    elif token.text == "[":
+        value = runtime_parse_list_literal(
+            tokens,
+            index,
+            end,
+            functions,
+            frame,
+            depth,
+            diagnostics,
+        )
     else:
         runtime_add_diagnostic(
             diagnostics,
@@ -826,7 +911,39 @@ def runtime_parse_primary(
 
     while True:
         index = runtime_skip_expression(tokens, index, end)
-        if index >= end or tokens[index].text != ".":
+        if index >= end:
+            break
+        if tokens[index].text == "[":
+            index += 1
+            var position = runtime_parse_expression(
+                tokens,
+                index,
+                end,
+                functions,
+                frame,
+                depth,
+                diagnostics,
+            )
+            index = runtime_skip_expression(tokens, index, end)
+            if index < end and tokens[index].text == "]":
+                index += 1
+            if (
+                value.kind != "list"
+                or position.kind != "int"
+                or position.int_value < 0
+                or position.int_value >= len(value.items)
+            ):
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    runtime_zero_span(),
+                    String("runtime list index is invalid"),
+                )
+                value = runtime_unit()
+            else:
+                value = runtime_string(value.items[position.int_value].copy())
+            continue
+        if tokens[index].text != ".":
             break
         index += 1
         index = runtime_skip_expression(tokens, index, end)
@@ -1454,6 +1571,12 @@ def runtime_eval_line(
         depth,
         diagnostics,
     )
+    if value.kind == "list" and line.start + 2 <= line.end:
+        if tokens[line.start].kind == "WORD" and tokens[line.start + 1].text == ".":
+            var method = tokens[line.start + 2].text.copy()
+            if method == "append" or method == "pop":
+                runtime_frame_set(frame, tokens[line.start].text.copy(), value^)
+                return RuntimeStep(runtime_normal(runtime_unit()), line.next)
     return RuntimeStep(runtime_normal(value^), line.next)
 
 

@@ -37,6 +37,21 @@ def main() raises:
                 "    elif item == \")\":\n"
                 "        return 2\n"
                 "    return 3\n"
+                "\n"
+                "fn list_ops(seed: Str) -> Str:\n"
+                "    var values = [\"a\", \"b\"]\n"
+                "    values.append(seed)\n"
+                "    values.pop()\n"
+                "    var selected = values[1]\n"
+                "    selected\n"
+                "\n"
+                "fn list_total() -> Int:\n"
+                "    var values = [\"1\", \"2\"]\n"
+                "    var total = 0\n"
+                "    for item in values:\n"
+                "        if item == \"2\":\n"
+                "            total += 1\n"
+                "    total\n"
             ),
         )
     )
@@ -52,4 +67,11 @@ def main() raises:
     var choose = execute_runtime(sources, String("choose"), choose_args)
     assert_true(choose.is_valid())
     assert_equal(choose.value.int_value, 2)
+    var list_args: List[RuntimeValue] = [runtime_string(String("c"))]
+    var list_ops = execute_runtime(sources, String("list_ops"), list_args)
+    assert_true(list_ops.is_valid())
+    assert_equal(list_ops.value.text, String("b"))
+    var list_total = execute_runtime(sources, String("list_total"), [])
+    assert_true(list_total.is_valid())
+    assert_equal(list_total.value.int_value, 1)
     print("runtime tests passed")

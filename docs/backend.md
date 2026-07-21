@@ -154,8 +154,9 @@ the declared `kero.selfhost.v0` pass ledger names real source modules, and
 emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
 deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
-branching, loops, `break`/`continue`, calls, string methods, and the operators
-used by the compiler sources), recording `result=14` for `stage` in a
+branching, loops, `break`/`continue`, calls, string methods, string-valued list
+literals, list indexing, append/pop mutation, and the operators used by the
+compiler sources), recording `result=14` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
