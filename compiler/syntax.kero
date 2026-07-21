@@ -2795,6 +2795,98 @@ pub fn syntax_expression_forest_facts(text: Str) -> Str:
         syntax_expression_atom_context_facts(text),
     )
 
+fn syntax_expression_token_record(
+    id: Int,
+    kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+) -> Str:
+    var result = "expression-token=" + String(id) + ":" + kind
+    result += "@" + start + ":" + end + " root=" + root + "\n"
+    return result
+
+pub fn syntax_expression_token_facts_from_facts(
+    root_facts: Str,
+    token_facts: Str,
+) -> Str:
+    # Join source-located lexer overlap facts to expression roots in source
+    # order. The token record keeps kind and span, while the source text remains
+    # authoritative for exact spelling and trivia. This is a parser input, not
+    # a lossless tree, recovery stream, or semantic expression AST.
+    var roots = 0
+    var tokens = 0
+    var words = 0
+    var strings = 0
+    var punctuation = 0
+    var newlines = 0
+    var records = ""
+    var root_ids: List[Str] = []
+    var root_starts: List[Str] = []
+    var root_ends: List[Str] = []
+    for root_slice in root_facts.split("\n"):
+        var root_line = String(root_slice)
+        if root_line.find("expression=") == 0:
+            var first = syntax_first_field(root_line)
+            var encoded = syntax_strip_prefix(first, "expression=")
+            root_ids.append(syntax_before_marker(encoded, ":"))
+            root_starts.append(syntax_expression_forest_span_start(encoded))
+            root_ends.append(syntax_expression_forest_span_end(encoded))
+            roots += 1
+
+    var root_index = 0
+    for token_slice in token_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("token=") == 0:
+            var first = syntax_first_field(token_line)
+            var encoded = syntax_strip_prefix(first, "token=")
+            var kind = syntax_before_marker(encoded, "@")
+            var start = syntax_expression_forest_span_start(encoded)
+            var end = syntax_expression_forest_span_end(encoded)
+            var token_start = syntax_decimal_prefix_value(start)
+            while root_index < len(root_ids):
+                var root_end = syntax_decimal_prefix_value(root_ends[root_index])
+                if root_end <= token_start:
+                    root_index += 1
+                else:
+                    break
+            var owner = "-1"
+            if root_index < len(root_ids):
+                var root_start = syntax_decimal_prefix_value(root_starts[root_index])
+                var root_end = syntax_decimal_prefix_value(root_ends[root_index])
+                var contained = token_start >= root_start
+                if token_start < root_end:
+                    if syntax_decimal_prefix_value(end) <= root_end:
+                        if contained:
+                            owner = root_ids[root_index]
+            if owner != "-1":
+                records += syntax_expression_token_record(
+                    tokens,
+                    kind,
+                    start,
+                    end,
+                    owner,
+                )
+                tokens += 1
+                if kind == "word":
+                    words += 1
+                elif kind == "string":
+                    strings += 1
+                elif kind == "punct":
+                    punctuation += 1
+                elif kind == "newline":
+                    newlines += 1
+
+    var result = "schema=kero.syntax.expression-tokens.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "words=" + String(words) + "\n"
+    result += "strings=" + String(strings) + "\n"
+    result += "punctuation=" + String(punctuation) + "\n"
+    result += "newlines=" + String(newlines) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,

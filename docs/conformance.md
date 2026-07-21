@@ -293,6 +293,12 @@ atoms retain root/depth/context but are not assigned speculative owners or
 operands. Seed/runtime/stage-2 parity covers arithmetic, logical, closure, and
 postfix fixtures, while recovery, lossless token ownership, names/types, and
 semantic ownership remain seed-owned.
+The `kero.syntax.expression-tokens.v0` record joins source token kinds and
+half-open spans to expression roots with deterministic expression-local IDs.
+It preserves punctuation, words, strings, and owned newline tokens without
+guessing whitespace/comment recovery or AST ownership. Seed/runtime/stage-2
+parity covers arithmetic, logical, closure, and postfix fixtures; the record
+is a parser input slice, not the lossless tree itself.
 The `kero.syntax.expression-groups.v0` record preserves balanced parenthesis,
 bracket, and brace groups with root IDs, parent IDs, and delimiter depth;
 unmatched/mismatched delimiters remain seed-owned.

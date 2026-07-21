@@ -1,6 +1,6 @@
 # Kero-authored compiler driver boundary.
 
-from compiler.source import source_declaration_facts, source_facts
+from compiler.source import source_declaration_facts, source_facts, source_token_facts
 from compiler.source_model import source_origin_facts, source_signature_facts
 from compiler.bindings import source_binding_facts, source_name_match_facts
 from compiler.diagnostics import diagnostic_facts
@@ -12,9 +12,10 @@ from compiler.syntax import syntax_expression_facts, syntax_expression_group_fac
 from compiler.syntax import syntax_expression_atom_context_facts
 from compiler.syntax import syntax_expression_precedence_tree_facts
 from compiler.syntax import syntax_expression_forest_from_facts
+from compiler.syntax import syntax_expression_token_facts_from_facts
 
 fn frontend_pass_count() -> Int:
-    29
+    30
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -22,9 +23,14 @@ fn stage() -> Int:
 pub fn compile_source(text: Str) -> Str:
     var result = "schema=kero.stage2.compiler.v0\n"
     var expression_facts = syntax_expression_facts(text)
+    var token_facts = source_token_facts(text)
     var precedence_tree_facts = syntax_expression_precedence_tree_facts(text)
     var group_facts = syntax_expression_group_facts(text)
     var atom_context_facts = syntax_expression_atom_context_facts(text)
+    var expression_token_facts = syntax_expression_token_facts_from_facts(
+        expression_facts,
+        token_facts,
+    )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
         "K0000",
@@ -49,7 +55,7 @@ pub fn compile_source(text: Str) -> Str:
     result += source_binding_facts(text)
     result += source_binding_candidate_facts(text)
     result += source_name_match_facts(text)
-    result += source_token_facts(text)
+    result += token_facts
     result += source_layout_facts(text)
     result += source_facts(text)
     result += syntax_facts(text)
@@ -67,6 +73,7 @@ pub fn compile_source(text: Str) -> Str:
         precedence_tree_facts,
         atom_context_facts,
     )
+    result += expression_token_facts
     result += group_facts
     result += syntax_expression_node_facts(text)
     result += syntax_expression_atom_facts(text)

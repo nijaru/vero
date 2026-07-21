@@ -188,6 +188,14 @@ forest is still not lossless, recovery-aware, name/type-resolved, or
 ownership-sensitive; malformed groups and contextual operators remain explicit
 or omitted according to their earlier contracts.
 
+`kero.syntax.expression-tokens.v0` is the next source-preserving parser input.
+It joins the existing `kero.tokens.v0` records to expression-root spans in
+source order, retaining token kind, deterministic expression-local ID, root
+ID, and half-open byte origin. Exact spelling remains recoverable from the
+source span; whitespace and comment policy, malformed-token recovery, and
+token-to-AST ownership remain seed-owned. This is a token-slice handoff, not
+yet a lossless tree or semantic expression parser.
+
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery

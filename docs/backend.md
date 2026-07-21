@@ -322,6 +322,11 @@ retains source spans and emits only balanced-group containment and precedence
 parent edges; atom depth/context remains an unowned lexical hint. This is a
 join boundary for the eventual lossless parser, not operand ownership,
 recovery, name/type resolution, or semantic ownership.
+The `kero.syntax.expression-tokens.v0` pass joins source token kinds and
+half-open spans to expression roots in source order, preserving punctuation,
+words, strings, and owned newlines for the next lossless-parser step. Exact
+spelling remains source-span data; malformed-token recovery and AST ownership
+remain outside this pass.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

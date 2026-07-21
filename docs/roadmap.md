@@ -259,6 +259,13 @@ The pass contracts and executable evidence format are fixed by
     logical, closure, postfix, and compiler-source fixtures. Lossless token
     ownership, malformed recovery, names/types, and semantic ownership remain
     seed-owned.
+43. Kero-authored expression-token facts join source token kinds and
+    half-open spans to expression roots in deterministic source order, retaining
+    punctuation, words, strings, and owned newlines for the lossless parser
+    handoff. Require seed/runtime/stage-2 parity across arithmetic, logical,
+    closure, postfix, and compiler-source fixtures. Exact spelling,
+    whitespace/comment recovery, malformed-token handling, and AST ownership
+    remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

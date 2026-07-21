@@ -374,8 +374,16 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=29$' <<<"$actual"; then
+if ! grep -q '^stage=30$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-token schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe expression-token origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-forest.v0$' <<<"$actual"; then
@@ -430,7 +438,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=29$/d' \
+    | sed '/^stage=30$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -686,6 +694,18 @@ if ! grep -Eq '^forest-atom context-atom=[0-9]+:word:[a-z_]+@[0-9]+:[0-9]+ root=
   printf 'stage-2 arithmetic expression-forest atom mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-token schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-token punctuation mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token=[0-9]+:word@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-token word mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic atom schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
@@ -777,6 +797,14 @@ if ! grep -q '^schema=kero.syntax.expression-forest.v0$' <<<"$logical_fixture"; 
 fi
 if ! grep -Eq '^forest-edge=precedence source=root:[0-9]+ target=operator:[0-9]+ root=[0-9]+$' <<<"$logical_fixture"; then
   printf 'stage-2 logical expression-forest root edge mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical expression-token schema mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token=.+ root=[0-9]+$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical expression-token origin mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$logical_fixture"; then
@@ -885,6 +913,10 @@ if ! grep -Eq '^forest-operator precedence-node=[0-9]+:=>@[0-9]+:[0-9]+ root=[0-
   printf 'stage-2 closure expression-forest delimiter mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure expression-token schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure group schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
@@ -940,6 +972,10 @@ if ! grep -q '^schema=kero.syntax.expression-forest.v0$' <<<"$postfix_precedence
 fi
 if ! grep -Eq '^forest-operator precedence-node=[0-9]+:\?@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 depth=0 role=postfix class=propagation-or-optional tier=propagation-or-postfix rank=3-or-1 assoc=postfix-or-contextual context=postfix-or-contextual status=ambiguous$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix expression-forest contextual status mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix expression-token schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$postfix_precedence_fixture"; then
