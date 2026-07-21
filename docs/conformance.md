@@ -231,7 +231,7 @@ byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=19` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=20` for the current source).
 The `kero.syntax.statements.v0` record also classifies 439 statement starters,
 148 suite headers, and 164 expression-shaped lines with indentation and byte
 origins. The `kero.syntax.logical.v0` record groups these into 429 logical
@@ -249,7 +249,8 @@ The `kero.syntax.diagnostics.v0` record adds only bounded structural checks for
 delimiter balance, missing binding initializers, and missing suite colons;
 detailed parser and semantic diagnostics remain seed-owned.
 The `kero.syntax.operators.v0` record preserves recognized symbol and lexical
-operator occurrences with byte spans and delimiter depth. It is a token-fact
+operator occurrences (`as`, `consume`, `is`, and `await`) with byte spans and
+delimiter depth. It is a token-fact
 boundary: precedence, contextual punctuation classification, and malformed
 operator recovery remain seed-owned.
 The `kero.syntax.expressions.v0` record associates non-empty logical
@@ -259,6 +260,10 @@ seed-owned.
 The `kero.syntax.expression-operators.v0` record associates lexical operator
 candidates inside those spans with root tree IDs and delimiter depth; it does
 not assign precedence or contextual punctuation roles.
+The `kero.syntax.expression-precedence.v0` record classifies those owned
+candidates against the frozen precedence ladder with tier, rank,
+associativity, and context labels; it preserves ambiguity and does not build
+groups or AST nodes.
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains

@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=19$' <<<"$actual"; then
+if ! grep -q '^stage=20$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=19$/d' \
+    | sed '/^stage=20$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -523,6 +523,14 @@ if ! grep -Eq '^tree=[0-9]+:nobreak@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* par
   printf 'stage-2 loop clause attachment mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$loops_fixture"; then
+  printf 'stage-2 loop precedence schema mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:await@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=await tier=unary rank=2 assoc=right context=prefix$' <<<"$loops_fixture"; then
+  printf 'stage-2 await precedence mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
 branches_fixture="$($output_path tests/conformance/syntax/pass/branches.kero)"
 if ! grep -q '^input=tests/conformance/syntax/pass/branches.kero$' <<<"$branches_fixture"; then
   printf 'stage-2 branch tree fixture input mismatch:\n%s\n' "$branches_fixture" >&2
@@ -594,6 +602,10 @@ if ! grep -Eq '^operator=[0-9]+:consume@[0-9]+:[0-9]+ depth=0$' <<<"$arithmetic_
   printf 'stage-2 consume operator fact mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
+if ! grep -Eq '^operator=[0-9]+:await@[0-9]+:[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 await operator fact mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
 if ! grep -Eq '^schema=kero.syntax.expressions.v0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic expression schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
@@ -612,6 +624,18 @@ if ! grep -Eq '^operator=[0-9]+:\.\.@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$ar
 fi
 if ! grep -Eq '^operator=[0-9]+:as@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 cast root-operator mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic precedence schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:\.\.@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=range tier=range rank=6 assoc=non-associative context=infix$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 range precedence mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:as@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=cast-or-binder tier=cast rank=3 assoc=left-or-contextual context=cast-or-binding$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 cast precedence mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 logical_fixture="$($output_path tests/conformance/syntax/pass/expressions-logical.kero)"
@@ -649,6 +673,18 @@ if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$logical_fixtur
 fi
 if ! grep -Eq '^operator=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$logical_fixture"; then
   printf 'stage-2 logical root-operator mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical precedence schema mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=logical-or tier=or rank=9 assoc=left context=infix$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical-or precedence mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:\?\?@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=coalesce tier=coalesce rank=10 assoc=right context=infix$' <<<"$logical_fixture"; then
+  printf 'stage-2 coalesce precedence mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
 layout_fixture="$($output_path tests/conformance/syntax/pass/layout.kero)"
@@ -699,6 +735,23 @@ if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$closures_opera
 fi
 if ! grep -Eq '^operator=[0-9]+:=>@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure root-operator mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure precedence schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:=>@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=closure-separator tier=delimiter rank=0 assoc=none context=closure$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure precedence mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+postfix_precedence_fixture="$($output_path tests/conformance/syntax/pass/postfix.kero)"
+if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix precedence schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^precedence=operator=[0-9]+:\?\.@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=optional-member tier=postfix rank=1 assoc=left context=postfix$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 optional-member precedence mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 comments_operator_fixture="$($output_path tests/conformance/syntax/pass/comments.kero)"

@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=19` for `stage` in a
+operators used by the compiler sources), recording `result=20` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -285,8 +285,8 @@ The `kero.syntax.operators.v0` pass adds source-preserving operator-token
 records with half-open byte spans and delimiter depth. It recognizes the
 committed symbol compounds (`=>`, comparisons, logical/coalescing operators,
 ranges, postfix/error forms, and assignment compounds) plus the lexical words
-`as` and `consume`; it deliberately does not decide precedence, legality, or
-whether a punctuation token is an operator in context.
+`as`, `consume`, `is`, and `await`; it deliberately does not decide precedence,
+legality, or whether a punctuation token is an operator in context.
 The companion `kero.syntax.expressions.v0` pass associates each non-empty
 logical statement expression with a source span, a role (`binding`, `condition`,
 `iterable`, `scrutinee`, `resource`, `value`, or `statement`), and the existing
@@ -296,6 +296,13 @@ The `kero.syntax.expression-operators.v0` pass then associates each lexical
 operator candidate that falls inside a root span with that root's tree ID and
 delimiter depth. It remains a source-range ownership record, not precedence or
 contextual operator classification.
+The `kero.syntax.expression-precedence.v0` pass classifies those owned
+candidates against the frozen precedence ladder (postfix, unary, cast,
+multiplicative, additive, range, comparison, boolean, and coalescing tiers).
+Unary/binary `-`, postfix/contextual `?`, and cast/binder `as` retain explicit
+ambiguity labels; no grouping tree or AST is constructed.
+Each line embeds its root-local operator fact so the classification remains
+origin-bearing rather than becoming a detached operator summary.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

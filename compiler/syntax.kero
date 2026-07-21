@@ -1266,6 +1266,17 @@ fn syntax_operator_word_char(item: Str) -> Bool:
         return false
     true
 
+fn syntax_operator_word_candidate(word: Str) -> Bool:
+    if word == "as":
+        return true
+    if word == "consume":
+        return true
+    if word == "is":
+        return true
+    if word == "await":
+        return true
+    return false
+
 fn syntax_operator_record(
     id: Int,
     operator: Str,
@@ -1280,8 +1291,9 @@ fn syntax_operator_record(
 
 pub fn syntax_operator_facts(text: Str) -> Str:
     # This is a source-preserving operator-token overlap, not precedence
-    # parsing. Strings and comments are skipped; the seed remains authoritative
-    # for malformed tokens, operator legality, and expression recovery.
+    # parsing. Strings and comments are skipped; lexical words as/consume/is/
+    # await are retained for the precedence pass. The seed remains
+    # authoritative for malformed tokens, operator legality, and recovery.
     var operators = 0
     var records = ""
     var state = 0
@@ -1315,19 +1327,10 @@ pub fn syntax_operator_facts(text: Str) -> Str:
                 word += item
                 offset += width
                 continue
-            if word == "as":
+            if syntax_operator_word_candidate(word):
                 records += syntax_operator_record(
                     operators,
-                    "as",
-                    word_start,
-                    offset,
-                    depth,
-                )
-                operators += 1
-            if word == "consume":
-                records += syntax_operator_record(
-                    operators,
-                    "consume",
+                    word,
                     word_start,
                     offset,
                     depth,
@@ -1430,23 +1433,15 @@ pub fn syntax_operator_facts(text: Str) -> Str:
             word_start = offset
         offset += width
     if state == 1:
-        if word == "as":
+        if syntax_operator_word_candidate(word):
             records += syntax_operator_record(
                 operators,
-                "as",
+                word,
                 word_start,
                 offset,
                 depth,
             )
             operators += 1
-        if word == "consume":
-            records += syntax_operator_record(
-                operators,
-                "consume",
-                word_start,
-                offset,
-                depth,
-            )
     if pending.byte_length() > 0:
         records += syntax_operator_record(
             operators,
@@ -1828,21 +1823,11 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
                     current_expr_start,
                     expression_end,
                 ):
-                    if word == "as":
+                    if syntax_operator_word_candidate(word):
                         records += syntax_expression_operator_record(
                             operators,
                             current_root,
-                            "as",
-                            offset + word_start,
-                            absolute,
-                            depth,
-                        )
-                        operators += 1
-                    if word == "consume":
-                        records += syntax_expression_operator_record(
-                            operators,
-                            current_root,
-                            "consume",
+                            word,
                             offset + word_start,
                             absolute,
                             depth,
@@ -1986,21 +1971,11 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
                 current_expr_start,
                 expression_end,
             ):
-                if word == "as":
+                if syntax_operator_word_candidate(word):
                     records += syntax_expression_operator_record(
                         operators,
                         current_root,
-                        "as",
-                        offset + word_start,
-                        offset + line_offset,
-                        depth,
-                    )
-                    operators += 1
-                if word == "consume":
-                    records += syntax_expression_operator_record(
-                        operators,
-                        current_root,
-                        "consume",
+                        word,
                         offset + word_start,
                         offset + line_offset,
                         depth,
@@ -2031,6 +2006,185 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
         offset += line.byte_length() + 1
     var result = "schema=kero.syntax.expression-operators.v0\n"
     result += "operators=" + String(operators) + "\n"
+    result += records
+    return result
+
+fn syntax_precedence_record(line: Str) -> Str:
+    var classification = "unclassified"
+    var tier = "unknown"
+    var rank = "0"
+    var assoc = "none"
+    var context = "lexical"
+    if line.find(":?.@") >= 0:
+        classification = "optional-member"
+        tier = "postfix"
+        rank = "1"
+        assoc = "left"
+        context = "postfix"
+    elif line.find(":.@") >= 0:
+        classification = "member"
+        tier = "postfix"
+        rank = "1"
+        assoc = "left"
+        context = "postfix"
+    elif line.find(":=>@") >= 0:
+        classification = "closure-separator"
+        tier = "delimiter"
+        context = "closure"
+    elif line.find(":..=@") >= 0:
+        classification = "inclusive-range"
+        tier = "range"
+        rank = "6"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":..@") >= 0:
+        classification = "range"
+        tier = "range"
+        rank = "6"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":==@") >= 0:
+        classification = "equality"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":!=@") >= 0:
+        classification = "inequality"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":<=@") >= 0:
+        classification = "less-or-equal"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":>=@") >= 0:
+        classification = "greater-or-equal"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":<@") >= 0:
+        classification = "less-than"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":>@") >= 0:
+        classification = "greater-than"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":&&@") >= 0:
+        classification = "logical-and"
+        tier = "and"
+        rank = "8"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":||@") >= 0:
+        classification = "logical-or"
+        tier = "or"
+        rank = "9"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":??@") >= 0:
+        classification = "coalesce"
+        tier = "coalesce"
+        rank = "10"
+        assoc = "right"
+        context = "infix"
+    elif line.find(":is@") >= 0:
+        classification = "type-test"
+        tier = "comparison"
+        rank = "7"
+        assoc = "non-associative"
+        context = "infix"
+    elif line.find(":await@") >= 0:
+        classification = "await"
+        tier = "unary"
+        rank = "2"
+        assoc = "right"
+        context = "prefix"
+    elif line.find(":as@") >= 0:
+        classification = "cast-or-binder"
+        tier = "cast"
+        rank = "3"
+        assoc = "left-or-contextual"
+        context = "cast-or-binding"
+    elif line.find(":consume@") >= 0:
+        classification = "consume"
+        tier = "primary"
+        context = "primary"
+    elif line.find(":!@") >= 0:
+        classification = "logical-not"
+        tier = "unary"
+        rank = "2"
+        assoc = "right"
+        context = "prefix"
+    elif line.find(":-@") >= 0:
+        classification = "negate-or-subtract"
+        tier = "unary-or-additive"
+        rank = "2-or-5"
+        assoc = "right-or-left"
+        context = "prefix-or-infix"
+    elif line.find(":+@") >= 0:
+        classification = "add"
+        tier = "additive"
+        rank = "5"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":*@") >= 0:
+        classification = "multiply"
+        tier = "multiplicative"
+        rank = "4"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":/@") >= 0:
+        classification = "divide"
+        tier = "multiplicative"
+        rank = "4"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":%@") >= 0:
+        classification = "remainder"
+        tier = "multiplicative"
+        rank = "4"
+        assoc = "left"
+        context = "infix"
+    elif line.find(":?@") >= 0:
+        classification = "propagation-or-optional"
+        tier = "propagation-or-postfix"
+        rank = "3-or-1"
+        assoc = "postfix-or-contextual"
+        context = "postfix-or-contextual"
+    elif line.find(":=@") >= 0:
+        classification = "assignment"
+        tier = "statement"
+        context = "statement-or-capability"
+    elif line.find(":+=@") >= 0 or line.find(":-=@") >= 0:
+        classification = "compound-assignment"
+        tier = "statement"
+        context = "statement"
+    return "precedence=" + line + " class=" + classification + " tier=" + tier + " rank=" + rank + " assoc=" + assoc + " context=" + context + "\n"
+
+pub fn syntax_expression_precedence_facts(text: Str) -> Str:
+    # Reclassify only the already-owned root-local lexical candidates. This
+    # records the frozen precedence ladder without building groups or an AST;
+    # ambiguous/contextual forms retain an explicit non-semantic label.
+    var candidates = 0
+    var records = ""
+    var operators = syntax_expression_operator_facts(text)
+    for line_slice in operators.split("\n"):
+        var line = String(line_slice)
+        if line.find("operator=") == 0:
+            records += syntax_precedence_record(line)
+            candidates += 1
+    var result = "schema=kero.syntax.expression-precedence.v0\n"
+    result += "candidates=" + String(candidates) + "\n"
     result += records
     return result
 

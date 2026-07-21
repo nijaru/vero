@@ -142,7 +142,8 @@ formatter or AST pass can preserve control-flow ownership without reconstructing
 indentation from flat source ranges.
 
 The source-only Kero overlap also emits `kero.syntax.operators.v0` records for
-recognized operator-token compounds and the lexical `as`/`consume` words. Each
+recognized operator-token compounds and the lexical `as`/`consume`/`is`/`await`
+words. Each
 record retains a half-open source span and delimiter depth. This is deliberately
 below expression precedence and contextual classification: punctuation such as
 `.` or `=` may still be a different syntactic role, and malformed operator
@@ -159,6 +160,12 @@ construction.
 candidates with the owning root tree ID while preserving their half-open spans
 and delimiter depth. It deliberately does not assign precedence, contextual
 punctuation roles, or AST ownership.
+
+The next `kero.syntax.expression-precedence.v0` record reclassifies those owned
+candidates against the frozen v0 precedence table. It records tier, rank,
+associativity, and an explicit context label; ambiguous unary/binary and
+contextual forms are not guessed. This remains below delimiter grouping,
+precedence parsing, and lossless AST construction.
 
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the

@@ -185,7 +185,7 @@ The pass contracts and executable evidence format are fixed by
     name resolution, malformed-input recovery, and lossless expression nodes
     remain seed-owned until the Kero expression parser is executable.
 31. Kero-authored operator facts preserve recognized symbol compounds and
-    lexical `as`/`consume` occurrences with source spans and delimiter depth,
+    lexical `as`/`consume`/`is`/`await` occurrences with source spans and delimiter depth,
     with seed/runtime/stage-2 parity across arithmetic, logical, closure,
     comment, literal, and compiler-source fixtures. Precedence, contextual
     punctuation roles, and malformed operator recovery remain seed-owned.
@@ -200,6 +200,11 @@ The pass contracts and executable evidence format are fixed by
     seed/runtime/stage-2 parity across arithmetic, logical, branch, closure,
     and multiline layout fixtures. Precedence, contextual punctuation roles,
     and AST ownership remain seed-owned.
+34. Kero-authored precedence-candidate facts classify root-owned operators
+    against the frozen v0 ladder with tier, rank, associativity, and explicit
+    ambiguity/context labels, with seed/runtime/stage-2 parity across
+    arithmetic, logical, postfix, and closure fixtures. Delimiter grouping,
+    precedence parsing, and AST construction remain seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
