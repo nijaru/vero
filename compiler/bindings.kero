@@ -4,7 +4,7 @@
 # Pattern elaboration, type inference, ownership, and scope resolution remain
 # seed-owned until their corresponding Kero passes are executable.
 
-from compiler.syntax import syntax_indent_key, syntax_line_delimiter_delta, syntax_logical_kind, syntax_statement_indent, syntax_suite_header
+from compiler.syntax import syntax_atom_kind, syntax_declaration_kind, syntax_declaration_name, syntax_expression_end, syntax_expression_operator_in_root, syntax_expression_start, syntax_indent_key, syntax_line_delimiter_delta, syntax_logical_kind, syntax_operator_word_char, syntax_statement_indent, syntax_suite_header
 
 fn bindings_trim_left(line: Str) -> Str:
     var result = ""
@@ -222,6 +222,277 @@ pub fn source_binding_candidate_facts(text: Str) -> Str:
         offset += line.byte_length() + 1
     var result = "schema=kero.binding-candidates.v0\n"
     result += "candidates=" + String(candidates) + "\n"
+    result += records
+    return result
+
+fn bindings_match_record(
+    id: Int,
+    word: Str,
+    start: Int,
+    end: Int,
+    root: Int,
+    scope: Str,
+    status: Str,
+    binding: Int,
+) -> Str:
+    var result = "match=" + String(id) + ":" + word
+    result += "@" + String(start) + ":" + String(end)
+    result += " root=" + String(root) + " scope=" + scope
+    result += " key=" + scope + ":" + word
+    result += " status=" + status + " binding=" + String(binding) + "\n"
+    return result
+
+pub fn source_name_match_facts(text: Str) -> Str:
+    # Match lexical reference candidates against already-seen binding
+    # candidates in active scopes. This is a resolver input, not final name
+    # lookup: parameters, imports, patterns, captures, ownership, and type
+    # semantics remain outside this bounded pass.
+    var module_names: List[Str] = []
+    for module_slice in text.split("\n"):
+        var module_line = String(module_slice)
+        var module_kind = syntax_declaration_kind(module_line)
+        if syntax_statement_indent(module_line) == 0 and module_kind.byte_length() > 0 and module_kind != "import":
+            var module_name = syntax_declaration_name(module_line)
+            if module_name.byte_length() > 0:
+                module_names.append(module_name)
+    var references = 0
+    var local_matches = 0
+    var outer_matches = 0
+    var module_matches = 0
+    var unresolved = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_expr_start = -1
+    var current_root = -1
+    var current_scope = "-1"
+    var current_indent = 0
+    var current_suite = false
+    var suite_ids: List[Str] = []
+    var suite_keys: List[Str] = []
+    var binding_names: List[Str] = []
+    var binding_scopes: List[Str] = []
+    var pending_binding_name = ""
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var logical_kind = syntax_logical_kind(line)
+        var expression_end = offset + syntax_expression_end(line)
+        if not active and logical_kind.byte_length() > 0:
+            var indent = syntax_statement_indent(line)
+            var indent_key = syntax_indent_key(indent)
+            while len(suite_keys) > 0:
+                var top_key = suite_keys[len(suite_keys) - 1]
+                if top_key.byte_length() < indent_key.byte_length():
+                    break
+                _ = suite_keys.pop()
+                _ = suite_ids.pop()
+            active = true
+            current_expr_start = offset + syntax_expression_start(line, logical_kind)
+            current_root = logical_statements
+            current_indent = indent
+            current_scope = "-1"
+            if len(suite_ids) > 0:
+                current_scope = suite_ids[len(suite_ids) - 1]
+            current_suite = syntax_suite_header(line)
+            pending_binding_name = ""
+            if bindings_kind(line).byte_length() > 0:
+                pending_binding_name = bindings_name(line)
+        elif active:
+            if not current_suite and syntax_suite_header(line):
+                current_suite = true
+        var state = 0
+        var quote = ""
+        var escaped = false
+        var word = ""
+        var word_start = 0
+        var line_offset = 0
+        for item_slice in line.codepoint_slices():
+            var item = String(item_slice)
+            var width = item.byte_length()
+            var absolute = offset + line_offset
+            if state == 3:
+                line_offset += width
+                continue
+            if state == 2:
+                if escaped:
+                    escaped = false
+                elif item == "\\":
+                    escaped = true
+                elif item == quote:
+                    state = 0
+                line_offset += width
+                continue
+            if state == 1:
+                if syntax_operator_word_char(item):
+                    word += item
+                    line_offset += width
+                    continue
+                if syntax_expression_operator_in_root(
+                    offset + word_start,
+                    absolute,
+                    current_expr_start,
+                    expression_end,
+                ):
+                    if syntax_atom_kind(word) == "word":
+                        var status = "unresolved"
+                        var binding = -1
+                        var search = len(binding_names) - 1
+                        while search >= 0:
+                            if binding_names[search] == word:
+                                var scope_active = binding_scopes[search] == "-1"
+                                if not scope_active:
+                                    if binding_scopes[search] == current_scope:
+                                        scope_active = true
+                                if not scope_active:
+                                    var scope_index = 0
+                                    while scope_index < len(suite_ids):
+                                        if suite_ids[scope_index] == binding_scopes[search]:
+                                            scope_active = true
+                                            break
+                                        scope_index += 1
+                                if scope_active:
+                                    binding = search
+                                    if binding_scopes[search] == current_scope:
+                                        status = "local"
+                                    else:
+                                        status = "outer"
+                                    break
+                            search -= 1
+                        if binding < 0:
+                            var module_index = 0
+                            while module_index < len(module_names):
+                                if module_names[module_index] == word:
+                                    status = "module"
+                                    break
+                                module_index += 1
+                        if status == "local":
+                            local_matches += 1
+                        elif status == "outer":
+                            outer_matches += 1
+                        elif status == "module":
+                            module_matches += 1
+                        else:
+                            unresolved += 1
+                        records += bindings_match_record(
+                            references,
+                            word,
+                            offset + word_start,
+                            absolute,
+                            current_root,
+                            current_scope,
+                            status,
+                            binding,
+                        )
+                        references += 1
+                word = ""
+                state = 0
+            if item == "#":
+                state = 3
+                line_offset += width
+                continue
+            if item == "\"":
+                state = 2
+                quote = "\""
+                escaped = false
+                line_offset += width
+                continue
+            if item == "'":
+                state = 2
+                quote = "'"
+                escaped = false
+                line_offset += width
+                continue
+            if syntax_operator_word_char(item):
+                state = 1
+                word = item
+                word_start = line_offset
+            line_offset += width
+        if state == 1:
+            if syntax_expression_operator_in_root(
+                offset + word_start,
+                offset + line_offset,
+                current_expr_start,
+                expression_end,
+            ):
+                if syntax_atom_kind(word) == "word":
+                    var status = "unresolved"
+                    var binding = -1
+                    var search = len(binding_names) - 1
+                    while search >= 0:
+                        if binding_names[search] == word:
+                            var scope_active = binding_scopes[search] == "-1"
+                            if not scope_active:
+                                if binding_scopes[search] == current_scope:
+                                    scope_active = true
+                            if not scope_active:
+                                var scope_index = 0
+                                while scope_index < len(suite_ids):
+                                    if suite_ids[scope_index] == binding_scopes[search]:
+                                        scope_active = true
+                                        break
+                                    scope_index += 1
+                            if scope_active:
+                                binding = search
+                                if binding_scopes[search] == current_scope:
+                                    status = "local"
+                                else:
+                                    status = "outer"
+                                break
+                        search -= 1
+                    if binding < 0:
+                        var module_index = 0
+                        while module_index < len(module_names):
+                            if module_names[module_index] == word:
+                                status = "module"
+                                break
+                            module_index += 1
+                    if status == "local":
+                        local_matches += 1
+                    elif status == "outer":
+                        outer_matches += 1
+                    elif status == "module":
+                        module_matches += 1
+                    else:
+                        unresolved += 1
+                    records += bindings_match_record(
+                        references,
+                        word,
+                        offset + word_start,
+                        offset + line_offset,
+                        current_root,
+                        current_scope,
+                        status,
+                        binding,
+                    )
+                    references += 1
+        if active and after == 0:
+            if pending_binding_name.byte_length() > 0:
+                binding_names.append(pending_binding_name)
+                binding_scopes.append(current_scope)
+            if current_suite:
+                suite_ids.append(String(current_root))
+                suite_keys.append(syntax_indent_key(current_indent))
+            logical_statements += 1
+            active = false
+            current_expr_start = -1
+            current_root = -1
+            current_scope = "-1"
+            current_indent = 0
+            current_suite = false
+            pending_binding_name = ""
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.names.matches.v0\n"
+    result += "references=" + String(references) + "\n"
+    result += "local=" + String(local_matches) + "\n"
+    result += "outer=" + String(outer_matches) + "\n"
+    result += "module=" + String(module_matches) + "\n"
+    result += "unresolved=" + String(unresolved) + "\n"
     result += records
     return result
 

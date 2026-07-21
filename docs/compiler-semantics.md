@@ -199,6 +199,13 @@ input for local and top-level binding statements. It preserves only the first
 identifier-like pattern candidate, binding kind, enclosing suite scope, and a
 deterministic `scope:name` join key; destructuring, aliases, refutability,
 scope matching, ownership, and type inference remain semantic work.
+The `kero.names.matches.v0` record is the next bounded join input: it classifies
+expression-reference candidates as `local`, `outer`, `module`, or
+`unresolved` against the available binding candidates and top-level declaration
+names, retaining the reference origin, enclosing scope, join key, and candidate
+ID. It is deliberately not the resolver: parameters, imports, complete
+patterns, shadowing rules, captures, duplicate checking, ownership, type
+inference, and unresolved-name diagnostics remain later semantic passes.
 
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the

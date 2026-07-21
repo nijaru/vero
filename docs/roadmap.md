@@ -237,6 +237,13 @@ The pass contracts and executable evidence format are fixed by
     seed/runtime/stage-2 parity across arithmetic, logical, closure, and
     postfix fixtures. Scope lookup, binding ownership, duplicate checking,
     captures, and unresolved-name diagnostics remain seed-owned.
+40. Kero-authored name-match facts join expression-reference candidates to
+    bounded local/outer binding and top-level declaration candidates, classify
+    `local`, `outer`, `module`, and `unresolved` statuses, and retain source
+    origins, scope keys, and binding IDs with seed/runtime/stage-2 parity on the
+    bindings fixture. Complete pattern elaboration, imports, parameters,
+    shadowing, captures, ownership, type inference, and diagnostics remain
+    seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=26$' <<<"$actual"; then
+if ! grep -q '^stage=27$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -418,7 +418,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=26$/d' \
+    | sed '/^stage=27$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -1039,6 +1039,30 @@ if ! grep -Eq '^binding-candidate=[0-9]+:async-let:pending@[0-9]+:[0-9]+ indent=
 fi
 if ! grep -Eq '^binding-candidate=[0-9]+:const:answer@[0-9]+:[0-9]+ indent=0 scope=-1 key=-1:answer$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate const mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.names.matches.v0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name match schema mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name match reference count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 key=3:left status=local binding=2$' <<<"$bindings_fixture"; then
+  printf 'stage-2 local name match mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:mutable@[0-9]+:[0-9]+ root=[0-9]+ scope=3 key=3:mutable status=local binding=3$' <<<"$bindings_fixture"; then
+  printf 'stage-2 repeated local name match mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:answer@[0-9]+:[0-9]+ root=[0-9]+ scope=-1 key=-1:answer status=module binding=-1$' <<<"$bindings_fixture"; then
+  printf 'stage-2 module name match mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:right@[0-9]+:[0-9]+ root=[0-9]+ scope=3 key=3:right status=unresolved binding=-1$' <<<"$bindings_fixture"; then
+  printf 'stage-2 unresolved name match mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
 source_inputs="$repro_dir/source-inputs"

@@ -1229,7 +1229,7 @@ fn syntax_operator_compound(left: Str, right: Str) -> Bool:
             return true
     false
 
-fn syntax_operator_word_char(item: Str) -> Bool:
+pub fn syntax_operator_word_char(item: Str) -> Bool:
     if item == " ":
         return false
     if item == "\t":
@@ -1501,7 +1501,7 @@ fn syntax_expression_role(kind: Str) -> Str:
         return "statement"
     return ""
 
-fn syntax_expression_start(line: Str, kind: Str) -> Int:
+pub fn syntax_expression_start(line: Str, kind: Str) -> Int:
     var trimmed = syntax_trim_leading(line)
     var leading = line.byte_length() - trimmed.byte_length()
     if kind == "let":
@@ -1573,7 +1573,7 @@ fn syntax_expression_nonspace(item: Str) -> Bool:
         return false
     item != "\r"
 
-fn syntax_expression_end(line: Str) -> Int:
+pub fn syntax_expression_end(line: Str) -> Int:
     var depth = 0
     var in_string = false
     var in_comment = false
@@ -1750,7 +1750,7 @@ fn syntax_expression_operator_record(
     result += " root=" + String(root) + " depth=" + String(depth) + "\n"
     return result
 
-fn syntax_expression_operator_in_root(
+pub fn syntax_expression_operator_in_root(
     start: Int,
     end: Int,
     root_start: Int,
@@ -2389,7 +2389,7 @@ fn syntax_atom_digit(item: Str) -> Bool:
         return true
     return false
 
-fn syntax_atom_kind(word: Str) -> Str:
+pub fn syntax_atom_kind(word: Str) -> Str:
     var first = ""
     for item_slice in word.codepoint_slices():
         first = String(item_slice)
