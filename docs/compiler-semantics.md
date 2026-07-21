@@ -141,6 +141,13 @@ Nested suites are children of the statement that introduces them, so a later
 formatter or AST pass can preserve control-flow ownership without reconstructing
 indentation from flat source ranges.
 
+The source-only Kero overlap also emits `kero.syntax.operators.v0` records for
+recognized operator-token compounds and the lexical `as`/`consume` words. Each
+record retains a half-open source span and delimiter depth. This is deliberately
+below expression precedence and contextual classification: punctuation such as
+`.` or `=` may still be a different syntactic role, and malformed operator
+sequences remain seed-owned until the complete lexer/parser port is executable.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

@@ -156,7 +156,7 @@ deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
 string-valued list literals, list indexing, append/pop mutation, and the
-operators used by the compiler sources), recording `result=16` for `stage` in a
+operators used by the compiler sources), recording `result=17` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
 
@@ -242,8 +242,9 @@ precedence or resolve names.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
-signature, module/import, top-level declaration/syntax, and lexical/layout
-fact modules. The module/import pass emits `kero.imports.v0` dependency-path
+signature, module/import, top-level declaration/syntax, and lexical, layout,
+and operator fact modules. The module/import pass emits `kero.imports.v0`
+dependency-path
 records with source byte origins; it is intentionally a fact boundary while
 the seed continues to own complete module resolution. The stage-2 script
 checks the three-import conformance fixture and compares its seed-runtime and
@@ -280,6 +281,12 @@ source-preserving structural diagnostics: unbalanced delimiters (`P1001`), a
 binding without an initializer (`P1002`), and a suite header without its colon
 (`P1003`). Detailed parser diagnostics, malformed-token recovery, and semantic
 diagnostics remain seed-owned.
+The `kero.syntax.operators.v0` pass adds source-preserving operator-token
+records with half-open byte spans and delimiter depth. It recognizes the
+committed symbol compounds (`=>`, comparisons, logical/coalescing operators,
+ranges, postfix/error forms, and assignment compounds) plus the lexical words
+`as` and `consume`; it deliberately does not decide precedence, legality, or
+whether a punctuation token is an operator in context.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

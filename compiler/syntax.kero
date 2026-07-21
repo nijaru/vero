@@ -1144,6 +1144,323 @@ pub fn syntax_diagnostic_facts(text: Str) -> Str:
     result += records
     result
 
+fn syntax_operator_symbol(item: Str) -> Bool:
+    if item == "=":
+        return true
+    if item == "+":
+        return true
+    if item == "-":
+        return true
+    if item == "*":
+        return true
+    if item == "/":
+        return true
+    if item == "%":
+        return true
+    if item == "<":
+        return true
+    if item == ">":
+        return true
+    if item == "!":
+        return true
+    if item == "?":
+        return true
+    if item == ".":
+        return true
+    if item == "&":
+        return true
+    if item == "|":
+        return true
+    if item == "^":
+        return true
+    item == "~"
+
+fn syntax_operator_compound(left: Str, right: Str) -> Bool:
+    if left == ".":
+        if right == ".":
+            return true
+    if left == "..":
+        if right == "=":
+            return true
+    if left == "=":
+        if right == ">":
+            return true
+        if right == "=":
+            return true
+    if left == "!":
+        if right == "=":
+            return true
+    if left == "<":
+        if right == "=":
+            return true
+    if left == ">":
+        if right == "=":
+            return true
+    if left == "&":
+        if right == "&":
+            return true
+    if left == "|":
+        if right == "|":
+            return true
+    if left == "?":
+        if right == "?":
+            return true
+        if right == ".":
+            return true
+    if left == "-":
+        if right == ">":
+            return true
+        if right == "=":
+            return true
+    if left == "+":
+        if right == "=":
+            return true
+    if left == "*":
+        if right == "=":
+            return true
+    if left == "/":
+        if right == "=":
+            return true
+    if left == "%":
+        if right == "=":
+            return true
+    if left == "^":
+        if right == "=":
+            return true
+    false
+
+fn syntax_operator_word_char(item: Str) -> Bool:
+    if item == " ":
+        return false
+    if item == "\t":
+        return false
+    if item == "\r":
+        return false
+    if item == "\n":
+        return false
+    if item == "#":
+        return false
+    if item == "\"":
+        return false
+    if item == "'":
+        return false
+    if syntax_operator_symbol(item):
+        return false
+    if item == "(":
+        return false
+    if item == ")":
+        return false
+    if item == "[":
+        return false
+    if item == "]":
+        return false
+    if item == "{":
+        return false
+    if item == "}":
+        return false
+    if item == ":":
+        return false
+    if item == ",":
+        return false
+    if item == ";":
+        return false
+    true
+
+fn syntax_operator_record(
+    id: Int,
+    operator: Str,
+    start: Int,
+    end: Int,
+    depth: Int,
+) -> Str:
+    var result = "operator=" + String(id) + ":" + operator
+    result += "@" + String(start) + ":" + String(end)
+    result += " depth=" + String(depth) + "\n"
+    result
+
+pub fn syntax_operator_facts(text: Str) -> Str:
+    # This is a source-preserving operator-token overlap, not precedence
+    # parsing. Strings and comments are skipped; the seed remains authoritative
+    # for malformed tokens, operator legality, and expression recovery.
+    var operators = 0
+    var records = ""
+    var state = 0
+    var quote = ""
+    var escaped = false
+    var word = ""
+    var word_start = 0
+    var pending = ""
+    var pending_start = 0
+    var depth = 0
+    var offset = 0
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        var width = item.byte_length()
+        if state == 3:
+            if item == "\n":
+                state = 0
+            offset += width
+            continue
+        if state == 2:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                state = 0
+            offset += width
+            continue
+        if state == 1:
+            if syntax_operator_word_char(item):
+                word += item
+                offset += width
+                continue
+            if word == "as":
+                records += syntax_operator_record(
+                    operators,
+                    "as",
+                    word_start,
+                    offset,
+                    depth,
+                )
+                operators += 1
+            if word == "consume":
+                records += syntax_operator_record(
+                    operators,
+                    "consume",
+                    word_start,
+                    offset,
+                    depth,
+                )
+                operators += 1
+            word = ""
+            state = 0
+        if item == "#":
+            if pending.byte_length() > 0:
+                records += syntax_operator_record(
+                    operators,
+                    pending,
+                    pending_start,
+                    pending_start + pending.byte_length(),
+                    depth,
+                )
+                operators += 1
+                pending = ""
+            state = 3
+            offset += width
+            continue
+        if item == "\"":
+            if pending.byte_length() > 0:
+                records += syntax_operator_record(
+                    operators,
+                    pending,
+                    pending_start,
+                    pending_start + pending.byte_length(),
+                    depth,
+                )
+                operators += 1
+                pending = ""
+            state = 2
+            quote = "\""
+            escaped = false
+            offset += width
+            continue
+        if item == "'":
+            if pending.byte_length() > 0:
+                records += syntax_operator_record(
+                    operators,
+                    pending,
+                    pending_start,
+                    pending_start + pending.byte_length(),
+                    depth,
+                )
+                operators += 1
+                pending = ""
+            state = 2
+            quote = "'"
+            escaped = false
+            offset += width
+            continue
+        if syntax_operator_symbol(item):
+            if pending.byte_length() > 0:
+                if syntax_operator_compound(pending, item):
+                    pending += item
+                    offset += width
+                    continue
+                records += syntax_operator_record(
+                    operators,
+                    pending,
+                    pending_start,
+                    pending_start + pending.byte_length(),
+                    depth,
+                )
+                operators += 1
+            pending = item
+            pending_start = offset
+            offset += width
+            continue
+        if pending.byte_length() > 0:
+            records += syntax_operator_record(
+                operators,
+                pending,
+                pending_start,
+                pending_start + pending.byte_length(),
+                depth,
+            )
+            operators += 1
+            pending = ""
+        if item == "(":
+            depth += 1
+        elif item == "[":
+            depth += 1
+        elif item == "{":
+            depth += 1
+        elif item == ")":
+            if depth > 0:
+                depth -= 1
+        elif item == "]":
+            if depth > 0:
+                depth -= 1
+        elif item == "}":
+            if depth > 0:
+                depth -= 1
+        elif syntax_operator_word_char(item):
+            state = 1
+            word = item
+            word_start = offset
+        offset += width
+    if state == 1:
+        if word == "as":
+            records += syntax_operator_record(
+                operators,
+                "as",
+                word_start,
+                offset,
+                depth,
+            )
+            operators += 1
+        if word == "consume":
+            records += syntax_operator_record(
+                operators,
+                "consume",
+                word_start,
+                offset,
+                depth,
+            )
+    if pending.byte_length() > 0:
+        records += syntax_operator_record(
+            operators,
+            pending,
+            pending_start,
+            pending_start + pending.byte_length(),
+            depth,
+        )
+        operators += 1
+    var result = "schema=kero.syntax.operators.v0\n"
+    result += "operators=" + String(operators) + "\n"
+    result += records
+    result
+
 pub fn syntax_statement_facts(text: Str) -> Str:
     var statements = 0
     var declarations = 0
