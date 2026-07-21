@@ -150,12 +150,17 @@ The pass contracts and executable evidence format are fixed by
     and `async let` statements with indentation and byte origins, and agree
     between the seed runtime and generated stage-2 artifact on the bindings
     fixture.
-25. Kero-authored lexical token facts classify the stable word, string,
+25. Kero-authored binding-candidate facts preserve one first identifier-like
+    pattern candidate per binding with kind and source origin, including
+    destructuring and `async let`, with seed/runtime/stage-2 parity. Complete
+    pattern elaboration, scope matching, ownership, and type inference remain
+    seed-owned.
+26. Kero-authored lexical token facts classify the stable word, string,
     punctuation, and newline overlap with byte spans, and agree between the
     seed runtime and generated stage-2 artifact on compiler and conformance
     inputs. Malformed-token diagnostics and complete parser authority remain
     seed-owned until the Kero lexer/parser boundary is executable.
-26. Kero-authored line-layout facts classify significant-line indentation
+27. Kero-authored line-layout facts classify significant-line indentation
     transitions and EOF dedent with byte spans, and agree between the seed
     runtime and generated stage-2 artifact. Delimiter-aware continuation,
     mixed-indentation diagnostics, and authoritative virtual layout tokens
