@@ -200,8 +200,12 @@ significant-line indentation transitions and EOF dedent facts
 (`significant=439`, `indents=150`, `dedents=138`). It deliberately does not
 replace the seed's delimiter-aware layout lexer. The Kero-authored
 `kero.syntax.facts.v0` record confirms 19 top-level declarations (all
-functions), their byte origins, and balanced delimiters. The same pass is
-exercised over `compiler/source_model.kero`,
+functions), their byte origins, and balanced delimiters. The
+`kero.syntax.statements.v0` record then classifies 439 line-level statement
+starters, 148 suite headers, and 164 expression-shaped lines while preserving
+indentation and byte spans. It is a parser input boundary, not a lossless AST:
+recovery, expression parsing, and semantic legality remain seed-owned. The
+same pass is exercised over `compiler/source_model.kero`,
 where it reports two `struct` and four `function` declarations. The source
 text is embedded deterministically in the
 generated driver, so the lexical/layout facts and their serialization are
@@ -232,6 +236,11 @@ verifies the binding fixture and compares its generated and runtime facts. The
 layout pass emits `kero.layout.lines.v0` line-transition records; delimiter
 continuation, mixed-indentation diagnostics, and authoritative virtual layout
 tokens remain seed-owned until the complete Kero layout port is executable.
+The statement pass emits `kero.syntax.statements.v0` starter records for
+declarations, bindings, control-flow starters, and expression-shaped lines;
+keyword matching is boundary-aware and recognizes optional loop labels. It
+does not resolve clauses, parse expressions, recover malformed input, or
+construct the eventual lossless tree.
 Compiler-local Kero imports are removed only at the generated Mojo boundary;
 the seed still validates their module and visibility relationships.
 

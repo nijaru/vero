@@ -43,5 +43,6 @@ pub fn compile_source(text: Str) -> Str:
     result += source_layout_facts(text)
     result += source_facts(text)
     result += syntax_facts(text)
+    result += syntax_statement_facts(text)
     result += scalar_mlir_facts(text)
     result

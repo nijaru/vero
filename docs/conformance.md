@@ -232,7 +232,9 @@ indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
 indent, dedent, and EOF-dedent facts), and `stage=14` for the current source).
-The
+The `kero.syntax.statements.v0` record also classifies 439 statement starters,
+148 suite headers, and 164 expression-shaped lines with indentation and byte
+origins. The
 declaration record preserves the names and byte origins of the 19 top-level
 functions. The Kero-authored `kero.syntax.facts.v0` record classifies
 top-level declarations, preserves their names and byte origins, and retains

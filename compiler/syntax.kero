@@ -1,9 +1,10 @@
 # Kero-authored syntax facts for the first parser boundary.
 #
 # This is intentionally a fact pass, not the complete parser. It recognizes
-# top-level declaration headers and checks delimiter balance while honoring
-# comments and quoted strings. The seed and later Kero parser stages still own
-# the full grammar and syntax tree until their source ports are complete.
+# top-level declaration headers, line-level statement starters, and delimiter
+# balance while honoring comments and quoted strings. The seed and later Kero
+# parser stages still own the full grammar, recovery, and syntax tree until
+# their source ports are complete.
 
 fn syntax_trim_leading(line: Str) -> Str:
     var result = ""
@@ -193,6 +194,236 @@ fn syntax_delimiters_balanced(text: Str) -> Bool:
     if in_string:
         return false
     true
+
+fn syntax_statement_indent(line: Str) -> Int:
+    var result = 0
+    for item in line.codepoint_slices():
+        if item == " ":
+            result += 1
+            continue
+        if item == "\t":
+            result += 8
+            continue
+        if item == "\r":
+            continue
+        break
+    result
+
+fn syntax_statement_boundary(item: Str) -> Bool:
+    if item == " ":
+        return true
+    if item == "\t":
+        return true
+    if item == "\r":
+        return true
+    if item == ":":
+        return true
+    if item == "#":
+        return true
+    false
+
+fn syntax_statement_keyword(line: Str, keyword: Str) -> Bool:
+    var seen = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if seen == keyword:
+            if syntax_statement_boundary(item):
+                return true
+            return false
+        seen += item
+        if keyword.find(seen) != 0:
+            return false
+    seen == keyword
+
+fn syntax_labeled_statement_keyword(line: Str, keyword: Str) -> Bool:
+    var phase = 0
+    var label = ""
+    var remainder = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if phase == 0:
+            if item != "@":
+                return false
+            phase = 1
+            continue
+        if phase == 1:
+            if item == " ":
+                if label.byte_length() == 0:
+                    return false
+                phase = 2
+                continue
+            if item == "\t":
+                if label.byte_length() == 0:
+                    return false
+                phase = 2
+                continue
+            if item == "\r":
+                if label.byte_length() == 0:
+                    return false
+                phase = 2
+                continue
+            label += item
+            continue
+        remainder += item
+    if phase != 2:
+        return false
+    return syntax_statement_keyword(syntax_trim_leading(remainder), keyword)
+
+fn syntax_statement_kind(line: Str) -> Str:
+    var trimmed = syntax_trim_leading(line)
+    if trimmed.byte_length() == 0:
+        return ""
+    if trimmed.find("#") == 0:
+        return ""
+    var declaration = syntax_declaration_kind(line)
+    if declaration.byte_length() > 0:
+        return "declaration-" + declaration
+    if syntax_statement_keyword(trimmed, "async let"):
+        return "async-let"
+    if syntax_statement_keyword(trimmed, "let"):
+        return "let"
+    if syntax_statement_keyword(trimmed, "var"):
+        return "var"
+    if syntax_statement_keyword(trimmed, "const"):
+        return "const"
+    if syntax_statement_keyword(trimmed, "static"):
+        return "static"
+    if syntax_statement_keyword(trimmed, "if let"):
+        return "if-let"
+    if syntax_statement_keyword(trimmed, "if"):
+        return "if"
+    if syntax_statement_keyword(trimmed, "elif"):
+        return "elif"
+    if syntax_statement_keyword(trimmed, "else"):
+        return "else"
+    if syntax_labeled_statement_keyword(trimmed, "for"):
+        return "for"
+    if syntax_labeled_statement_keyword(trimmed, "while"):
+        return "while"
+    if syntax_statement_keyword(trimmed, "for"):
+        return "for"
+    if syntax_statement_keyword(trimmed, "while"):
+        return "while"
+    if syntax_statement_keyword(trimmed, "match"):
+        return "match"
+    if syntax_statement_keyword(trimmed, "region"):
+        return "region"
+    if syntax_statement_keyword(trimmed, "unsafe"):
+        return "unsafe"
+    if syntax_statement_keyword(trimmed, "async with"):
+        return "async-with"
+    if syntax_statement_keyword(trimmed, "with"):
+        return "with"
+    if syntax_statement_keyword(trimmed, "nosuspend"):
+        return "nosuspend"
+    if syntax_statement_keyword(trimmed, "comptime"):
+        return "comptime"
+    if syntax_statement_keyword(trimmed, "errdefer"):
+        return "errdefer"
+    if syntax_statement_keyword(trimmed, "defer"):
+        return "defer"
+    if syntax_statement_keyword(trimmed, "return"):
+        return "return"
+    if syntax_statement_keyword(trimmed, "break"):
+        return "break"
+    if syntax_statement_keyword(trimmed, "continue"):
+        return "continue"
+    if syntax_statement_keyword(trimmed, "raise"):
+        return "raise"
+    if syntax_statement_keyword(trimmed, "debug_assert"):
+        return "debug-assert"
+    if syntax_statement_keyword(trimmed, "assert"):
+        return "assert"
+    return "expression"
+
+fn syntax_suite_header(line: Str) -> Bool:
+    var in_string = false
+    var in_comment = false
+    var escaped = false
+    var quote = ""
+    var last = ""
+    for item in line.codepoint_slices():
+        if in_comment:
+            continue
+        if in_string:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                in_string = false
+            continue
+        if item == "#":
+            in_comment = true
+            continue
+        if item == "\"":
+            in_string = true
+            quote = "\""
+            last = String(item)
+            continue
+        if item == "'":
+            in_string = true
+            quote = "'"
+            last = String(item)
+            continue
+        if item == " ":
+            continue
+        if item == "\t":
+            continue
+        if item == "\r":
+            continue
+        last = String(item)
+    last == ":"
+
+fn syntax_statement_record(
+    kind: Str,
+    start: Int,
+    end: Int,
+    indent: Int,
+    suite: Bool,
+) -> Str:
+    var result = "statement=" + kind + "@" + String(start) + ":" + String(end)
+    result += " indent=" + String(indent)
+    if suite:
+        result += " suite=true\n"
+    else:
+        result += " suite=false\n"
+    return result
+
+pub fn syntax_statement_facts(text: Str) -> Str:
+    var statements = 0
+    var declarations = 0
+    var suites = 0
+    var expressions = 0
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var kind = syntax_statement_kind(line)
+        if kind.byte_length() > 0:
+            var suite = syntax_suite_header(line)
+            statements += 1
+            if kind.find("declaration-") == 0:
+                declarations += 1
+            if kind == "expression":
+                expressions += 1
+            if suite:
+                suites += 1
+            records += syntax_statement_record(
+                kind,
+                offset,
+                offset + line.byte_length(),
+                syntax_statement_indent(line),
+                suite,
+            )
+        offset += line.byte_length() + 1
+    var result = "schema=kero.syntax.statements.v0\n"
+    result += "statements=" + String(statements) + "\n"
+    result += "declarations=" + String(declarations) + "\n"
+    result += "suites=" + String(suites) + "\n"
+    result += "expressions=" + String(expressions) + "\n"
+    result += records
+    result
 
 pub fn syntax_facts(text: Str) -> Str:
     var functions = 0

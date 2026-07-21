@@ -218,6 +218,42 @@ if ! grep -Eq '^layout=eof-dedent@[0-9]+:[0-9]+ indent=0$' <<<"$actual"; then
   printf 'stage-2 probe layout EOF dedent mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.statements.v0$' <<<"$actual"; then
+  printf 'stage-2 probe statement schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statements=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe statement count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^suites=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe suite count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^expressions=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe expression count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=declaration-function@[0-9]+:[0-9]+ indent=0 suite=true$' <<<"$actual"; then
+  printf 'stage-2 probe declaration statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=var@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=false$' <<<"$actual"; then
+  printf 'stage-2 probe binding statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=for@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$actual"; then
+  printf 'stage-2 probe loop statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=if@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$actual"; then
+  printf 'stage-2 probe branch statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=return@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=false$' <<<"$actual"; then
+  printf 'stage-2 probe return statement mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -337,8 +373,11 @@ compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
+compare_runtime_parity compiler/syntax.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero
 compare_runtime_parity tests/conformance/syntax/pass/bindings.kero
+compare_runtime_parity tests/conformance/syntax/pass/layout.kero
+compare_runtime_parity tests/conformance/syntax/pass/loops.kero
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -388,6 +427,23 @@ if ! grep -q '^schema=kero.imports.v0$' <<<"$imports_fixture"; then
 fi
 if ! grep -q '^imports=3$' <<<"$imports_fixture"; then
   printf 'stage-2 import fixture count mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+loops_fixture="$($output_path tests/conformance/syntax/pass/loops.kero)"
+if ! grep -q '^input=tests/conformance/syntax/pass/loops.kero$' <<<"$loops_fixture"; then
+  printf 'stage-2 statement fixture input mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=for@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$loops_fixture"; then
+  printf 'stage-2 labeled for statement mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=while@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$loops_fixture"; then
+  printf 'stage-2 labeled while statement mismatch:\n%s\n' "$loops_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^statement=async-with@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$loops_fixture"; then
+  printf 'stage-2 async-with statement mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^import=from:collections\.map@[0-9]+:[0-9]+$' <<<"$imports_fixture"; then
