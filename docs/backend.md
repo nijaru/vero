@@ -340,6 +340,12 @@ operator parent/role/status annotations, with explicit `-1`/`none` values when
 there is no exact join. It is the input contract for the eventual lossless
 expression parser, not operand ownership, recovery, name/type resolution, or
 semantic ownership.
+The `kero.syntax.expression-terms.v0` pass then partitions each root's
+parser-token stream into conservative token runs separated by owned operator
+tokens. Runs retain first/last token IDs, spans, root, explicit leading and
+trailing operator metadata, and a uniform-or-`mixed` lexical context hint. A
+run is not declared to be an operand or AST node; precedence, recovery,
+names/types, and ownership remain later contracts.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

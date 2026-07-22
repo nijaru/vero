@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=32$' <<<"$actual"; then
+if ! grep -q '^stage=33$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -392,6 +392,14 @@ if ! grep -q '^schema=kero.syntax.expression-parser-input.v0$' <<<"$actual"; the
 fi
 if ! grep -Eq '^parser-token=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+) group-parent=(-1|[0-9]+) group-depth=(-1|[0-9]+) operator=(-1|[0-9]+) operator-parent=(-1|[0-9]+) operator-role=(none|[a-z-]+) operator-status=(none|classified|ambiguous) context=(none|[a-z-]+)$' <<<"$actual"; then
   printf 'stage-2 probe expression-parser-input origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-terms.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-term schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^term=[0-9]+@[0-9]+:[0-9]+ root=[0-9]+ first=[0-9]+ last=[0-9]+ group=(-1|[0-9]+) leading-operator=(-1|[0-9]+(,[0-9]+)*) leading-role=(none|mixed|[a-z-]+) leading-status=(none|mixed|classified|ambiguous) trailing-operator=(-1|[0-9]+(,[0-9]+)*) trailing-role=(none|mixed|[a-z-]+) trailing-status=(none|mixed|classified|ambiguous) context=(none|mixed|[a-z-]+)$' <<<"$actual"; then
+  printf 'stage-2 probe expression-term origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
@@ -454,7 +462,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=32$/d' \
+    | sed '/^stage=33$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -744,6 +752,22 @@ if ! grep -Eq '^atom-matches=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
 fi
 if ! grep -Eq '^parser-token=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+) group-parent=(-1|[0-9]+) group-depth=(-1|[0-9]+) operator=(-1|[0-9]+) operator-parent=(-1|[0-9]+) operator-role=(none|[a-z-]+) operator-status=(none|classified|ambiguous) context=(none|[a-z-]+)$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic parser-input token mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-terms.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-term schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^terms=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-term count mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator-boundaries=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-term operator mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^term=[0-9]+@[0-9]+:[0-9]+ root=[0-9]+ first=[0-9]+ last=[0-9]+ group=(-1|[0-9]+) leading-operator=(-1|[0-9]+(,[0-9]+)*) leading-role=(none|mixed|[a-z-]+) leading-status=(none|mixed|classified|ambiguous) trailing-operator=(-1|[0-9]+(,[0-9]+)*) trailing-role=(none|mixed|[a-z-]+) trailing-status=(none|mixed|classified|ambiguous) context=(none|mixed|[a-z-]+)$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-term origin mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$arithmetic_fixture"; then

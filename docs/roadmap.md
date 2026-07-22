@@ -282,6 +282,12 @@ The pass contracts and executable evidence format are fixed by
     exact expression-root/span joins to balanced groups, precedence nodes, and
     atom context. Require explicit absence values and seed/runtime/stage-2
     parity before the parser port claims operand ownership or recovery.
+47. Partition the parser-token stream into conservative source-order term runs
+    separated by owned operator tokens. Preserve first/last token IDs, spans,
+    root/group agreement, leading/trailing operator role/status, and explicit
+    mixed lexical context. Require seed/runtime/stage-2 parity while keeping
+    operand ownership, precedence, recovery, names/types, and semantic
+    ownership seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

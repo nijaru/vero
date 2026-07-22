@@ -330,6 +330,13 @@ source origin and receives explicit group/operator/context annotations or
 arithmetic, logical, closure, postfix, and compiler-source fixtures; malformed
 recovery, operand ownership, names/types, and semantic ownership remain
 seed-owned.
+The `kero.syntax.expression-terms.v0` record partitions those parser tokens
+into source-order runs separated by owned operators. It retains first/last
+token IDs, spans, root, conservative group agreement, and explicit leading /
+trailing operator role/status; conflicting lexical context is `mixed`. A run
+is only a parser input span, not an operand, precedence result, recovery node,
+or semantic ownership claim. The same fixtures must prove deterministic
+seed/runtime/stage-2 output before a later parser port consumes the runs.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
 candidates inside expression roots with source spans, root IDs, and enclosing
 syntax-tree suite scopes, excluding keywords and literals. It does not claim

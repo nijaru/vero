@@ -214,6 +214,15 @@ root-and-span exact, so lexical adjacency cannot become implicit AST ownership.
 This pass remains source-preserving and does not recover malformed delimiters,
 assign operands, resolve names, infer types, or model ownership.
 
+`kero.syntax.expression-terms.v0` partitions that parser-token stream into
+conservative source-order term runs separated by already-owned operator
+tokens. Each run retains its first/last token IDs, half-open span, root, a
+group value only when all tokens agree, and explicit leading/trailing operator
+IDs with role/status. Context is retained as a lexical hint and becomes
+`mixed` when a run contains conflicting hints. The pass does not claim that a
+run is an operand, parse precedence, recover malformed input, or assign names,
+types, ownership, or AST nodes.
+
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery

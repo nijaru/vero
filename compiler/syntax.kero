@@ -3212,6 +3212,219 @@ pub fn syntax_expression_parser_input_from_facts(
     result += records
     return result
 
+fn syntax_expression_term_record(
+    id: Str,
+    root: Str,
+    start: Str,
+    end: Str,
+    first_token: Str,
+    last_token: Str,
+    group: Str,
+    leading_operator: Str,
+    leading_role: Str,
+    leading_status: Str,
+    trailing_operator: Str,
+    trailing_role: Str,
+    trailing_status: Str,
+    context: Str,
+) -> Str:
+    var result = "term=" + id + "@" + start + ":" + end
+    result += " root=" + root + " first=" + first_token
+    result += " last=" + last_token + " group=" + group
+    result += " leading-operator=" + leading_operator
+    result += " leading-role=" + leading_role
+    result += " leading-status=" + leading_status
+    result += " trailing-operator=" + trailing_operator
+    result += " trailing-role=" + trailing_role
+    result += " trailing-status=" + trailing_status
+    result += " context=" + context + "\n"
+    return result
+
+pub fn syntax_expression_term_facts_from_facts(parser_facts: Str) -> Str:
+    # Partition each root's parser-token stream into conservative lexical term
+    # runs separated by already-classified operator tokens. A term is only a
+    # source-preserving token span; this pass does not assign operands, parse
+    # precedence, recover malformed input, or infer names/types/ownership.
+    var roots = 0
+    var tokens = 0
+    var terms = 0
+    var operator_boundaries = 0
+    var records = ""
+    var active_root = "-1"
+    var active = false
+    var term_id = 0
+    var first_token = "-1"
+    var last_token = "-1"
+    var term_start = "-1"
+    var term_end = "-1"
+    var term_group = "-1"
+    var term_context = "none"
+    var leading_operator = "-1"
+    var leading_role = "none"
+    var leading_status = "none"
+    var trailing_operator = "-1"
+    var trailing_role = "none"
+    var trailing_status = "none"
+    var pending_operator = "-1"
+    var pending_role = "none"
+    var pending_status = "none"
+
+    for token_slice in parser_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("parser-token=") != 0:
+            continue
+        var token_first = syntax_first_field(token_line)
+        var token_encoded = syntax_strip_prefix(token_first, "parser-token=")
+        var token_id = syntax_before_marker(token_encoded, ":")
+        var token_after_id = syntax_after_marker(token_encoded, ":")
+        _ = syntax_before_marker(token_after_id, "@")
+        var token_start = syntax_expression_forest_span_start(token_encoded)
+        var token_end = syntax_expression_forest_span_end(token_encoded)
+        var token_root = syntax_record_value(token_line, "root")
+        var token_group = syntax_record_value(token_line, "group")
+        var token_context = syntax_record_value(token_line, "context")
+        var token_operator = syntax_record_value(token_line, "operator")
+        var token_operator_role = syntax_record_value(token_line, "operator-role")
+        var token_operator_status = syntax_record_value(token_line, "operator-status")
+
+        if token_root != active_root:
+            if active:
+                records += syntax_expression_term_record(
+                    String(term_id),
+                    active_root,
+                    term_start,
+                    term_end,
+                    first_token,
+                    last_token,
+                    term_group,
+                    leading_operator,
+                    leading_role,
+                    leading_status,
+                    trailing_operator,
+                    trailing_role,
+                    trailing_status,
+                    term_context,
+                )
+                term_id += 1
+                terms += 1
+            active_root = token_root
+            roots += 1
+            active = false
+            first_token = "-1"
+            last_token = "-1"
+            term_start = "-1"
+            term_end = "-1"
+            term_group = "-1"
+            term_context = "none"
+            leading_operator = "-1"
+            leading_role = "none"
+            leading_status = "none"
+            trailing_operator = "-1"
+            trailing_role = "none"
+            trailing_status = "none"
+            pending_operator = "-1"
+            pending_role = "none"
+            pending_status = "none"
+
+        tokens += 1
+        if token_operator != "-1":
+            operator_boundaries += 1
+            if active:
+                trailing_operator = token_operator
+                trailing_role = token_operator_role
+                trailing_status = token_operator_status
+                records += syntax_expression_term_record(
+                    String(term_id),
+                    active_root,
+                    term_start,
+                    term_end,
+                    first_token,
+                    last_token,
+                    term_group,
+                    leading_operator,
+                    leading_role,
+                    leading_status,
+                    trailing_operator,
+                    trailing_role,
+                    trailing_status,
+                    term_context,
+                )
+                term_id += 1
+                terms += 1
+                active = false
+                first_token = "-1"
+                last_token = "-1"
+                term_start = "-1"
+                term_end = "-1"
+                term_group = "-1"
+                term_context = "none"
+                leading_operator = "-1"
+                leading_role = "none"
+                leading_status = "none"
+                trailing_operator = "-1"
+                trailing_role = "none"
+                trailing_status = "none"
+            if pending_operator == "-1":
+                pending_operator = token_operator
+                pending_role = token_operator_role
+                pending_status = token_operator_status
+            else:
+                pending_operator += "," + token_operator
+                pending_role = "mixed"
+                pending_status = "mixed"
+            continue
+
+        if not active:
+            active = true
+            first_token = token_id
+            last_token = token_id
+            term_start = token_start
+            term_end = token_end
+            term_group = token_group
+            term_context = token_context
+            leading_operator = pending_operator
+            leading_role = pending_role
+            leading_status = pending_status
+            pending_operator = "-1"
+            pending_role = "none"
+            pending_status = "none"
+        else:
+            last_token = token_id
+            term_end = token_end
+            if term_group != token_group:
+                term_group = "-1"
+            if token_context != "none":
+                if term_context == "none":
+                    term_context = token_context
+                elif term_context != token_context:
+                    term_context = "mixed"
+    if active:
+        records += syntax_expression_term_record(
+            String(term_id),
+            active_root,
+            term_start,
+            term_end,
+            first_token,
+            last_token,
+            term_group,
+            leading_operator,
+            leading_role,
+            leading_status,
+            trailing_operator,
+            trailing_role,
+            trailing_status,
+            term_context,
+        )
+        terms += 1
+
+    var result = "schema=kero.syntax.expression-terms.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "terms=" + String(terms) + "\n"
+    result += "operator-boundaries=" + String(operator_boundaries) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,

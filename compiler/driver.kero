@@ -15,9 +15,10 @@ from compiler.syntax import syntax_expression_forest_from_facts
 from compiler.syntax import syntax_expression_token_facts_from_facts
 from compiler.syntax import syntax_expression_token_groups_from_facts
 from compiler.syntax import syntax_expression_parser_input_from_facts
+from compiler.syntax import syntax_expression_term_facts_from_facts
 
 fn frontend_pass_count() -> Int:
-    32
+    33
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -42,6 +43,9 @@ pub fn compile_source(text: Str) -> Str:
         group_facts,
         precedence_tree_facts,
         atom_context_facts,
+    )
+    var expression_term_facts = syntax_expression_term_facts_from_facts(
+        expression_parser_input_facts,
     )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
@@ -88,6 +92,7 @@ pub fn compile_source(text: Str) -> Str:
     result += expression_token_facts
     result += expression_token_group_facts
     result += expression_parser_input_facts
+    result += expression_term_facts
     result += group_facts
     result += syntax_expression_node_facts(text)
     result += syntax_expression_atom_facts(text)
