@@ -523,7 +523,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 |---|---|---|
 | General borrowed-return inference | v0 anchor rule blocks common zero-copy libraries | errors become non-local or require visible lifetime syntax |
 | Disconnection/transfer analysis | `Send` cloning materially harms real task pipelines | diagnostics cannot explain alias paths clearly |
-| Bulk parallel library | at least three CPU and GPU workloads benefit from one deterministic API | it becomes a thin, backend-specific loop annotation |
+| Bulk parallel library | repeated CPU and GPU workloads benefit from one deterministic API and its schedule/cost contract is inspectable | it becomes a thin, backend-specific loop annotation or the workload benefit is isolated to one example |
 | `Simd[T, N]` | IR preserves lane operations and `--explain-lower` reports them | it merely exposes unstable backend vector types |
 | Effect rows/handlers | repeated capability/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
 | Purity/totality promises | optimization, testing, or bulk parallelism needs a source-level guarantee beyond effect summaries | the promise conflates allocation with mutation, foreign behavior, blocking, or termination |

@@ -40,8 +40,12 @@ hide an ambiguous public contract behind inference.
 
 - Safe values are affine by default. Shared borrows are implicit at parameter
   boundaries; mutable borrows and ownership transfer are explicit.
-- Lifetimes are never written by users. Public borrowed returns use simple,
-  deterministic source anchors in v0.
+- Kero v0 exposes no user-written lifetime or origin syntax. Public borrowed
+  returns use simple, deterministic source anchors; richer hidden-provenance
+  relations require an evidence-gated design revision.
+- Local borrows end at last use on each control-flow path, with two-phase
+  mutable-call activation, proven field/tuple disjointness, checked dynamic
+  splitting, and lexical-region/task boundaries as hard bounds.
 - Regions are lexical allocation scopes. They run destructors, then release
   storage in bulk.
 - Allocation is summarized by the compiler. `@no_alloc` is verified for checked
@@ -74,6 +78,9 @@ hide an ambiguous public contract behind inference.
 - Generic `Callable*` callbacks are synchronous, nonblocking, and capability-free
   in v0; structured child starts use an explicit async callable family and keep
   a child's `blocking` effect visible on the enclosing callable.
+- Lexical providers used by closures are explicit captures for ownership and
+  source visibility. The compiler-injected `Cancellation` provider is the sole
+  v0 exception.
 - `Drop`, `defer`, and `errdefer` are synchronous and nonblocking; a blocking
   close is explicit ordinary control flow, never hidden in scope teardown.
 - All safe child tasks are scoped. Cancellation is cooperative; a parent joins
@@ -127,7 +134,7 @@ fn serve(listener: Listener) async -> ()!ServerError using cancel: Cancellation:
         while true:
             cancel.check()?
             let connection = await listener.accept()?
-            group.spawn(fn[owned connection]() async -> ()!ServerError:
+            group.spawn(fn[owned connection, borrow cancel]() async -> ()!ServerError:
                 await handle_connection(consume(connection))
             )
 
@@ -162,8 +169,8 @@ fn build_ast(source: Str):
 ## Non-goals for v0
 
 - tracing GC, implicit reference-counting fallback, or hidden copying;
-- user-written lifetimes, arbitrary implicit capability lookup, or ambiguous
-  borrowed returns;
+- user-written lifetimes or origins in v0, arbitrary implicit capability lookup,
+  or ambiguous borrowed returns;
 - detached safe tasks, actor runtimes, automatic parallelization, or a general
   effect-handler runtime;
 - macros that make source semantics unavailable to the formatter and tools;
