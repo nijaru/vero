@@ -438,6 +438,9 @@ Unicode, and operating-system standards unless evidence justifies replacing
 them. It should not make Mojo implementations of strings, tasks, regions,
 errors, or collections part of the language contract. Mojo SIMD, tensor,
 device, kernel, and package libraries may implement optional Kero platform APIs.
+The initial compiler and standard-library implementation may use those Mojo
+facilities directly behind Kero-owned adapters; the reuse, wrapping, and later
+native-port policy is defined in [standard-library scope](ecosystem/stdlib.md).
 
 ### Mojo library and ABI boundary
 

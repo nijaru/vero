@@ -81,6 +81,61 @@ interop providers, not the definition of the portable standard-library API.
 Where a provider is optional, `std` exposes a checked adapter or capability
 interface and keeps the provider-specific module separate.
 
+## Implementation strategy
+
+The first implementation should be Mojo-backed wherever that shortens the
+path to a useful, tested library. This is an implementation choice, not a
+requirement that Kero programs depend on Mojo forever. The boundary has three
+layers:
+
+1. **Bootstrap providers.** The compiler and early `std` may use the pinned
+   Mojo standard library, C/POSIX, operating-system facilities, and mature
+   platform libraries for strings, collections, files, processes, scheduling,
+   and target support. Mojo/MLIR is also the preferred early path for compiler
+   and accelerator work.
+2. **Kero-owned adapters and contracts.** Kero defines the public names,
+   layouts where observable, ownership and view provenance, `Result`/`Option`,
+   allocation, blocking/async, capability, unsafe/foreign effects, error
+   behavior, source diagnostics, and ABI descriptors. Provider types do not
+   leak through portable Kero APIs. A Mojo-backed implementation must wrap or
+   translate provider values at this edge.
+3. **Native Kero implementations.** After the frontend self-hosting and
+   direct-MLIR gates, semantic cores and measured hot paths can move into Kero
+   while mature MLIR/LLVM, operating-system, linker, and hardware facilities
+   remain providers. Mojo then becomes optional for ordinary portable builds,
+   not a dependency that Kero must replace wholesale.
+
+### Reuse and porting policy
+
+Use the smallest correct implementation source for each module:
+
+- **Reuse directly** when a Mojo, C, or platform facility already satisfies a
+  Kero contract. Hide it behind a checked adapter and keep its version and
+  assumptions in the adapter manifest.
+- **Wrap** OS, networking, TLS, crypto, hardware, and MLIR facilities. These
+  domains need platform expertise, audited implementations, or mature runtime
+  behavior that Kero should not reimplement merely for independence.
+- **Port algorithms and tests** from Go, Rust, and other languages when they
+  provide useful behavior or edge-case coverage. Porting requires a compatible
+  license/provenance record and a fresh Kero contract review; it does not copy
+  their public APIs or semantic assumptions.
+- **Keep Kero contract tests authoritative.** Provider tests can supplement
+  them, but they cannot establish Kero ownership, aliasing, error, effect, or
+  determinism guarantees by themselves. Differential tests are useful when a
+  provider and a Kero-native implementation coexist.
+
+Do not import Rust lifetimes or `unsafe` conventions, Go's garbage-collector,
+`nil`, or context conventions, or Mojo pointer/origin behavior into Kero by
+analogy. Borrowing, destruction, task structure, allocation, and failure
+semantics must remain Kero facts even when the first implementation is a
+translation or wrapper.
+
+The compiler-support subset is the strongest early case for this policy: it
+may call Mojo host helpers directly behind compiler-private adapters, while
+the serialized Kero facts, diagnostics, and source origins stay independent
+of Mojo values. This lets us delay native ports until profiling and self-host
+feedback identify work that actually benefits from them.
+
 ## Semantic and quality rules
 
 Every standard-library API follows the language contracts:
