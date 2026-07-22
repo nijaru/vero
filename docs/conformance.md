@@ -163,12 +163,14 @@ shared lowering suite proving preservation of:
 
 - source-origin chains;
 - ownership and destruction order;
-- no-alias and access facts for spans;
+- no-alias and access facts for spans, including aggregate view-provenance
+  anchors and rejection of multi-anchor returns;
 - allocation/effect summaries and `@no_alloc` guarantees;
 - strict scalar numerical semantics;
 - task transfer and synchronization facts;
 - C layout and calling conventions;
-- explicit hardware operations and fallback explanations.
+- explicit hardware operations and fallback explanations;
+- kernel unchecked-access obligations and launch/bounds proof outcomes.
 
 The Mojo adapter and later direct-MLIR adapter must pass the same shared cases.
 A backend-specific extension may add cases but cannot weaken the common suite.

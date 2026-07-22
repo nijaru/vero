@@ -30,8 +30,11 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 
 ## Current state
 
-The initial reference design is closed for frontend prototyping. The frozen v0
-grammar and conformance manifest cover all 145 productions. The Mojo-hosted
+The current reference design is a coherent implementation baseline, not a
+design freeze. The v0 grammar and conformance manifest cover all 145
+productions, while ownership/borrow composition, allocator visibility, and
+zero-copy iterator design remain active review lanes before a permanent
+language freeze. The Mojo-hosted
 seed compiler is now source-driven: `kero check <files>` runs the deterministic
 frontend passes and `kero build <files>` writes a `kero.seed.v0` JSON artifact.
 `pixi run selfhost` validates the committed Kero-authored frontend source

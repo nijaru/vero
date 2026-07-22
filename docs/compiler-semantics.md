@@ -325,13 +325,16 @@ projection, exclusivity, and return facts. Function parameters default to
 shared borrows; `mut` is exclusive and `owned` leaves the borrow graph. Shared
 views created by recognized view-producing calls are tied to their local
 owner, while `split_at_mut` is the only source-only disjoint projection
-whitelist in this checkpoint. Conflicting shared/exclusive access produces
-`O4101`, local-view escape is `O4102`, ambiguous borrowed-return anchors are
-`O4103`, and exclusive access through an immutable place is `O4104`. The pass is
-deliberately conservative about lexical liveness and does not infer arbitrary
-user-defined disjointness, non-lexical regions, or backend lifetime objects;
-those remain explicit inputs to the later region/effects and Mojo/MLIR adapter
-passes.
+whitelist in this checkpoint. View provenance propagates as a finite anchor
+set through tuples, enums, containers, boxes, shared owners, and user-defined
+aggregates; a returned value with more than one external anchor is an
+ambiguous borrowed return rather than an owning-wrapper escape. Conflicting
+shared/exclusive access produces `O4101`, local-view escape is `O4102`,
+ambiguous borrowed-return anchors are `O4103`, and exclusive access through an
+immutable place is `O4104`. The pass is deliberately conservative about
+lexical liveness and does not infer arbitrary user-defined disjointness,
+non-lexical regions, or backend lifetime objects; those remain explicit inputs
+to the later region/effects and Mojo/MLIR adapter passes.
 The effects checkpoint computes closed source-level summaries for allocation,
 verified `@no_alloc`, declared `blocking`, suspension, unsafe/foreign
 obligations, named capabilities, fallible allocator calls, and active allocator

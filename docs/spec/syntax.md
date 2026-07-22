@@ -1223,8 +1223,11 @@ views in v0, so a user type cannot introduce a borrowing `Iterable` whose
 associated item has a relationship the v0 type rules cannot express. General
 user-defined borrowing iterators are deferred with the broader borrow-return
 relation. There is no implicit collection copy, materialization, or async
-iteration in v0. Callback-style combinators remain the canonical zero-copy
-escape hatch until borrowing-iterator evidence is admitted.
+iteration in v0. Callback-style combinators remain the current safe zero-copy
+escape hatch, but this is an active design boundary rather than a final answer:
+multi-source fluent pipelines such as a borrowed `zip(...).map(...).collect()`
+must be compared against compiler-known cursors and a general hidden-
+provenance view relation before a permanent iterator model is selected.
 
 ## Region blocks
 

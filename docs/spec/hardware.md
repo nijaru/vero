@@ -89,6 +89,13 @@ name:
 - synchronization and asynchronous copy;
 - allowed allocation and error behavior.
 
+Any unchecked device access must also carry an explicit unsafe marker or a
+compiler-checked launch/bounds proof. If the proof cannot be discharged, the
+kernel is rejected; a release profile, target feature, or device fault is not
+an alternative safety contract. This keeps device memory safety aligned with
+the host rule that optimization may remove a check only after proving the
+access safe.
+
 The kernel domain will distinguish a global logical tensor from its physical
 placement. Shape, layout, address space, and device partitioning are explicit
 kernel facts, never inferred from a host `TaskGroup`. A future spelling may use

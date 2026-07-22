@@ -64,9 +64,20 @@ redundant documentation. `Str` and `Span[T]` are standard-library view types
 with compiler-known hidden lifetime relationships and are the only stored-view
 exceptions. A user-defined struct may therefore contain a `Str` or `Span[T]`
 field, but that exception does not make the aggregate a general multi-input
-borrow-return carrier: returned views still obey the v0 anchor rule, and a
-cursor-tied borrowed associated item remains deferred. This keeps ordinary APIs
-readable while avoiding unnameable, cross-module borrow contracts.
+borrow-return carrier.
+
+Any value that contains views carries the union of their provenance anchors,
+including through tuples, enums, containers, boxes, shared owners, and nested
+user-defined aggregates. A returned value may contain views only when that
+union is empty or is anchored to `self` or the single permitted borrowed input;
+multiple external anchors are rejected as an ambiguous borrowed return
+(`O4103`). Constructing an owning wrapper does not erase view provenance. This
+prevents a `List[Str]` or record with fields from different inputs from
+smuggling a multi-source borrow through an otherwise owning return type. A
+cursor-tied borrowed associated item remains deferred, so callback-style
+zero-copy is the current safe escape hatch while the general iterator design
+is still open. This keeps ordinary APIs readable while avoiding unnameable,
+cross-module borrow contracts.
 
 ## Allocation
 
@@ -87,6 +98,11 @@ particular allocator identity accepts an explicit `Alloc` value under a
 non-reserved parameter or capability name. No user or future library capability
 acquires reserved-slot behavior by analogy; another exception requires a
 language revision with its own source-visibility and provenance argument.
+
+The human-readable `kero api` view and its machine-readable form must show both
+whether a function may allocate and whether returned components may remain tied
+to the active provider. The source syntax stays concise by deliberate choice,
+but allocation cost and escape provenance may not be hidden from review tooling.
 
 Owning values remember the allocator provenance of storage they contain. A
 public function's effect summary records whether each returned owning component
@@ -292,6 +308,11 @@ process_right(right)
 Only compiler-known view operations may manufacture multiple mutable views
 from one. User APIs cannot assert disjointness without `unsafe`.
 
+Kero's memory-safety guarantee applies to compiler-checked safe code and to
+foreign/unsafe adapters whose contracts have been audited and whose wrappers
+re-establish Kero invariants. It is not a claim that arbitrary C, Mojo,
+Python, or raw-pointer code becomes safe merely because a caller is safe.
+
 `RawPtr[T]` is non-null by default. Nullable pointers use `RawPtr[T]?`.
 Pointer arithmetic, conversion from raw storage, and unverified foreign
 contracts require `unsafe:`. An unsafe block does not disable the borrow checker
@@ -329,8 +350,11 @@ let last = values.get(values.len - 1)
 ```
 
 The future kernel domain may provide an explicitly unchecked access operation
-when its launch contract proves bounds; ordinary `[]` never silently changes
-from checked host indexing to unchecked device indexing.
+only inside a kernel contract that is either explicitly unsafe or carries a
+compiler-checked launch/bounds proof. Failure to prove the contract is a
+compile-time error; an optimization profile may not turn the operation into
+unchecked behavior. Ordinary `[]` never silently changes from checked host
+indexing to unchecked device indexing.
 
 ### Safety profiles and optimization
 

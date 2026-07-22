@@ -516,6 +516,12 @@ operations. A future hardened profile may add instrumentation, but no backend
 may claim that runtime instrumentation substitutes for Kero's static ownership,
 initialization, alias, and region proofs.
 
+This remains a design and conformance gate, not an implementation assumption:
+the shared backend suite must preserve aggregate view-provenance anchors,
+allocator escape facts, atomic ordering, trap/unwind boundaries, and any future
+kernel launch/bounds proofs across Mojo, direct MLIR, C ABI, and accelerator
+adapters.
+
 ## Mojo interop stance
 
 Kero should be able to call Mojo code without requiring Mojo libraries to satisfy every Kero guarantee. Mojo interop is an explicit boundary between languages with different semantics.

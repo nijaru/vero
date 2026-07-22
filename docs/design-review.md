@@ -127,10 +127,37 @@ visibility of dependencies and costs, consistency, error-proneness, premature
 commitment, viscosity during refactors, role expressiveness, and the ability to
 inspect partial programs through formatter/checker feedback.
 
-“Design-closed for the prototype” has a strict meaning: every committed v0
-feature has one normative rule, its cross-feature interactions below have no
-known contradiction, and remaining uncertainty is named as an executable proof
-gate. It does not mean implementation-proven or permanently frozen.
+The current v0 text is an implementation baseline, not a design closure. A
+feature may have a provisional rule and executable proof gate while the
+cross-feature design is still being pressure-tested. We do not call the
+language design closed until the active review lanes below have either been
+resolved or deliberately rejected with evidence. This is stricter than
+implementation readiness: a green prototype test cannot turn an unresolved
+source-level tradeoff into a permanent language rule.
+
+### Active design lanes before a permanent freeze
+
+1. **Borrow-carrying values and iterators.** The v0 callback-style combinator
+   escape hatch is safe and implementable, but it does not settle fluent,
+   lazy, zero-copy composition over multiple borrowed sources. The design must
+   compare callback protocols, compiler-known borrowed cursors, and a general
+   hidden-provenance view relation against the same corpus before choosing a
+   permanent user-facing model.
+2. **Allocator visibility.** The reserved `alloc` slot remains a deliberate
+   exception to named capability syntax. Before freezing it, human-readable
+   API output must make allocation and returned provider-bound storage visible,
+   and the language must retain a hard rule that no other capability receives
+   an implicit slot without a new design review.
+3. **Safety preservation at backend and foreign boundaries.** Kero's safe
+   guarantee is conditional on checked Kero code and audited unsafe/foreign
+   wrappers. The direct-MLIR, Mojo, GPU, and C-ABI designs still need
+   adversarial preservation tests for initialization, aliasing, provenance,
+   atomics, traps, and unwinding before the guarantee is implementation-proven.
+
+The `blocking` concern from the earlier review is adjudicated rather than
+open: effect-safe `Callable*` callbacks are nonblocking, so `Mutex.with_lock`
+cannot accept a blocking callback; a general blocking offload pool remains a
+separate design task.
 
 ### Semantic composition matrix
 
@@ -164,7 +191,7 @@ gate. It does not mean implementation-proven or permanently frozen.
 | Shared mutation × suspension × blocking | Atomics name order; `Mutex.with_lock` is `blocking`, cannot suspend, and cannot leak its `mut` view | Borrow/effect tests and memory-model litmus tests |
 | Public effects × local assertions | `blocking` is a declared caller-visible effect; `nosuspend:` rejects suspension but does not imply nonblocking | Effect propagation, FFI-contract, and no-suspend tests |
 | Defaults × effects × evolution | Defaults are const, callee-boundary values fingerprinted as behavioral API; runtime defaults use constructors | Default-change compatibility tests |
-| Borrowed views × FFI × optimization | Shared spans are read-only/non-capturing; mutable spans are exclusive/non-capturing; retaining APIs use raw handles | ABI and alias-metadata tests |
+| Borrowed views × FFI × optimization | Shared spans are read-only/non-capturing; mutable spans are exclusive/non-capturing; retaining APIs use raw handles; aggregate view provenance is preserved | ABI, alias-metadata, multi-anchor-return, and backend-preservation tests |
 | Unsafe × ownership × diagnostics | Unsafe enables enumerated operations, never disables ordinary checking; `unsafe extend` records protocol invariants the compiler cannot derive; obligations are tracked through safe-wrapper boundaries | Raw-pointer/provenance, unsafe-conformance, and wrapper audits |
 | Marker protocols × extensions | Marker/inherited protocols and no-member conformances may omit suites; a bare `extend Type` remains a semantic error | Bodyless protocol/conformance and declaration recovery tests |
 | `dyn` × ownership × ABI | Dynamic values are non-null and explicitly borrowed/boxed/shared; no stable C or vtable ABI is implied | Object-compatibility and layout tests |
@@ -262,7 +289,7 @@ grammar, the implementation must prove the following cross-cutting contracts:
 | Globals | Const-only initialization, no `static mut`, and synchronization diagnostics | Module initialization order conventions |
 | Public evolution | API fingerprint and `@non_exhaustive` downstream compile tests | SemVer prose without a checker |
 | Build targets | Declared target/profile inputs, reproducible cross-builds, and lower-report tests | Host-machine probes or ambient compiler configuration |
-| Patterns and iteration | Borrow versus consume matches, `for` ownership, guard exhaustiveness, and custom iterator tests | Rust-style implicit binding-mode inference or implicit collection copies |
+| Patterns and iteration | Borrow versus consume matches, `for` ownership, guard exhaustiveness, and custom iterator tests | Rust-style implicit binding-mode inference or implicit collection copies; multi-source borrowed iterators remain an active design lane |
 | Numeric and collections | IEEE float edge cases, `PartialEq`/`Eq` derivation failures, keyed-map collision tests, and ordered-map determinism | Raw `U64` hashes or iteration-order assumptions |
 | Allocation and FFI | Infallible versus `try_*` allocation tests, C import/export ABI tests, and no-cross-boundary-unwind tests | Null allocation results or implicit foreign failure conversion |
 | Text | UTF-8 validation, scalar/grapheme iteration, and toolchain-pinned Unicode data tests | Treating bytes, scalars, and graphemes as interchangeable |

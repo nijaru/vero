@@ -1,8 +1,10 @@
 # Roadmap
 
-Kero ships a coherent safe core before broader language experiments. It uses a
-complexity budget, not a feature-count budget: high-leverage surface features
-remain when they have a canonical expansion and reduce recurring boilerplate.
+Kero is developing a coherent safe core before broader language experiments;
+the design remains under active review until the load-bearing tradeoffs below
+are pressure-tested. It uses a complexity budget, not a feature-count budget:
+high-leverage surface features remain when they have a canonical expansion and
+reduce recurring boilerplate.
 A feature is committed only when it has a grammar rule, static contract,
 lowering story, diagnostic plan, and executable examples. See the
 [feature scorecard](design-review.md#complexity-discipline).
@@ -289,7 +291,23 @@ pointers. The parser remains source-model level: semantic legality and backend
 lowering are checked by downstream passes, and compiler-private Mojo/MLIR
 integration remains a separate gate.
 
-## Deferred until real programs demand them
+## Active design work and deferred features
+
+The following are not accidental omissions. They are active design work or
+explicitly deferred domains, and no permanent language freeze should be
+claimed until the active design work has a result:
+
+- multi-source borrowed views and user-defined borrowing iterators: compare
+  callback-style zero-copy, compiler-known cursors, and a general
+  hidden-provenance relation using zip/map/filter/collect, mutable disjoint
+  views, early exit, error propagation, and task-capture examples;
+- allocator visibility: verify that `kero api` and `--explain-lower` expose
+  allocation and returned provider provenance clearly enough for code review;
+- backend safety preservation: exercise initialization, aliasing, provenance,
+  atomics, traps, and unwind boundaries through Mojo, direct MLIR, C ABI, and
+  the future kernel domain.
+
+The remaining items are deferred until real programs demand them:
 
 - user-defined borrowed-field types and more general borrow-return relations
 - effect-polymorphic generic callbacks and package-private visibility
