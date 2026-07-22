@@ -23,9 +23,11 @@ from compiler.syntax import syntax_expression_term_facts_from_facts
 from compiler.syntax import syntax_expression_trivia_facts_from_facts
 from compiler.syntax import syntax_expression_items_from_facts
 from compiler.syntax import syntax_expression_tree_from_facts
+from compiler.syntax import syntax_expression_atom_facts
+from compiler.syntax import syntax_expression_resolution_from_facts
 
 fn frontend_pass_count() -> Int:
-    39
+    40
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -38,6 +40,7 @@ pub fn compile_source(text: Str) -> Str:
     var logical_facts = syntax_logical_facts(text)
     var precedence_tree_facts = syntax_expression_precedence_tree_facts(text)
     var group_facts = syntax_expression_group_facts(text)
+    var atom_facts = syntax_expression_atom_facts(text)
     var atom_context_facts = syntax_expression_atom_context_facts(text)
     var expression_token_facts = syntax_expression_token_facts_from_facts(
         expression_facts,
@@ -84,6 +87,11 @@ pub fn compile_source(text: Str) -> Str:
         name_facts,
         binding_candidate_facts,
         name_match_facts,
+    )
+    var expression_resolution_facts = syntax_expression_resolution_from_facts(
+        atom_facts,
+        expression_term_facts,
+        name_resolution_facts,
     )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
@@ -138,9 +146,10 @@ pub fn compile_source(text: Str) -> Str:
     result += group_facts
     result += syntax_expression_node_facts(text)
     result += expression_tree_facts
-    result += syntax_expression_atom_facts(text)
+    result += atom_facts
     result += atom_context_facts
     result += syntax_expression_reference_facts(text)
+    result += expression_resolution_facts
     result += syntax_statement_facts(text)
     result += scalar_mlir_facts(text)
     result

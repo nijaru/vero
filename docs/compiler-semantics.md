@@ -295,6 +295,14 @@ reference data as a hard name diagnostic. Parameters, imports, complete pattern
 elaboration, captures, shadowing policy, and final unresolved-name diagnostics
 remain later semantic work.
 
+The `kero.syntax.expression-resolution.v0` record attaches each bounded
+resolution target to an exact expression atom by source span and word, then to
+the containing parser term when that term exists. Declaration/header references
+may therefore have `term=-1`; this explicit absence is not a recovery or AST
+failure. The record preserves source status, target identity, and reason while
+leaving operand ownership, precedence semantics, literal decoding, recovery,
+typing, and ownership to later passes.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

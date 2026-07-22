@@ -302,6 +302,11 @@ The pass contracts and executable evidence format are fixed by
     same source-order token/trivia input. Use deterministic source-token
     ordinals and explicit trivia markers; keep AST and recovery ownership
     parser-owned.
+51. Attach bounded name-resolution targets to exact expression atoms and their
+    containing parser terms where one exists, preserving source status, target
+    IDs, explicit `term=-1` absence, and seed/runtime/stage-2 parity. Keep
+    operand ownership, precedence meaning, recovery, typing, and ownership
+    outside this parser/semantic handoff.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

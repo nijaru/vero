@@ -208,6 +208,7 @@ def main() raises:
     assert_true(stage2.text.find("def bindings_match_record") >= 0)
     assert_true(stage2.text.find("def source_name_match_facts") >= 0)
     assert_true(stage2.text.find("def source_name_resolution_from_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_resolution_from_facts") >= 0)
     assert_true(stage2.text.find("def compile_source") >= 0)
     assert_true(stage2.text.find("def scalar_mlir_text") >= 0)
     assert_true(stage2.text.find("def scalar_mlir_facts") >= 0)
@@ -230,9 +231,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 39)
-    assert_equal(execution.functions, 163)
-    assert_true(execution.canonical().find("result=39") >= 0)
+    assert_equal(execution.result, 40)
+    assert_equal(execution.functions, 164)
+    assert_true(execution.canonical().find("result=40") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

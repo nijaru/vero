@@ -406,7 +406,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=39$' <<<"$actual"; then
+if ! grep -q '^stage=40$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -452,6 +452,18 @@ if ! grep -Eq '^tree-term term=[0-9]+@[0-9]+:[0-9]+ root=[0-9]+ first=[0-9]+ las
 fi
 if ! grep -Eq '^tree-edge=(container|precedence|term-span) source=(root|group|operator):(-1|[0-9]+) target=(group|operator|term):[0-9]+ root=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe expression-tree edge mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-resolution.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression resolution schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^references=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe expression resolution reference count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution-link=[0-9]+:[^@ ]+@[0-9]+:[0-9]+ root=[0-9]+ scope=(-1|[0-9]+) atom=(-1|[0-9]+) term=(-1|[0-9]+) atom-root=(-1|[0-9]+) source-status=(local|outer|module|unresolved) status=(resolved|deferred|ambiguous) target-kind=(binding|definition|none) target=(-1|[0-9]+) reason=[a-z-]+$' <<<"$actual"; then
+  printf 'stage-2 probe expression resolution link mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
@@ -551,7 +563,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=39$/d' \
+    | sed '/^stage=40$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -1476,6 +1488,42 @@ if ! grep -Eq '^resolution=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 source-
 fi
 if ! grep -Eq '^resolution=[0-9]+:right@[0-9]+:[0-9]+ root=[0-9]+ scope=3 source-status=unresolved status=deferred target-kind=none target=-1 reason=deferred$' <<<"$bindings_fixture"; then
   printf 'stage-2 deferred name resolution mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-resolution.v0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution schema mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution reference count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^atoms=16$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution atom count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^terms=7$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution term count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^atom-attached=12$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution atom attachment mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^term-attached=5$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution term attachment mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^orphaned=0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 expression resolution orphan mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution-link=[0-9]+:answer@[0-9]+:[0-9]+ root=[0-9]+ scope=-1 atom=1 term=-1 atom-root=0 source-status=module status=resolved target-kind=definition target=1 reason=module$' <<<"$bindings_fixture"; then
+  printf 'stage-2 module expression resolution link mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution-link=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 atom=9 term=2 atom-root=2 source-status=local status=resolved target-kind=binding target=2 reason=local$' <<<"$bindings_fixture"; then
+  printf 'stage-2 local expression resolution link mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
 source_inputs="$repro_dir/source-inputs"

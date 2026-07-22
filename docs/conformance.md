@@ -257,6 +257,10 @@ top-level definitions and six binding candidates. The fixture resolves five
 references to stable binding or definition IDs and retains seven lexical
 candidates as `deferred`; this is a bounded semantic join, not complete
 parameter/import resolution or unresolved-name diagnostics.
+The `kero.syntax.expression-resolution.v0` record attaches all twelve fixture
+matches to exact atoms and five to containing parser terms. Declaration/header
+references retain an explicit `term=-1`; target status and IDs remain unchanged
+from the semantic resolution record.
 The `kero.syntax.expression-precedence-tree.v0` record also agrees between the
 seed runtime and generated stage-2 executable: arithmetic proves additive and
 multiplicative parent attachments plus retained ambiguity, logical expressions

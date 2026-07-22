@@ -4257,6 +4257,169 @@ pub fn syntax_expression_tree_from_facts(
     result += edge_records
     return result
 
+pub fn syntax_expression_resolution_from_facts(
+    atom_facts: Str,
+    term_facts: Str,
+    resolution_facts: Str,
+) -> Str:
+    # Attach bounded name-resolution targets to exact lexical atoms and the
+    # containing parser term when one exists. A missing term is explicit: the
+    # reference may belong to a declaration/header or to a parser region that
+    # is not yet a complete expression AST.
+    var atom_ids: List[Str] = []
+    var atom_words: List[Str] = []
+    var atom_starts: List[Str] = []
+    var atom_ends: List[Str] = []
+    var atom_roots: List[Str] = []
+    for atom_slice in atom_facts.split("\n"):
+        var atom_line = String(atom_slice)
+        if atom_line.find("atom=") == 0:
+            var atom_first = syntax_first_field(atom_line)
+            var atom_encoded = syntax_strip_prefix(atom_first, "atom=")
+            var atom_id = syntax_before_marker(atom_encoded, ":")
+            var atom_payload = syntax_after_marker(atom_encoded, ":")
+            var atom_word = syntax_before_marker(
+                syntax_after_marker(atom_payload, ":"),
+                "@",
+            )
+            var atom_span = syntax_after_marker(atom_encoded, "@")
+            var atom_start = syntax_before_marker(atom_span, ":")
+            var atom_end = syntax_after_marker(atom_span, ":")
+            atom_ids.append(atom_id)
+            atom_words.append(atom_word)
+            atom_starts.append(atom_start)
+            atom_ends.append(atom_end)
+            atom_roots.append(syntax_record_value(atom_line, "root"))
+
+    var term_ids: List[Str] = []
+    var term_starts: List[Str] = []
+    var term_ends: List[Str] = []
+    var term_roots: List[Str] = []
+    for term_slice in term_facts.split("\n"):
+        var term_line = String(term_slice)
+        if term_line.find("term=") == 0:
+            var term_first = syntax_first_field(term_line)
+            var term_encoded = syntax_strip_prefix(term_first, "term=")
+            var term_id = syntax_before_marker(term_encoded, "@")
+            var term_span = syntax_after_marker(term_encoded, "@")
+            var term_start = syntax_before_marker(term_span, ":")
+            var term_end = syntax_after_marker(term_span, ":")
+            term_ids.append(term_id)
+            term_starts.append(term_start)
+            term_ends.append(term_end)
+            term_roots.append(syntax_record_value(term_line, "root"))
+
+    var references = 0
+    var atom_attached = 0
+    var term_attached = 0
+    var orphaned = 0
+    var records = ""
+    var atom_cursor = 0
+    var term_cursor = 0
+    var atom_candidate_start_value = 0
+    var atom_candidate_end_value = 0
+    var term_candidate_start_value = 0
+    var term_candidate_end_value = 0
+    for resolution_slice in resolution_facts.split("\n"):
+        var resolution_line = String(resolution_slice)
+        if resolution_line.find("resolution=") != 0:
+            continue
+        var resolution_first = syntax_first_field(resolution_line)
+        var resolution_encoded = syntax_strip_prefix(
+            resolution_first,
+            "resolution=",
+        )
+        var resolution_payload = syntax_after_marker(resolution_encoded, ":")
+        var resolution_word = syntax_before_marker(resolution_payload, "@")
+        var resolution_span = syntax_after_marker(resolution_encoded, "@")
+        var resolution_start = syntax_decimal_prefix_value(
+            syntax_before_marker(resolution_span, ":"),
+        )
+        var resolution_end = syntax_decimal_prefix_value(
+            syntax_after_marker(resolution_span, ":"),
+        )
+        var resolution_start_text = syntax_before_marker(resolution_span, ":")
+        var resolution_end_text = syntax_after_marker(resolution_span, ":")
+
+        var matched_atom_index = -1
+        var matched_atom_id = "-1"
+        var matched_atom_root = "-1"
+        while atom_cursor < len(atom_ids):
+            atom_candidate_start_value = syntax_decimal_prefix_value(
+                atom_starts[atom_cursor],
+            )
+            atom_candidate_end_value = syntax_decimal_prefix_value(
+                atom_ends[atom_cursor],
+            )
+            if atom_candidate_end_value < resolution_start:
+                atom_cursor += 1
+                continue
+            if atom_candidate_start_value > resolution_start:
+                break
+            if atom_starts[atom_cursor] == resolution_start_text:
+                if atom_ends[atom_cursor] == resolution_end_text:
+                    if atom_words[atom_cursor] == resolution_word:
+                        matched_atom_index = atom_cursor
+                        matched_atom_id = atom_ids[atom_cursor]
+                        matched_atom_root = atom_roots[atom_cursor]
+                        break
+            break
+
+        var matched_term_id = "-1"
+        if matched_atom_index >= 0:
+            atom_attached += 1
+            while term_cursor < len(term_ids):
+                term_candidate_start_value = syntax_decimal_prefix_value(
+                    term_starts[term_cursor],
+                )
+                term_candidate_end_value = syntax_decimal_prefix_value(
+                    term_ends[term_cursor],
+                )
+                if term_candidate_end_value < resolution_start:
+                    term_cursor += 1
+                    continue
+                if term_candidate_start_value > resolution_start:
+                    break
+                if term_roots[term_cursor] == matched_atom_root:
+                    if term_candidate_end_value >= resolution_end:
+                        matched_term_id = term_ids[term_cursor]
+                        break
+                break
+            if matched_term_id != "-1":
+                term_attached += 1
+        else:
+            orphaned += 1
+
+        records += "resolution-link=" + resolution_encoded
+        records += " root=" + syntax_record_value(resolution_line, "root")
+        records += " scope=" + syntax_record_value(resolution_line, "scope")
+        records += " atom=" + matched_atom_id
+        records += " term=" + matched_term_id
+        records += " atom-root=" + matched_atom_root
+        records += " source-status=" + syntax_record_value(
+            resolution_line,
+            "source-status",
+        )
+        records += " status=" + syntax_record_value(resolution_line, "status")
+        records += " target-kind=" + syntax_record_value(
+            resolution_line,
+            "target-kind",
+        )
+        records += " target=" + syntax_record_value(resolution_line, "target")
+        records += " reason=" + syntax_record_value(resolution_line, "reason")
+        records += "\n"
+        references += 1
+
+    var result = "schema=kero.syntax.expression-resolution.v0\n"
+    result += "references=" + String(references) + "\n"
+    result += "atoms=" + String(len(atom_ids)) + "\n"
+    result += "terms=" + String(len(term_ids)) + "\n"
+    result += "atom-attached=" + String(atom_attached) + "\n"
+    result += "term-attached=" + String(term_attached) + "\n"
+    result += "orphaned=" + String(orphaned) + "\n"
+    result += records
+    return result
+
 fn syntax_atom_digit(item: Str) -> Bool:
     if item == "0":
         return true

@@ -272,6 +272,10 @@ passes. The token pass emits `kero.tokens.v0`
 records with source byte spans for the stable word/string/punctuation/newline
 overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
 verifies the binding fixture and compares its generated and runtime facts. The
+`kero.syntax.expression-resolution.v0` record then attaches those target facts
+to exact expression atoms and containing term runs, with `term=-1` when the
+parser has no enclosing term. It remains a source-located handoff; it does not
+claim typed operands, recovery ownership, or backend-ready expression IR. The
 layout pass emits `kero.layout.lines.v0` line-transition records; delimiter
 continuation, mixed-indentation diagnostics, and authoritative virtual layout
 tokens remain seed-owned until the complete Kero layout port is executable.
