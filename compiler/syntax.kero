@@ -3622,6 +3622,187 @@ pub fn syntax_expression_items_from_facts(
     result += records
     return result
 
+fn syntax_logical_item_record(
+    id: Int,
+    source_kind: Str,
+    start: Str,
+    end: Str,
+    logical: Str,
+    token_id: Str,
+    item_kind: Str,
+) -> Str:
+    var result = "logical-item=" + String(id) + ":" + source_kind
+    result += "@" + start + ":" + end + " logical=" + logical
+    result += " token=" + token_id + " kind=" + item_kind + "\n"
+    return result
+
+pub fn syntax_logical_items_from_facts(
+    logical_facts: Str,
+    token_facts: Str,
+    trivia_facts: Str,
+) -> Str:
+    # Merge source tokens and trivia inside non-overlapping logical-statement
+    # spans. This extends the lossless-parser handoff to declarations and
+    # control flow without assigning AST ownership or malformed recovery.
+    var logical_ids: List[Str] = []
+    var logical_starts: List[Str] = []
+    var logical_ends: List[Str] = []
+    for logical_slice in logical_facts.split("\n"):
+        var logical_line = String(logical_slice)
+        if logical_line.find("logical=") == 0:
+            var first = syntax_first_field(logical_line)
+            var encoded = syntax_strip_prefix(first, "logical=")
+            logical_ids.append(syntax_before_marker(encoded, ":"))
+            logical_starts.append(syntax_expression_forest_span_start(encoded))
+            logical_ends.append(syntax_expression_forest_span_end(encoded))
+
+    var token_ids: List[Str] = []
+    var token_kinds: List[Str] = []
+    var token_starts: List[Str] = []
+    var token_ends: List[Str] = []
+    var token_logicals: List[Str] = []
+    var logical_cursor = 0
+    var source_token_id = 0
+    for token_slice in token_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("token=") == 0:
+            var first = syntax_first_field(token_line)
+            var encoded = syntax_strip_prefix(first, "token=")
+            var token_kind = syntax_before_marker(encoded, "@")
+            var token_start = syntax_expression_forest_span_start(encoded)
+            var token_end = syntax_expression_forest_span_end(encoded)
+            var token_start_value = syntax_decimal_prefix_value(token_start)
+            var current_token_id = source_token_id
+            source_token_id += 1
+            while logical_cursor < len(logical_ids):
+                var logical_end = syntax_decimal_prefix_value(
+                    logical_ends[logical_cursor],
+                )
+                if logical_end <= token_start_value:
+                    logical_cursor += 1
+                else:
+                    break
+            if logical_cursor < len(logical_ids):
+                var logical_start = syntax_decimal_prefix_value(
+                    logical_starts[logical_cursor],
+                )
+                var logical_end = syntax_decimal_prefix_value(
+                    logical_ends[logical_cursor],
+                )
+                var contained = false
+                if token_start_value >= logical_start:
+                    if syntax_decimal_prefix_value(token_end) <= logical_end:
+                        contained = true
+                if contained:
+                    token_ids.append(String(current_token_id))
+                    token_kinds.append(token_kind)
+                    token_starts.append(token_start)
+                    token_ends.append(token_end)
+                    token_logicals.append(logical_ids[logical_cursor])
+
+    var trivia_kinds: List[Str] = []
+    var trivia_starts: List[Str] = []
+    var trivia_ends: List[Str] = []
+    var trivia_logicals: List[Str] = []
+    logical_cursor = 0
+    for trivia_slice in trivia_facts.split("\n"):
+        var trivia_line = String(trivia_slice)
+        if trivia_line.find("trivia=") == 0:
+            var first = syntax_first_field(trivia_line)
+            var encoded = syntax_strip_prefix(first, "trivia=")
+            var trivia_kind = syntax_before_marker(encoded, "@")
+            var trivia_start = syntax_expression_forest_span_start(encoded)
+            var trivia_end = syntax_expression_forest_span_end(encoded)
+            var trivia_start_value = syntax_decimal_prefix_value(trivia_start)
+            while logical_cursor < len(logical_ids):
+                var logical_end = syntax_decimal_prefix_value(
+                    logical_ends[logical_cursor],
+                )
+                if logical_end <= trivia_start_value:
+                    logical_cursor += 1
+                else:
+                    break
+            if logical_cursor < len(logical_ids):
+                var logical_start = syntax_decimal_prefix_value(
+                    logical_starts[logical_cursor],
+                )
+                var logical_end = syntax_decimal_prefix_value(
+                    logical_ends[logical_cursor],
+                )
+                var contained = false
+                if trivia_start_value >= logical_start:
+                    if syntax_decimal_prefix_value(trivia_end) <= logical_end:
+                        contained = true
+                if contained:
+                    trivia_kinds.append(trivia_kind)
+                    trivia_starts.append(trivia_start)
+                    trivia_ends.append(trivia_end)
+                    trivia_logicals.append(logical_ids[logical_cursor])
+
+    var token_index = 0
+    var trivia_index = 0
+    var items = 0
+    var tokens = 0
+    var trivia = 0
+    var whitespace = 0
+    var comments = 0
+    var records = ""
+    var total = len(token_starts) + len(trivia_starts)
+    while items < total:
+        var take_token = false
+        if token_index < len(token_starts):
+            if trivia_index >= len(trivia_starts):
+                take_token = true
+            else:
+                var token_start = syntax_decimal_prefix_value(
+                    token_starts[token_index],
+                )
+                var trivia_start = syntax_decimal_prefix_value(
+                    trivia_starts[trivia_index],
+                )
+                if token_start <= trivia_start:
+                    take_token = true
+
+        if take_token:
+            records += syntax_logical_item_record(
+                items,
+                "token",
+                token_starts[token_index],
+                token_ends[token_index],
+                token_logicals[token_index],
+                token_ids[token_index],
+                token_kinds[token_index],
+            )
+            token_index += 1
+            tokens += 1
+        else:
+            records += syntax_logical_item_record(
+                items,
+                "trivia",
+                trivia_starts[trivia_index],
+                trivia_ends[trivia_index],
+                trivia_logicals[trivia_index],
+                "-1",
+                trivia_kinds[trivia_index],
+            )
+            if trivia_kinds[trivia_index] == "whitespace":
+                whitespace += 1
+            elif trivia_kinds[trivia_index] == "comment":
+                comments += 1
+            trivia_index += 1
+            trivia += 1
+        items += 1
+
+    var result = "schema=kero.syntax.logical-items.v0\n"
+    result += "logical-statements=" + String(len(logical_ids)) + "\n"
+    result += "items=" + String(items) + "\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "trivia=" + String(trivia) + "\n"
+    result += "whitespace=" + String(whitespace) + "\n"
+    result += "comments=" + String(comments) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,
