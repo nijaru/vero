@@ -20,9 +20,10 @@ from compiler.syntax import syntax_expression_parser_input_from_facts
 from compiler.syntax import syntax_expression_term_facts_from_facts
 from compiler.syntax import syntax_expression_trivia_facts_from_facts
 from compiler.syntax import syntax_expression_items_from_facts
+from compiler.syntax import syntax_ast_items_from_facts
 
 fn frontend_pass_count() -> Int:
-    36
+    37
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -66,6 +67,11 @@ pub fn compile_source(text: Str) -> Str:
         token_facts,
         trivia_facts,
     )
+    var tree_facts = syntax_tree_facts(text)
+    var ast_item_facts = syntax_ast_items_from_facts(
+        logical_item_facts,
+        tree_facts,
+    )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
         "K0000",
@@ -97,7 +103,8 @@ pub fn compile_source(text: Str) -> Str:
     result += syntax_facts(text)
     result += logical_facts
     result += logical_item_facts
-    result += syntax_tree_facts(text)
+    result += tree_facts
+    result += ast_item_facts
     result += syntax_diagnostic_facts(text)
     result += syntax_operator_facts(text)
     result += expression_facts

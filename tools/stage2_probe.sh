@@ -258,6 +258,30 @@ if ! grep -Eq '^logical-item=[0-9]+:(token|trivia)@[0-9]+:[0-9]+ logical=[0-9]+ 
   printf 'stage-2 probe logical-items origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.ast-items.v0$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^tree-nodes=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item tree count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^attached=[1-9][0-9]*$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item attachment count mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^ast-item=0:token@[0-9]+:[0-9]+ logical=0 tree=0 tree-kind=declaration-function parent=-1 scope=-1 clause=-1 suite=true token=[0-9]+ kind=word$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item root attachment mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^ast-item=[1-9][0-9]*:trivia@[0-9]+:[0-9]+ logical=[1-9][0-9]* tree=[1-9][0-9]* tree-kind=[a-z-]+ parent=[0-9]+ scope=[0-9]+ clause=-1 suite=false token=-1 kind=whitespace$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item nested attachment mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^orphan-items=0$' <<<"$actual"; then
+  printf 'stage-2 probe AST-item orphan mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.tree.v0$' <<<"$actual"; then
   printf 'stage-2 probe syntax tree schema mismatch:\n%s\n' "$actual" >&2
   exit 1
@@ -382,7 +406,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=36$' <<<"$actual"; then
+if ! grep -q '^stage=37$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -494,7 +518,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=36$/d' \
+    | sed '/^stage=37$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -800,6 +824,22 @@ if ! grep -Eq '^logical-item=[0-9]+:token@[0-9]+:[0-9]+ logical=[0-9]+ token=[0-
 fi
 if ! grep -Eq '^logical-item=[0-9]+:trivia@[0-9]+:[0-9]+ logical=[0-9]+ token=-1 kind=whitespace$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic logical-items trivia mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.ast-items.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic AST-item schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^attached=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic AST-item attachment count mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^ast-item=0:token@[0-9]+:[0-9]+ logical=0 tree=0 tree-kind=declaration-function parent=-1 scope=-1 clause=-1 suite=true token=[0-9]+ kind=word$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic AST-item root attachment mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^orphan-items=0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic AST-item orphan mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$arithmetic_fixture"; then
