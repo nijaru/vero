@@ -16,9 +16,11 @@ enum Optional[T]:
 
 `T!E` is `Result[T, E]` sugar and `T?` is `Optional[T]` sugar. `?` unwraps
 one layer and performs an early normal return on `Err` or `None`. It consumes
-its operand: a named affine result must be written `consume(result)?`, while a
-fresh call result can be propagated directly. The success payload is moved into
-the surrounding expression; no hidden clone or borrow is introduced.
+its operand under the ordinary ownership rule: a named affine result must be
+written `consume(result)?`, while a `Copy` result is copied and remains usable.
+A fresh call result can be propagated directly. The success payload is moved
+into the surrounding expression when affine and copied when `Copy`; no hidden
+clone, allocation, or borrow is introduced.
 
 Success is never inserted implicitly. A function returning `T!E` must produce
 `Ok(value)` on a successful path, just as an optional-returning function must

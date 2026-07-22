@@ -14,7 +14,10 @@ The model has three ownership conventions:
 
 `Copy` values duplicate implicitly. Every other value moves when assigned or
 passed to an `owned` parameter. `consume(value)` makes a move explicit at a
-call boundary.
+call boundary. An owned use of a `Copy` value therefore copies and leaves the
+source usable; `?` follows that ordinary rule. `consume(copy_value)` is
+rejected as redundant. Nominal authority and resource types remain affine even
+when their representation is physically small.
 
 A named non-`Copy` place passed to an `owned` parameter or owned receiver must
 use `consume(place)` at the call site. Fresh temporaries move directly. Plain
@@ -35,9 +38,34 @@ fn into_bytes(file: owned File) -> List[Byte]!IoError:
 
 ## Invisible lifetimes, explicit API contracts
 
-Lifetimes are compiler-internal. Kero has no lifetime syntax and will not add
-one. The compiler infers local borrow lifetimes and explains failed proofs with
-the borrow origin, last use, and blocking use.
+Lifetimes are compiler-internal. Kero exposes no lifetime syntax in v0. The
+compiler infers local borrow lifetimes and explains failed proofs with the
+borrow origin, last use, and blocking use. Multi-source hidden-provenance
+sufficiency is an evidence gate, not a promise that lifetime syntax will never
+be considered.
+
+### Local access model (v0)
+
+The checker uses last-use reasoning on every control-flow path. A local borrow
+ends at the last use of that borrow on that path, subject to these hard bounds:
+
+- a call implicitly reborrows a place for the duration of the call;
+- mutable calls use two-phase exclusivity: receiver/place evaluation reserves
+  the exclusive access, shared reads needed to evaluate later arguments remain
+  legal, and the exclusive borrow activates at call entry;
+- distinct struct and tuple fields are disjoint places;
+- dynamic indices are not assumed disjoint; checked splitting APIs are required,
+  while constant-disjoint indices may be accepted only when the compiler proves
+  the disjointness;
+- a closure borrow lasts through the invocation and through any boundary where
+  the closure is stored;
+- an `async let` or task-group capture lasts through its await or join boundary;
+- leaving a lexical region is an absolute upper bound for every borrow into it.
+
+Diagnostics must name the borrow origin, its last use, the conflicting use, and
+one local repair (for example, a shorter scope, `split_at_mut`, a copy, or an
+owned transfer). The checker may be conservative, but it must not silently
+clone, allocate, or weaken an ownership proof to make a program pass.
 
 That does not permit ambiguous public APIs. In v0, a borrowed return may be
 anchored only to `self` or to the sole borrowed input that can carry the
@@ -78,6 +106,13 @@ cursor-tied borrowed associated item remains deferred, so callback-style
 zero-copy is the current safe escape hatch while the general iterator design
 is still open. This keeps ordinary APIs readable while avoiding unnameable,
 cross-module borrow contracts.
+
+Low-level libraries may eventually construct a safe view from raw storage, but
+the constructor must cross an audited `unsafe` boundary that records the view's
+provenance, access mode, and disjointness obligations. The initial
+`split_at_mut` implementation is compiler-known; this boundary is the future
+portable way for third-party libraries to build equivalent safe abstractions
+without adding lifetime syntax or compiler-specific patches.
 
 ## Allocation
 

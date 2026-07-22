@@ -153,12 +153,13 @@ It may not capture a mutable borrow, a value with non-thread-safe interior
 mutation, or a borrow that the child can store, return, or send. The parent
 cannot use an immutable capture in a conflicting way until the group joins.
 
-Lexically resolved capabilities used by a child are real task-frame inputs
-after lowering, even though they are not written in the closure capture list.
-A borrowed provider used by `TaskGroup.spawn` must therefore be `Sync`; an
-owned provider transferred into a child must be `Send`. The group's injected
-`Cancellation` provider satisfies the required cross-thread contract. An
-executor-local `async let` needs only the ordinary local borrow rules.
+Lexically resolved capabilities used by a child are ordinary closure captures
+for source visibility and ownership checking. A borrowed provider used by
+`TaskGroup.spawn` must be named in the capture list and be `Sync`; an owned
+provider transferred into a child must be named and be `Send`. The group's
+injected `Cancellation` provider is the sole v0 exception: it is a structured
+task-frame input rather than a lexical capture. An executor-local `async let`
+needs only the ordinary local borrow rules.
 
 `Send` means an owned value can move to another executor. `Sync` means a
 shared borrow may be used concurrently. Safe structural types receive these

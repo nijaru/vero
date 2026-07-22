@@ -437,6 +437,12 @@ This keeps aliasing intent visible to both humans and generated edits. `copy`
 is contextual inside capture brackets and remains available as an ordinary
 identifier elsewhere.
 
+Lexical providers used by a closure are ordinary captures for source visibility
+and ownership checking. A non-`Copy`, `mut`, or `owned` provider must therefore
+appear in the explicit capture list with its mode. The compiler-injected
+`Cancellation` provider is the sole v0 exception; it is a structured-task
+input, not an ambient capture available to arbitrary closures.
+
 ### Function pointers and callable values
 
 `fn(Args) -> Output` in a type position is a thin, non-capturing function
@@ -538,8 +544,9 @@ implicit closure-to-`Closure` coercion. One-shot callback APIs remain generic
 over `CallableOnce` in v0; an erased one-shot callback wrapper is deferred.
 `Closure` implements `Send` or `Sync` only when its captured environment
 satisfies the corresponding bound. `Closure.new` rejects async, blocking, and
-capability-bearing callables in v0; stored asynchronous callbacks are deferred
-until their task and cancellation contract is equally explicit.
+capability-bearing callables in v0. Heterogeneous stored async handlers and
+router registries are deferred until an owning async-erasure contract specifies
+task storage, cancellation, provider capture, `Send`, and teardown behavior.
 
 ### Trailing closures
 
@@ -1408,8 +1415,13 @@ fn process[T: Copy](items: List[T]):
   non-`Copy` place to an `owned` parameter or owned receiver requires
   `consume(place)`. Fresh temporaries move directly.
 - Method receivers may use shorthand because the receiver type is named by `fn Type.method`: `self` (borrowed), `self: mut`, or `self: owned`.
-- `consume(x)` forces a move and ends `x`'s lifetime explicitly (useful for non-`Copy` values where inference would otherwise copy).
-- Lifetimes are **never user-visible**: the compiler infers them or emits an error. There is no `'a` syntax in Kero.
+- `consume(x)` forces a move and ends `x`'s lifetime explicitly. It is valid
+  only for an affine place; using it on a `Copy` place is a redundant-use error.
+- An owned use of a `Copy` value copies and leaves the source usable. `?` and
+  ordinary owned arguments follow this rule; only affine values are consumed.
+- Lifetimes are not user-visible in v0: the compiler infers them or emits an
+  error. There is no `'a` syntax in the initial language; a later explicit
+  lifetime feature requires an evidence-gated design revision.
 
 ```text
 fn Buffer.push(self: mut, b: Byte) -> ():
@@ -1645,6 +1657,15 @@ Not overloadable: `&&`, `||`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
 For `PartialOrd`, a missing comparison (`None`, as with `NaN`) makes each
 ordered operator false. Generic code that requires a total ordering must bound
 its type by `Ord` and call `cmp` or use an ordered collection.
+
+Arithmetic protocols are borrowed by default in v0. That keeps ordinary
+expressions readable, but it is not the guaranteed ownership/performance path
+for large affine values: a borrowed `Add` implementation cannot reuse a named
+operand's unique storage. Libraries may provide explicit consuming and
+in-place methods for those cases; their names and generic composition remain a
+library/API review question across big integers, matrices, strings, and owned
+buffers. Callers show a transfer with `consume` or use the `mut` receiver.
+Kero does not add ownership-overloaded operator dispatch.
 
 ## Protocols and extensions
 

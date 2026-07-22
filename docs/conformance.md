@@ -349,6 +349,11 @@ The same fixtures must also preserve the merged
 `kero.syntax.expression-items.v0` source order, token IDs, trivia markers, and
 half-open origins. The merged stream is not allowed to infer AST ownership or
 recovery behavior.
+Logical, declaration, binding, control-flow, multiline, and comment fixtures
+must also retain deterministic seed/runtime/stage-2 parity for
+`kero.syntax.logical-items.v0`, including source-token ordinals, trivia
+markers, logical IDs, and half-open origins. Neither item stream may infer AST
+ownership or malformed recovery.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
 candidates inside expression roots with source spans, root IDs, and enclosing
 syntax-tree suite scopes, excluding keywords and literals. It does not claim

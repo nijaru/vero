@@ -61,6 +61,15 @@ These are first-party batteries rather than optional ecosystem packages:
 | Math | scalar math, numerics basics, statistics basics, and portable algorithms; explicit SIMD and accelerator layers remain separate |
 | Testing | unit tests, async/fallible tests, benchmarks, doc tests, snapshots, and later property/fuzz adapters |
 
+The v0 service promise is intentionally narrower than the module inventory:
+static generic handlers, explicit task functions, and explicit state-machine or
+enum dispatch are supported first. Heterogeneous stored async handlers, router
+registries, and callback-erasure across task boundaries remain evidence-gated
+until Kero specifies an owning async-callable wrapper with explicit task
+storage, cancellation, provider capture, `Send`, and teardown semantics. This
+keeps HTTP and socket primitives viable without promising a framework registry
+that the language's v0 callable model cannot check.
+
 The exact module names remain subject to package-path review, but the boundary
 between these areas should be stable and discoverable. Common functionality
 belongs in `std`; specialized databases, cloud SDKs, web frameworks, GUI

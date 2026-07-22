@@ -92,6 +92,80 @@ agent-oriented principles—one canonical way, local edits, structural
 inspection, and deterministic traces—belong in compiler tooling, not in a
 dynamic `any`, reflection, or implicit-green-thread language feature.
 
+## 2026-07-21 broader ownership and effects comparison
+
+A second pass widened the comparison beyond the languages in the earlier
+review. The useful lessons are deliberately separated from the mechanisms that
+carry them:
+
+| Reference | Useful pressure | Kero decision |
+|---|---|---|
+| Mojo | Borrow-by-default calls, explicit `mut`/ownership, and exclusivity make the common path concise; origin parameters are an advanced boundary | Keep the ergonomic defaults, but make local last-use, disjointness, and provider capture normative in Kero rather than exposing origin syntax in v0 |
+| Swift | `borrowing`/`consuming` plus explicit `copy` make performance intent reviewable; the language is still adding narrowly scoped exclusivity concepts | Keep `consume` and explicit in-place APIs; do not add a second “exclusive but read-only” mode until a corpus proves it is needed |
+| Austral | Restricting borrowing and keeping checking close to variables simplifies the type checker | Prefer a conservative checked split API and explicit affine transfers over general borrowed associated items |
+| Vale | Lexical regions and region escape rules can provide fast bulk cleanup and understandable lifetime bounds | Keep lexical `region` as an allocation/escape boundary; do not import region names or transmigration syntax into ordinary APIs |
+| Pony | Reference capabilities make actor isolation powerful, but its own guide calls them a major learning hurdle | Keep `Send`/`Sync`, structured tasks, and explicit `Shared`/`Weak`; do not make a capability lattice the everyday type vocabulary |
+| Zig and Odin | Explicit allocators and data-oriented control expose cost; Zig's profile-dependent safety is a portability footgun | Keep one visible active allocator plus explicit regions; safe Kero semantics do not change with optimization profile |
+| Gleam | Immutable data plus actor concurrency makes concurrent application code easy to reason about, at GC/runtime cost | Keep immutable-by-default values and structured concurrency, but preserve deterministic destruction and explicit transfer for systems code |
+| Koka | Row-polymorphic effects compose well and avoid bespoke effect syntax, at substantial type and runtime complexity | Keep named capabilities and closed effect summaries; revisit effect rows only after repeated real boilerplate survives library improvements |
+| Move | `copy`, `drop`, `store`, and `key` abilities make resource authority explicit | Keep affine/resource defaults and explicit `Copy`/`Drop`; use nominal authority types rather than adding a general ability lattice in v0 |
+| Fil-C | Dynamic capabilities plus GC can retrofit memory-safe C/C++ with broad compatibility | Treat runtime checking as an optional hardened/debug provider, never as a substitute for Kero's static ownership or deterministic cost contract |
+
+This comparison supports a middle path: Kero accepts a sophisticated semantic
+core, but each rule has one ordinary spelling, one ownership direction, and one
+diagnostic story. We do not simplify by weakening guarantees or by adding a
+second mechanism that users must choose between.
+
+Primary references: [Mojo ownership](https://mojolang.org/docs/manual/values/ownership/),
+[Mojo lifetimes](https://mojolang.org/docs/manual/values/lifetimes/),
+[Swift parameter ownership](https://docs.swift.org/swift-book/documentation/the-swift-programming-language/declarations/),
+[Austral specification](https://austral-lang.org/spec/spec.html),
+[Vale regions](https://vale.dev/guide/regions),
+[Pony reference capabilities](https://www.ponylang.io/learn/reference-capabilities/),
+[Zig allocator guidance](https://ziglang.org/documentation/0.10.0/),
+[Gleam concurrency model](https://gleam.run/),
+[Koka effects](https://koka-lang.github.io/koka/doc/book.html),
+[Move abilities](https://move-language.github.io/move/abilities.html), and
+[Fil-C](https://fil-c.org/).
+
+### Middle-path ratchet and acceptance corpus
+
+Complexity is admitted only when it establishes an invariant that libraries
+cannot enforce, or removes recurring complexity across representative uses. A
+single severe safety failure class can justify a semantic-core rule; surface
+syntax must show repeated benefit and identify the form it replaces. Every
+admitted feature must elaborate to an existing semantic core before type
+checking, avoid a second ownership/failure/concurrency/capability mechanism,
+and provide source-visible cost, machine-readable facts, an expansion or
+lowering view, and an actionable diagnostic. A feature that cannot meet those
+conditions remains a library, tooling, or evidence-gated experiment.
+
+Before a permanent memory/concurrency freeze, the same rules must pass these
+six workloads:
+
+1. a mutable parser with nested ADTs, source spans, early exits, disjoint
+   fields, and checked mutable splitting;
+2. a zero-copy multi-source pipeline with zip/filter/map, early error, return,
+   region escape, and heap promotion;
+3. an affine container covering move-only values, fallible insertion, destructive
+   matching, and exactly-once drop on every exit path;
+4. an async service with stored-handler pressure, lexical capability capture,
+   task groups, cancellation, channels, and teardown;
+5. a numeric kernel with temporary and named operands, in-place arithmetic,
+   bounds elimination, and `@no_alloc`; and
+6. a foreign wrapper with `MaybeUninit`, out-pointers, callbacks, spans,
+   no-unwind, allocator, and thread contracts.
+
+Acceptance is not “it compiles”: common paths need no lifetime annotations;
+disjoint/reborrow cases do not require arbitrary restructuring; rejected cases
+name origin, last use, conflict, and one repair; `--explain-lower` shows no
+hidden clone, allocation, boxing, reference counting, or dispatch on hot paths;
+and allocation/drop behavior remains equal across success, error, cancellation,
+and allocation-failure paths. The corpus also compares Kero and Rust on
+ownership annotations, source restructuring, copies/moves, allocation count,
+generated hot-loop code, and runtime for equivalent safe programs. “Fewer
+checker fights” and “Rust-class performance” are measurements, not slogans.
+
 ## Language-design closure method
 
 Kero reviews language design as a system of interacting contracts, not a list

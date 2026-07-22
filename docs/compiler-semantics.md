@@ -234,6 +234,11 @@ The derived `kero.syntax.expression-items.v0` stream then merges owned token
 and expression-trivia records in source order. Token IDs are retained and
 trivia uses `token=-1`; item order and origins are deterministic, but the
 stream still does not assign AST ownership or malformed-input recovery.
+`kero.syntax.logical-items.v0` applies the same merge to each non-overlapping
+logical-statement span, covering declarations, bindings, control flow, and
+multiline statements. Its token field is a deterministic source-token ordinal
+and trivia remains `token=-1`; it likewise does not assign AST or recovery
+ownership.
 
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
@@ -352,10 +357,14 @@ aggregates; a returned value with more than one external anchor is an
 ambiguous borrowed return rather than an owning-wrapper escape. Conflicting
 shared/exclusive access produces `O4101`, local-view escape is `O4102`,
 ambiguous borrowed-return anchors are `O4103`, and exclusive access through an
-immutable place is `O4104`. The pass is deliberately conservative about
-lexical liveness and does not infer arbitrary user-defined disjointness,
-non-lexical regions, or backend lifetime objects; those remain explicit inputs
-to the later region/effects and Mojo/MLIR adapter passes.
+immutable place is `O4104`. Local borrow liveness is last-use per control-flow
+path, with implicit call-duration reborrows, two-phase mutable-call activation,
+field/tuple disjointness, checked dynamic-index splitting, closure storage
+boundaries, async await/join boundaries, and lexical-region exit as hard bounds.
+Diagnostics expose the origin, last use, conflict, and one local repair. The
+pass remains conservative about arbitrary user-defined disjointness,
+multi-source hidden provenance, and backend lifetime objects; those remain
+explicit inputs to later region/effects and Mojo/MLIR adapter passes.
 The effects checkpoint computes closed source-level summaries for allocation,
 verified `@no_alloc`, declared `blocking`, suspension, unsafe/foreign
 obligations, named capabilities, fallible allocator calls, and active allocator

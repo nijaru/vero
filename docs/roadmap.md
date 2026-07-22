@@ -297,6 +297,11 @@ The pass contracts and executable evidence format are fixed by
     source-order lossless-parser item stream. Retain token IDs, mark trivia as
     unowned (`token=-1`), and require seed/runtime/stage-2 parity without
     inferring AST ownership or malformed-input recovery.
+50. Extend the lossless item stream across non-overlapping logical statements
+    so declarations, bindings, control flow, and multiline syntax have the
+    same source-order token/trivia input. Use deterministic source-token
+    ordinals and explicit trivia markers; keep AST and recovery ownership
+    parser-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
@@ -312,10 +317,22 @@ The following are not accidental omissions. They are active design work or
 explicitly deferred domains, and no permanent language freeze should be
 claimed until the active design work has a result:
 
-- multi-source borrowed views and user-defined borrowing iterators: compare
+- local borrow/access model and multi-source borrowed views: implement the
+  normative last-use, call-reborrow, field/tuple disjointness, checked dynamic
+  splitting, closure/task capture, and region-exit rules first; then compare
   callback-style zero-copy, compiler-known cursors, and a general
   hidden-provenance relation using zip/map/filter/collect, mutable disjoint
-  views, early exit, error propagation, and task-capture examples;
+  views, early exit, error propagation, and task-capture examples. No lifetime
+  syntax is in v0; adding it requires the corpus and ratchet in
+  `docs/design-review.md`;
+- capability capture and async storage: lexical providers are ordinary
+  captures, with injected `Cancellation` as the sole exception; heterogeneous
+  stored async handlers remain deferred until task ownership, cancellation,
+  `Send`, and teardown are fully specified;
+- Copy/consume and operator cost: prove conditional Copy semantics for owned
+  uses and `?`, and provide explicit consuming/in-place arithmetic APIs (with
+  names tested at the library boundary) rather than ownership-overloaded
+  operators;
 - allocator visibility: verify that `kero api` and `--explain-lower` expose
   allocation and returned provider provenance clearly enough for code review;
 - backend safety preservation: exercise initialization, aliasing, provenance,
