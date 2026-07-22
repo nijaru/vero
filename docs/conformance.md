@@ -282,7 +282,7 @@ statement expressions with source spans, tree IDs, logical line counts, header
 roles, and conservative root shapes; precedence and AST construction remain
 seed-owned.
 The `kero.syntax.expression-operators.v0` record associates lexical operator
-candidates inside those spans with root tree IDs and delimiter depth; it does
+candidates inside those spans with expression-local root IDs and delimiter depth; it does
 not assign precedence or contextual punctuation roles.
 The `kero.syntax.expression-precedence.v0` record classifies those owned
 candidates against the frozen precedence ladder with tier, rank,
@@ -320,6 +320,14 @@ The `kero.syntax.expression-atom-context.v0` record derives conservative
 punctuation-adjacency roles and delimiter depth for the same atoms, preserving
 source order without resolving names, types, literals, or ownership. Parity
 covers arithmetic, logical, closure, and postfix fixtures.
+The `kero.syntax.expression-parser-input.v0` record joins expression tokens to
+balanced-group metadata, exact-span precedence nodes, and exact-span
+atom-context roles using expression-local root IDs. Each token retains its
+source origin and receives explicit group/operator/context annotations or
+`-1`/`none` when no exact join exists. Seed/runtime/stage-2 parity must cover
+arithmetic, logical, closure, postfix, and compiler-source fixtures; malformed
+recovery, operand ownership, names/types, and semantic ownership remain
+seed-owned.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
 candidates inside expression roots with source spans, root IDs, and enclosing
 syntax-tree suite scopes, excluding keywords and literals. It does not claim

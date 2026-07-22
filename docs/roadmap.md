@@ -276,6 +276,10 @@ The pass contracts and executable evidence format are fixed by
     dependencies, references, ownership/effect summaries, origins, and later
     deterministic trace/replay reports. Keep this tooling-only; do not add
     dynamic `any`, reflection, or implicit async semantics to the language.
+46. Compose a lossless-parser input from source-order expression tokens using
+    exact expression-root/span joins to balanced groups, precedence nodes, and
+    atom context. Require explicit absence values and seed/runtime/stage-2
+    parity before the parser port claims operand ownership or recovery.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

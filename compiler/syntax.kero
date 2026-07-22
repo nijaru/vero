@@ -1770,11 +1770,12 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
     # deliberately line-local; the enclosing logical-statement depth and root
     # span provide the only cross-line state needed for this input boundary.
     var operators = 0
-    var logical_statements = 0
+    var expressions = 0
     var depth = 0
     var active = false
     var current_expr_start = -1
     var current_root = -1
+    var current_expression = false
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -1787,7 +1788,10 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
         if not active and kind.byte_length() > 0:
             active = true
             current_expr_start = offset + syntax_expression_start(line, kind)
-            current_root = logical_statements
+            current_root = expressions
+            current_expression = false
+            if syntax_expression_role(kind).byte_length() > 0:
+                current_expression = true
         var state = 0
         var quote = ""
         var escaped = false
@@ -1998,10 +2002,12 @@ pub fn syntax_expression_operator_facts(text: Str) -> Str:
                 )
                 operators += 1
         if active and after == 0:
-            logical_statements += 1
+            if current_expression:
+                expressions += 1
             active = false
             current_expr_start = -1
             current_root = -1
+            current_expression = false
         depth = after
         offset += line.byte_length() + 1
     var result = "schema=kero.syntax.expression-operators.v0\n"
@@ -2969,6 +2975,243 @@ pub fn syntax_expression_token_groups_from_facts(
     result += records
     return result
 
+fn syntax_expression_parser_input_record(
+    id: Str,
+    kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+    group: Str,
+    group_parent: Str,
+    group_depth: Str,
+    operator: Str,
+    operator_parent: Str,
+    operator_role: Str,
+    operator_status: Str,
+    context: Str,
+) -> Str:
+    var result = "parser-token=" + id + ":" + kind
+    result += "@" + start + ":" + end + " root=" + root
+    result += " group=" + group + " group-parent=" + group_parent
+    result += " group-depth=" + group_depth + " operator=" + operator
+    result += " operator-parent=" + operator_parent
+    result += " operator-role=" + operator_role
+    result += " operator-status=" + operator_status
+    result += " context=" + context + "\n"
+    return result
+
+fn syntax_expression_parser_span_before(
+    left_root: Str,
+    left_start: Str,
+    right_root: Str,
+    right_start: Str,
+) -> Bool:
+    var left_root_value = syntax_decimal_prefix_value(left_root)
+    var right_root_value = syntax_decimal_prefix_value(right_root)
+    if left_root_value < right_root_value:
+        return true
+    if left_root_value > right_root_value:
+        return false
+    var left_start_value = syntax_decimal_prefix_value(left_start)
+    var right_start_value = syntax_decimal_prefix_value(right_start)
+    if left_start_value < right_start_value:
+        return true
+    return false
+
+pub fn syntax_expression_parser_input_from_facts(
+    token_group_facts: Str,
+    group_facts: Str,
+    precedence_tree_facts: Str,
+    atom_context_facts: Str,
+) -> Str:
+    # Join the source-preserving token handoff to the existing balanced-group,
+    # precedence-node, and atom-context facts. Every annotation is an exact
+    # root/span join; no operand ownership, recovery, name resolution, typing,
+    # or ownership is inferred here. The result is the narrow input contract
+    # consumed by the eventual lossless expression parser.
+    var tokens = 0
+    var groups = 0
+    var grouped = 0
+    var operators = 0
+    var operator_matches = 0
+    var atoms = 0
+    var atom_matches = 0
+    var records = ""
+
+    var group_ids: List[Str] = []
+    var group_roots: List[Str] = []
+    var group_parents: List[Str] = []
+    var group_depths: List[Str] = []
+    for group_slice in group_facts.split("\n"):
+        var group_line = String(group_slice)
+        if group_line.find("group=") == 0:
+            var group_first = syntax_first_field(group_line)
+            var group_encoded = syntax_strip_prefix(group_first, "group=")
+            group_ids.append(syntax_before_marker(group_encoded, ":"))
+            group_roots.append(syntax_record_value(group_line, "root"))
+            group_parents.append(syntax_record_value(group_line, "parent"))
+            group_depths.append(syntax_record_value(group_line, "depth"))
+            groups += 1
+
+    var operator_ids: List[Str] = []
+    var operator_roots: List[Str] = []
+    var operator_starts: List[Str] = []
+    var operator_ends: List[Str] = []
+    var operator_parents: List[Str] = []
+    var operator_roles: List[Str] = []
+    var operator_statuses: List[Str] = []
+    for operator_slice in precedence_tree_facts.split("\n"):
+        var operator_line = String(operator_slice)
+        if operator_line.find("precedence-node=") == 0:
+            var operator_first = syntax_first_field(operator_line)
+            var operator_encoded = syntax_strip_prefix(
+                operator_first,
+                "precedence-node=",
+            )
+            operator_ids.append(syntax_before_marker(operator_encoded, ":"))
+            operator_roots.append(syntax_record_value(operator_line, "root"))
+            operator_starts.append(
+                syntax_expression_forest_span_start(operator_encoded),
+            )
+            operator_ends.append(
+                syntax_expression_forest_span_end(operator_encoded),
+            )
+            operator_parents.append(
+                syntax_record_value(operator_line, "parent"),
+            )
+            operator_roles.append(syntax_record_value(operator_line, "role"))
+            operator_statuses.append(
+                syntax_record_value(operator_line, "status"),
+            )
+            operators += 1
+
+    var atom_roots: List[Str] = []
+    var atom_starts: List[Str] = []
+    var atom_ends: List[Str] = []
+    var atom_roles: List[Str] = []
+    for atom_slice in atom_context_facts.split("\n"):
+        var atom_line = String(atom_slice)
+        if atom_line.find("context-atom=") == 0:
+            var atom_first = syntax_first_field(atom_line)
+            var atom_encoded = syntax_strip_prefix(atom_first, "context-atom=")
+            atom_roots.append(syntax_record_value(atom_line, "root"))
+            atom_starts.append(syntax_expression_forest_span_start(atom_encoded))
+            atom_ends.append(syntax_expression_forest_span_end(atom_encoded))
+            atom_roles.append(syntax_record_value(atom_line, "role"))
+            atoms += 1
+
+    var operator_cursor = 0
+    var atom_cursor = 0
+    var group_cursor = 0
+    for token_slice in token_group_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("expression-token-group=") == 0:
+            var token_first = syntax_first_field(token_line)
+            var token_encoded = syntax_strip_prefix(
+                token_first,
+                "expression-token-group=",
+            )
+            var token_id = syntax_before_marker(token_encoded, ":")
+            var token_after_id = syntax_after_marker(token_encoded, ":")
+            var token_kind = syntax_before_marker(token_after_id, "@")
+            var token_start = syntax_expression_forest_span_start(token_encoded)
+            var token_end = syntax_expression_forest_span_end(token_encoded)
+            var token_root = syntax_record_value(token_line, "root")
+            var token_group = syntax_record_value(token_line, "group")
+            var token_group_parent = "-1"
+            var token_group_depth = "-1"
+            if token_group != "-1":
+                var token_root_value = syntax_decimal_prefix_value(token_root)
+                while group_cursor < len(group_ids):
+                    var group_root_value = syntax_decimal_prefix_value(
+                        group_roots[group_cursor],
+                    )
+                    if group_root_value < token_root_value:
+                        group_cursor += 1
+                        continue
+                    break
+                var group_scan = group_cursor
+                while group_scan < len(group_ids):
+                    if group_roots[group_scan] != token_root:
+                        break
+                    if group_ids[group_scan] == token_group:
+                        token_group_parent = group_parents[group_scan]
+                        token_group_depth = group_depths[group_scan]
+                    group_scan += 1
+                grouped += 1
+
+            var token_operator = "-1"
+            var token_operator_parent = "-1"
+            var token_operator_role = "none"
+            var token_operator_status = "none"
+            var token_root_value = syntax_decimal_prefix_value(token_root)
+            while operator_cursor < len(operator_ids):
+                var operator_root_value = syntax_decimal_prefix_value(
+                    operator_roots[operator_cursor],
+                )
+                if operator_root_value < token_root_value:
+                    operator_cursor += 1
+                    continue
+                break
+            var operator_scan = operator_cursor
+            while operator_scan < len(operator_ids):
+                if operator_roots[operator_scan] != token_root:
+                    break
+                if operator_starts[operator_scan] == token_start:
+                    if operator_ends[operator_scan] == token_end:
+                        token_operator = operator_ids[operator_scan]
+                        token_operator_parent = operator_parents[operator_scan]
+                        token_operator_role = operator_roles[operator_scan]
+                        token_operator_status = operator_statuses[operator_scan]
+                        operator_matches += 1
+                operator_scan += 1
+
+            var token_context = "none"
+            while atom_cursor < len(atom_roots):
+                if syntax_expression_parser_span_before(
+                    atom_roots[atom_cursor],
+                    atom_starts[atom_cursor],
+                    token_root,
+                    token_start,
+                ):
+                    atom_cursor += 1
+                    continue
+                break
+            if atom_cursor < len(atom_roots):
+                if atom_roots[atom_cursor] == token_root:
+                    if atom_starts[atom_cursor] == token_start:
+                        if atom_ends[atom_cursor] == token_end:
+                            token_context = atom_roles[atom_cursor]
+                            atom_matches += 1
+
+            records += syntax_expression_parser_input_record(
+                token_id,
+                token_kind,
+                token_start,
+                token_end,
+                token_root,
+                token_group,
+                token_group_parent,
+                token_group_depth,
+                token_operator,
+                token_operator_parent,
+                token_operator_role,
+                token_operator_status,
+                token_context,
+            )
+            tokens += 1
+
+    var result = "schema=kero.syntax.expression-parser-input.v0\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "groups=" + String(groups) + "\n"
+    result += "grouped=" + String(grouped) + "\n"
+    result += "operators=" + String(operators) + "\n"
+    result += "operator-matches=" + String(operator_matches) + "\n"
+    result += "atoms=" + String(atoms) + "\n"
+    result += "atom-matches=" + String(atom_matches) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,
@@ -3236,11 +3479,12 @@ pub fn syntax_expression_atom_facts(text: Str) -> Str:
     # recognizes words and decimal-leading literal atoms only; strings,
     # comments, punctuation, and semantic name resolution remain elsewhere.
     var atoms = 0
-    var logical_statements = 0
+    var expressions = 0
     var depth = 0
     var active = false
     var current_expr_start = -1
     var current_root = -1
+    var current_expression = false
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -3253,7 +3497,10 @@ pub fn syntax_expression_atom_facts(text: Str) -> Str:
         if not active and logical_kind.byte_length() > 0:
             active = true
             current_expr_start = offset + syntax_expression_start(line, logical_kind)
-            current_root = logical_statements
+            current_root = expressions
+            current_expression = false
+            if syntax_expression_role(logical_kind).byte_length() > 0:
+                current_expression = true
         var state = 0
         var quote = ""
         var escaped = false
@@ -3336,10 +3583,12 @@ pub fn syntax_expression_atom_facts(text: Str) -> Str:
                 )
                 atoms += 1
         if active and after == 0:
-            logical_statements += 1
+            if current_expression:
+                expressions += 1
             active = false
             current_expr_start = -1
             current_root = -1
+            current_expression = false
         depth = after
         offset += line.byte_length() + 1
     var result = "schema=kero.syntax.expression-atoms.v0\n"
@@ -3390,11 +3639,12 @@ pub fn syntax_expression_atom_context_facts(text: Str) -> Str:
     # facts. These roles are parser inputs, not resolved names or typed AST
     # nodes; punctuation and whitespace never change the atom spans.
     var atoms = 0
-    var logical_statements = 0
+    var expressions = 0
     var depth = 0
     var active = false
     var current_expr_start = -1
     var current_root = -1
+    var current_expression = false
     var expression_depth = 0
     var first_atom = true
     var last_significant = ""
@@ -3410,7 +3660,10 @@ pub fn syntax_expression_atom_context_facts(text: Str) -> Str:
         if not active and logical_kind.byte_length() > 0:
             active = true
             current_expr_start = offset + syntax_expression_start(line, logical_kind)
-            current_root = logical_statements
+            current_root = expressions
+            current_expression = false
+            if syntax_expression_role(logical_kind).byte_length() > 0:
+                current_expression = true
             expression_depth = 0
             first_atom = true
             last_significant = ""
@@ -3541,10 +3794,12 @@ pub fn syntax_expression_atom_context_facts(text: Str) -> Str:
                 atoms += 1
                 first_atom = false
         if active and after == 0:
-            logical_statements += 1
+            if current_expression:
+                expressions += 1
             active = false
             current_expr_start = -1
             current_root = -1
+            current_expression = false
             expression_depth = 0
             first_atom = true
             last_significant = ""

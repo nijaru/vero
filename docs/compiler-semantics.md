@@ -157,7 +157,7 @@ claiming precedence, name resolution, semantic typing, or lossless AST
 construction.
 
 `kero.syntax.expression-operators.v0` associates the existing lexical operator
-candidates with the owning root tree ID while preserving their half-open spans
+candidates with the owning expression-local root ID while preserving their half-open spans
 and delimiter depth. It deliberately does not assign precedence, contextual
 punctuation roles, or AST ownership.
 
@@ -195,6 +195,24 @@ ID, and half-open byte origin. Exact spelling remains recoverable from the
 source span; whitespace and comment policy, malformed-token recovery, and
 token-to-AST ownership remain seed-owned. This is a token-slice handoff, not
 yet a lossless tree or semantic expression parser.
+
+`kero.syntax.expression-token-groups.v0` joins those token slices to the
+balanced-group spans and records the innermost containing group for each token,
+or an explicit unowned value when no balanced group contains it. It preserves
+the token kind, root, and source span and does not infer delimiter recovery,
+operand ownership, exact trivia, or semantic AST nodes. The group pass uses the
+same expression-local root IDs as the expression facts; logical statement IDs
+are not interchangeable provenance keys.
+
+`kero.syntax.expression-parser-input.v0` is the bounded join consumed by the
+next lossless expression-parser port. It emits one source-order record per
+expression token, preserving its kind, half-open span, expression-local root,
+and balanced-group owner. Group parent/depth, exact-span precedence-node
+association, operator parent/role/status, and exact-span atom context are
+explicit annotations; unmatched annotations use `-1` or `none`. Every join is
+root-and-span exact, so lexical adjacency cannot become implicit AST ownership.
+This pass remains source-preserving and does not recover malformed delimiters,
+assign operands, resolve names, infer types, or model ownership.
 
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and

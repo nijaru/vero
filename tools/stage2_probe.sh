@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=31$' <<<"$actual"; then
+if ! grep -q '^stage=32$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -384,6 +384,14 @@ if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$actual"; the
 fi
 if ! grep -Eq '^expression-token-group=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+)$' <<<"$actual"; then
   printf 'stage-2 probe expression-token-group origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-parser-input.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-parser-input schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^parser-token=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+) group-parent=(-1|[0-9]+) group-depth=(-1|[0-9]+) operator=(-1|[0-9]+) operator-parent=(-1|[0-9]+) operator-role=(none|[a-z-]+) operator-status=(none|classified|ambiguous) context=(none|[a-z-]+)$' <<<"$actual"; then
+  printf 'stage-2 probe expression-parser-input origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
@@ -446,7 +454,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=31$/d' \
+    | sed '/^stage=32$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -720,6 +728,22 @@ if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$arithmetic_f
 fi
 if ! grep -Eq '^expression-token-group=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+ group=-1$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic top-level token-group mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-parser-input.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic parser-input schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^operator-matches=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic parser-input operator joins mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^atom-matches=[1-9][0-9]*$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic parser-input atom joins mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^parser-token=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+) group-parent=(-1|[0-9]+) group-depth=(-1|[0-9]+) operator=(-1|[0-9]+) operator-parent=(-1|[0-9]+) operator-role=(none|[a-z-]+) operator-status=(none|classified|ambiguous) context=(none|[a-z-]+)$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic parser-input token mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$arithmetic_fixture"; then

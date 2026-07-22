@@ -162,6 +162,9 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_expression_token_facts_from_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_token_group_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_token_groups_from_facts") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_parser_input_record") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_parser_span_before") >= 0)
+    assert_true(stage2.text.find("def syntax_expression_parser_input_from_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_node_facts") >= 0)
@@ -222,9 +225,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 31)
-    assert_equal(execution.functions, 146)
-    assert_true(execution.canonical().find("result=31") >= 0)
+    assert_equal(execution.result, 32)
+    assert_equal(execution.functions, 149)
+    assert_true(execution.canonical().find("result=32") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(

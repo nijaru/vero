@@ -299,7 +299,7 @@ logical statement expression with a source span, a role (`binding`, `condition`,
 conservative root shape. Multiline spans retain their logical line count; the
 pass does not parse precedence, bind names, or construct the lossless AST.
 The `kero.syntax.expression-operators.v0` pass then associates each lexical
-operator candidate that falls inside a root span with that root's tree ID and
+operator candidate that falls inside a root span with that root's expression-local ID and
 delimiter depth. It remains a source-range ownership record, not precedence or
 contextual operator classification.
 The `kero.syntax.expression-precedence.v0` pass classifies those owned
@@ -327,6 +327,19 @@ half-open spans to expression roots in source order, preserving punctuation,
 words, strings, and owned newlines for the next lossless-parser step. Exact
 spelling remains source-span data; malformed-token recovery and AST ownership
 remain outside this pass.
+The `kero.syntax.expression-token-groups.v0` pass then assigns each token the
+innermost balanced group containing its complete span, or `group=-1` when it is
+outside a balanced group. It retains token kind, root, and source origin and
+does not infer recovery, operand ownership, or semantic AST nodes. Its group
+roots use expression-local IDs, keeping provenance joinable with the expression
+root facts rather than the logical-statement sequence.
+The `kero.syntax.expression-parser-input.v0` pass composes those token/group
+records with exact root-and-span joins to precedence nodes and atom-context
+records. Each source-order `parser-token` retains group parent/depth and
+operator parent/role/status annotations, with explicit `-1`/`none` values when
+there is no exact join. It is the input contract for the eventual lossless
+expression parser, not operand ownership, recovery, name/type resolution, or
+semantic ownership.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned
