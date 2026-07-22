@@ -250,6 +250,12 @@ those roots and groups. It preserves embedded source facts and root/group
 parentage as a stable handoff to the eventual AST builder, without claiming
 lossless token ownership, precedence structure, recovery nodes, or semantic
 typing.
+The `kero.syntax.expression-tree.v0` record joins those root/group envelopes
+to precedence nodes and conservative term spans. It emits exact container,
+precedence, and term-span edges with deterministic counts and retained source
+records. Terms remain lexical parser spans rather than operands, and the
+joined tree does not claim recovery, name/type resolution, ownership, or a
+semantic AST.
 
 The `kero.syntax.expression-atoms.v0` record adds root-local lexical atom
 spans for words and decimal-leading literals, with coarse lexical kinds. It

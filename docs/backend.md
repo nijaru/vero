@@ -367,6 +367,12 @@ The `kero.syntax.expression-nodes.v0` pass derives a source-preserving node
 inventory from root and balanced-group facts. Root and group records retain
 their embedded spans and parentage; this is an AST handoff, not a lossless AST,
 precedence tree, recovery tree, or semantic expression graph.
+The `kero.syntax.expression-tree.v0` pass then joins those envelopes to the
+precedence-node and conservative term facts. Its exact container,
+precedence, and term-span edges make one deterministic parser/AST handoff;
+terms remain lexical spans and do not become operands. Recovery,
+name/type resolution, ownership, and semantic AST construction remain outside
+this boundary.
 The `kero.syntax.expression-atoms.v0` pass preserves root-local word and
 decimal-leading literal atoms with half-open spans and root IDs. It skips
 strings, comments, and punctuation; atom kinds are lexical (`word`, `literal`,

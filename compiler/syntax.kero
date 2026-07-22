@@ -4114,6 +4114,149 @@ pub fn syntax_expression_node_facts(text: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_tree_edge_record(
+    relation: Str,
+    source_kind: Str,
+    source_id: Str,
+    target_kind: Str,
+    target_id: Str,
+    root: Str,
+) -> Str:
+    var result = "tree-edge=" + relation
+    result += " source=" + source_kind + ":" + source_id
+    result += " target=" + target_kind + ":" + target_id
+    result += " root=" + root + "\n"
+    return result
+
+pub fn syntax_expression_tree_from_facts(
+    root_facts: Str,
+    group_facts: Str,
+    precedence_tree_facts: Str,
+    term_facts: Str,
+) -> Str:
+    # Join the conservative expression parser facts into one tree handoff.
+    # Roots, balanced groups, precedence nodes, and lexical terms retain their
+    # source records. Edges are exact root/group/precedence and term-span joins;
+    # terms remain lexical spans and are not assigned operand, recovery, name,
+    # type, ownership, or semantic AST meaning by this pass.
+    var roots = 0
+    var groups = 0
+    var operators = 0
+    var terms = 0
+    var nodes = 0
+    var edges = 0
+    var ambiguous = 0
+    var records = ""
+    var edge_records = ""
+
+    for root_slice in root_facts.split("\n"):
+        var line = String(root_slice)
+        if line.find("expression=") == 0:
+            records += "tree-root " + line + "\n"
+            roots += 1
+            nodes += 1
+
+    for group_slice in group_facts.split("\n"):
+        var line = String(group_slice)
+        if line.find("group=") == 0:
+            records += "tree-group " + line + "\n"
+            var first = syntax_first_field(line)
+            var encoded = syntax_strip_prefix(first, "group=")
+            var group_id = syntax_before_marker(encoded, ":")
+            var root = syntax_record_value(line, "root")
+            var parent = syntax_record_value(line, "parent")
+            if parent == "-1":
+                edge_records += syntax_expression_tree_edge_record(
+                    "container",
+                    "root",
+                    root,
+                    "group",
+                    group_id,
+                    root,
+                )
+            else:
+                edge_records += syntax_expression_tree_edge_record(
+                    "container",
+                    "group",
+                    parent,
+                    "group",
+                    group_id,
+                    root,
+                )
+            groups += 1
+            nodes += 1
+            edges += 1
+
+    for operator_slice in precedence_tree_facts.split("\n"):
+        var line = String(operator_slice)
+        if line.find("precedence-node=") == 0:
+            records += "tree-operator " + line + "\n"
+            var first = syntax_first_field(line)
+            var encoded = syntax_strip_prefix(first, "precedence-node=")
+            var operator_id = syntax_before_marker(encoded, ":")
+            var root = syntax_record_value(line, "root")
+            var parent = syntax_record_value(line, "parent")
+            if parent == "-1":
+                edge_records += syntax_expression_tree_edge_record(
+                    "precedence",
+                    "root",
+                    root,
+                    "operator",
+                    operator_id,
+                    root,
+                )
+            else:
+                edge_records += syntax_expression_tree_edge_record(
+                    "precedence",
+                    "operator",
+                    parent,
+                    "operator",
+                    operator_id,
+                    root,
+                )
+            if syntax_record_value(line, "status") == "ambiguous":
+                ambiguous += 1
+            operators += 1
+            nodes += 1
+            edges += 1
+
+    for term_slice in term_facts.split("\n"):
+        var line = String(term_slice)
+        if line.find("term=") == 0:
+            records += "tree-term " + line + "\n"
+            var first = syntax_first_field(line)
+            var encoded = syntax_strip_prefix(first, "term=")
+            var term_id = syntax_before_marker(encoded, "@")
+            var root = syntax_record_value(line, "root")
+            var group = syntax_record_value(line, "group")
+            var source_kind = "root"
+            var source_id = root
+            if group != "-1":
+                source_kind = "group"
+                source_id = group
+            edge_records += syntax_expression_tree_edge_record(
+                "term-span",
+                source_kind,
+                source_id,
+                "term",
+                term_id,
+                root,
+            )
+            terms += 1
+            edges += 1
+
+    var result = "schema=kero.syntax.expression-tree.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "groups=" + String(groups) + "\n"
+    result += "operators=" + String(operators) + "\n"
+    result += "terms=" + String(terms) + "\n"
+    result += "nodes=" + String(nodes) + "\n"
+    result += "edges=" + String(edges) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += records
+    result += edge_records
+    return result
+
 fn syntax_atom_digit(item: Str) -> Bool:
     if item == "0":
         return true

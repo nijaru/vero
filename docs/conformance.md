@@ -315,6 +315,11 @@ unmatched/mismatched delimiters remain seed-owned.
 The `kero.syntax.expression-nodes.v0` record derives root and group node
 envelopes from those facts; it is an AST handoff and does not claim a lossless
 AST, precedence tree, recovery nodes, or semantic expression graph.
+The `kero.syntax.expression-tree.v0` record joins those envelopes to
+precedence nodes and conservative term spans. It retains exact container,
+precedence, and term-span edges with deterministic counts; terms remain
+lexical parser spans, and recovery, names/types, ownership, and semantic AST
+construction remain seed-owned.
 The `kero.syntax.expression-atoms.v0` record preserves root-local word and
 decimal-leading literal atoms with spans and coarse lexical kinds; name/type
 resolution and literal decoding remain seed-owned.

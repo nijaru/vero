@@ -20,9 +20,10 @@ from compiler.syntax import syntax_expression_parser_input_from_facts
 from compiler.syntax import syntax_expression_term_facts_from_facts
 from compiler.syntax import syntax_expression_trivia_facts_from_facts
 from compiler.syntax import syntax_expression_items_from_facts
+from compiler.syntax import syntax_expression_tree_from_facts
 
 fn frontend_pass_count() -> Int:
-    37
+    38
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -60,6 +61,12 @@ pub fn compile_source(text: Str) -> Str:
     var expression_item_facts = syntax_expression_items_from_facts(
         expression_token_facts,
         expression_trivia_facts,
+    )
+    var expression_tree_facts = syntax_expression_tree_from_facts(
+        expression_facts,
+        group_facts,
+        precedence_tree_facts,
+        expression_term_facts,
     )
     var tree_facts = syntax_tree_facts(text)
     var logical_tree_ast_facts = syntax_logical_items_with_tree_from_facts(
@@ -119,6 +126,7 @@ pub fn compile_source(text: Str) -> Str:
     result += expression_item_facts
     result += group_facts
     result += syntax_expression_node_facts(text)
+    result += expression_tree_facts
     result += syntax_expression_atom_facts(text)
     result += atom_context_facts
     result += syntax_expression_reference_facts(text)
