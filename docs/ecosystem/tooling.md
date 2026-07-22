@@ -245,3 +245,19 @@ kero doc Buffer           # list all methods on Buffer
 kero doc Buffer.push      # show signature and doc comment for push
 kero doc net.http.Server  # qualified path lookup
 ```
+
+### Agent-facing structural inspection (planned)
+
+The compiler should expose one non-interactive, compiler-backed inspection
+surface for agents and humans who need more than text search. `kero describe`
+will query a module or symbol and report its canonical signature, source
+origins, dependencies, references, ownership/effect summary, and generated
+lowering boundary in human or JSON form. It is an inspection projection of the
+same facts used by `kero check`, not a second parser or a heuristic grep tool.
+
+`kero trace` will later record deterministic execution/lowering events for
+tests, allocation provenance, task cancellation, and backend selection. Replay
+must preserve the source/build identity and report schedule-dependent outcomes
+as observations rather than silently changing language semantics. These
+surfaces adopt BoundaryML's useful agent-oriented ergonomics while keeping
+Kero's static type, ownership, and effect contracts intact.

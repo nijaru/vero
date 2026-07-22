@@ -173,6 +173,14 @@ shared lowering suite proving preservation of:
 The Mojo adapter and later direct-MLIR adapter must pass the same shared cases.
 A backend-specific extension may add cases but cannot weaken the common suite.
 
+Safety-profile cases must compare debug, optimized, CPU, and accelerator
+variants for identical safe-language meaning. A backend may report a proven
+check elimination, but a profile that merely disables a safety check is not a
+passing safe Kero build. Hardened instrumentation is additive evidence and
+must preserve the same source/ABI contract. Unsafe and foreign cases record
+their obligation IDs, wrapper boundary, and source origins so a runtime panic
+or sanitizer result cannot be mistaken for a static safety proof.
+
 ## Compatibility and bootstrap
 
 Compatibility fixtures compile a producer and consumer under specified

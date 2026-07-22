@@ -492,6 +492,17 @@ These are language-level semantics Kero must define and enforce before lowering 
 | Source maps | MLIR source locations and target debug metadata | Must preserve Kero spans through every lowering pass |
 | FFI | `external_call` + `abi("C")` | `extern "C"` keyword + type mapping table |
 
+### Backend safety invariant
+
+Safe Kero semantics are invariant across optimization profiles. A backend may
+prove away a checked access, but it may not disable safety checks merely because
+it is compiling a release or accelerator target. Mojo's safe pointer/origin
+types are useful implementation tools; `UnsafePointer`, untracked origins,
+Python pointers, and opaque foreign calls remain adapter-level unsafe
+operations. A future hardened profile may add instrumentation, but no backend
+may claim that runtime instrumentation substitutes for Kero's static ownership,
+initialization, alias, and region proofs.
+
 ## Mojo interop stance
 
 Kero should be able to call Mojo code without requiring Mojo libraries to satisfy every Kero guarantee. Mojo interop is an explicit boundary between languages with different semantics.

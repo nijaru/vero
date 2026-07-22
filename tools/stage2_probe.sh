@@ -374,8 +374,16 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=30$' <<<"$actual"; then
+if ! grep -q '^stage=31$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-token-group schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token-group=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+ group=(-1|[0-9]+)$' <<<"$actual"; then
+  printf 'stage-2 probe expression-token-group origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
@@ -438,7 +446,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=30$/d' \
+    | sed '/^stage=31$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -706,6 +714,14 @@ if ! grep -Eq '^expression-token=[0-9]+:word@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$ar
   printf 'stage-2 arithmetic expression-token word mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-token-group schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token-group=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+ group=-1$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic top-level token-group mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic atom schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
@@ -805,6 +821,10 @@ if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$logical_fixture"; 
 fi
 if ! grep -Eq '^expression-token=.+ root=[0-9]+$' <<<"$logical_fixture"; then
   printf 'stage-2 logical expression-token origin mismatch:\n%s\n' "$logical_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$logical_fixture"; then
+  printf 'stage-2 logical expression-token-group schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$logical_fixture"; then
@@ -917,6 +937,14 @@ if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$closures_operator_
   printf 'stage-2 closure expression-token schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
 fi
+if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure expression-token-group schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-token-group=[0-9]+:word@[0-9]+:[0-9]+ root=[0-9]+ group=[0-9]+$' <<<"$closures_operator_fixture"; then
+  printf 'stage-2 closure grouped token mismatch:\n%s\n' "$closures_operator_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$closures_operator_fixture"; then
   printf 'stage-2 closure group schema mismatch:\n%s\n' "$closures_operator_fixture" >&2
   exit 1
@@ -976,6 +1004,10 @@ if ! grep -Eq '^forest-operator precedence-node=[0-9]+:\?@[0-9]+:[0-9]+ root=[0-
 fi
 if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix expression-token schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$postfix_precedence_fixture"; then
+  printf 'stage-2 postfix expression-token-group schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-groups.v0$' <<<"$postfix_precedence_fixture"; then

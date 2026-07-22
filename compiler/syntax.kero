@@ -2887,6 +2887,88 @@ pub fn syntax_expression_token_facts_from_facts(
     result += records
     return result
 
+fn syntax_expression_token_group_record(
+    id: Str,
+    kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+    group: Str,
+) -> Str:
+    var result = "expression-token-group=" + id + ":" + kind
+    result += "@" + start + ":" + end + " root=" + root
+    result += " group=" + group + "\n"
+    return result
+
+pub fn syntax_expression_token_groups_from_facts(
+    token_facts: Str,
+    group_facts: Str,
+) -> Str:
+    # Attach each source-preserving expression token to the innermost balanced
+    # group containing its complete span. Unmatched/malformed delimiters have
+    # no group record and therefore remain explicitly unowned by this pass.
+    var tokens = 0
+    var grouped = 0
+    var unowned = 0
+    var groups = 0
+    var records = ""
+    var group_ids: List[Str] = []
+    var group_roots: List[Str] = []
+    var group_starts: List[Str] = []
+    var group_ends: List[Str] = []
+    for group_slice in group_facts.split("\n"):
+        var group_line = String(group_slice)
+        if group_line.find("group=") == 0:
+            var first = syntax_first_field(group_line)
+            var encoded = syntax_strip_prefix(first, "group=")
+            group_ids.append(syntax_before_marker(encoded, ":"))
+            group_roots.append(syntax_record_value(group_line, "root"))
+            group_starts.append(syntax_expression_forest_span_start(encoded))
+            group_ends.append(syntax_expression_forest_span_end(encoded))
+            groups += 1
+
+    for token_slice in token_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("expression-token=") == 0:
+            var first = syntax_first_field(token_line)
+            var encoded = syntax_strip_prefix(first, "expression-token=")
+            var token_id = syntax_before_marker(encoded, ":")
+            var after_id = syntax_after_marker(encoded, ":")
+            var kind = syntax_before_marker(after_id, "@")
+            var start = syntax_expression_forest_span_start(encoded)
+            var end = syntax_expression_forest_span_end(encoded)
+            var root = syntax_record_value(token_line, "root")
+            var owner = syntax_expression_forest_group_owner(
+                root,
+                start,
+                end,
+                group_roots,
+                group_starts,
+                group_ends,
+                group_ids,
+            )
+            records += syntax_expression_token_group_record(
+                token_id,
+                kind,
+                start,
+                end,
+                root,
+                owner,
+            )
+            tokens += 1
+            if owner == "-1":
+                unowned += 1
+            else:
+                grouped += 1
+
+    var result = "schema=kero.syntax.expression-token-groups.v0\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "groups=" + String(groups) + "\n"
+    result += "grouped=" + String(grouped) + "\n"
+    result += "unowned=" + String(unowned) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,
@@ -2907,10 +2989,14 @@ pub fn syntax_expression_group_facts(text: Str) -> Str:
     var groups = 0
     var next_group_id = 0
     var depth = 0
-    var logical_statements = 0
+    var expressions = 0
     var active = false
+    var current_role = ""
+    var current_start = 0
     var current_expr_start = -1
     var current_root = "-1"
+    var current_last_line = ""
+    var current_last_start = 0
     var group_ids: List[Str] = []
     var group_kinds: List[Str] = []
     var group_starts: List[Str] = []
@@ -2926,8 +3012,15 @@ pub fn syntax_expression_group_facts(text: Str) -> Str:
         var expression_end = offset + syntax_expression_end(line)
         if not active and kind.byte_length() > 0:
             active = true
+            current_role = syntax_expression_role(kind)
+            current_start = offset
             current_expr_start = offset + syntax_expression_start(line, kind)
-            current_root = String(logical_statements)
+            current_root = String(expressions)
+            current_last_line = line
+            current_last_start = offset
+        elif active:
+            current_last_line = line
+            current_last_start = offset
         var state = 0
         var quote = ""
         var escaped = false
@@ -3020,10 +3113,16 @@ pub fn syntax_expression_group_facts(text: Str) -> Str:
                                 _ = group_roots.pop()
             line_offset += width
         if active and after == 0:
-            logical_statements += 1
+            var expression_end_final = current_last_start + syntax_expression_end(current_last_line)
+            if current_role.byte_length() > 0 and current_expr_start >= current_start and expression_end_final > current_expr_start:
+                expressions += 1
             active = false
+            current_role = ""
+            current_start = 0
             current_expr_start = -1
             current_root = "-1"
+            current_last_line = ""
+            current_last_start = 0
             while len(group_ids) > 0:
                 _ = group_ids.pop()
                 _ = group_kinds.pop()

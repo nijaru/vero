@@ -332,6 +332,20 @@ The future kernel domain may provide an explicitly unchecked access operation
 when its launch contract proves bounds; ordinary `[]` never silently changes
 from checked host indexing to unchecked device indexing.
 
+### Safety profiles and optimization
+
+Safe Kero has one memory-safety meaning in debug, release, CPU, and accelerator
+profiles. A backend may remove a bounds check only after proving the access
+safe; selecting an optimization profile may not turn a safe operation into
+unchecked or undefined behavior. Target-specific kernels may use an explicitly
+unchecked operation only when their launch contract and unsafe boundary say so.
+
+An optional hardened or instrumented profile may add bounds, provenance, or
+foreign-call checks for testing and diagnostics. Those checks are additive and
+must not change the source or ABI contract. Conversely, an unsafe operation or
+foreign assumption remains unsafe even when instrumentation happens to catch a
+particular failure; runtime detection is not a static proof.
+
 ## Failure and destruction
 
 Recoverable errors are ordinary returns. `?`, `return Err(...)`, and

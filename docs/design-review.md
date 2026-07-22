@@ -70,6 +70,28 @@ parser tests; synchronization analysis consumes the nested callback suite so
 rejects the deliberately non-portable `I128`/`U128` C boundary and has a
 regression fixture for both widths.
 
+## 2026-07-21 memory-safety and agent-ergonomics review
+
+A current comparison of Rust, Zig, Fil-C, Mojo, and BoundaryML confirms the
+existing Kero direction with two clarifications. Rust's static safe subset is
+the strongest zero-cost baseline, but unsafe contracts and the aliasing model
+still require disciplined review. Zig's checked development mode is useful,
+but release profiles that disable safety checks are a footgun Kero must not
+copy. Fil-C demonstrates that dynamic capability checks plus GC can retrofit
+comprehensive C/C++ safety, but that runtime/compatibility tradeoff is not
+Kero's deterministic ownership model. Mojo is the best initial host for Kero's
+MLIR path, while its unsafe pointers, foreign origins, and closed compiler
+surface remain explicit adapter boundaries.
+
+The normative refinement is that safe Kero keeps the same memory-safety
+semantics across optimization profiles; only a proof may remove a check.
+Optional hardened instrumentation can add evidence but never turns unsafe
+code into a static guarantee. Unsafe obligations must remain local,
+machine-readable, and visible through safe wrappers. BoundaryML's useful
+agent-oriented principles—one canonical way, local edits, structural
+inspection, and deterministic traces—belong in compiler tooling, not in a
+dynamic `any`, reflection, or implicit-green-thread language feature.
+
 ## Language-design closure method
 
 Kero reviews language design as a system of interacting contracts, not a list

@@ -266,6 +266,16 @@ The pass contracts and executable evidence format are fixed by
     closure, postfix, and compiler-source fixtures. Exact spelling,
     whitespace/comment recovery, malformed-token handling, and AST ownership
     remain seed-owned.
+44. Preserve one safe-memory-safety contract across debug, release, CPU, and
+    accelerator profiles: backend checks may be removed only by proof, and an
+    optional hardened profile may add instrumentation without changing source
+    or ABI semantics. Carry explicit unsafe/raw/foreign obligations through
+    lowering and diagnostics.
+45. Add an agent-facing structural inspection projection over the same compiler
+    facts used by `kero check`: canonical symbol/module descriptions with
+    dependencies, references, ownership/effect summaries, origins, and later
+    deterministic trace/replay reports. Keep this tooling-only; do not add
+    dynamic `any`, reflection, or implicit async semantics to the language.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
