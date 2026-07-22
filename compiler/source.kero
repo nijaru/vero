@@ -222,6 +222,81 @@ pub fn source_token_facts(text: Str) -> Str:
     result += records
     result
 
+fn source_trivia_record(kind: Str, start: Int, end: Int) -> Str:
+    return "trivia=" + kind + "@" + String(start) + ":" + String(end) + "\n"
+
+pub fn source_trivia_facts(text: Str) -> Str:
+    # Preserve source trivia needed by a later lossless parser. Whitespace is
+    # emitted one codepoint at a time so exact spans remain simple; comments
+    # are emitted as one span. String contents are opaque and malformed-string
+    # recovery remains seed-owned by the authoritative lexer/parser.
+    var records = ""
+    var whitespace = 0
+    var comments = 0
+    var state = 0
+    var quote = ""
+    var escaped = false
+    var comment_start = -1
+    var offset = 0
+    for item_slice in text.codepoint_slices():
+        var item = String(item_slice)
+        var width = item.byte_length()
+        if state == 2:
+            if item == "\n":
+                records += source_trivia_record("comment", comment_start, offset)
+                comments += 1
+                comment_start = -1
+                state = 0
+            offset += width
+            continue
+        if state == 1:
+            if escaped:
+                escaped = false
+            elif item == "\\":
+                escaped = true
+            elif item == quote:
+                state = 0
+            offset += width
+            continue
+        if item == "\"":
+            state = 1
+            quote = "\""
+            escaped = false
+            offset += width
+            continue
+        if item == "'":
+            state = 1
+            quote = "'"
+            escaped = false
+            offset += width
+            continue
+        if item == "#":
+            state = 2
+            comment_start = offset
+            offset += width
+            continue
+        var is_whitespace = false
+        if item == " ":
+            is_whitespace = true
+        elif item == "\t":
+            is_whitespace = true
+        elif item == "\r":
+            is_whitespace = true
+        if is_whitespace:
+            records += source_trivia_record("whitespace", offset, offset + width)
+            whitespace += 1
+        offset += width
+    if state == 2:
+        if comment_start >= 0:
+            records += source_trivia_record("comment", comment_start, offset)
+            comments += 1
+    var result = "schema=kero.trivia.v0\n"
+    result += "records=" + String(whitespace + comments) + "\n"
+    result += "whitespace=" + String(whitespace) + "\n"
+    result += "comments=" + String(comments) + "\n"
+    result += records
+    result
+
 fn source_layout_significant(line: Str) -> Bool:
     var leading = true
     for item in line.codepoint_slices():

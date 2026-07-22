@@ -337,6 +337,13 @@ trailing operator role/status; conflicting lexical context is `mixed`. A run
 is only a parser input span, not an operand, precedence result, recovery node,
 or semantic ownership claim. The same fixtures must prove deterministic
 seed/runtime/stage-2 output before a later parser port consumes the runs.
+The `kero.trivia.v0` source facts preserve whitespace codepoint spans and
+comment spans without decoding strings or claiming malformed recovery.
+`kero.syntax.expression-trivia.v0` joins only complete trivia spans contained
+by expression roots and retains kind, origin, and root ID. Trivia outside a
+root remains source-level lossless input; no AST or semantic owner is inferred.
+The compiler, arithmetic, logical, closure, postfix, and comment fixtures must
+retain deterministic seed/runtime/stage-2 parity for both schemas.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
 candidates inside expression roots with source spans, root IDs, and enclosing
 syntax-tree suite scopes, excluding keywords and literals. It does not claim

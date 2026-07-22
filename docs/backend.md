@@ -346,6 +346,11 @@ tokens. Runs retain first/last token IDs, spans, root, explicit leading and
 trailing operator metadata, and a uniform-or-`mixed` lexical context hint. A
 run is not declared to be an operand or AST node; precedence, recovery,
 names/types, and ownership remain later contracts.
+The `kero.trivia.v0` source facts preserve whitespace and comment spans, and
+`kero.syntax.expression-trivia.v0` joins only complete spans contained by an
+expression root. These records supply lossless-parser input without changing
+token ownership or assigning trivia to AST/semantic nodes; malformed strings
+and comment recovery remain seed-owned.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

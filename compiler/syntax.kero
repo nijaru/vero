@@ -3425,6 +3425,87 @@ pub fn syntax_expression_term_facts_from_facts(parser_facts: Str) -> Str:
     result += records
     return result
 
+fn syntax_expression_trivia_record(
+    kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+) -> Str:
+    var result = "expression-trivia=" + kind + "@" + start + ":" + end
+    result += " root=" + root + "\n"
+    return result
+
+pub fn syntax_expression_trivia_facts_from_facts(
+    root_facts: Str,
+    trivia_facts: Str,
+) -> Str:
+    # Join whitespace/comment spans to expression roots only when the complete
+    # trivia span is contained by the root. Trivia outside a root remains
+    # source-level input for the eventual lossless tree but is not assigned to
+    # an expression or semantic node by this pass.
+    var roots = 0
+    var records_count = 0
+    var whitespace = 0
+    var comments = 0
+    var records = ""
+    var root_ids: List[Str] = []
+    var root_starts: List[Str] = []
+    var root_ends: List[Str] = []
+    for root_slice in root_facts.split("\n"):
+        var root_line = String(root_slice)
+        if root_line.find("expression=") == 0:
+            var first = syntax_first_field(root_line)
+            var encoded = syntax_strip_prefix(first, "expression=")
+            root_ids.append(syntax_before_marker(encoded, ":"))
+            root_starts.append(syntax_expression_forest_span_start(encoded))
+            root_ends.append(syntax_expression_forest_span_end(encoded))
+            roots += 1
+
+    var root_index = 0
+    for trivia_slice in trivia_facts.split("\n"):
+        var trivia_line = String(trivia_slice)
+        if trivia_line.find("trivia=") == 0:
+            var first = syntax_first_field(trivia_line)
+            var encoded = syntax_strip_prefix(first, "trivia=")
+            var kind = syntax_before_marker(encoded, "@")
+            var start = syntax_expression_forest_span_start(encoded)
+            var end = syntax_expression_forest_span_end(encoded)
+            var start_value = syntax_decimal_prefix_value(start)
+            while root_index < len(root_ids):
+                var root_end = syntax_decimal_prefix_value(root_ends[root_index])
+                if root_end <= start_value:
+                    root_index += 1
+                else:
+                    break
+            if root_index < len(root_ids):
+                var root_start = syntax_decimal_prefix_value(
+                    root_starts[root_index],
+                )
+                var root_end = syntax_decimal_prefix_value(
+                    root_ends[root_index],
+                )
+                var trivia_end = syntax_decimal_prefix_value(end)
+                if start_value >= root_start and trivia_end <= root_end:
+                    records += syntax_expression_trivia_record(
+                        kind,
+                        start,
+                        end,
+                        root_ids[root_index],
+                    )
+                    records_count += 1
+                    if kind == "whitespace":
+                        whitespace += 1
+                    elif kind == "comment":
+                        comments += 1
+
+    var result = "schema=kero.syntax.expression-trivia.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "records=" + String(records_count) + "\n"
+    result += "whitespace=" + String(whitespace) + "\n"
+    result += "comments=" + String(comments) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,

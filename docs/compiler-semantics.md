@@ -223,6 +223,14 @@ IDs with role/status. Context is retained as a lexical hint and becomes
 run is an operand, parse precedence, recover malformed input, or assign names,
 types, ownership, or AST nodes.
 
+`kero.trivia.v0` preserves whitespace codepoint spans and comment spans outside
+the authoritative token stream, while string contents remain opaque. The
+source pass does not diagnose malformed strings or recover comments. The
+derived `kero.syntax.expression-trivia.v0` record joins only complete trivia
+spans contained by an expression root, retaining `whitespace`/`comment` kind,
+origin, and root ID. Trivia outside a root remains source-level input for the
+eventual lossless tree and is never assigned to an AST or semantic node here.
+
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and
 depth. It intentionally omits malformed groups instead of inventing recovery

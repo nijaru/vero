@@ -318,7 +318,7 @@ if ! grep -q '^schema=kero.declarations.v0$' <<<"$actual"; then
   printf 'stage-2 probe declaration schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^functions=19$' <<<"$actual"; then
+if ! grep -q '^functions=21$' <<<"$actual"; then
   printf 'stage-2 probe declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -338,7 +338,7 @@ if ! grep -q '^schema=kero.syntax.facts.v0$' <<<"$actual"; then
   printf 'stage-2 probe syntax schema mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^declarations=19$' <<<"$actual"; then
+if ! grep -q '^declarations=21$' <<<"$actual"; then
   printf 'stage-2 probe syntax declaration count mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=33$' <<<"$actual"; then
+if ! grep -q '^stage=34$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -408,6 +408,22 @@ if ! grep -q '^schema=kero.syntax.expression-tokens.v0$' <<<"$actual"; then
 fi
 if ! grep -Eq '^expression-token=[0-9]+:(word|string|punct|newline)@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe expression-token origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.trivia.v0$' <<<"$actual"; then
+  printf 'stage-2 probe trivia schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^trivia=(whitespace|comment)@[0-9]+:[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe trivia origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-trivia.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-trivia schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-trivia=(whitespace|comment)@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$actual"; then
+  printf 'stage-2 probe expression-trivia origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-forest.v0$' <<<"$actual"; then
@@ -462,7 +478,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=33$/d' \
+    | sed '/^stage=34$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -728,6 +744,22 @@ if ! grep -Eq '^expression-token=[0-9]+:punct@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$a
 fi
 if ! grep -Eq '^expression-token=[0-9]+:word@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic expression-token word mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.trivia.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic trivia schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^trivia=whitespace@[0-9]+:[0-9]+$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic trivia origin mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-trivia.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-trivia schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-trivia=whitespace@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-trivia origin mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$arithmetic_fixture"; then

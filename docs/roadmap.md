@@ -288,6 +288,11 @@ The pass contracts and executable evidence format are fixed by
     mixed lexical context. Require seed/runtime/stage-2 parity while keeping
     operand ownership, precedence, recovery, names/types, and semantic
     ownership seed-owned.
+48. Preserve source trivia as a separate lossless-parser input: whitespace
+    codepoint spans and comment spans remain source-located, while an exact
+    root-span join exposes only trivia fully contained by expression roots.
+    Require parity across compiler, arithmetic, logical, closure, postfix, and
+    comment fixtures without assigning trivia to AST or semantic ownership.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
