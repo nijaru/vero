@@ -252,6 +252,11 @@ retaining each candidate's source origin, root/scope join key, and matched
 binding ID where one is available. This is a bounded join input, not final name
 resolution: parameters, imports, complete patterns, captures, shadowing,
 ownership, types, and diagnostics remain seed-owned.
+The `kero.names.resolution.v0` record joins those twelve matches to the three
+top-level definitions and six binding candidates. The fixture resolves five
+references to stable binding or definition IDs and retains seven lexical
+candidates as `deferred`; this is a bounded semantic join, not complete
+parameter/import resolution or unresolved-name diagnostics.
 The `kero.syntax.expression-precedence-tree.v0` record also agrees between the
 seed runtime and generated stage-2 executable: arithmetic proves additive and
 multiplicative parent attachments plus retained ambiguity, logical expressions

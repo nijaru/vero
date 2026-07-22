@@ -406,7 +406,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=38$' <<<"$actual"; then
+if ! grep -q '^stage=39$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -551,7 +551,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=38$/d' \
+    | sed '/^stage=39$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -1444,6 +1444,38 @@ if ! grep -Eq '^match=[0-9]+:answer@[0-9]+:[0-9]+ root=[0-9]+ scope=-1 key=-1:an
 fi
 if ! grep -Eq '^match=[0-9]+:right@[0-9]+:[0-9]+ root=[0-9]+ scope=3 key=3:right status=unresolved binding=-1$' <<<"$bindings_fixture"; then
   printf 'stage-2 unresolved name match mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.names.resolution.v0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name resolution schema mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name resolution reference count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^resolved=5$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name resolution resolved count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^deferred=7$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name resolution deferred count mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^ambiguous=0$' <<<"$bindings_fixture"; then
+  printf 'stage-2 name resolution ambiguity mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution=[0-9]+:answer@[0-9]+:[0-9]+ root=[0-9]+ scope=-1 source-status=module status=resolved target-kind=definition target=1 reason=module$' <<<"$bindings_fixture"; then
+  printf 'stage-2 module name resolution mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 source-status=local status=resolved target-kind=binding target=2 reason=local$' <<<"$bindings_fixture"; then
+  printf 'stage-2 local name resolution mismatch:\n%s\n' "$bindings_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution=[0-9]+:right@[0-9]+:[0-9]+ root=[0-9]+ scope=3 source-status=unresolved status=deferred target-kind=none target=-1 reason=deferred$' <<<"$bindings_fixture"; then
+  printf 'stage-2 deferred name resolution mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
 source_inputs="$repro_dir/source-inputs"

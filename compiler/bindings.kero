@@ -4,7 +4,7 @@
 # Pattern elaboration, type inference, ownership, and scope resolution remain
 # seed-owned until their corresponding Kero passes are executable.
 
-from compiler.syntax import syntax_atom_kind, syntax_declaration_kind, syntax_declaration_name, syntax_expression_end, syntax_expression_operator_in_root, syntax_expression_start, syntax_indent_key, syntax_line_delimiter_delta, syntax_logical_kind, syntax_operator_word_char, syntax_statement_indent, syntax_suite_header
+from compiler.syntax import syntax_after_marker, syntax_atom_kind, syntax_before_marker, syntax_declaration_kind, syntax_declaration_name, syntax_expression_end, syntax_expression_operator_in_root, syntax_expression_start, syntax_first_field, syntax_indent_key, syntax_line_delimiter_delta, syntax_logical_kind, syntax_operator_word_char, syntax_record_value, syntax_statement_indent, syntax_strip_prefix, syntax_suite_header
 
 fn bindings_trim_left(line: Str) -> Str:
     var result = ""
@@ -493,6 +493,146 @@ pub fn source_name_match_facts(text: Str) -> Str:
     result += "outer=" + String(outer_matches) + "\n"
     result += "module=" + String(module_matches) + "\n"
     result += "unresolved=" + String(unresolved) + "\n"
+    result += records
+    return result
+
+pub fn source_name_resolution_from_facts(
+    name_facts: Str,
+    binding_facts: Str,
+    match_facts: Str,
+) -> Str:
+    # Join the bounded name facts without promoting lexical gaps to hard
+    # diagnostics. Local and outer matches resolve to binding IDs, unique
+    # module matches resolve to definition IDs, and the remaining candidates
+    # retain an explicit deferred status for later semantic passes.
+    var definition_names: List[Str] = []
+    var definition_ids: List[Str] = []
+    for definition_slice in name_facts.split("\n"):
+        var definition_line = String(definition_slice)
+        if definition_line.find("definition=") == 0:
+            var definition_first = syntax_first_field(definition_line)
+            var definition_encoded = syntax_strip_prefix(
+                definition_first,
+                "definition=",
+            )
+            var definition_id = syntax_before_marker(definition_encoded, ":")
+            var definition_payload = syntax_after_marker(definition_encoded, ":")
+            var definition_name = syntax_before_marker(
+                syntax_after_marker(definition_payload, ":"),
+                ":",
+            )
+            if definition_name.byte_length() > 0:
+                definition_ids.append(definition_id)
+                definition_names.append(definition_name)
+
+    var binding_names: List[Str] = []
+    var binding_ids: List[Str] = []
+    for binding_slice in binding_facts.split("\n"):
+        var binding_line = String(binding_slice)
+        if binding_line.find("binding-candidate=") == 0:
+            var binding_first = syntax_first_field(binding_line)
+            var binding_encoded = syntax_strip_prefix(
+                binding_first,
+                "binding-candidate=",
+            )
+            var binding_id = syntax_before_marker(binding_encoded, ":")
+            var binding_payload = syntax_after_marker(binding_encoded, ":")
+            var binding_name = syntax_before_marker(
+                syntax_after_marker(binding_payload, ":"),
+                "@",
+            )
+            if binding_name.byte_length() > 0:
+                binding_ids.append(binding_id)
+                binding_names.append(binding_name)
+
+    var references = 0
+    var resolved = 0
+    var deferred = 0
+    var ambiguous = 0
+    var records = ""
+    for match_slice in match_facts.split("\n"):
+        var match_line = String(match_slice)
+        if match_line.find("match=") != 0:
+            continue
+        var match_first = syntax_first_field(match_line)
+        var match_encoded = syntax_strip_prefix(match_first, "match=")
+        var source_status = syntax_record_value(match_line, "status")
+        var source_binding = syntax_record_value(match_line, "binding")
+        var source_binding_id = source_binding
+
+        var status = "deferred"
+        var target_kind = "none"
+        var target = "-1"
+        var reason = "deferred"
+        var is_binding_status = false
+        if source_status == "local":
+            is_binding_status = true
+        elif source_status == "outer":
+            is_binding_status = true
+        if is_binding_status:
+            var binding_index = 0
+            var binding_found = false
+            while binding_index < len(binding_ids):
+                if binding_ids[binding_index] == source_binding_id:
+                    binding_found = true
+                    break
+                binding_index += 1
+            if binding_found:
+                target = source_binding_id
+                status = "resolved"
+                target_kind = "binding"
+                reason = source_status
+                resolved += 1
+            else:
+                status = "ambiguous"
+                reason = "inconsistent-binding"
+                ambiguous += 1
+        elif source_status == "module":
+            var definition_index = 0
+            var definition_count = 0
+            while definition_index < len(definition_names):
+                if definition_names[definition_index] == syntax_before_marker(
+                    syntax_after_marker(match_encoded, ":"),
+                    "@",
+                ):
+                    definition_count += 1
+                    target = definition_ids[definition_index]
+                definition_index += 1
+            if definition_count == 1:
+                status = "resolved"
+                target_kind = "definition"
+                reason = "module"
+                resolved += 1
+            elif definition_count > 1:
+                status = "ambiguous"
+                target = "-1"
+                reason = "duplicate-definition"
+                ambiguous += 1
+            else:
+                status = "ambiguous"
+                target = "-1"
+                reason = "inconsistent-definition"
+                ambiguous += 1
+        else:
+            deferred += 1
+
+        records += "resolution=" + match_encoded
+        records += " root=" + syntax_record_value(match_line, "root")
+        records += " scope=" + syntax_record_value(match_line, "scope")
+        records += " source-status=" + source_status
+        records += " status=" + status
+        records += " target-kind=" + target_kind
+        records += " target=" + target
+        records += " reason=" + reason + "\n"
+        references += 1
+
+    var result = "schema=kero.names.resolution.v0\n"
+    result += "references=" + String(references) + "\n"
+    result += "resolved=" + String(resolved) + "\n"
+    result += "deferred=" + String(deferred) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += "definitions=" + String(len(definition_names)) + "\n"
+    result += "bindings=" + String(len(binding_names)) + "\n"
     result += records
     return result
 

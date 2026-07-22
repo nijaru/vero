@@ -4,9 +4,11 @@ from compiler.source import source_declaration_facts, source_facts, source_token
 from compiler.source import source_trivia_facts
 from compiler.source_model import source_origin_facts, source_signature_facts
 from compiler.bindings import source_binding_facts, source_name_match_facts
+from compiler.bindings import source_name_resolution_from_facts
 from compiler.diagnostics import diagnostic_facts
 from compiler.imports import source_import_facts
 from compiler.names import source_name_facts
+from compiler.bindings import source_binding_candidate_facts
 from compiler.scalar import scalar_mlir_facts
 from compiler.syntax import syntax_facts, syntax_logical_facts, syntax_tree_facts
 from compiler.syntax import syntax_logical_items_with_tree_from_facts
@@ -23,7 +25,7 @@ from compiler.syntax import syntax_expression_items_from_facts
 from compiler.syntax import syntax_expression_tree_from_facts
 
 fn frontend_pass_count() -> Int:
-    38
+    39
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -75,6 +77,14 @@ pub fn compile_source(text: Str) -> Str:
         trivia_facts,
         tree_facts,
     )
+    var name_facts = source_name_facts(text)
+    var binding_candidate_facts = source_binding_candidate_facts(text)
+    var name_match_facts = source_name_match_facts(text)
+    var name_resolution_facts = source_name_resolution_from_facts(
+        name_facts,
+        binding_candidate_facts,
+        name_match_facts,
+    )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
         "K0000",
@@ -95,10 +105,11 @@ pub fn compile_source(text: Str) -> Str:
     result += source_declaration_facts(text)
     result += source_signature_facts(text)
     result += source_import_facts(text)
-    result += source_name_facts(text)
+    result += name_facts
     result += source_binding_facts(text)
-    result += source_binding_candidate_facts(text)
-    result += source_name_match_facts(text)
+    result += binding_candidate_facts
+    result += name_match_facts
+    result += name_resolution_facts
     result += token_facts
     result += trivia_facts
     result += source_layout_facts(text)

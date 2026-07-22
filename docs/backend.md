@@ -264,7 +264,11 @@ Complex pattern elaboration, type inference, ownership checking, and semantic
 matching remain seed-owned. The companion `kero.names.matches.v0` pass only
 classifies reference candidates as local, outer, module, or unresolved against
 those bounded facts; it does not perform final lookup, shadowing, capture,
-import, ownership, or type checking. The token pass emits `kero.tokens.v0`
+import, ownership, or type checking. The generated driver now also emits the
+`kero.names.resolution.v0` bounded join: exact local/outer matches point to
+binding IDs, unique module matches point to definition IDs, and unresolved or
+inconsistent candidates retain deferred or ambiguous status for later semantic
+passes. The token pass emits `kero.tokens.v0`
 records with source byte spans for the stable word/string/punctuation/newline
 overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
 verifies the binding fixture and compares its generated and runtime facts. The

@@ -286,6 +286,15 @@ ID. It is deliberately not the resolver: parameters, imports, complete
 patterns, shadowing rules, captures, duplicate checking, ownership, type
 inference, and unresolved-name diagnostics remain later semantic passes.
 
+The `kero.names.resolution.v0` record is the first bounded resolution join. It
+turns an exact local or outer match into a binding target ID and a unique module
+match into a definition target ID. Lexical candidates that the match pass marks
+as unresolved remain `deferred`, while inconsistent or duplicate joins remain
+`ambiguous`; this preserves the semantic gap instead of reporting incomplete
+reference data as a hard name diagnostic. Parameters, imports, complete pattern
+elaboration, captures, shadowing policy, and final unresolved-name diagnostics
+remain later semantic work.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That
