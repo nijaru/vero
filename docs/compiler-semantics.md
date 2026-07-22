@@ -313,6 +313,15 @@ operand attachments, not typed expression nodes: nested operator semantics,
 literal decoding, recovery, name/type checking, and ownership remain later
 compiler work.
 
+The `kero.syntax.expression-operator-edges.v0` record is the next nested
+attachment seam. It preserves the corrected precedence parent chain and emits
+immediate operator children before falling back to lexical term or atom leaves;
+postfix member operators additionally attach their receiver and member atoms.
+Ambiguous operators retain both sides as ambiguous, and delimiter or lexical
+operators retain unsupported sides. These are structural parser edges only:
+they do not decode literals, assign types, validate calls, perform recovery, or
+claim semantic ownership.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

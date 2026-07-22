@@ -2363,7 +2363,7 @@ fn syntax_precedence_tree_root_record(
     result += " ambiguous=" + String(ambiguous) + " status=" + status + "\n"
     return result
 
-pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
+pub fn syntax_expression_precedence_tree_from_facts(precedence: Str) -> Str:
     # Build a bounded operator attachment tree from the frozen precedence
     # candidates. Groups remain explicit source envelopes; this pass does not
     # invent recovery nodes or claim a lossless/typed/ownership AST.
@@ -2388,7 +2388,6 @@ pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
     var stack_assocs: List[Str] = []
     var stack_contexts: List[Str] = []
     var stack_statuses: List[Str] = []
-    var precedence = syntax_expression_precedence_facts(text)
     for line_slice in precedence.split("\n"):
         var line = String(line_slice)
         if line.find("precedence=operator=") == 0:
@@ -2471,6 +2470,18 @@ pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
                 var parent = current_id
                 if top_depth > current_depth:
                     parent = "-1"
+                elif top > 0:
+                    var below = top - 1
+                    if stack_depths[below] == stack_depths[top]:
+                        var below_rank = syntax_decimal_prefix_value(
+                            stack_ranks[below],
+                        )
+                        var top_rank = syntax_decimal_prefix_value(
+                            stack_ranks[top],
+                        )
+                        var current_rank_value = syntax_decimal_prefix_value(rank)
+                        if below_rank > top_rank and top_rank != current_rank_value:
+                            parent = stack_ids[below]
                 if top_depth < current_depth:
                     pop_blocked = true
                 elif top_depth == current_depth:
@@ -2581,6 +2592,11 @@ pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
     result += "ambiguous=" + String(ambiguous) + "\n"
     result += records
     return result
+
+pub fn syntax_expression_precedence_tree_facts(text: Str) -> Str:
+    return syntax_expression_precedence_tree_from_facts(
+        syntax_expression_precedence_facts(text),
+    )
 
 fn syntax_expression_forest_span_start(encoded: Str) -> Str:
     var span = syntax_after_marker(encoded, "@")
@@ -4598,6 +4614,543 @@ pub fn syntax_expression_operands_from_facts(
     result += "left-attached=" + String(left_attached) + "\n"
     result += "right-attached=" + String(right_attached) + "\n"
     result += "ambiguous=" + String(ambiguous) + "\n"
+    result += "unattached=" + String(unattached) + "\n"
+    result += records
+    return result
+
+fn syntax_expression_operator_edge_record(
+    id: Str,
+    word: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+    parent: Str,
+    role: Str,
+    classification: Str,
+    status: Str,
+    left_kind: Str,
+    left_id: Str,
+    left_span: Str,
+    left_status: Str,
+    left_target_status: Str,
+    right_kind: Str,
+    right_id: Str,
+    right_span: Str,
+    right_status: Str,
+    right_target_status: Str,
+) -> Str:
+    var result = "operator-edge=" + id + ":" + word
+    result += "@" + start + ":" + end + " root=" + root
+    result += " parent=" + parent + " role=" + role
+    result += " class=" + classification + " status=" + status
+    result += " left-kind=" + left_kind + " left-id=" + left_id
+    result += " left-span=" + left_span + " left-status=" + left_status
+    result += " left-target-status=" + left_target_status
+    result += " right-kind=" + right_kind + " right-id=" + right_id
+    result += " right-span=" + right_span + " right-status=" + right_status
+    result += " right-target-status=" + right_target_status + "\n"
+    return result
+
+fn syntax_expression_operator_edge_supported(role: Str, context: Str) -> Bool:
+    if role == "infix":
+        if context == "lexical":
+            return false
+        return true
+    if role == "prefix":
+        return true
+    if role == "primary":
+        return true
+    if role == "postfix":
+        if context == "postfix":
+            return true
+    return false
+
+pub fn syntax_expression_operator_edges_from_facts(
+    precedence_facts: Str,
+    precedence_tree_facts: Str,
+    term_facts: Str,
+    atom_context_facts: Str,
+) -> Str:
+    # Attach immediate structural children to classified operators. Existing
+    # precedence parent IDs choose nested operator children; lexical terms are
+    # used only when no child operator occupies that side. Member postfixes
+    # use the next member atom as their right edge. Ambiguous and unsupported
+    # operators retain explicit non-attachments. This is a nested parser
+    # handoff, not a typed AST, recovery tree, or semantic operation graph.
+    var roots = 0
+    var precedence_nodes = 0
+    var operator_ids: List[Str] = []
+    var operator_words: List[Str] = []
+    var operator_starts: List[Str] = []
+    var operator_ends: List[Str] = []
+    var operator_roots: List[Str] = []
+    var operator_parents: List[Str] = []
+    var operator_roles: List[Str] = []
+    var operator_classes: List[Str] = []
+    var operator_contexts: List[Str] = []
+    var operator_statuses: List[Str] = []
+    for precedence_slice in precedence_tree_facts.split("\n"):
+        var precedence_line = String(precedence_slice)
+        if precedence_line.find("precedence-root=") == 0:
+            roots += 1
+            continue
+        if precedence_line.find("precedence-node=") != 0:
+            continue
+        var precedence_first = syntax_first_field(precedence_line)
+        var precedence_encoded = syntax_strip_prefix(
+            precedence_first,
+            "precedence-node=",
+        )
+        var precedence_payload = syntax_after_marker(precedence_encoded, ":")
+        var precedence_span = syntax_after_marker(precedence_payload, "@")
+        operator_ids.append(syntax_before_marker(precedence_encoded, ":"))
+        operator_words.append(syntax_before_marker(precedence_payload, "@"))
+        operator_starts.append(syntax_before_marker(precedence_span, ":"))
+        operator_ends.append(syntax_after_marker(precedence_span, ":"))
+        operator_roots.append(syntax_record_value(precedence_line, "root"))
+        operator_parents.append(syntax_record_value(precedence_line, "parent"))
+        operator_roles.append(syntax_record_value(precedence_line, "role"))
+        operator_classes.append(syntax_record_value(precedence_line, "class"))
+        operator_contexts.append(
+            syntax_record_value(precedence_line, "context"),
+        )
+        operator_statuses.append(
+            syntax_record_value(precedence_line, "status"),
+        )
+        precedence_nodes += 1
+
+    var term_ids: List[Str] = []
+    var term_starts: List[Str] = []
+    var term_ends: List[Str] = []
+    var term_roots: List[Str] = []
+    for term_slice in term_facts.split("\n"):
+        var term_line = String(term_slice)
+        if term_line.find("term=") != 0:
+            continue
+        var term_first = syntax_first_field(term_line)
+        var term_encoded = syntax_strip_prefix(term_first, "term=")
+        var term_span = syntax_after_marker(term_encoded, "@")
+        term_ids.append(syntax_before_marker(term_encoded, "@"))
+        term_starts.append(syntax_before_marker(term_span, ":"))
+        term_ends.append(syntax_after_marker(term_span, ":"))
+        term_roots.append(syntax_record_value(term_line, "root"))
+
+    var atom_ids: List[Str] = []
+    var atom_starts: List[Str] = []
+    var atom_ends: List[Str] = []
+    var atom_roots: List[Str] = []
+    var atom_roles: List[Str] = []
+    for atom_slice in atom_context_facts.split("\n"):
+        var atom_line = String(atom_slice)
+        if atom_line.find("context-atom=") != 0:
+            continue
+        var atom_first = syntax_first_field(atom_line)
+        var atom_encoded = syntax_strip_prefix(atom_first, "context-atom=")
+        var atom_span = syntax_after_marker(atom_encoded, "@")
+        atom_ids.append(syntax_before_marker(atom_encoded, ":"))
+        atom_starts.append(syntax_before_marker(atom_span, ":"))
+        atom_ends.append(syntax_after_marker(atom_span, ":"))
+        atom_roots.append(syntax_record_value(atom_line, "root"))
+        atom_roles.append(syntax_record_value(atom_line, "role"))
+
+    var raw_operator_ids: List[Str] = []
+    var raw_operator_starts: List[Str] = []
+    var raw_operator_ends: List[Str] = []
+    var raw_operator_roots: List[Str] = []
+    var raw_operator_roles: List[Str] = []
+    var raw_operator_statuses: List[Str] = []
+    for raw_precedence_slice in precedence_facts.split("\n"):
+        var raw_precedence_line = String(raw_precedence_slice)
+        if raw_precedence_line.find("precedence=operator=") != 0:
+            continue
+        var raw_precedence_first = syntax_first_field(raw_precedence_line)
+        var raw_precedence_encoded = syntax_record_value(
+            raw_precedence_first,
+            "precedence",
+        )
+        var raw_operator_text = syntax_strip_prefix(
+            raw_precedence_encoded,
+            "operator=",
+        )
+        var raw_operator_payload = syntax_after_marker(raw_operator_text, ":")
+        var raw_operator_span = syntax_after_marker(raw_operator_payload, "@")
+        var raw_classification = syntax_record_value(raw_precedence_line, "class")
+        var raw_context = syntax_record_value(raw_precedence_line, "context")
+        var raw_status = "classified"
+        if syntax_precedence_tree_is_ambiguous(raw_classification, raw_context):
+            raw_status = "ambiguous"
+        raw_operator_ids.append(syntax_before_marker(raw_operator_text, ":"))
+        raw_operator_starts.append(syntax_before_marker(raw_operator_span, ":"))
+        raw_operator_ends.append(syntax_after_marker(raw_operator_span, ":"))
+        raw_operator_roots.append(syntax_record_value(raw_precedence_line, "root"))
+        raw_operator_roles.append(syntax_precedence_tree_role(raw_context))
+        raw_operator_statuses.append(raw_status)
+
+    var raw_left_kinds: List[Str] = []
+    var raw_left_ids: List[Str] = []
+    var raw_left_spans: List[Str] = []
+    var raw_left_target_statuses: List[Str] = []
+    var raw_right_kinds: List[Str] = []
+    var raw_right_ids: List[Str] = []
+    var raw_right_spans: List[Str] = []
+    var raw_right_target_statuses: List[Str] = []
+    var left_term_cursor = 0
+    var left_atom_cursor = 0
+    var right_term_cursor = 0
+    var right_atom_cursor = 0
+    var right_member_atom_cursor = 0
+    var raw_index = 0
+    while raw_index < len(raw_operator_ids):
+        var raw_root = raw_operator_roots[raw_index]
+        var raw_root_value = syntax_decimal_prefix_value(raw_root)
+        var raw_start = syntax_decimal_prefix_value(raw_operator_starts[raw_index])
+        var raw_end = syntax_decimal_prefix_value(raw_operator_ends[raw_index])
+        var left_term_index = -1
+        while left_term_cursor < len(term_ids):
+            var left_term_root_value = syntax_decimal_prefix_value(
+                term_roots[left_term_cursor],
+            )
+            if left_term_root_value < raw_root_value:
+                left_term_cursor += 1
+            elif left_term_root_value > raw_root_value:
+                break
+            else:
+                var left_term_candidate_end = syntax_decimal_prefix_value(
+                    term_ends[left_term_cursor],
+                )
+                if left_term_candidate_end <= raw_start:
+                    left_term_index = left_term_cursor
+                    left_term_cursor += 1
+                else:
+                    break
+
+        var left_atom_index = -1
+        while left_atom_cursor < len(atom_ids):
+            var left_atom_root_value = syntax_decimal_prefix_value(
+                atom_roots[left_atom_cursor],
+            )
+            if left_atom_root_value < raw_root_value:
+                left_atom_cursor += 1
+            elif left_atom_root_value > raw_root_value:
+                break
+            else:
+                var left_atom_candidate_end = syntax_decimal_prefix_value(
+                    atom_ends[left_atom_cursor],
+                )
+                if left_atom_candidate_end <= raw_start:
+                    left_atom_index = left_atom_cursor
+                    left_atom_cursor += 1
+                else:
+                    break
+
+        var left_kind = "none"
+        var left_id = "-1"
+        var left_span = "-1"
+        var left_target_status = "none"
+        if left_term_index >= 0:
+            left_kind = "term"
+            left_id = term_ids[left_term_index]
+            left_span = term_starts[left_term_index] + ":" + term_ends[left_term_index]
+            left_target_status = "lexical"
+        elif left_atom_index >= 0:
+            left_kind = "atom"
+            left_id = atom_ids[left_atom_index]
+            left_span = atom_starts[left_atom_index] + ":" + atom_ends[left_atom_index]
+            left_target_status = "lexical"
+
+        var right_term_index = -1
+        while right_term_cursor < len(term_ids):
+            var right_term_root_value = syntax_decimal_prefix_value(
+                term_roots[right_term_cursor],
+            )
+            if right_term_root_value < raw_root_value:
+                right_term_cursor += 1
+            elif right_term_root_value > raw_root_value:
+                break
+            else:
+                var right_term_candidate_start = syntax_decimal_prefix_value(
+                    term_starts[right_term_cursor],
+                )
+                if right_term_candidate_start < raw_end:
+                    right_term_cursor += 1
+                else:
+                    right_term_index = right_term_cursor
+                    break
+
+        var right_atom_index = -1
+        while right_atom_cursor < len(atom_ids):
+            var right_atom_root_value = syntax_decimal_prefix_value(
+                atom_roots[right_atom_cursor],
+            )
+            if right_atom_root_value < raw_root_value:
+                right_atom_cursor += 1
+            elif right_atom_root_value > raw_root_value:
+                break
+            else:
+                var right_atom_candidate_start = syntax_decimal_prefix_value(
+                    atom_starts[right_atom_cursor],
+                )
+                if right_atom_candidate_start < raw_end:
+                    right_atom_cursor += 1
+                else:
+                    right_atom_index = right_atom_cursor
+                    break
+
+        var right_member_index = -1
+        if raw_operator_statuses[raw_index] == "classified":
+            if raw_operator_roles[raw_index] == "postfix":
+                while right_member_atom_cursor < len(atom_ids):
+                    var member_atom_root_value = syntax_decimal_prefix_value(
+                        atom_roots[right_member_atom_cursor],
+                    )
+                    if member_atom_root_value < raw_root_value:
+                        right_member_atom_cursor += 1
+                    elif member_atom_root_value > raw_root_value:
+                        break
+                    else:
+                        var member_atom_candidate_start = syntax_decimal_prefix_value(
+                            atom_starts[right_member_atom_cursor],
+                        )
+                        if member_atom_candidate_start < raw_end:
+                            right_member_atom_cursor += 1
+                        elif atom_roles[right_member_atom_cursor] == "member":
+                            right_member_index = right_member_atom_cursor
+                            right_member_atom_cursor += 1
+                            break
+                        else:
+                            break
+            else:
+                while right_member_atom_cursor < len(atom_ids):
+                    var skipped_member_root_value = syntax_decimal_prefix_value(
+                        atom_roots[right_member_atom_cursor],
+                    )
+                    if skipped_member_root_value < raw_root_value:
+                        right_member_atom_cursor += 1
+                    elif skipped_member_root_value > raw_root_value:
+                        break
+                    else:
+                        var skipped_member_candidate_start = syntax_decimal_prefix_value(
+                            atom_starts[right_member_atom_cursor],
+                        )
+                        if skipped_member_candidate_start < raw_end:
+                            right_member_atom_cursor += 1
+                        else:
+                            break
+
+        var right_kind = "none"
+        var right_id = "-1"
+        var right_span = "-1"
+        var right_target_status = "none"
+        if raw_operator_statuses[raw_index] == "classified":
+            if raw_operator_roles[raw_index] == "postfix":
+                if right_member_index >= 0:
+                    right_kind = "atom"
+                    right_id = atom_ids[right_member_index]
+                    right_span = atom_starts[right_member_index] + ":" + atom_ends[right_member_index]
+                    right_target_status = "lexical"
+            else:
+                if right_term_index >= 0:
+                    right_kind = "term"
+                    right_id = term_ids[right_term_index]
+                    right_span = term_starts[right_term_index] + ":" + term_ends[right_term_index]
+                    right_target_status = "lexical"
+                elif right_atom_index >= 0:
+                    right_kind = "atom"
+                    right_id = atom_ids[right_atom_index]
+                    right_span = atom_starts[right_atom_index] + ":" + atom_ends[right_atom_index]
+                    right_target_status = "lexical"
+
+        raw_left_kinds.append(left_kind)
+        raw_left_ids.append(left_id)
+        raw_left_spans.append(left_span)
+        raw_left_target_statuses.append(left_target_status)
+        raw_right_kinds.append(right_kind)
+        raw_right_ids.append(right_id)
+        raw_right_spans.append(right_span)
+        raw_right_target_statuses.append(right_target_status)
+        raw_index += 1
+
+    var operator_edges = 0
+    var operators_with_edges = 0
+    var left_attached = 0
+    var right_attached = 0
+    var operator_children = 0
+    var term_children = 0
+    var atom_children = 0
+    var ambiguous = 0
+    var unsupported = 0
+    var unattached = 0
+    var records = ""
+    var completed_operator_indices: List[Str] = []
+    var operator_index = 0
+    while operator_index < len(operator_ids):
+        var operator_id = operator_ids[operator_index]
+        var operator_start = operator_starts[operator_index]
+        var operator_end = operator_ends[operator_index]
+        var operator_root = operator_roots[operator_index]
+        var operator_role = operator_roles[operator_index]
+        var classification_name = operator_classes[operator_index]
+        var operator_status = operator_statuses[operator_index]
+        var left_kind = "none"
+        var left_id = "-1"
+        var left_span = "-1"
+        var left_status = "not-applicable"
+        var left_target_status = "none"
+        var right_kind = "none"
+        var right_id = "-1"
+        var right_span = "-1"
+        var right_status = "not-applicable"
+        var right_target_status = "none"
+        var direct_left_index = -1
+        var direct_right_index = -1
+        while len(completed_operator_indices) > 0:
+            var completed_index = syntax_decimal_prefix_value(
+                completed_operator_indices[len(completed_operator_indices) - 1],
+            )
+            if operator_roots[completed_index] != operator_root:
+                break
+            if operator_parents[completed_index] != operator_id:
+                break
+            var completed_end = syntax_decimal_prefix_value(
+                operator_ends[completed_index],
+            )
+            if completed_end <= syntax_decimal_prefix_value(operator_start):
+                direct_left_index = completed_index
+            elif syntax_decimal_prefix_value(operator_starts[completed_index]) >= syntax_decimal_prefix_value(operator_end):
+                direct_right_index = completed_index
+            _ = completed_operator_indices.pop()
+
+        if operator_status == "ambiguous":
+            left_status = "ambiguous"
+            right_status = "ambiguous"
+            ambiguous += 1
+        elif syntax_expression_operator_edge_supported(
+            operator_role,
+            operator_contexts[operator_index],
+        ):
+            if operator_role == "infix":
+                left_status = "absent"
+                right_status = "absent"
+            elif operator_role == "postfix":
+                left_status = "absent"
+                right_status = "absent"
+            else:
+                right_status = "absent"
+        else:
+            left_status = "unsupported"
+            right_status = "unsupported"
+            unsupported += 1
+
+        if left_status == "absent":
+            if direct_left_index >= 0:
+                left_kind = "operator"
+                left_id = operator_ids[direct_left_index]
+                left_span = operator_starts[direct_left_index] + ":" + operator_ends[direct_left_index]
+                left_status = "attached"
+                left_target_status = operator_statuses[direct_left_index]
+                operator_edges += 1
+                operator_children += 1
+                left_attached += 1
+            else:
+                var leaf_index = syntax_decimal_prefix_value(operator_id)
+                if raw_left_kinds[leaf_index] != "none":
+                    left_kind = raw_left_kinds[leaf_index]
+                    left_id = raw_left_ids[leaf_index]
+                    left_span = raw_left_spans[leaf_index]
+                    left_status = "attached"
+                    left_target_status = raw_left_target_statuses[leaf_index]
+                    operator_edges += 1
+                    if left_kind == "term":
+                        term_children += 1
+                    else:
+                        atom_children += 1
+                    left_attached += 1
+
+        if right_status == "absent":
+            if operator_role == "postfix":
+                var leaf_index = syntax_decimal_prefix_value(operator_id)
+                if raw_right_kinds[leaf_index] == "atom":
+                    right_kind = "atom"
+                    right_id = raw_right_ids[leaf_index]
+                    right_span = raw_right_spans[leaf_index]
+                    right_status = "attached"
+                    right_target_status = raw_right_target_statuses[leaf_index]
+                    operator_edges += 1
+                    atom_children += 1
+                    right_attached += 1
+            else:
+                if direct_right_index >= 0:
+                    right_kind = "operator"
+                    right_id = operator_ids[direct_right_index]
+                    right_span = operator_starts[direct_right_index] + ":" + operator_ends[direct_right_index]
+                    right_status = "attached"
+                    right_target_status = operator_statuses[direct_right_index]
+                    operator_edges += 1
+                    operator_children += 1
+                    right_attached += 1
+                else:
+                    var leaf_index = syntax_decimal_prefix_value(operator_id)
+                    if raw_right_kinds[leaf_index] == "term":
+                        right_kind = "term"
+                        right_id = raw_right_ids[leaf_index]
+                        right_span = raw_right_spans[leaf_index]
+                        right_status = "attached"
+                        right_target_status = raw_right_target_statuses[leaf_index]
+                        operator_edges += 1
+                        term_children += 1
+                        right_attached += 1
+                    elif raw_right_kinds[leaf_index] == "atom":
+                        right_kind = "atom"
+                        right_id = raw_right_ids[leaf_index]
+                        right_span = raw_right_spans[leaf_index]
+                        right_status = "attached"
+                        right_target_status = raw_right_target_statuses[leaf_index]
+                        operator_edges += 1
+                        atom_children += 1
+                        right_attached += 1
+
+        if left_status == "attached":
+            operators_with_edges += 1
+        elif right_status == "attached":
+            operators_with_edges += 1
+        else:
+            unattached += 1
+        records += syntax_expression_operator_edge_record(
+            operator_id,
+            operator_words[operator_index],
+            operator_start,
+            operator_end,
+            operator_root,
+            operator_parents[operator_index],
+            operator_role,
+            classification_name,
+            operator_status,
+            left_kind,
+            left_id,
+            left_span,
+            left_status,
+            left_target_status,
+            right_kind,
+            right_id,
+            right_span,
+            right_status,
+            right_target_status,
+        )
+        completed_operator_indices.append(String(operator_index))
+        operator_index += 1
+
+    var result = "schema=kero.syntax.expression-operator-edges.v0\n"
+    result += "roots=" + String(roots) + "\n"
+    result += "precedence-nodes=" + String(precedence_nodes) + "\n"
+    result += "operator-edges=" + String(operator_edges) + "\n"
+    result += "operators-with-edges=" + String(operators_with_edges) + "\n"
+    result += "left-attached=" + String(left_attached) + "\n"
+    result += "right-attached=" + String(right_attached) + "\n"
+    result += "operator-children=" + String(operator_children) + "\n"
+    result += "term-children=" + String(term_children) + "\n"
+    result += "atom-children=" + String(atom_children) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += "unsupported=" + String(unsupported) + "\n"
     result += "unattached=" + String(unattached) + "\n"
     result += records
     return result

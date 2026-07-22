@@ -312,6 +312,12 @@ The pass contracts and executable evidence format are fixed by
     ambiguous status, and explicit left/right absence. Require arithmetic
     seed/runtime/stage-2 parity while keeping nested operator semantics,
     recovery, typing, and ownership outside the leaf operand handoff.
+53. Attach immediate nested operator children from corrected precedence parent
+    chains, with lexical term/atom fallbacks for absent children and explicit
+    ambiguity or unsupported delimiter status. Require arithmetic, logical,
+    postfix, closure, and compiler-source seed/runtime/stage-2 parity while
+    keeping typed AST construction, recovery, name/type checking, and ownership
+    outside the structural parser handoff.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

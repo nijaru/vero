@@ -281,6 +281,12 @@ spans to recognized operator tokens, preserving precedence parent IDs and
 explicit ambiguous/unattached slots. It is the first leaf-level operand edge,
 not a typed AST or backend-ready expression IR; mixed precedence, recovery,
 literal semantics, and ownership remain open. The
+`kero.syntax.expression-operator-edges.v0` record then preserves the nested
+operator chain from corrected precedence parentage. It attaches direct operator
+children where available, falls back to lexical term/atom leaves, and keeps
+ambiguous operators and closure delimiters explicit without edges. This is a
+structural parser handoff, not typed lowering or backend IR; call meaning,
+literal decoding, recovery, and ownership remain later passes. The
 layout pass emits `kero.layout.lines.v0` line-transition records; delimiter
 continuation, mixed-indentation diagnostics, and authoritative virtual layout
 tokens remain seed-owned until the complete Kero layout port is executable.

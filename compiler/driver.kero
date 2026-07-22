@@ -15,6 +15,8 @@ from compiler.syntax import syntax_logical_items_with_tree_from_facts
 from compiler.syntax import syntax_expression_facts, syntax_expression_group_facts
 from compiler.syntax import syntax_expression_atom_context_facts
 from compiler.syntax import syntax_expression_precedence_tree_facts
+from compiler.syntax import syntax_expression_precedence_tree_from_facts
+from compiler.syntax import syntax_expression_precedence_facts
 from compiler.syntax import syntax_expression_forest_from_facts
 from compiler.syntax import syntax_expression_token_facts_from_facts
 from compiler.syntax import syntax_expression_token_groups_from_facts
@@ -26,9 +28,10 @@ from compiler.syntax import syntax_expression_tree_from_facts
 from compiler.syntax import syntax_expression_atom_facts
 from compiler.syntax import syntax_expression_resolution_from_facts
 from compiler.syntax import syntax_expression_operands_from_facts
+from compiler.syntax import syntax_expression_operator_edges_from_facts
 
 fn frontend_pass_count() -> Int:
-    41
+    42
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -39,7 +42,10 @@ pub fn compile_source(text: Str) -> Str:
     var token_facts = source_token_facts(text)
     var trivia_facts = source_trivia_facts(text)
     var logical_facts = syntax_logical_facts(text)
-    var precedence_tree_facts = syntax_expression_precedence_tree_facts(text)
+    var precedence_facts = syntax_expression_precedence_facts(text)
+    var precedence_tree_facts = syntax_expression_precedence_tree_from_facts(
+        precedence_facts,
+    )
     var group_facts = syntax_expression_group_facts(text)
     var atom_facts = syntax_expression_atom_facts(text)
     var atom_context_facts = syntax_expression_atom_context_facts(text)
@@ -99,6 +105,12 @@ pub fn compile_source(text: Str) -> Str:
         precedence_tree_facts,
         expression_term_facts,
     )
+    var expression_operator_edge_facts = syntax_expression_operator_edges_from_facts(
+        precedence_facts,
+        precedence_tree_facts,
+        expression_term_facts,
+        atom_context_facts,
+    )
     result += source_origin_facts(0, text.byte_length(), text.byte_length())
     result += diagnostic_facts(
         "K0000",
@@ -135,7 +147,7 @@ pub fn compile_source(text: Str) -> Str:
     result += syntax_operator_facts(text)
     result += expression_facts
     result += syntax_expression_operator_facts(text)
-    result += syntax_expression_precedence_facts(text)
+    result += precedence_facts
     result += precedence_tree_facts
     result += syntax_expression_forest_from_facts(
         expression_facts,
@@ -157,6 +169,7 @@ pub fn compile_source(text: Str) -> Str:
     result += syntax_expression_reference_facts(text)
     result += expression_resolution_facts
     result += expression_operand_facts
+    result += expression_operator_edge_facts
     result += syntax_statement_facts(text)
     result += scalar_mlir_facts(text)
     result
