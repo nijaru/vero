@@ -307,6 +307,11 @@ The pass contracts and executable evidence format are fixed by
     IDs, explicit `term=-1` absence, and seed/runtime/stage-2 parity. Keep
     operand ownership, precedence meaning, recovery, typing, and ownership
     outside this parser/semantic handoff.
+52. Attach source-order lexical terms to recognized expression operators,
+    preserving precedence parent IDs, operator roles, classified versus
+    ambiguous status, and explicit left/right absence. Require arithmetic
+    seed/runtime/stage-2 parity while keeping nested operator semantics,
+    recovery, typing, and ownership outside the leaf operand handoff.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

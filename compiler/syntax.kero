@@ -2985,6 +2985,7 @@ fn syntax_expression_parser_input_record(
     group_parent: Str,
     group_depth: Str,
     operator: Str,
+    operator_word: Str,
     operator_parent: Str,
     operator_role: Str,
     operator_status: Str,
@@ -2994,6 +2995,7 @@ fn syntax_expression_parser_input_record(
     result += "@" + start + ":" + end + " root=" + root
     result += " group=" + group + " group-parent=" + group_parent
     result += " group-depth=" + group_depth + " operator=" + operator
+    result += " operator-word=" + operator_word
     result += " operator-parent=" + operator_parent
     result += " operator-role=" + operator_role
     result += " operator-status=" + operator_status
@@ -3057,6 +3059,7 @@ pub fn syntax_expression_parser_input_from_facts(
     var operator_roots: List[Str] = []
     var operator_starts: List[Str] = []
     var operator_ends: List[Str] = []
+    var operator_words: List[Str] = []
     var operator_parents: List[Str] = []
     var operator_roles: List[Str] = []
     var operator_statuses: List[Str] = []
@@ -3069,6 +3072,8 @@ pub fn syntax_expression_parser_input_from_facts(
                 "precedence-node=",
             )
             operator_ids.append(syntax_before_marker(operator_encoded, ":"))
+            var operator_payload = syntax_after_marker(operator_encoded, ":")
+            operator_words.append(syntax_before_marker(operator_payload, "@"))
             operator_roots.append(syntax_record_value(operator_line, "root"))
             operator_starts.append(
                 syntax_expression_forest_span_start(operator_encoded),
@@ -3141,6 +3146,7 @@ pub fn syntax_expression_parser_input_from_facts(
                 grouped += 1
 
             var token_operator = "-1"
+            var token_operator_word = "-1"
             var token_operator_parent = "-1"
             var token_operator_role = "none"
             var token_operator_status = "none"
@@ -3160,6 +3166,7 @@ pub fn syntax_expression_parser_input_from_facts(
                 if operator_starts[operator_scan] == token_start:
                     if operator_ends[operator_scan] == token_end:
                         token_operator = operator_ids[operator_scan]
+                        token_operator_word = operator_words[operator_scan]
                         token_operator_parent = operator_parents[operator_scan]
                         token_operator_role = operator_roles[operator_scan]
                         token_operator_status = operator_statuses[operator_scan]
@@ -3194,6 +3201,7 @@ pub fn syntax_expression_parser_input_from_facts(
                 token_group_parent,
                 token_group_depth,
                 token_operator,
+                token_operator_word,
                 token_operator_parent,
                 token_operator_role,
                 token_operator_status,
@@ -4417,6 +4425,180 @@ pub fn syntax_expression_resolution_from_facts(
     result += "atom-attached=" + String(atom_attached) + "\n"
     result += "term-attached=" + String(term_attached) + "\n"
     result += "orphaned=" + String(orphaned) + "\n"
+    result += records
+    return result
+
+pub fn syntax_expression_operands_from_facts(
+    parser_facts: Str,
+    precedence_tree_facts: Str,
+    term_facts: Str,
+) -> Str:
+    # Attach conservative lexical terms to the already-classified operator
+    # tokens. Classified infix operators receive adjacent left/right terms;
+    # prefix and primary operators receive a right term; ambiguous operators
+    # keep both slots explicit without guessing unary versus infix meaning.
+    # The result is a leaf-operand handoff, not a typed expression AST.
+    var precedence_nodes = 0
+    for precedence_slice in precedence_tree_facts.split("\n"):
+        var precedence_line = String(precedence_slice)
+        if precedence_line.find("precedence-node=") != 0:
+            continue
+        precedence_nodes += 1
+
+    var term_ids: List[Str] = []
+    var term_starts: List[Str] = []
+    var term_ends: List[Str] = []
+    var term_roots: List[Str] = []
+    for term_slice in term_facts.split("\n"):
+        var term_line = String(term_slice)
+        if term_line.find("term=") != 0:
+            continue
+        var term_first = syntax_first_field(term_line)
+        var term_encoded = syntax_strip_prefix(term_first, "term=")
+        var term_span = syntax_after_marker(term_encoded, "@")
+        term_ids.append(syntax_before_marker(term_encoded, "@"))
+        term_starts.append(syntax_before_marker(term_span, ":"))
+        term_ends.append(syntax_after_marker(term_span, ":"))
+        term_roots.append(syntax_record_value(term_line, "root"))
+
+    var operator_tokens = 0
+    var operators_attached = 0
+    var left_attached = 0
+    var right_attached = 0
+    var ambiguous = 0
+    var unattached = 0
+    var records = ""
+    var left_cursor = 0
+    var right_cursor = 0
+    for parser_slice in parser_facts.split("\n"):
+        var parser_line = String(parser_slice)
+        if parser_line.find("parser-token=") != 0:
+            continue
+        var parser_first = syntax_first_field(parser_line)
+        var parser_encoded = syntax_strip_prefix(parser_first, "parser-token=")
+        var parser_operator = syntax_record_value(parser_line, "operator")
+        if parser_operator == "-1":
+            continue
+
+        var parser_token_span = syntax_after_marker(parser_encoded, "@")
+        var parser_start_text = syntax_before_marker(parser_token_span, ":")
+        var parser_end_text = syntax_after_marker(parser_token_span, ":")
+        var parser_start = syntax_decimal_prefix_value(parser_start_text)
+        var parser_end = syntax_decimal_prefix_value(parser_end_text)
+        var parser_root = syntax_record_value(parser_line, "root")
+        var operator_word = syntax_record_value(parser_line, "operator-word")
+        var operator_parent = syntax_record_value(parser_line, "operator-parent")
+        var tree_role = syntax_record_value(parser_line, "operator-role")
+        var tree_status = syntax_record_value(parser_line, "operator-status")
+
+        var parser_root_value = syntax_decimal_prefix_value(parser_root)
+        while left_cursor < len(term_ids):
+            var left_root_value = syntax_decimal_prefix_value(
+                term_roots[left_cursor],
+            )
+            if left_root_value < parser_root_value:
+                left_cursor += 1
+                continue
+            if left_root_value > parser_root_value:
+                break
+            if syntax_decimal_prefix_value(term_ends[left_cursor]) <= parser_start:
+                left_cursor += 1
+                continue
+            break
+        var left_index = -1
+        if left_cursor > 0:
+            var candidate_left = left_cursor - 1
+            if term_roots[candidate_left] == parser_root:
+                if syntax_decimal_prefix_value(term_ends[candidate_left]) <= parser_start:
+                    left_index = candidate_left
+        while right_cursor < len(term_ids):
+            var right_root_value = syntax_decimal_prefix_value(
+                term_roots[right_cursor],
+            )
+            if right_root_value < parser_root_value:
+                right_cursor += 1
+                continue
+            if right_root_value > parser_root_value:
+                break
+            if syntax_decimal_prefix_value(term_starts[right_cursor]) < parser_end:
+                right_cursor += 1
+                continue
+            break
+        var right_index = -1
+        if right_cursor < len(term_ids):
+            if term_roots[right_cursor] == parser_root:
+                if syntax_decimal_prefix_value(term_starts[right_cursor]) >= parser_end:
+                    right_index = right_cursor
+
+        var left_term = "-1"
+        var left_span = "-1"
+        var left_status = "not-applicable"
+        var right_term = "-1"
+        var right_span = "-1"
+        var right_status = "not-applicable"
+        if tree_status == "ambiguous":
+            left_status = "ambiguous"
+            right_status = "ambiguous"
+            ambiguous += 1
+        elif tree_status == "classified":
+            if tree_role == "infix":
+                left_status = "absent"
+                right_status = "absent"
+                if left_index >= 0:
+                    left_term = term_ids[left_index]
+                    left_span = term_starts[left_index] + ":" + term_ends[left_index]
+                    left_status = "attached"
+                    left_attached += 1
+                if right_index >= 0:
+                    right_term = term_ids[right_index]
+                    right_span = term_starts[right_index] + ":" + term_ends[right_index]
+                    right_status = "attached"
+                    right_attached += 1
+            elif tree_role == "prefix":
+                right_status = "absent"
+                if right_index >= 0:
+                    right_term = term_ids[right_index]
+                    right_span = term_starts[right_index] + ":" + term_ends[right_index]
+                    right_status = "attached"
+                    right_attached += 1
+            elif tree_role == "primary":
+                right_status = "absent"
+                if right_index >= 0:
+                    right_term = term_ids[right_index]
+                    right_span = term_starts[right_index] + ":" + term_ends[right_index]
+                    right_status = "attached"
+                    right_attached += 1
+            else:
+                left_status = "unresolved"
+                right_status = "unresolved"
+        else:
+            left_status = "unresolved"
+            right_status = "unresolved"
+
+        if left_status == "attached":
+            operators_attached += 1
+        elif right_status == "attached":
+            operators_attached += 1
+        else:
+            unattached += 1
+        records += "operand-link=" + parser_operator + ":" + operator_word
+        records += "@" + parser_start_text + ":" + parser_end_text
+        records += " root=" + parser_root + " parent=" + operator_parent
+        records += " role=" + tree_role + " status=" + tree_status
+        records += " left-term=" + left_term + " left-span=" + left_span
+        records += " left-status=" + left_status
+        records += " right-term=" + right_term + " right-span=" + right_span
+        records += " right-status=" + right_status + "\n"
+        operator_tokens += 1
+
+    var result = "schema=kero.syntax.expression-operands.v0\n"
+    result += "precedence-nodes=" + String(precedence_nodes) + "\n"
+    result += "operator-tokens=" + String(operator_tokens) + "\n"
+    result += "operators-attached=" + String(operators_attached) + "\n"
+    result += "left-attached=" + String(left_attached) + "\n"
+    result += "right-attached=" + String(right_attached) + "\n"
+    result += "ambiguous=" + String(ambiguous) + "\n"
+    result += "unattached=" + String(unattached) + "\n"
     result += records
     return result
 

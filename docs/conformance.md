@@ -261,6 +261,11 @@ The `kero.syntax.expression-resolution.v0` record attaches all twelve fixture
 matches to exact atoms and five to containing parser terms. Declaration/header
 references retain an explicit `term=-1`; target status and IDs remain unchanged
 from the semantic resolution record.
+The `kero.syntax.expression-operands.v0` record agrees across the seed runtime
+and generated stage-2 executable. On the arithmetic fixture it sees ten
+precedence nodes and eight exact operator tokens, attaches six operators with
+four left and six right term links, and retains two ambiguous operators plus
+two unmatched precedence nodes as explicit non-attachments.
 The `kero.syntax.expression-precedence-tree.v0` record also agrees between the
 seed runtime and generated stage-2 executable: arithmetic proves additive and
 multiplicative parent attachments plus retained ambiguity, logical expressions

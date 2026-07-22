@@ -303,6 +303,16 @@ failure. The record preserves source status, target identity, and reason while
 leaving operand ownership, precedence semantics, literal decoding, recovery,
 typing, and ownership to later passes.
 
+The `kero.syntax.expression-operands.v0` record is the next parser/AST
+attachment boundary. It joins source-order operator tokens to adjacent lexical
+term spans while retaining each operator's precedence parent, role, and
+classification status. Classified infix operators expose left and right term
+slots; classified prefix and primary operators expose only a right slot; an
+ambiguous operator leaves both slots explicit and unattached. These are leaf
+operand attachments, not typed expression nodes: nested operator semantics,
+literal decoding, recovery, name/type checking, and ownership remain later
+compiler work.
+
 The current executable seed uses this boundary through a source-driven Mojo
 host. `kero check` reads ordered workspace-relative sources and emits the
 deterministic `kero.seed.v0` JSON view; `kero build` persists the same view. That

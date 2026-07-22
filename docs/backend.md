@@ -276,6 +276,11 @@ verifies the binding fixture and compares its generated and runtime facts. The
 to exact expression atoms and containing term runs, with `term=-1` when the
 parser has no enclosing term. It remains a source-located handoff; it does not
 claim typed operands, recovery ownership, or backend-ready expression IR. The
+`kero.syntax.expression-operands.v0` record then attaches adjacent lexical term
+spans to recognized operator tokens, preserving precedence parent IDs and
+explicit ambiguous/unattached slots. It is the first leaf-level operand edge,
+not a typed AST or backend-ready expression IR; mixed precedence, recovery,
+literal semantics, and ownership remain open. The
 layout pass emits `kero.layout.lines.v0` line-transition records; delimiter
 continuation, mixed-indentation diagnostics, and authoritative virtual layout
 tokens remain seed-owned until the complete Kero layout port is executable.
