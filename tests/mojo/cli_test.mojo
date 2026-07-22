@@ -40,6 +40,13 @@ def main() raises:
     assert_equal(len(command_plan(selfhost)), 5)
     assert_true(render_cli(selfhost).find("source-gate") >= 0)
 
+    var run = parse_cli(
+        [String("run"), String("examples/scalar_add.kero")]
+    )
+    assert_true(run.is_valid())
+    assert_equal(len(command_plan(run)), 2)
+    assert_true(render_cli(run).find("run") >= 0)
+
     var stage2 = parse_cli([String("selfhost"), String("--stage2")])
     assert_true(stage2.is_valid())
     assert_true(stage2.stage2)

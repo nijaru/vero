@@ -499,6 +499,19 @@ if ! grep -Eq '^forest-edge=precedence source=root:[0-9]+ target=operator:[0-9]+
   exit 1
 fi
 custom="$("$output_path" examples/scalar_add.kero)"
+run_cli="$($kero_bin run examples/scalar_add.kero)"
+if ! grep -q '^run: Kero seed runtime$' <<<"$run_cli"; then
+  printf 'stage-2 probe CLI run header mismatch:\n%s\n' "$run_cli" >&2
+  exit 1
+fi
+if ! grep -q '^result=42$' <<<"$run_cli"; then
+  printf 'stage-2 probe CLI run result mismatch:\n%s\n' "$run_cli" >&2
+  exit 1
+fi
+if ! grep -q '^diagnostics=0$' <<<"$run_cli"; then
+  printf 'stage-2 probe CLI run diagnostics mismatch:\n%s\n' "$run_cli" >&2
+  exit 1
+fi
 if ! grep -q '^input=examples/scalar_add.kero$' <<<"$custom"; then
   printf 'stage-2 probe custom input mismatch:\n%s\n' "$custom" >&2
   exit 1

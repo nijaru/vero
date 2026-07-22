@@ -83,6 +83,7 @@ compiler-private Mojo or MLIR APIs. The executable accepts the first CLI slice:
 ```text
 kero check path/to/module.kero
 kero check --message-format=json path/to/module.kero
+kero run path/to/module.kero
 kero build --out=.kero-build/module.seed.json path/to/module.kero
 kero build --backend=mlir --out=.kero-build/module.mlir path/to/module.kero
 ```
@@ -95,6 +96,10 @@ status for invalid commands or frontend
 diagnostics; that status is not evidence of native object generation. This
 distinction keeps the working Mojo host useful without implying that the
 frontend is already a complete compiler.
+`kero run` now checks its source set and executes a zero-argument `main` through
+the seed runtime subset, returning the runtime result and diagnostics. It is a
+real host execution path for the supported subset, not native CPU execution;
+direct MLIR execution remains the explicit `tools/direct_mlir.sh` workflow.
 
 ### Verified direct-MLIR scalar slice
 

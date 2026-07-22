@@ -45,6 +45,13 @@ planning then selects the pipeline without shelling one command into another.
 Human and JSON output are projections of the same diagnostic records, and
 unknown commands/options use stable `C5001`/`C5002` errors.
 
+The current Mojo host implements `check`, `build`, and `run`. `run` validates
+the source set and executes a zero-argument `main` through the seed runtime
+subset; it reports the result and runtime diagnostics. `run --backend=mlir` is
+rejected explicitly because direct MLIR execution still uses the audited
+`tools/direct_mlir.sh` path. The remaining command names retain their planned
+pipelines until their execution services are wired.
+
 The bootstrap development surface also exposes `kero selfhost --stage2`. This
 is a checked seed-built probe: it generates a Mojo source artifact from the
 stable Kero/host overlap, while `pixi run stage2-probe` compiles and executes

@@ -4,6 +4,8 @@ from kero.compiler_host import SourceWrite, write_source_file
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
+from kero.resolver import ModuleSource
+from kero.runtime import RuntimeValue, execute_runtime
 from kero.seed import compile_seed, write_seed_report
 from kero.selfhost import (
     canonical_self_host_check,
@@ -138,6 +140,48 @@ def main() raises:
             or not source_gate.is_valid()
             or not execution.is_valid()
         ):
+            exit(1)
+        return
+
+    if request.command == "run":
+        if request.backend.byte_length() > 0:
+            print("C5006: kero run currently uses the seed runtime; direct MLIR execution uses tools/direct_mlir.sh")
+            exit(2)
+        if len(request.positionals) == 0:
+            print("C5003: run requires at least one source path")
+            exit(2)
+        var report = compile_seed(
+            String("run"),
+            request.package.copy(),
+            request.target.copy(),
+            request.edition.copy(),
+            request.profile.copy(),
+            request.positionals,
+        )
+        if not report.is_valid():
+            print(report.summary())
+            exit(1)
+        var runtime_sources: List[ModuleSource] = []
+        for index in range(len(report.sources)):
+            runtime_sources.append(
+                ModuleSource(
+                    report.sources[index].path.copy(),
+                    report.sources[index].id.copy(),
+                    report.sources[index].text.copy(),
+                )
+            )
+        var runtime_arguments: List[RuntimeValue] = []
+        var execution = execute_runtime(
+            runtime_sources^,
+            String("main"),
+            runtime_arguments^,
+        )
+        print(
+            "run: Kero seed runtime\n"
+            + "modules=" + String(len(report.sources)) + "\n"
+            + execution.explain()
+        )
+        if not execution.is_valid():
             exit(1)
         return
 

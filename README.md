@@ -37,11 +37,12 @@ productions, while ownership/borrow composition, allocator visibility, and
 zero-copy iterator design remain active review lanes before a permanent
 language freeze. The Mojo-hosted
 seed compiler is now source-driven: `kero check <files>` runs the deterministic
-frontend passes and `kero build <files>` writes a `kero.seed.v0` JSON artifact.
+frontend passes, `kero run <files>` executes a zero-argument `main` through the
+seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
+artifact. The run path is host execution evidence, not native CPU output.
 `pixi run selfhost` validates the committed Kero-authored frontend source
-boundary through that seed and executes its restricted driver bridge, writing a
-deterministic source-gate artifact with result 14; this is a pre-stage-2 gate,
-not a self-hosting claim.
+boundary through that seed and executes the current stage-38 driver bridge;
+this is still a pre-stage-2 gate, not a self-hosting claim.
 `pixi run stage2-probe` additionally generates and executes a Mojo program from
 the stable Kero source/host overlap, proving Kero-authored normalization and
 lexical fact bodies run in a seed-built artifact. The generated program also
