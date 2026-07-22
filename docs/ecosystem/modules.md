@@ -152,3 +152,7 @@ Keep the core language small and let the official toolchain + stdlib carry more 
 **Strong in:** collections, strings/unicode, files/io, processes, async/channels, serialization, math/statistics basics, testing utilities, docs/examples support.
 
 **Avoid bloating v1 with:** web frameworks, ORM-heavy design, giant ML framework surface, distributed magic by default.
+
+The scope and delivery tiers are specified in
+[Standard library scope](stdlib.md). The current list is a product boundary,
+not a promise that every API is already designed or implemented.

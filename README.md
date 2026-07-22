@@ -23,6 +23,7 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 **Ecosystem**
 - [Tooling](docs/ecosystem/tooling.md) — CLI, diagnostics, test runner
 - [Modules](docs/ecosystem/modules.md) — packages, imports, visibility, stdlib philosophy
+- [Standard library scope](docs/ecosystem/stdlib.md) — batteries, compiler subset, and delivery tiers
 
 **Implementation**
 - [Compiler and backend](docs/backend.md) — Mojo frontend path, bootstrap, independence, and interop

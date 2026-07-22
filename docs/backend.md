@@ -421,7 +421,8 @@ the conformance manifest, and the ordered `source`/`layout`/`parse` through
 `cleanup` pass boundaries. Every pass must declare its input/output fact
 schemas and preserve IDs, diagnostics, and origins. The ledger is a prerequisite
 and review artifact; it is not evidence that a compiler has already been
-self-hosted.
+self-hosted. The compiler-support subset is deliberately narrower than the
+full standard library; see [standard-library scope](ecosystem/stdlib.md).
 
 The direct-MLIR v0 boundary is likewise explicit before tool execution exists.
 The scalar subset emits textual `func`/`arith` operations with `loc("kero:...")`

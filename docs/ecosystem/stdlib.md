@@ -1,0 +1,151 @@
+# Standard library scope
+
+Kero should be batteries-included for ordinary systems work, but the standard
+library must not become a second language, a framework catalog, or a hidden
+runtime. This document sets the scope baseline; individual APIs still need
+workload examples, ownership/effect contracts, portability review, and
+executable tests before stabilization.
+
+## Goals
+
+The first-party library should make these tasks straightforward without
+requiring a large dependency graph:
+
+- command-line programs and services;
+- files, paths, processes, environment, and platform configuration;
+- text, Unicode, bytes, binary formats, and common serialization;
+- collections, algorithms, math, time, randomness, and statistics basics;
+- synchronous and asynchronous I/O, channels, synchronization, and timers;
+- networking and common protocol building blocks;
+- tests, benchmarks, documentation examples, diagnostics, and profiling;
+- portable CPU work plus explicit SIMD/device extensions as those language
+  domains become executable.
+
+The standard library should have one obvious portable API for common tasks,
+with explicit platform modules when the semantics or capability really differ.
+It should feel closer to Go's cohesive everyday coverage than to a collection
+of unrelated framework packages, while retaining Kero's ownership and effect
+contracts.
+
+## Layers
+
+### Prelude and compiler foundation
+
+The prelude stays small and stable. It contains primitive types, `Option`/
+`Result`, `Never`, core protocols, ranges, `String`/`Str`/`Rune`/`Byte`,
+`Span`, `List`, fixed arrays, ownership indirections, and the basic allocation
+and destruction contracts.
+
+The compiler-support subset is larger than the prelude but narrower than the
+full standard library. It must provide deterministic strings/bytes, indexed
+collections, sorted maps, path normalization, file reading/writing, process
+requests and responses, diagnostics serialization, and the minimal package
+graph needed by the compiler. It must not require networking, a general async
+executor, a GUI, a database, or a domain framework in order to bootstrap Kero.
+
+### Portable everyday library
+
+These are first-party batteries rather than optional ecosystem packages:
+
+| Area | Baseline scope |
+|---|---|
+| Collections | `List`, maps, ordered maps, sets, queues, heaps, sorting, searching, views, and checked/value-level iteration |
+| Text and bytes | UTF-8 strings/views, Unicode scalar data, byte buffers, codecs, binary readers/writers, base16/base64, and escaping |
+| I/O and OS | `io`, `fs`, paths, environment, standard streams, files, directories, permissions, and explicit platform adapters |
+| Processes | child-process execution with explicit arguments, environment, working directory, streams, exit status, and cancellation behavior |
+| Time and randomness | monotonic and wall clocks, durations, time zones through data packages, seeded randomness, and OS randomness |
+| Errors and diagnostics | typed standard errors, source-aware formatting, status conversion, and context that does not erase the underlying error |
+| Concurrency | executor-facing tasks, timers, channels, mutexes, atomics, cancellation, and structured task utilities |
+| Encoding | JSON, CSV, common binary primitives, and explicit codec protocols; no reflection-based serialization requirement |
+| Networking | sockets, DNS, TLS adapters, HTTP client/server primitives, and common framing utilities; no web framework in `std` |
+| Math | scalar math, numerics basics, statistics basics, and portable algorithms; explicit SIMD and accelerator layers remain separate |
+| Testing | unit tests, async/fallible tests, benchmarks, doc tests, snapshots, and later property/fuzz adapters |
+
+The exact module names remain subject to package-path review, but the boundary
+between these areas should be stable and discoverable. Common functionality
+belongs in `std`; specialized databases, cloud SDKs, web frameworks, GUI
+toolkits, large ML frameworks, and application policy belong in external
+packages or platform distributions.
+
+### Platform and domain extensions
+
+Platform modules may expose OS handles, device contexts, SIMD, GPU kernels,
+accelerator runtimes, TLS implementations, file watchers, GUI integration,
+or specialized hardware. They must make target, allocation, blocking,
+suspension, address-space, and unsafe requirements explicit. Portable code
+must not acquire different source semantics merely because a platform module is
+available.
+
+Mojo/MAX, MLIR, CUDA, Metal, ROCm, and vendor libraries are implementation or
+interop providers, not the definition of the portable standard-library API.
+Where a provider is optional, `std` exposes a checked adapter or capability
+interface and keeps the provider-specific module separate.
+
+## Semantic and quality rules
+
+Every standard-library API follows the language contracts:
+
+- ownership transfer, borrowing, view provenance, and destruction are explicit;
+- `async`, `blocking`, capabilities, allocation, and unsafe/foreign behavior
+  are declared or appear in compiler summaries;
+- ordinary failures use typed `Result`/`Optional` values;
+- traps are reserved for violated programmer or backend invariants;
+- no API silently introduces GC, hidden reference counting, hidden allocation,
+  detached tasks, or runtime type reflection;
+- C ABI and platform handles cross through explicit wrappers and stable
+  descriptors rather than managed values;
+- implementations are deterministic and portable where the API claims to be;
+- crypto primitives and TLS rely on audited implementations or platform
+  providers rather than new cryptographic inventions in Kero.
+
+The standard library may use audited unsafe internals, but each safe wrapper
+must restore Kero's initialization, alias, ownership, region, thread-safety,
+and failure invariants. The wrapper boundary remains visible in source and
+machine-readable API metadata.
+
+## Delivery order
+
+1. **Bootstrap foundation:** prelude, strings/bytes, collections, diagnostics,
+   paths, file I/O, process adapters, deterministic maps, and serialization
+   needed by the compiler and package graph.
+2. **Everyday systems:** filesystem, environment, time, randomness, errors,
+   synchronization, atomics, channels, timers, and the basic async runtime.
+3. **Interoperability:** sockets, DNS, TLS, HTTP primitives, common codecs,
+   C/Mojo shims, and platform handle wrappers.
+4. **Developer experience:** test/benchmark/doc infrastructure, snapshots,
+   profiling and allocation reports, and property/fuzz adapters.
+5. **Performance domains:** SIMD, bulk-parallel collections, device buffers,
+   kernels, and accelerator adapters after their source contracts and lowering
+   explanations are stable.
+
+Each tier should ship with representative workloads, negative/ownership/effect
+tests, source-mapped diagnostics, and at least one backend-preservation case.
+The compiler can use a smaller bootstrap subset while the full library grows;
+that distinction must remain explicit in the bootstrap manifest.
+
+## Versioning and ownership
+
+The first-party standard library is versioned and compatibility-tested with the
+compiler, but its API release is distinct from the language edition. A toolchain
+pins a compatible `std` version in the package graph. Public Kero contracts and
+source compatibility are checked independently from native layout, Mojo
+compiler versions, and optional platform implementations.
+
+The library is Kero-owned at the API and semantic-contract level. Its initial
+implementation may use Mojo, C, MLIR, or platform libraries behind adapters;
+self-hosting and direct MLIR should remove the need for Mojo in ordinary
+portable builds without requiring Kero to reimplement operating systems,
+linkers, LLVM, or mature hardware libraries.
+
+## Open design gates
+
+- Which standard-library views and borrowing combinators are compiler-known,
+  and which can safely become user-defined without lifetime syntax?
+- Which networking and TLS APIs can preserve cancellation, blocking, ownership,
+  and no-unwind contracts across platforms?
+- Which serialization derives are useful without runtime reflection or hidden
+  allocation?
+- Which math, SIMD, and device operations deserve language-level support versus
+  ordinary libraries?
+- What subset is sufficient for the self-hosting compiler without creating a
+  bootstrap cycle through the full runtime?
