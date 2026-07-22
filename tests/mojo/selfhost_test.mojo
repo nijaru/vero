@@ -168,7 +168,9 @@ def main() raises:
     assert_true(stage2.text.find("def syntax_expression_group_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_group_facts") >= 0)
     assert_true(stage2.text.find("def syntax_expression_node_facts") >= 0)
-    assert_true(stage2.text.find("def syntax_ast_items_from_facts") >= 0)
+    assert_true(
+        stage2.text.find("def syntax_logical_items_with_tree_from_facts") >= 0
+    )
     assert_true(stage2.text.find("def syntax_atom_kind") >= 0)
     assert_true(stage2.text.find("def syntax_expression_atom_record") >= 0)
     assert_true(stage2.text.find("def syntax_expression_atom_facts") >= 0)

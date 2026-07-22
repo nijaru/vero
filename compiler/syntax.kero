@@ -3641,9 +3641,51 @@ pub fn syntax_logical_items_from_facts(
     token_facts: Str,
     trivia_facts: Str,
 ) -> Str:
+    return syntax_logical_items_with_tree_from_facts(
+        logical_facts,
+        token_facts,
+        trivia_facts,
+        "",
+    )
+
+pub fn syntax_logical_items_with_tree_from_facts(
+    logical_facts: Str,
+    token_facts: Str,
+    trivia_facts: Str,
+    tree_facts: Str,
+) -> Str:
     # Merge source tokens and trivia inside non-overlapping logical-statement
     # spans. This extends the lossless-parser handoff to declarations and
-    # control flow without assigning AST ownership or malformed recovery.
+    # control flow without assigning AST ownership or malformed recovery. When
+    # tree facts are supplied, emit the logical stream, tree, and lossless AST
+    # attachment in one pass so the seed runtime does not reparse the stream.
+    var tree_ids: List[Str] = []
+    var tree_kinds: List[Str] = []
+    var tree_starts: List[Str] = []
+    var tree_ends: List[Str] = []
+    var tree_parents: List[Str] = []
+    var tree_scopes: List[Str] = []
+    var tree_clauses: List[Str] = []
+    var tree_suites: List[Str] = []
+    if tree_facts.byte_length() > 0:
+        for tree_slice in tree_facts.split("\n"):
+            var tree_line = String(tree_slice)
+            if tree_line.find("tree=") == 0:
+                var first = syntax_first_field(tree_line)
+                var encoded = syntax_strip_prefix(first, "tree=")
+                var after_id = syntax_after_marker(encoded, ":")
+                var tree_id = syntax_before_marker(encoded, ":")
+                var tree_kind = syntax_before_marker(after_id, "@")
+                var tree_start = syntax_expression_forest_span_start(encoded)
+                var tree_end = syntax_expression_forest_span_end(encoded)
+                tree_ids.append(tree_id)
+                tree_kinds.append(tree_kind)
+                tree_starts.append(tree_start)
+                tree_ends.append(tree_end)
+                tree_parents.append(syntax_record_value(tree_line, "parent"))
+                tree_scopes.append(syntax_record_value(tree_line, "scope"))
+                tree_clauses.append(syntax_record_value(tree_line, "clause"))
+                tree_suites.append(syntax_record_value(tree_line, "suite"))
     var logical_ids: List[Str] = []
     var logical_starts: List[Str] = []
     var logical_ends: List[Str] = []
@@ -3747,6 +3789,10 @@ pub fn syntax_logical_items_from_facts(
     var whitespace = 0
     var comments = 0
     var records = ""
+    var ast_records = ""
+    var attached = 0
+    var orphan_items = 0
+    var tree_cursor = 0
     var total = len(token_starts) + len(trivia_starts)
     while items < total:
         var take_token = false
@@ -3763,7 +3809,23 @@ pub fn syntax_logical_items_from_facts(
                 if token_start <= trivia_start:
                     take_token = true
 
+        var item_source_kind = "trivia"
+        var item_start = ""
+        var item_end = ""
+        var item_logical = ""
+        var item_token = "-1"
+        var item_kind = ""
+        var item_start_value = 0
+        var item_end_value = 0
         if take_token:
+            item_source_kind = "token"
+            item_start = token_starts[token_index]
+            item_end = token_ends[token_index]
+            item_logical = token_logicals[token_index]
+            item_token = token_ids[token_index]
+            item_kind = token_kinds[token_index]
+            item_start_value = syntax_decimal_prefix_value(item_start)
+            item_end_value = syntax_decimal_prefix_value(item_end)
             records += syntax_logical_item_record(
                 items,
                 "token",
@@ -3776,6 +3838,12 @@ pub fn syntax_logical_items_from_facts(
             token_index += 1
             tokens += 1
         else:
+            item_start = trivia_starts[trivia_index]
+            item_end = trivia_ends[trivia_index]
+            item_logical = trivia_logicals[trivia_index]
+            item_kind = trivia_kinds[trivia_index]
+            item_start_value = syntax_decimal_prefix_value(item_start)
+            item_end_value = syntax_decimal_prefix_value(item_end)
             records += syntax_logical_item_record(
                 items,
                 "trivia",
@@ -3791,6 +3859,44 @@ pub fn syntax_logical_items_from_facts(
                 comments += 1
             trivia_index += 1
             trivia += 1
+
+        if tree_facts.byte_length() > 0:
+            var logical_value = syntax_decimal_prefix_value(item_logical)
+            while tree_cursor < len(tree_ids):
+                if syntax_decimal_prefix_value(tree_ids[tree_cursor]) < logical_value:
+                    tree_cursor += 1
+                else:
+                    break
+            var tree = "-1"
+            var tree_kind = "none"
+            var parent = "-1"
+            var scope = "-1"
+            var clause = "-1"
+            var suite = "false"
+            if tree_cursor < len(tree_ids):
+                if tree_ids[tree_cursor] == item_logical:
+                    if item_start_value >= syntax_decimal_prefix_value(
+                        tree_starts[tree_cursor],
+                    ):
+                        if item_end_value <= syntax_decimal_prefix_value(
+                            tree_ends[tree_cursor],
+                        ):
+                            tree = tree_ids[tree_cursor]
+                            tree_kind = tree_kinds[tree_cursor]
+                            parent = tree_parents[tree_cursor]
+                            scope = tree_scopes[tree_cursor]
+                            clause = tree_clauses[tree_cursor]
+                            suite = tree_suites[tree_cursor]
+                            attached += 1
+            if tree == "-1":
+                orphan_items += 1
+            ast_records += "ast-item=" + String(items) + ":" + item_source_kind
+            ast_records += "@" + item_start + ":" + item_end
+            ast_records += " logical=" + item_logical
+            ast_records += " tree=" + tree + " tree-kind=" + tree_kind
+            ast_records += " parent=" + parent + " scope=" + scope + " clause=" + clause
+            ast_records += " suite=" + suite + " token=" + item_token
+            ast_records += " kind=" + item_kind + "\n"
         items += 1
 
     var result = "schema=kero.syntax.logical-items.v0\n"
@@ -3801,119 +3907,16 @@ pub fn syntax_logical_items_from_facts(
     result += "whitespace=" + String(whitespace) + "\n"
     result += "comments=" + String(comments) + "\n"
     result += records
-    return result
-
-pub fn syntax_ast_items_from_facts(
-    logical_item_facts: Str,
-    tree_facts: Str,
-) -> Str:
-    # Attach the lossless logical item stream to the existing statement tree.
-    # The exact logical ID and containing span must agree; this is a bounded
-    # parser/AST handoff, not expression ownership, recovery, or semantics.
-    var tree_ids: List[Str] = []
-    var tree_kinds: List[Str] = []
-    var tree_starts: List[Str] = []
-    var tree_ends: List[Str] = []
-    var tree_parents: List[Str] = []
-    var tree_scopes: List[Str] = []
-    var tree_clauses: List[Str] = []
-    var tree_suites: List[Str] = []
-    for tree_slice in tree_facts.split("\n"):
-        var tree_line = String(tree_slice)
-        if tree_line.find("tree=") == 0:
-            var first = syntax_first_field(tree_line)
-            var encoded = syntax_strip_prefix(first, "tree=")
-            var after_id = syntax_after_marker(encoded, ":")
-            tree_ids.append(syntax_before_marker(encoded, ":"))
-            tree_kinds.append(syntax_before_marker(after_id, "@"))
-            tree_starts.append(syntax_expression_forest_span_start(encoded))
-            tree_ends.append(syntax_expression_forest_span_end(encoded))
-            tree_parents.append(syntax_record_value(tree_line, "parent"))
-            tree_scopes.append(syntax_record_value(tree_line, "scope"))
-            tree_clauses.append(syntax_record_value(tree_line, "clause"))
-            tree_suites.append(syntax_record_value(tree_line, "suite"))
-
-    var item_ids: List[Str] = []
-    var item_source_kinds: List[Str] = []
-    var item_starts: List[Str] = []
-    var item_ends: List[Str] = []
-    var item_logicals: List[Str] = []
-    var item_tokens: List[Str] = []
-    var item_kinds: List[Str] = []
-    for item_slice in logical_item_facts.split("\n"):
-        var item_line = String(item_slice)
-        if item_line.find("logical-item=") == 0:
-            var first = syntax_first_field(item_line)
-            var encoded = syntax_strip_prefix(first, "logical-item=")
-            var after_id = syntax_after_marker(encoded, ":")
-            item_ids.append(syntax_before_marker(encoded, ":"))
-            item_source_kinds.append(syntax_before_marker(after_id, "@"))
-            item_starts.append(syntax_expression_forest_span_start(encoded))
-            item_ends.append(syntax_expression_forest_span_end(encoded))
-            item_logicals.append(syntax_record_value(item_line, "logical"))
-            item_tokens.append(syntax_record_value(item_line, "token"))
-            item_kinds.append(syntax_record_value(item_line, "kind"))
-
-    var items = 0
-    var tokens = 0
-    var trivia = 0
-    var attached = 0
-    var orphan_items = 0
-    var tree_cursor = 0
-    var records = ""
-    while items < len(item_ids):
-        var logical_value = syntax_decimal_prefix_value(item_logicals[items])
-        while tree_cursor < len(tree_ids):
-            var tree_value = syntax_decimal_prefix_value(tree_ids[tree_cursor])
-            if tree_value < logical_value:
-                tree_cursor += 1
-            else:
-                break
-
-        var tree = "-1"
-        var tree_kind = "none"
-        var parent = "-1"
-        var scope = "-1"
-        var clause = "-1"
-        var suite = "false"
-        if item_source_kinds[items] == "token":
-            tokens += 1
-        else:
-            trivia += 1
-        if tree_cursor < len(tree_ids):
-            if tree_ids[tree_cursor] == item_logicals[items]:
-                var contained = false
-                if syntax_decimal_prefix_value(item_starts[items]) >= syntax_decimal_prefix_value(tree_starts[tree_cursor]):
-                    if syntax_decimal_prefix_value(item_ends[items]) <= syntax_decimal_prefix_value(tree_ends[tree_cursor]):
-                        contained = true
-                if contained:
-                    tree = tree_ids[tree_cursor]
-                    tree_kind = tree_kinds[tree_cursor]
-                    parent = tree_parents[tree_cursor]
-                    scope = tree_scopes[tree_cursor]
-                    clause = tree_clauses[tree_cursor]
-                    suite = tree_suites[tree_cursor]
-                    attached += 1
-
-        if tree == "-1":
-            orphan_items += 1
-        records += "ast-item=" + item_ids[items] + ":" + item_source_kinds[items]
-        records += "@" + item_starts[items] + ":" + item_ends[items]
-        records += " logical=" + item_logicals[items]
-        records += " tree=" + tree + " tree-kind=" + tree_kind
-        records += " parent=" + parent + " scope=" + scope + " clause=" + clause
-        records += " suite=" + suite + " token=" + item_tokens[items]
-        records += " kind=" + item_kinds[items] + "\n"
-        items += 1
-
-    var result = "schema=kero.syntax.ast-items.v0\n"
-    result += "tree-nodes=" + String(len(tree_ids)) + "\n"
-    result += "items=" + String(items) + "\n"
-    result += "tokens=" + String(tokens) + "\n"
-    result += "trivia=" + String(trivia) + "\n"
-    result += "attached=" + String(attached) + "\n"
-    result += "orphan-items=" + String(orphan_items) + "\n"
-    result += records
+    if tree_facts.byte_length() > 0:
+        result += tree_facts
+        result += "schema=kero.syntax.ast-items.v0\n"
+        result += "tree-nodes=" + String(len(tree_ids)) + "\n"
+        result += "items=" + String(items) + "\n"
+        result += "tokens=" + String(tokens) + "\n"
+        result += "trivia=" + String(trivia) + "\n"
+        result += "attached=" + String(attached) + "\n"
+        result += "orphan-items=" + String(orphan_items) + "\n"
+        result += ast_records
     return result
 
 fn syntax_expression_group_record(
