@@ -293,6 +293,10 @@ The pass contracts and executable evidence format are fixed by
     root-span join exposes only trivia fully contained by expression roots.
     Require parity across compiler, arithmetic, logical, closure, postfix, and
     comment fixtures without assigning trivia to AST or semantic ownership.
+49. Merge owned expression tokens and expression trivia into one deterministic
+    source-order lossless-parser item stream. Retain token IDs, mark trivia as
+    unowned (`token=-1`), and require seed/runtime/stage-2 parity without
+    inferring AST ownership or malformed-input recovery.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

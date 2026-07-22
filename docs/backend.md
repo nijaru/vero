@@ -351,6 +351,10 @@ The `kero.trivia.v0` source facts preserve whitespace and comment spans, and
 expression root. These records supply lossless-parser input without changing
 token ownership or assigning trivia to AST/semantic nodes; malformed strings
 and comment recovery remain seed-owned.
+`kero.syntax.expression-items.v0` merges the owned token and expression-trivia
+records in source order, retaining token IDs and using `token=-1` for trivia.
+It is still a parser handoff stream, not an AST, recovery result, or backend
+semantic input.
 The `kero.syntax.expression-groups.v0` pass records balanced parenthesis,
 bracket, and brace spans with root IDs, parent group IDs, and delimiter depth.
 Unmatched or mismatched delimiters are omitted and remain seed-owned

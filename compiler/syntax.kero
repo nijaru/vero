@@ -3506,6 +3506,122 @@ pub fn syntax_expression_trivia_facts_from_facts(
     result += records
     return result
 
+fn syntax_expression_item_record(
+    id: Int,
+    source_kind: Str,
+    start: Str,
+    end: Str,
+    root: Str,
+    token_id: Str,
+    item_kind: Str,
+) -> Str:
+    var result = "expression-item=" + String(id) + ":" + source_kind
+    result += "@" + start + ":" + end + " root=" + root
+    result += " token=" + token_id + " kind=" + item_kind + "\n"
+    return result
+
+pub fn syntax_expression_items_from_facts(
+    token_facts: Str,
+    trivia_facts: Str,
+) -> Str:
+    # Merge the owned expression-token and expression-trivia streams into one
+    # source-order lossless-parser input. Items retain their original kind and
+    # origin; this pass does not attach them to AST nodes or infer recovery.
+    var token_ids: List[Str] = []
+    var token_kinds: List[Str] = []
+    var token_starts: List[Str] = []
+    var token_ends: List[Str] = []
+    var token_roots: List[Str] = []
+    for token_slice in token_facts.split("\n"):
+        var token_line = String(token_slice)
+        if token_line.find("expression-token=") == 0:
+            var first = syntax_first_field(token_line)
+            var encoded = syntax_strip_prefix(first, "expression-token=")
+            var token_id = syntax_before_marker(encoded, ":")
+            var after_id = syntax_after_marker(encoded, ":")
+            token_ids.append(token_id)
+            token_kinds.append(syntax_before_marker(after_id, "@"))
+            token_starts.append(syntax_expression_forest_span_start(encoded))
+            token_ends.append(syntax_expression_forest_span_end(encoded))
+            token_roots.append(syntax_record_value(token_line, "root"))
+
+    var trivia_kinds: List[Str] = []
+    var trivia_starts: List[Str] = []
+    var trivia_ends: List[Str] = []
+    var trivia_roots: List[Str] = []
+    for trivia_slice in trivia_facts.split("\n"):
+        var trivia_line = String(trivia_slice)
+        if trivia_line.find("expression-trivia=") == 0:
+            var first = syntax_first_field(trivia_line)
+            var encoded = syntax_strip_prefix(first, "expression-trivia=")
+            trivia_kinds.append(syntax_before_marker(encoded, "@"))
+            trivia_starts.append(syntax_expression_forest_span_start(encoded))
+            trivia_ends.append(syntax_expression_forest_span_end(encoded))
+            trivia_roots.append(syntax_record_value(trivia_line, "root"))
+
+    var token_index = 0
+    var trivia_index = 0
+    var items = 0
+    var tokens = 0
+    var trivia = 0
+    var whitespace = 0
+    var comments = 0
+    var records = ""
+    var total = len(token_starts) + len(trivia_starts)
+    while items < total:
+        var take_token = false
+        if token_index < len(token_starts):
+            if trivia_index >= len(trivia_starts):
+                take_token = true
+            else:
+                var token_start = syntax_decimal_prefix_value(
+                    token_starts[token_index],
+                )
+                var trivia_start = syntax_decimal_prefix_value(
+                    trivia_starts[trivia_index],
+                )
+                if token_start <= trivia_start:
+                    take_token = true
+
+        if take_token:
+            records += syntax_expression_item_record(
+                items,
+                "token",
+                token_starts[token_index],
+                token_ends[token_index],
+                token_roots[token_index],
+                token_ids[token_index],
+                token_kinds[token_index],
+            )
+            token_index += 1
+            tokens += 1
+        else:
+            records += syntax_expression_item_record(
+                items,
+                "trivia",
+                trivia_starts[trivia_index],
+                trivia_ends[trivia_index],
+                trivia_roots[trivia_index],
+                "-1",
+                trivia_kinds[trivia_index],
+            )
+            if trivia_kinds[trivia_index] == "whitespace":
+                whitespace += 1
+            elif trivia_kinds[trivia_index] == "comment":
+                comments += 1
+            trivia_index += 1
+            trivia += 1
+        items += 1
+
+    var result = "schema=kero.syntax.expression-items.v0\n"
+    result += "items=" + String(items) + "\n"
+    result += "tokens=" + String(tokens) + "\n"
+    result += "trivia=" + String(trivia) + "\n"
+    result += "whitespace=" + String(whitespace) + "\n"
+    result += "comments=" + String(comments) + "\n"
+    result += records
+    return result
+
 fn syntax_expression_group_record(
     id: Str,
     kind: Str,

@@ -374,7 +374,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=34$' <<<"$actual"; then
+if ! grep -q '^stage=35$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -424,6 +424,14 @@ if ! grep -q '^schema=kero.syntax.expression-trivia.v0$' <<<"$actual"; then
 fi
 if ! grep -Eq '^expression-trivia=(whitespace|comment)@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe expression-trivia origin mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-items.v0$' <<<"$actual"; then
+  printf 'stage-2 probe expression-items schema mismatch:\n%s\n' "$actual" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-item=[0-9]+:(token|trivia)@[0-9]+:[0-9]+ root=[0-9]+ token=(-1|[0-9]+) kind=(word|string|punct|newline|whitespace|comment)$' <<<"$actual"; then
+  printf 'stage-2 probe expression-items origin mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-forest.v0$' <<<"$actual"; then
@@ -478,7 +486,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=34$/d' \
+    | sed '/^stage=35$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -760,6 +768,18 @@ if ! grep -q '^schema=kero.syntax.expression-trivia.v0$' <<<"$arithmetic_fixture
 fi
 if ! grep -Eq '^expression-trivia=whitespace@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic expression-trivia origin mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^schema=kero.syntax.expression-items.v0$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-items schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-item=[0-9]+:token@[0-9]+:[0-9]+ root=[0-9]+ token=[0-9]+ kind=word$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-items token mismatch:\n%s\n' "$arithmetic_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^expression-item=[0-9]+:trivia@[0-9]+:[0-9]+ root=[0-9]+ token=-1 kind=whitespace$' <<<"$arithmetic_fixture"; then
+  printf 'stage-2 arithmetic expression-items trivia mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-token-groups.v0$' <<<"$arithmetic_fixture"; then

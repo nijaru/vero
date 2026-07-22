@@ -230,6 +230,10 @@ derived `kero.syntax.expression-trivia.v0` record joins only complete trivia
 spans contained by an expression root, retaining `whitespace`/`comment` kind,
 origin, and root ID. Trivia outside a root remains source-level input for the
 eventual lossless tree and is never assigned to an AST or semantic node here.
+The derived `kero.syntax.expression-items.v0` stream then merges owned token
+and expression-trivia records in source order. Token IDs are retained and
+trivia uses `token=-1`; item order and origins are deterministic, but the
+stream still does not assign AST ownership or malformed-input recovery.
 
 The `kero.syntax.expression-groups.v0` record adds balanced delimiter groups
 inside those roots, preserving half-open spans, root IDs, parent group IDs, and

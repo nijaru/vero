@@ -343,7 +343,12 @@ comment spans without decoding strings or claiming malformed recovery.
 by expression roots and retains kind, origin, and root ID. Trivia outside a
 root remains source-level lossless input; no AST or semantic owner is inferred.
 The compiler, arithmetic, logical, closure, postfix, and comment fixtures must
-retain deterministic seed/runtime/stage-2 parity for both schemas.
+retain deterministic seed/runtime/stage-2 parity for the source-trivia
+schemas.
+The same fixtures must also preserve the merged
+`kero.syntax.expression-items.v0` source order, token IDs, trivia markers, and
+half-open origins. The merged stream is not allowed to infer AST ownership or
+recovery behavior.
 The `kero.syntax.expression-references.v0` record preserves unresolved word
 candidates inside expression roots with source spans, root IDs, and enclosing
 syntax-tree suite scopes, excluding keywords and literals. It does not claim
