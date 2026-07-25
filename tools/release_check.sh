@@ -49,9 +49,13 @@ if ! grep -q 'arith.muli' "$smoke_mlir" || ! grep -q 'arith.addi' "$smoke_mlir";
   exit 1
 fi
 
-planned_output="$($kero_bin test 2>&1 || true)"
-if [[ "$planned_output" != "C5007: test is planned but not implemented" ]]; then
-  echo "planned command was not rejected explicitly: $planned_output" >&2
+test_output="$($kero_bin test "$root_dir/examples/scalar_test.kero")"
+if ! grep -q '^passed=1$' <<<"$test_output"; then
+  echo "supported test fixture did not pass: $test_output" >&2
+  exit 1
+fi
+if ! grep -q '^unsupported=0$' <<<"$test_output"; then
+  echo "supported test fixture unexpectedly reported unsupported: $test_output" >&2
   exit 1
 fi
 

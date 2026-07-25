@@ -1,0 +1,2 @@
+test "scalar precedence":
+    assert 1 + 2 * 3 == 7

@@ -44,7 +44,9 @@ seed compiler is now source-driven: `kero --version` reports the developer
 preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
 seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
-artifact. The run path is host execution evidence, not native CPU output.
+artifact. `kero test <files>` executes bare `test "name":` declarations with
+the seed runtime's current assertion and helper-call subset. The run and test
+paths are host execution evidence, not native CPU output.
 `pixi run selfhost` validates the committed Kero-authored frontend source
 boundary through that seed and executes the current stage-42 driver bridge;
 this is still a pre-stage-2 gate, not a self-hosting claim.

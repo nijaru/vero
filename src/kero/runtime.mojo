@@ -1577,6 +1577,26 @@ def runtime_eval_line(
         return RuntimeStep(runtime_continue(), line.next)
     if keyword == "break":
         return RuntimeStep(runtime_break(), line.next)
+    if keyword == "assert" or keyword == "debug_assert":
+        var expression_index = line.start + 1
+        var value = runtime_parse_expression(
+            tokens,
+            expression_index,
+            line.end + 1,
+            functions,
+            frame,
+            depth,
+            diagnostics,
+        )
+        if not runtime_truthy(value):
+            runtime_add_diagnostic(
+                diagnostics,
+                String("B8120"),
+                tokens[line.start].span.copy(),
+                String("runtime assertion failed"),
+            )
+            return RuntimeStep(runtime_error(), line.next)
+        return RuntimeStep(runtime_normal(runtime_unit()), line.next)
     if keyword == "return":
         var expression_index = line.start + 1
         var value = runtime_unit()

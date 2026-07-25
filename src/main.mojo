@@ -16,6 +16,7 @@ from kero.selfhost import (
     validate_self_host_sources,
 )
 from kero.stage2 import generate_stage2_probe
+from kero.test_runner import execute_test_sources
 from kero.source import SourceFile, SourceId, SourceSpan
 from std.sys import argv, exit
 
@@ -187,6 +188,30 @@ def main() raises:
         print(
             "run: Kero seed runtime\n"
             + "modules=" + String(len(report.sources)) + "\n"
+            + execution.explain()
+        )
+        if not execution.is_valid():
+            exit(1)
+        return
+
+    if request.command == "test":
+        if len(request.positionals) == 0:
+            print("C5003: test requires at least one source path")
+            exit(2)
+        var report = compile_seed(
+            String("test"),
+            request.package.copy(),
+            request.target.copy(),
+            request.edition.copy(),
+            request.profile.copy(),
+            request.positionals,
+        )
+        if not report.is_valid():
+            print(report.summary())
+            exit(1)
+        var execution = execute_test_sources(report.sources)
+        print(
+            "modules=" + String(len(report.sources)) + "\n"
             + execution.explain()
         )
         if not execution.is_valid():

@@ -47,6 +47,7 @@ def command_is_implemented(command: String) -> Bool:
         or command == "check"
         or command == "build"
         or command == "run"
+        or command == "test"
         or command == "selfhost"
     )
 

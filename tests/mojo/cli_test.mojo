@@ -87,7 +87,7 @@ def main() raises:
 
     assert_true(command_is_implemented(String("check")))
     assert_true(command_is_implemented(String("run")))
-    assert_true(not command_is_implemented(String("test")))
+    assert_true(command_is_implemented(String("test")))
 
     var bad_stage2 = parse_cli([String("check"), String("--stage2")])
     assert_true(not bad_stage2.is_valid())

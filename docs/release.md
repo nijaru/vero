@@ -29,6 +29,7 @@ Useful manual smoke commands are:
 .kero-build/kero check examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_precedence.kero
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
+.kero-build/kero test examples/scalar_test.kero
 pixi run direct-mlir-suite
 ```
 
@@ -50,9 +51,12 @@ The preview does not promise:
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;
 - stage-2/stage-3 self-hosting or a Mojo-independent general compiler;
-- `kero test`, formatting, package creation, documentation generation, or
-  other planned CLI commands; these currently return an explicit
-  `C5007` planned-command diagnostic rather than pretending to execute;
+- async, fallible, capability-bearing, and other test headers outside the
+  bare `test "name":` preview subset; those return `T7002` while the current
+  runtime test subset executes through the seed runtime;
+- formatting, package creation, documentation generation, or other planned
+  CLI commands; these currently return an explicit `C5007` planned-command
+  diagnostic rather than pretending to execute;
 - Linux, cross-target, installer, package-registry, language-server, or
   debugger readiness. macOS arm64 is the verified development target.
 

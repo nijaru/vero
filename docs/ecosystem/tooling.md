@@ -46,14 +46,18 @@ planning then selects the pipeline without shelling one command into another.
 Human and JSON output are projections of the same diagnostic records, and
 unknown commands/options use stable `C5001`/`C5002` errors.
 
-The current Mojo host implements `version`, `check`, `build`, and `run`.
+The current Mojo host implements `version`, `check`, `build`, `run`, and a
+bounded `test` command.
 `kero --version` and `kero version` report `0.0.1 (unstable developer preview)`;
 the project makes no compatibility promise at this version. `run` validates
 the source set and executes a zero-argument `main` through the seed runtime
 subset; it reports the result and runtime diagnostics. `run --backend=mlir` is
 rejected explicitly because direct MLIR execution still uses the audited
-`tools/direct_mlir.sh` path. The remaining command names retain their planned
-pipelines until their execution services are wired; invoking one returns
+`tools/direct_mlir.sh` path. `test` executes bare `test "name":` declarations
+through the seed runtime, including `assert` and the current runtime subset.
+Async, fallible, and capability-bearing test headers are rejected with `T7002`.
+The remaining command names retain their planned pipelines until their
+execution services are wired; invoking one returns
 `C5007` instead of a successful-looking plan.
 
 The bootstrap development surface also exposes `kero selfhost --stage2`. This
@@ -63,10 +67,11 @@ that artifact. It is intentionally separate from the eventual self-hosted
 compiler command and from ordinary user builds.
 
 Test, documentation-example, conformance, and benchmark cases share one
-deterministically sorted runner plan. Each case carries its source, declared
-target, and schedule seed; benchmark results are reported separately from
-correctness, and a plan records `planned` results until the configured backend
-runner executes it. Duplicate case names are rejected before execution.
+deterministically sorted runner plan. The preview test command executes the
+supported bare unit cases through the seed runtime; documentation examples,
+conformance cases, and benchmarks still stop at planned results until their
+configured runners are wired. Each case carries its source, declared target,
+and schedule seed, and duplicate case names are rejected before execution.
 
 The incremental semantic service is revisioned per open document. Open/change/
 close preserve the document identity, and hover, definition, completion,

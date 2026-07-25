@@ -2,9 +2,10 @@ from kero.cli import command_plan, parse_cli, render_cli
 from kero.compat import MigrationRule, plan_migration
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.parser import parse_source
-from kero.runners import discover_runner_cases, make_runner_plan, plan_results
+from kero.resolver import ModuleSource
 from kero.service import SemanticService
 from kero.source import SourceFile, SourceId
+from kero.test_runner import execute_test_sources
 
 
 struct WorkflowStep(Movable):
@@ -55,13 +56,15 @@ def run_workflow(source_text: String) -> WorkflowReport:
     report.diagnostics += len(formatted.diagnostics.records)
     add_step(report, String("fmt"), formatted.is_valid(), String("batch formatter"))
 
-    var tree = parse_source(source)
-    var discovered = discover_runner_cases(tree, String("workflow.kero"))
-    var runner = make_runner_plan(String("aarch64-apple-darwin"), String("debug"), discovered^)
-    report.diagnostics += len(runner.diagnostics.records)
-    var results = plan_results(runner)
-    add_step(report, String("test"), runner.is_valid(), String(len(results)) + " planned")
+    var test_sources: List[ModuleSource] = []
+    test_sources.append(
+        ModuleSource(String("workflow.kero"), SourceId(2500), source.text.copy())
+    )
+    var tests = execute_test_sources(test_sources^)
+    report.diagnostics += len(tests.diagnostics.records)
+    add_step(report, String("test"), tests.is_valid(), String(tests.passed) + " executed")
 
+    var tree = parse_source(source)
     var target = LoweringTarget(
         String("mojo-mlir-v0"),
         True,
