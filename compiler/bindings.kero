@@ -270,13 +270,17 @@ fn bindings_match_record(
     result += " status=" + status + " binding=" + String(binding) + "\n"
     return result
 
-pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
+pub fn source_name_match_facts(
+    text: Str,
+    parameter_facts: Str,
+    import_facts: Str,
+) -> Str:
     # Match lexical reference candidates against already-seen binding
     # candidates in active scopes. This is a resolver input, not final name
-    # lookup: imports, patterns, captures, ownership, and type semantics
-    # remain outside this bounded pass. Parameters are included as explicit
-    # source-scoped candidates, but shadowing and complete patterns remain
-    # deferred.
+    # lookup: patterns, captures, ownership, and type semantics remain
+    # outside this bounded pass. Parameters and simple imported aliases are
+    # included as explicit source-scoped candidates, but shadowing and
+    # complete patterns remain deferred.
     var module_names: List[Str] = []
     for module_slice in text.split("\n"):
         var module_line = String(module_slice)
@@ -290,6 +294,7 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
     var outer_matches = 0
     var parameter_matches = 0
     var module_matches = 0
+    var import_matches = 0
     var unresolved = 0
     var logical_statements = 0
     var depth = 0
@@ -320,6 +325,18 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
             parameter_ids.append(parameter_id)
             parameter_names.append(parameter_name)
             parameter_scopes.append(syntax_record_value(parameter_line, "scope"))
+    var import_names: List[Str] = []
+    var import_ids: List[Str] = []
+    for import_slice in import_facts.split("\n"):
+        var import_line = String(import_slice)
+        if import_line.find("import-binding=") == 0:
+            var import_first = syntax_first_field(import_line)
+            var import_encoded = syntax_strip_prefix(
+                import_first,
+                "import-binding=",
+            )
+            import_ids.append(syntax_before_marker(import_encoded, ":"))
+            import_names.append(syntax_record_value(import_line, "binding"))
     var pending_binding_name = ""
     var records = ""
     var offset = 0
@@ -442,6 +459,23 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
                                     status = "module"
                                     break
                                 module_index += 1
+                        if binding < 0 and status != "ambiguous" and status != "module":
+                            var import_binding = -1
+                            var import_match_count = 0
+                            var import_index = 0
+                            while import_index < len(import_names):
+                                if import_names[import_index] == word:
+                                    import_binding = bindings_decimal_value(
+                                        import_ids[import_index],
+                                    )
+                                    import_match_count += 1
+                                import_index += 1
+                            if import_match_count == 1:
+                                status = "import"
+                                binding = import_binding
+                            elif import_match_count > 1:
+                                status = "ambiguous"
+                                binding = -1
                         if status == "local":
                             local_matches += 1
                         elif status == "outer":
@@ -450,6 +484,8 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
                             parameter_matches += 1
                         elif status == "module":
                             module_matches += 1
+                        elif status == "import":
+                            import_matches += 1
                         else:
                             unresolved += 1
                         records += bindings_match_record(
@@ -549,6 +585,23 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
                                 status = "module"
                                 break
                             module_index += 1
+                    if binding < 0 and status != "ambiguous" and status != "module":
+                        var import_binding = -1
+                        var import_match_count = 0
+                        var import_index = 0
+                        while import_index < len(import_names):
+                            if import_names[import_index] == word:
+                                import_binding = bindings_decimal_value(
+                                    import_ids[import_index],
+                                )
+                                import_match_count += 1
+                            import_index += 1
+                        if import_match_count == 1:
+                            status = "import"
+                            binding = import_binding
+                        elif import_match_count > 1:
+                            status = "ambiguous"
+                            binding = -1
                     if status == "local":
                         local_matches += 1
                     elif status == "outer":
@@ -557,6 +610,8 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
                         parameter_matches += 1
                     elif status == "module":
                         module_matches += 1
+                    elif status == "import":
+                        import_matches += 1
                     else:
                         unresolved += 1
                     records += bindings_match_record(
@@ -593,6 +648,7 @@ pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
     result += "outer=" + String(outer_matches) + "\n"
     result += "parameter=" + String(parameter_matches) + "\n"
     result += "module=" + String(module_matches) + "\n"
+    result += "import=" + String(import_matches) + "\n"
     result += "unresolved=" + String(unresolved) + "\n"
     result += records
     return result
@@ -602,12 +658,14 @@ pub fn source_name_resolution_from_facts(
     binding_facts: Str,
     parameter_facts: Str,
     match_facts: Str,
+    import_facts: Str,
 ) -> Str:
     # Join the bounded name facts without promoting lexical gaps to hard
     # diagnostics. Local and outer matches resolve to binding IDs, unique
     # module matches resolve to definition IDs, parameter matches resolve to
-    # parameter IDs, and the remaining candidates retain an explicit deferred
-    # status for later semantic passes.
+    # parameter IDs, simple import matches resolve to import-binding IDs, and
+    # the remaining candidates retain an explicit deferred status for later
+    # semantic passes.
     var definition_names: List[Str] = []
     var definition_ids: List[Str] = []
     for definition_slice in name_facts.split("\n"):
@@ -658,6 +716,17 @@ pub fn source_name_resolution_from_facts(
                 "parameter=",
             )
             parameter_ids.append(syntax_before_marker(parameter_encoded, ":"))
+
+    var import_ids: List[Str] = []
+    for import_slice in import_facts.split("\n"):
+        var import_line = String(import_slice)
+        if import_line.find("import-binding=") == 0:
+            var import_first = syntax_first_field(import_line)
+            var import_encoded = syntax_strip_prefix(
+                import_first,
+                "import-binding=",
+            )
+            import_ids.append(syntax_before_marker(import_encoded, ":"))
 
     var references = 0
     var resolved = 0
@@ -745,6 +814,24 @@ pub fn source_name_resolution_from_facts(
                 target = "-1"
                 reason = "inconsistent-definition"
                 ambiguous += 1
+        elif source_status == "import":
+            var import_index = 0
+            var import_found = false
+            while import_index < len(import_ids):
+                if import_ids[import_index] == source_binding_id:
+                    import_found = true
+                    break
+                import_index += 1
+            if import_found:
+                status = "resolved"
+                target_kind = "import"
+                target = source_binding_id
+                reason = "import"
+                resolved += 1
+            else:
+                status = "ambiguous"
+                reason = "inconsistent-import"
+                ambiguous += 1
         else:
             deferred += 1
 
@@ -766,6 +853,7 @@ pub fn source_name_resolution_from_facts(
     result += "definitions=" + String(len(definition_names)) + "\n"
     result += "bindings=" + String(len(binding_names)) + "\n"
     result += "parameters=" + String(len(parameter_ids)) + "\n"
+    result += "imports=" + String(len(import_ids)) + "\n"
     result += records
     return result
 

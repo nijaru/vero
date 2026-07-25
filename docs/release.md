@@ -48,6 +48,9 @@ The preview does not promise:
 - source compatibility or stable package, runtime, or backend contracts;
 - full Kero language coverage, ownership/effects completeness, or general
   expression lowering;
+- complete module-graph import semantics, visibility, duplicate checking, or
+  imported-definition lookup; the preview only materializes simple module-root
+  bindings and `from … import … [as …]` alias facts;
 - complete parameter and pattern semantics; the preview only exposes bounded
   source-located parameter candidates, source-marker metadata, and parameter
   reference joins;

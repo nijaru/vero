@@ -235,17 +235,21 @@ definition/name, and local-binding facts
 `source-lines=467`, `source-indent=20`, the `kero.declarations.v0` record,
 the `kero.origin.v0` span-validity record, valid and invalid
 `kero.diagnostics.v0` records, the `kero.signatures.v0` record, and the
-`kero.imports.v0` dependency-path record (including source byte origins), the
+`kero.imports.v0` dependency-path record (including source byte origins and
+stable simple-import binding IDs), the
 `kero.names.v0` definition record (including source-order IDs, visibility, and
 byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=44` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=45` for the current source).
 The `kero.binding-candidates.v0` record preserves six first pattern-name
 candidates on the bindings fixture, including destructuring and `async let`,
 with enclosing suite scopes and deterministic `scope:name` join keys, without
-claiming complete pattern elaboration or semantic scope matching. The
+claiming complete pattern elaboration or semantic scope matching. The import
+fixture additionally proves four simple bindings: two module-root bindings and
+the `Map`/`MapEntry` names from `from collections.map import Map, Entry as
+MapEntry`. The
 `kero.parameters.v0` record preserves six flat function-parameter candidates
 on the functions fixture, including default and ownership-marked parameters,
 with source spans, function names, deterministic function-scope IDs, and
@@ -253,18 +257,20 @@ bounded `ownership`, `typed`, and `default` source-marker fields. It does not
 claim tuple/struct pattern expansion, capture handling, or parameter
 type/ownership semantics. The
 `kero.names.matches.v0` record then classifies the fixture's twelve
-expression-reference candidates into local, module, and unresolved statuses,
+expression-reference candidates into local, module, import, and unresolved statuses,
 retaining each candidate's source origin, root/scope join key, and matched
 binding ID where one is available. On the functions fixture it additionally
 classifies body references as `parameter` with the candidate ID. This is a
-bounded join input, not final name resolution: imports, complete patterns,
-captures, shadowing, ownership, types, and diagnostics remain seed-owned.
+bounded join input, not final name resolution: complete patterns, captures,
+shadowing, module-graph lookup, visibility, ownership, types, and diagnostics
+remain seed-owned. The import fixture resolves its `MapEntry` candidates to
+the stable import-binding ID for `collections.map.Entry`.
 The `kero.names.resolution.v0` record joins those twelve matches to the three
 top-level definitions and six binding candidates. The fixture resolves five
 references to stable binding or definition IDs and retains seven lexical
 candidates as `deferred`; the functions fixture separately resolves its
 parameter matches to `target-kind=parameter`. This is a bounded semantic join,
-not complete parameter/import resolution or unresolved-name diagnostics.
+not complete module-graph resolution or unresolved-name diagnostics.
 The `kero.syntax.expression-resolution.v0` record attaches all twelve fixture
 matches to exact atoms and five to containing parser terms. Declaration/header
 references retain an explicit `term=-1`; target status and IDs remain unchanged

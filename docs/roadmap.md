@@ -241,11 +241,11 @@ The pass contracts and executable evidence format are fixed by
     captures, and unresolved-name diagnostics remain seed-owned.
 40. Kero-authored name-match facts join expression-reference candidates to
     bounded local/outer binding and top-level declaration candidates, classify
-    `local`, `outer`, `module`, and `unresolved` statuses, and retain source
+    `local`, `outer`, `module`, `import`, and `unresolved` statuses, and retain source
     origins, scope keys, and binding IDs with seed/runtime/stage-2 parity on the
-    bindings fixture. Complete pattern elaboration, imports, parameters,
-    shadowing, captures, ownership, type inference, and diagnostics remain
-    seed-owned.
+    bindings and imports fixtures. Complete pattern elaboration, module-graph
+    lookup, visibility, parameters, shadowing, captures, ownership, type
+    inference, and diagnostics remain seed-owned.
 41. Kero-authored precedence-tree facts attach frozen precedence candidates into
     bounded, source-located operator trees with root/depth/parent relations,
     explicit delimiter boundaries, and retained contextual ambiguity, with
@@ -326,6 +326,12 @@ The pass contracts and executable evidence format are fixed by
     resolve parameter references. Keep tuple/struct pattern expansion, generic
     parameters, captures, shadowing, types, ownership, and final
     unresolved-name diagnostics outside this handoff.
+55. Extend the Kero import fact boundary with stable binding IDs for simple
+    module-root imports and `from … import … [as …]` aliases. Classify and join
+    those aliases in bounded name matching/resolution, and require
+    seed/runtime/stage-2 parity on the imports fixture. Keep module-graph
+    loading, visibility, duplicate checking, and imported-definition lookup
+    seed-owned.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

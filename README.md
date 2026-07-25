@@ -48,7 +48,7 @@ artifact. `kero test <files>` executes bare `test "name":` declarations with
 the seed runtime's current assertion and helper-call subset. The run and test
 paths are host execution evidence, not native CPU output.
 `pixi run selfhost` validates the committed Kero-authored frontend source
-boundary through that seed and executes the current stage-42 driver bridge;
+boundary through that seed and executes the current stage-45 driver bridge;
 this is still a pre-stage-2 gate, not a self-hosting claim.
 `pixi run stage2-probe` additionally generates and executes a Mojo program from
 the stable Kero source/host overlap, proving Kero-authored normalization and

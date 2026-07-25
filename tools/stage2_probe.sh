@@ -406,7 +406,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=44$' <<<"$actual"; then
+if ! grep -q '^stage=45$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -588,7 +588,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=44$/d' \
+    | sed '/^stage=45$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -714,6 +714,10 @@ if ! grep -q '^schema=kero.imports.v0$' <<<"$imports_fixture"; then
 fi
 if ! grep -q '^imports=3$' <<<"$imports_fixture"; then
   printf 'stage-2 import fixture count mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -q '^bindings=4$' <<<"$imports_fixture"; then
+  printf 'stage-2 import binding count mismatch:\n%s\n' "$imports_fixture" >&2
   exit 1
 fi
 loops_fixture="$($output_path tests/conformance/syntax/pass/loops.kero)"
@@ -1562,6 +1566,14 @@ if ! grep -Eq '^import=from:collections\.map@[0-9]+:[0-9]+$' <<<"$imports_fixtur
   printf 'stage-2 import fixture path mismatch:\n%s\n' "$imports_fixture" >&2
   exit 1
 fi
+if ! grep -Eq '^import-binding=2:from binding=Map target=collections\.map\.Map alias=Map$' <<<"$imports_fixture"; then
+  printf 'stage-2 import binding mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^import-binding=3:from binding=MapEntry target=collections\.map\.Entry alias=MapEntry$' <<<"$imports_fixture"; then
+  printf 'stage-2 import alias binding mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.names.v0$' <<<"$imports_fixture"; then
   printf 'stage-2 import fixture name schema mismatch:\n%s\n' "$imports_fixture" >&2
   exit 1
@@ -1572,6 +1584,18 @@ if ! grep -q '^definitions=1$' <<<"$imports_fixture"; then
 fi
 if ! grep -Eq '^definition=0:function:imports:public@[0-9]+:[0-9]+$' <<<"$imports_fixture"; then
   printf 'stage-2 import fixture definition fact mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:MapEntry@[0-9]+:[0-9]+ root=[0-9]+ scope=-1 key=-1:MapEntry status=import binding=3$' <<<"$imports_fixture"; then
+  printf 'stage-2 import alias name match mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^match=[0-9]+:MapEntry@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ key=[0-9]+:MapEntry status=import binding=3$' <<<"$imports_fixture"; then
+  printf 'stage-2 import body name match mismatch:\n%s\n' "$imports_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^resolution=[0-9]+:MapEntry@[0-9]+:[0-9]+ root=[0-9]+ scope=[0-9]+ source-status=import status=resolved target-kind=import target=3 reason=import$' <<<"$imports_fixture"; then
+  printf 'stage-2 import alias name resolution mismatch:\n%s\n' "$imports_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^definition=0:struct:SourceId:private@[0-9]+:[0-9]+$' <<<"$source_model_fixture"; then
