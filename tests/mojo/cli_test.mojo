@@ -55,6 +55,14 @@ def main() raises:
     assert_equal(len(command_plan(run)), 2)
     assert_true(render_cli(run).find("run") >= 0)
 
+    var fmt = parse_cli(
+        [String("fmt"), String("examples/scalar_add.kero")]
+    )
+    assert_true(fmt.is_valid())
+    assert_equal(len(command_plan(fmt)), 2)
+    assert_true(command_is_implemented(String("fmt")))
+    assert_true(render_cli(fmt).find("format") >= 0)
+
     var stage2 = parse_cli([String("selfhost"), String("--stage2")])
     assert_true(stage2.is_valid())
     assert_true(stage2.stage2)

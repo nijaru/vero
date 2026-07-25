@@ -32,6 +32,7 @@ Useful manual smoke commands are:
 .kero-build/kero check examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_precedence.kero
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
+.kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
 pixi run direct-mlir-suite
 ```
@@ -66,9 +67,10 @@ The preview does not promise:
   runtime test subset executes through the seed runtime;
 - `kero test --backend=mlir`; test execution is seed-runtime-only and returns
   `C5006`, while direct MLIR remains the separate `tools/direct_mlir.sh` path;
-- formatting, package creation, documentation generation, or other planned
-  CLI commands; these currently return an explicit `C5007` planned-command
-  diagnostic rather than pretending to execute;
+- package creation, documentation generation, or other planned CLI commands;
+  these currently return an explicit `C5007` planned-command diagnostic rather
+  than pretending to execute. Formatting is implemented only for one source
+  file at a time and does not provide package-wide or semantic formatting;
 - Linux, cross-target, installer, package-registry, language-server, or
   debugger readiness. macOS arm64 is the verified development target.
 

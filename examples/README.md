@@ -19,6 +19,7 @@ pixi run build
 .kero-build/kero check examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_precedence.kero
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
+.kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
 pixi run direct-mlir-suite
 ```
@@ -28,6 +29,11 @@ runtime used by `kero run`. Its preview subset supports `assert` and the
 runtime's current scalar, control-flow, list, string, and helper-call forms.
 Async, fallible, capability-bearing, and other effectful test headers remain
 unsupported and are reported as such.
+
+The formatter command accepts one source file in this preview. Without
+`--out`, it prints canonical Kero source; with `--out`, it writes the canonical
+source to that path. Formatting is source-only and does not claim semantic
+validation or package-wide formatting.
 
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
 whose values are literals, followed by one final expression using integer

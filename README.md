@@ -44,7 +44,8 @@ seed compiler is now source-driven: `kero --version` reports the developer
 preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
 seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
-artifact. `kero test <files>` executes bare `test "name":` declarations with
+artifact. `kero fmt <file>` prints canonical source or writes it with
+`--out=<file>`. `kero test <files>` executes bare `test "name":` declarations with
 the seed runtime's current assertion and helper-call subset. The run and test
 paths are host execution evidence, not native CPU output.
 `pixi run selfhost` validates the committed Kero-authored frontend source

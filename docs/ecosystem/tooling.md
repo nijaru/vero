@@ -46,8 +46,8 @@ planning then selects the pipeline without shelling one command into another.
 Human and JSON output are projections of the same diagnostic records, and
 unknown commands/options use stable `C5001`/`C5002` errors.
 
-The current Mojo host implements `version`, `check`, `build`, `run`, and a
-bounded `test` command.
+The current Mojo host implements `version`, `check`, `build`, `run`, `fmt`, and
+a bounded `test` command.
 `kero --version` and `kero version` report `0.0.1 (unstable developer preview)`;
 the project makes no compatibility promise at this version. `run` validates
 the source set and executes a zero-argument `main` through the seed runtime
@@ -57,6 +57,9 @@ rejected explicitly because direct MLIR execution still uses the audited
 through the seed runtime, including `assert` and the current runtime subset.
 Async, fallible, and capability-bearing test headers are rejected with `T7002`;
 backend selection is not implemented for tests and returns `C5006`.
+`fmt` accepts one source path, prints canonical source by default, and writes
+canonical source when `--out` is supplied; it is source-only and does not
+perform package-wide or semantic formatting.
 The remaining command names retain their planned pipelines until their
 execution services are wired; invoking one returns
 `C5007` instead of a successful-looking plan.

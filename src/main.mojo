@@ -1,6 +1,7 @@
 from kero.cli import command_is_implemented, kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
-from kero.compiler_host import SourceWrite, write_source_file
+from kero.compiler_host import read_source_file, SourceWrite, write_source_file
+from kero.formatter import format_source
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
@@ -39,6 +40,29 @@ def main() raises:
     if not command_is_implemented(request.command):
         print("C5007: " + request.command + " is planned but not implemented")
         exit(2)
+
+    if request.command == "fmt":
+        if request.backend.byte_length() > 0:
+            print("C5006: kero fmt does not use a backend")
+            exit(2)
+        if len(request.positionals) != 1:
+            print("C5003: fmt requires exactly one source path in the preview")
+            exit(2)
+        var input_path = request.positionals[0].copy()
+        var source = read_source_file(input_path, SourceId(0))
+        var formatted = format_source(source)
+        if request.output.byte_length() > 0:
+            write_source_file(
+                SourceWrite(request.output.copy(), formatted.copy())
+            )
+            print(
+                "fmt: Kero source formatter\n"
+                + "input=" + input_path + "\n"
+                + "output=" + request.output
+            )
+        else:
+            print(formatted)
+        return
 
     if request.command == "selfhost":
         var paths = request.positionals.copy()

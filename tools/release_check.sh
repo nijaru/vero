@@ -44,6 +44,16 @@ if ! grep -q '^result=42$' <<<"$binding_run_output"; then
   exit 1
 fi
 
+formatted_output="$root_dir/.kero-build/release-formatted.kero"
+"$kero_bin" fmt \
+  --out="$formatted_output" \
+  "$root_dir/examples/scalar_bindings.kero" \
+  >/dev/null
+if ! cmp -s "$root_dir/examples/scalar_bindings.kero" "$formatted_output"; then
+  echo "formatter did not preserve the canonical binding fixture" >&2
+  exit 1
+fi
+
 seed_artifact="$root_dir/.kero-build/release-scalar.seed.json"
 "$kero_bin" build \
   --out="$seed_artifact" \

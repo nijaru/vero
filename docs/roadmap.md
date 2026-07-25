@@ -338,6 +338,11 @@ The pass contracts and executable evidence format are fixed by
     native execution, and conformance fixtures. Keep typed or computed
     bindings, rebinding/mutation, unary/non-integer expressions, ownership,
     effects, and general native lowering outside this unstable preview gate.
+57. Make the source-only formatter part of the executable preview workflow:
+    `kero fmt <file>` prints canonical source and `--out` writes it, with a
+    fixed-point formatter corpus and an explicit one-file/source-only limit.
+    Keep package-wide formatting, semantic formatting, and formatter-aware
+    migrations outside this unstable command gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
