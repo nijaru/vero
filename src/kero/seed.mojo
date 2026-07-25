@@ -1,3 +1,4 @@
+from kero.cli import kero_version
 from kero.build_graph import (
     BuildGraph,
     PackageManifest,
@@ -166,7 +167,7 @@ def make_seed_manifest(
         actual_profile = String("debug")
     return PackageManifest(
         actual_package^,
-        String("0.1.0"),
+        kero_version(),
         actual_edition^,
         actual_target^,
         String("mojo-source-only-v0"),

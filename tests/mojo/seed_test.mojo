@@ -30,6 +30,7 @@ def main() raises:
     assert_equal(first.canonical(), second.canonical())
     assert_equal(len(first.sources), 2)
     assert_true(first.canonical().find("kero.seed.v0") >= 0)
+    assert_true(first.canonical().find("package.version=0.0.1") >= 0)
     assert_true(first.canonical().find("\"valid\": true") >= 0)
     assert_true(first.canonical().find("types-composite.kero") >= 0)
     assert_true(first.canonical().find("\"ownership\"") >= 0)

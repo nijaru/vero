@@ -21,6 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset;
 - native and generated-stage2 direct MLIR CPU workloads;
 - the 74-case conformance manifest and all 145 grammar productions.
+- the emitted seed artifact's `package.version=0.0.1` identity.
 
 Useful manual smoke commands are:
 

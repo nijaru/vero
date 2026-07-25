@@ -38,6 +38,16 @@ if ! grep -q '^result=7$' <<<"$run_output"; then
   exit 1
 fi
 
+seed_artifact="$root_dir/.kero-build/release-scalar.seed.json"
+"$kero_bin" build \
+  --out="$seed_artifact" \
+  "$root_dir/examples/scalar_precedence.kero" \
+  >/dev/null
+if ! grep -q 'package.version=0.0.1' "$seed_artifact"; then
+  echo "seed artifact version mismatch: $seed_artifact" >&2
+  exit 1
+fi
+
 smoke_mlir="$root_dir/.kero-build/release-scalar.mlir"
 "$kero_bin" build \
   --backend=mlir \
