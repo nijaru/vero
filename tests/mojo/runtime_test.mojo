@@ -19,6 +19,11 @@ def main() raises:
                 "        result += String(item)\n"
                 "    result\n"
                 "\n"
+                "fn let_binding() -> Int:\n"
+                "    let base = 40\n"
+                "    let increment = 2\n"
+                "    base + increment\n"
+                "\n"
                 "fn balanced(text: Str) -> Bool:\n"
                 "    var depth = 0\n"
                 "    for item in text.codepoint_slices():\n"
@@ -78,6 +83,9 @@ def main() raises:
     var report = execute_runtime(sources, String("add"), args)
     assert_true(report.is_valid())
     assert_equal(report.value.text, String("aac"))
+    var let_binding = execute_runtime(sources, String("let_binding"), [])
+    assert_true(let_binding.is_valid())
+    assert_equal(let_binding.value.int_value, 42)
     var balanced_args: List[RuntimeValue] = [runtime_string(String("fn main():\n    40 + 2\n"))]
     var balanced = execute_runtime(sources, String("balanced"), balanced_args)
     assert_true(balanced.is_valid())

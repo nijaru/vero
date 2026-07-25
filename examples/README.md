@@ -10,6 +10,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_sub.kero` | 38 | 38 |
 | `scalar_mul.kero` | 42 | 42 |
 | `scalar_precedence.kero` | 7 | 7 |
+| `scalar_bindings.kero` | 42 | 42 |
 
 From the repository root:
 
@@ -28,8 +29,10 @@ runtime's current scalar, control-flow, list, string, and helper-call forms.
 Async, fallible, capability-bearing, and other effectful test headers remain
 unsupported and are reported as such.
 
-The direct-MLIR path currently accepts integer literals and expressions using
-`+`, `-`, `*`, and parentheses. It rejects variables, unary operators,
-non-integer values, and broader language semantics. `http_router.kero`,
+The direct-MLIR path currently accepts simple integer `let`/`var` bindings
+whose values are literals, followed by one final expression using integer
+names, `+`, `-`, `*`, and parentheses. It rejects typed or computed bindings,
+rebinding and mutation, unary operators, non-integer values, and broader
+language semantics. `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

@@ -38,6 +38,12 @@ if ! grep -q '^result=7$' <<<"$run_output"; then
   exit 1
 fi
 
+binding_run_output="$($kero_bin run "$root_dir/examples/scalar_bindings.kero")"
+if ! grep -q '^result=42$' <<<"$binding_run_output"; then
+  echo "binding example did not return 42: $binding_run_output" >&2
+  exit 1
+fi
+
 seed_artifact="$root_dir/.kero-build/release-scalar.seed.json"
 "$kero_bin" build \
   --out="$seed_artifact" \
@@ -56,6 +62,17 @@ smoke_mlir="$root_dir/.kero-build/release-scalar.mlir"
   >/dev/null
 if ! grep -q 'arith.muli' "$smoke_mlir" || ! grep -q 'arith.addi' "$smoke_mlir"; then
   echo "supported example did not emit precedence-aware MLIR: $smoke_mlir" >&2
+  exit 1
+fi
+
+binding_smoke_mlir="$root_dir/.kero-build/release-bindings.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$binding_smoke_mlir" \
+  "$root_dir/examples/scalar_bindings.kero" \
+  >/dev/null
+if ! grep -q 'arith.addi' "$binding_smoke_mlir" || ! grep -q 'arith.constant 40' "$binding_smoke_mlir"; then
+  echo "binding example did not emit binding-aware MLIR: $binding_smoke_mlir" >&2
   exit 1
 fi
 

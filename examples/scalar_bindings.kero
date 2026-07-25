@@ -1,0 +1,4 @@
+fn main() -> I32:
+    let base = 40
+    var increment = 2
+    base + increment

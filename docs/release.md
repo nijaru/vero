@@ -20,7 +20,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the Mojo-hosted parser, semantic, runtime, self-host, and MLIR tests;
 - the supported seed/runtime/generated parity subset;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 74-case conformance manifest and all 145 grammar productions.
+- the 75-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -55,7 +55,8 @@ The preview does not promise:
   source-located parameter candidates, source-marker metadata, and parameter
   reference joins;
 - native execution for every source file; `kero run` uses the seed runtime
-  subset, while the pinned direct-MLIR path currently covers integer scalars;
+  subset, while the pinned direct-MLIR path currently covers integer scalar
+  expressions with simple literal bindings;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

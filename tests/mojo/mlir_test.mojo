@@ -61,11 +61,41 @@ def main() raises:
 
     var binding = SourceFile(
         SourceId(2705),
-        String("fn main() -> I32:\n    let value = 40\n    value + 2\n"),
+        String(
+            "fn main() -> I32:\n"
+            "    let base = 40\n"
+            "    var increment = 2\n"
+            "    base + increment\n",
+        ),
     )
-    var bad_binding = lower_scalar_module(parse_source(binding), tools)
-    assert_true(not bad_binding.is_valid())
-    assert_equal(bad_binding.diagnostics.records[0].code, String("M9003"))
+    var binding_module = lower_scalar_module(parse_source(binding), tools)
+    assert_true(binding_module.is_valid())
+    assert_true(binding_module.text.find("arith.addi") >= 0)
+    assert_true(binding_module.text.find("kero:2705:") >= 0)
+
+    var typed_binding = SourceFile(
+        SourceId(2708),
+        String("fn main() -> I32:\n    let value: I32 = 40\n    value + 2\n"),
+    )
+    var bad_typed_binding = lower_scalar_module(parse_source(typed_binding), tools)
+    assert_true(not bad_typed_binding.is_valid())
+    assert_equal(bad_typed_binding.diagnostics.records[0].code, String("M9003"))
+
+    var missing_binding = SourceFile(
+        SourceId(2709),
+        String("fn main() -> I32:\n    missing + 2\n"),
+    )
+    var bad_missing_binding = lower_scalar_module(parse_source(missing_binding), tools)
+    assert_true(not bad_missing_binding.is_valid())
+    assert_equal(bad_missing_binding.diagnostics.records[0].code, String("M9003"))
+
+    var late_binding = SourceFile(
+        SourceId(2710),
+        String("fn main() -> I32:\n    40 + 2\n    let value = 1\n"),
+    )
+    var bad_late_binding = lower_scalar_module(parse_source(late_binding), tools)
+    assert_true(not bad_late_binding.is_valid())
+    assert_equal(bad_late_binding.diagnostics.records[0].code, String("M9003"))
 
     var subtraction = SourceFile(
         SourceId(2702),

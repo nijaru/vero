@@ -149,6 +149,93 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             break
 
     var body = scalar_body_tokens(tree, function)
+    var expression_body: List[SyntaxToken] = []
+    var binding_names: List[String] = []
+    var binding_values: List[String] = []
+    var body_index = 0
+    var saw_expression = False
+    while body_index < len(body):
+        while body_index < len(body) and body[body_index].kind == "NEWLINE":
+            body_index += 1
+        if body_index >= len(body):
+            break
+        var line_start = body_index
+        while body_index < len(body) and body[body_index].kind != "NEWLINE":
+            body_index += 1
+        var line_end = body_index
+        if line_end <= line_start:
+            continue
+        var first = body[line_start].text.copy()
+        if first == "let" or first == "var":
+            if saw_expression:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 requires bindings before the final expression",
+                )
+                return module^
+            if line_end - line_start != 4:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 bindings require `let name = integer` or `var name = integer`",
+                )
+                return module^
+            if body[line_start + 1].kind != "WORD" or body[line_start + 2].text != "=":
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 bindings require `let name = integer` or `var name = integer`",
+                )
+                return module^
+            var binding_value = body[line_start + 3].text.copy()
+            if not is_integer_literal(binding_value):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 binding values must be integer literals",
+                )
+                return module^
+            binding_names.append(body[line_start + 1].text.copy())
+            binding_values.append(binding_value^)
+            continue
+        if saw_expression:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9003",
+                "scalar MLIR v0 supports bindings before one final expression",
+            )
+            return module^
+        saw_expression = True
+        for line_index in range(line_start, line_end):
+            expression_body.append(
+                SyntaxToken(
+                    body[line_index].kind.copy(),
+                    body[line_index].text.copy(),
+                    body[line_index].span.copy(),
+                )
+            )
+
+    var resolved_body: List[SyntaxToken] = []
+    for index in range(len(expression_body)):
+        var token = SyntaxToken(
+            expression_body[index].kind.copy(),
+            expression_body[index].text.copy(),
+            expression_body[index].span.copy(),
+        )
+        if token.kind == "WORD" and not is_integer_literal(token.text):
+            var value = scalar_binding_value(binding_names, binding_values, token.text)
+            if value.byte_length() > 0:
+                resolved_body.append(
+                    SyntaxToken(
+                        token.kind.copy(),
+                        value.copy(),
+                        token.span.copy(),
+                    )
+                )
+                continue
+        resolved_body.append(token^)
+    body = resolved_body^
     var postfix_text: List[String] = []
     var postfix_kind: List[String] = []
     var postfix_spans: List[SourceSpan] = []
@@ -416,6 +503,19 @@ def scalar_mlir_operation(text: String) -> String:
     return String("arith.addi")
 
 
+def scalar_binding_value(
+    names: List[String],
+    values: List[String],
+    name: String,
+) -> String:
+    var index = len(names) - 1
+    while index >= 0:
+        if names[index] == name:
+            return values[index].copy()
+        index -= 1
+    return String("")
+
+
 def scalar_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
     var result: List[SyntaxToken] = []
     var header_end = node.first_token
@@ -430,10 +530,12 @@ def scalar_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
             tree.lexed.tokens[index].text.copy(),
             tree.lexed.tokens[index].span.copy(),
         )
+        if token.kind == "NEWLINE":
+            result.append(token^)
+            continue
         if (
             token.kind == "WHITESPACE"
             or token.kind == "COMMENT"
-            or token.kind == "NEWLINE"
             or token.kind == "INDENT"
             or token.kind == "DEDENT"
             or token.kind == "EOF"

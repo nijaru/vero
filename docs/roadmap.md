@@ -332,6 +332,12 @@ The pass contracts and executable evidence format are fixed by
     seed/runtime/stage-2 parity on the imports fixture. Keep module-graph
     loading, visibility, duplicate checking, and imported-definition lookup
     seed-owned.
+56. Extend the direct MLIR CPU slice with simple literal `let`/`var` bindings
+    before one final integer expression, and carry the same behavior through
+    the Mojo seed, Kero-authored scalar lowering, generated stage-2 probe,
+    native execution, and conformance fixtures. Keep typed or computed
+    bindings, rebinding/mutation, unary/non-integer expressions, ownership,
+    effects, and general native lowering outside this unstable preview gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

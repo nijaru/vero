@@ -235,7 +235,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 45)
-    assert_equal(execution.functions, 187)
+    assert_equal(execution.functions, 192)
     assert_true(execution.canonical().find("result=45") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []

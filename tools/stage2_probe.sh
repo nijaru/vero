@@ -569,6 +569,15 @@ if ! grep -q '^operation=arith.addi$' <<<"$precedence" || ! grep -q '^operation=
   printf 'stage-2 scalar precedence operation mismatch:\n%s\n' "$precedence" >&2
   exit 1
 fi
+bindings="$($output_path examples/scalar_bindings.kero)"
+if ! grep -q '^input=examples/scalar_bindings.kero$' <<<"$bindings"; then
+  printf 'stage-2 scalar bindings input mismatch:\n%s\n' "$bindings" >&2
+  exit 1
+fi
+if ! grep -q '^operation=arith.addi$' <<<"$bindings"; then
+  printf 'stage-2 scalar bindings operation mismatch:\n%s\n' "$bindings" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration schema mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -602,6 +611,7 @@ compare_runtime_parity examples/scalar_add.kero
 compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity examples/scalar_precedence.kero
+compare_runtime_parity examples/scalar_bindings.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero

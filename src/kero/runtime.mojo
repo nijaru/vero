@@ -1615,7 +1615,7 @@ def runtime_eval_line(
     var assignment = runtime_find_assignment(tokens, line.start, line.end + 1)
     var statement_start = line.start
     var name = String("")
-    if keyword == "var":
+    if keyword == "let" or keyword == "var":
         if line.start + 1 <= line.end and tokens[line.start + 1].kind == "WORD":
             name = tokens[line.start + 1].text.copy()
             statement_start = line.start + 2
@@ -1624,7 +1624,7 @@ def runtime_eval_line(
                 diagnostics,
                 String("B8116"),
                 tokens[line.start].span.copy(),
-                String("var statement is missing its binding"),
+                String("binding statement is missing its name"),
             )
             return RuntimeStep(runtime_error(), line.next)
     else:

@@ -1,10 +1,12 @@
 # Kero-authored direct-MLIR lowering for the frozen scalar fixture subset.
 #
-# This intentionally accepts one `main` body containing an integer expression
-# made from up to eight values, +, -, *, and parentheses. The generated MLIR
-# carries Kero source locations; the seed and the full Mojo frontend remain
-# responsible for broader language coverage until the corresponding Kero passes
-# are self-hosted.
+# This intentionally accepts one `main` body containing optional simple integer
+# `let`/`var` bindings followed by an expression made from up to eight values,
+# +, -, *, and parentheses. The generated MLIR carries Kero source locations;
+# the seed and the full Mojo frontend remain responsible for broader language
+# coverage until the corresponding Kero passes are self-hosted.
+
+from compiler.syntax import syntax_operator_word_char
 
 fn scalar_is_digit(item: Str) -> Bool:
     if item == "0":
@@ -88,6 +90,89 @@ fn scalar_is_comment(line: Str) -> Bool:
             return false
     false
 
+fn scalar_is_binding(line: Str) -> Bool:
+    if line.find("let ") == 0:
+        return true
+    if line.find("var ") == 0:
+        return true
+    false
+
+fn scalar_binding_name(line: Str) -> Str:
+    var kind = ""
+    if line.find("let ") == 0:
+        kind = "let"
+    elif line.find("var ") == 0:
+        kind = "var"
+    if kind.byte_length() == 0:
+        return ""
+    var prefix = kind + " "
+    var seen = false
+    var prefix_seen = ""
+    var result = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if not seen:
+            prefix_seen += item
+            if prefix_seen == prefix:
+                seen = true
+            continue
+        if item == " ":
+            break
+        if item == "\t":
+            break
+        if item == ":":
+            break
+        if item == "=":
+            break
+        result += item
+    result
+
+fn scalar_binding_value(line: Str) -> Str:
+    var seen = false
+    var leading = true
+    var result = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if not seen:
+            if item == "=":
+                seen = true
+            continue
+        if leading:
+            if item == " ":
+                continue
+            if item == "\t":
+                continue
+            leading = false
+        if item == "#":
+            break
+        if item == " ":
+            continue
+        if item == "\t":
+            continue
+        result += item
+    result
+
+fn scalar_binding_lookup(
+    names: List[Str],
+    values: List[Str],
+    name: Str,
+) -> Str:
+    var index = len(names) - 1
+    while index >= 0:
+        if names[index] == name:
+            return values[index]
+        index -= 1
+    return ""
+
+fn scalar_resolve_token(
+    token: Str,
+    names: List[Str],
+    values: List[Str],
+) -> Str:
+    if scalar_is_decimal(token):
+        return token
+    return scalar_binding_lookup(names, values, token)
+
 fn scalar_expression(text: Str) -> Str:
     var saw_header = false
     var result = ""
@@ -100,7 +185,12 @@ fn scalar_expression(text: Str) -> Str:
             if not scalar_is_comment(line):
                 var candidate = scalar_trim_leading(line)
                 if candidate.byte_length() > 0:
-                    result = candidate
+                    if not scalar_is_binding(candidate):
+                        result = candidate
+        elif saw_header and not scalar_is_comment(line):
+            var candidate = scalar_trim_leading(line)
+            if candidate.byte_length() > 0 and not scalar_is_binding(candidate):
+                return ""
     result
 
 fn scalar_body_start(text: Str) -> Int:
@@ -121,7 +211,8 @@ fn scalar_body_start(text: Str) -> Int:
                     leading += 1
                 else:
                     break
-            if scalar_trim_leading(line).byte_length() > 0:
+            var candidate = scalar_trim_leading(line)
+            if candidate.byte_length() > 0 and not scalar_is_binding(candidate):
                 return offset + leading
         offset += line.byte_length() + 1
     return -1
@@ -133,6 +224,38 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
         return ""
     if body_start < 0:
         return ""
+
+    var binding_names: List[Str] = []
+    var binding_values: List[Str] = []
+    var saw_header = false
+    var saw_expression = false
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        if line.find("fn main") >= 0:
+            saw_header = true
+            continue
+        if saw_header and not scalar_is_comment(line):
+            var candidate = scalar_trim_leading(line)
+            if scalar_is_binding(candidate):
+                if saw_expression:
+                    return ""
+                var before_equal = true
+                for item_slice in candidate.codepoint_slices():
+                    var item = String(item_slice)
+                    if item == "=":
+                        before_equal = false
+                    elif before_equal and item == ":":
+                        return ""
+                var binding_name = scalar_binding_name(candidate)
+                var binding_value = scalar_binding_value(candidate)
+                if binding_name.byte_length() == 0:
+                    return ""
+                if not scalar_is_decimal(binding_value):
+                    return ""
+                binding_names.append(binding_name)
+                binding_values.append(binding_value)
+            elif candidate.byte_length() > 0:
+                saw_expression = true
 
     var tokens: List[Str] = []
     var current = ""
@@ -147,15 +270,34 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
         if scalar_is_digit(String(item)):
             current += String(item)
             continue
+        if syntax_operator_word_char(String(item)):
+            current += String(item)
+            continue
         if scalar_is_operator(String(item)):
             if current.byte_length() > 0:
-                tokens.append(current.copy())
+                var resolved = scalar_resolve_token(
+                    current,
+                    binding_names,
+                    binding_values,
+                )
+                if not scalar_is_decimal(resolved):
+                    invalid = true
+                else:
+                    tokens.append(resolved.copy())
                 current = ""
             tokens.append(String(item))
             continue
         if item == "(":
             if current.byte_length() > 0:
-                tokens.append(current.copy())
+                var resolved = scalar_resolve_token(
+                    current,
+                    binding_names,
+                    binding_values,
+                )
+                if not scalar_is_decimal(resolved):
+                    invalid = true
+                else:
+                    tokens.append(resolved.copy())
                 current = ""
             tokens.append(String(item))
             continue
@@ -167,7 +309,15 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
             continue
         invalid = true
     if current.byte_length() > 0:
-        tokens.append(current.copy())
+        var resolved = scalar_resolve_token(
+            current,
+            binding_names,
+            binding_values,
+        )
+        if not scalar_is_decimal(resolved):
+            invalid = true
+        else:
+            tokens.append(resolved.copy())
 
     if invalid:
         return ""

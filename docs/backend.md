@@ -111,15 +111,18 @@ translation, Clang linking, and CPU execution:
 pixi run direct-mlir-suite
 ```
 
-The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`, and
-`1 + 2 * 3`) but real: they produce native CPU executables and verify exit
-statuses 42, 38, 42, and 7. The scalar lowering applies ordinary precedence
-(`*` before `+`/`-`) and accepts parenthesized integer expressions. The tool
+The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`,
+`1 + 2 * 3`, and literal bindings for `40 + 2`) but real: they produce native
+CPU executables and verify exit statuses 42, 38, 42, 7, and 42. The scalar
+lowering applies ordinary precedence (`*` before `+`/`-`), accepts
+parenthesized integer expressions, and substitutes simple literal `let`/`var`
+bindings. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves a source-located direct-MLIR scalar slice, not full Kero backend
-coverage; variables, unary operators, non-integer values, ownership, effects,
-and target debug metadata still need preservation tests beyond these workloads.
+coverage; typed or computed bindings, rebinding/mutation, unary operators,
+non-integer values, ownership, effects, and target debug metadata still need
+preservation tests beyond these workloads.
 
 ### Integration gate after compiler opening
 
@@ -435,9 +438,10 @@ reproducibility gate, not stage-2/stage-3 equivalence evidence.
 
 The `pixi run stage2-mlir-suite` gate invokes the same generated executable in
 `--emit-mlir` mode. The Kero-authored scalar lowering emits source-located
-MLIR for the committed addition, subtraction, multiplication, and mixed-
-precedence fixtures; `mlir-opt`, `mlir-translate`, and Clang then produce and
-run CPU executables with results 42, 38, 42, and 7. This proves Kero-authored
+MLIR for the committed addition, subtraction, multiplication, mixed-
+precedence, and simple-binding fixtures; `mlir-opt`, `mlir-translate`, and
+Clang then produce and run CPU executables with results 42, 38, 42, 7, and 42.
+This proves Kero-authored
 lowering output, while the stage-2 executable itself remains Mojo-hosted until
 frontend self-hosting.
 
@@ -493,7 +497,7 @@ translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-four integer workloads; it does not prove general Kero lowering.
+five integer workloads; it does not prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing
