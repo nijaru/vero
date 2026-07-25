@@ -20,6 +20,7 @@ test = { cmd = "mojo -I src tests/mojo/source_model_test.mojo && mojo -I src tes
 compat-test = { cmd = "mojo -I src tests/mojo/compat_test.mojo", description = "Run compatibility and migration checks" }
 workflow-test = { cmd = "mojo -I src tests/mojo/workflow_test.mojo", description = "Run the end-to-end source-only workflow" }
 conformance = { cmd = "python tests/conformance/validate_manifest.py", description = "Validate the complete conformance manifest and fixture artifacts" }
+release-check = { cmd = "tools/release_check.sh", depends-on = ["check"], description = "Verify the reproducible 0.0.1 developer-preview gate" }
 
 [dependencies]
 mojo = "==1.0.0b2"

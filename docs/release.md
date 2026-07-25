@@ -1,0 +1,52 @@
+# Developer preview release
+
+Kero is currently an unstable `0.0.1` developer preview. This is a
+reproducible development snapshot, not a compatibility-bearing release.
+Language, compiler, runtime, package, and backend contracts may change without
+a migration path.
+
+## Verification gate
+
+Run the complete local gate from the repository root:
+
+```text
+pixi run release-check
+```
+
+This builds the source-only compiler through the `check` dependency, verifies
+that `kero.toml`, `mojoproject.toml`, and the executable all identify the same
+version, then prints `release-check=pass`. The `check` dependency exercises:
+
+- the Mojo-hosted parser, semantic, runtime, self-host, and MLIR tests;
+- the supported seed/runtime/generated parity subset;
+- native and generated-stage2 direct MLIR CPU workloads;
+- the 74-case conformance manifest and all 145 grammar productions.
+
+Useful manual smoke commands are:
+
+```text
+.kero-build/kero --version
+.kero-build/kero check examples/scalar_precedence.kero
+.kero-build/kero run examples/scalar_precedence.kero
+.kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
+pixi run direct-mlir-suite
+```
+
+## Explicit limits
+
+The preview does not promise:
+
+- source compatibility or stable package, runtime, or backend contracts;
+- full Kero language coverage, ownership/effects completeness, or general
+  expression lowering;
+- native execution for every source file; `kero run` uses the seed runtime
+  subset, while the pinned direct-MLIR path currently covers integer scalars;
+- full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
+  attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
+  diagnostic `B8114` call-depth exhaustion;
+- stage-2/stage-3 self-hosting or a Mojo-independent general compiler;
+- Linux, cross-target, installer, package-registry, language-server, or
+  debugger readiness. macOS arm64 is the verified development target.
+
+These are release gates for later milestones, not hidden requirements of the
+current `0.0.1` snapshot.
