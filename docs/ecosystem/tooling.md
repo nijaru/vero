@@ -53,7 +53,8 @@ the source set and executes a zero-argument `main` through the seed runtime
 subset; it reports the result and runtime diagnostics. `run --backend=mlir` is
 rejected explicitly because direct MLIR execution still uses the audited
 `tools/direct_mlir.sh` path. The remaining command names retain their planned
-pipelines until their execution services are wired.
+pipelines until their execution services are wired; invoking one returns
+`C5007` instead of a successful-looking plan.
 
 The bootstrap development surface also exposes `kero selfhost --stage2`. This
 is a checked seed-built probe: it generates a Mojo source artifact from the

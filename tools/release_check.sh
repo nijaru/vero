@@ -26,4 +26,10 @@ for invocation in --version version; do
   fi
 done
 
+planned_output="$($kero_bin test 2>&1 || true)"
+if [[ "$planned_output" != "C5007: test is planned but not implemented" ]]; then
+  echo "planned command was not rejected explicitly: $planned_output" >&2
+  exit 1
+fi
+
 printf 'release-check=pass\nversion=%s\nstatus=unstable-developer-preview\n' "$expected_version"

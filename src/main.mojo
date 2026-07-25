@@ -1,4 +1,4 @@
-from kero.cli import kero_version, parse_cli, render_cli
+from kero.cli import command_is_implemented, kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import SourceWrite, write_source_file
 from kero.lowering import LoweringTarget, analyze_lowering
@@ -34,6 +34,10 @@ def main() raises:
     if request.command == "version":
         print("kero " + kero_version() + " (unstable developer preview)")
         return
+
+    if not command_is_implemented(request.command):
+        print("C5007: " + request.command + " is planned but not implemented")
+        exit(2)
 
     if request.command == "selfhost":
         var paths = request.positionals.copy()

@@ -45,6 +45,9 @@ The preview does not promise:
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;
 - stage-2/stage-3 self-hosting or a Mojo-independent general compiler;
+- `kero test`, formatting, package creation, documentation generation, or
+  other planned CLI commands; these currently return an explicit
+  `C5007` planned-command diagnostic rather than pretending to execute;
 - Linux, cross-target, installer, package-registry, language-server, or
   debugger readiness. macOS arm64 is the verified development target.
 

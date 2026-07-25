@@ -1,6 +1,7 @@
 from kero.cli import (
     CliRequest,
     cli_exit_code,
+    command_is_implemented,
     command_plan,
     kero_version,
     parse_cli,
@@ -83,6 +84,10 @@ def main() raises:
     var version_arguments = parse_cli([String("--version"), String("extra")])
     assert_true(not version_arguments.is_valid())
     assert_true(render_cli(version_arguments).find("C5002") >= 0)
+
+    assert_true(command_is_implemented(String("check")))
+    assert_true(command_is_implemented(String("run")))
+    assert_true(not command_is_implemented(String("test")))
 
     var bad_stage2 = parse_cli([String("check"), String("--stage2")])
     assert_true(not bad_stage2.is_valid())

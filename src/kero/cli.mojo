@@ -41,6 +41,16 @@ def kero_version() -> String:
     return String(KERO_VERSION)
 
 
+def command_is_implemented(command: String) -> Bool:
+    return (
+        command == "version"
+        or command == "check"
+        or command == "build"
+        or command == "run"
+        or command == "selfhost"
+    )
+
+
 def parse_cli(arguments: List[String]) -> CliRequest:
     var request = CliRequest()
     if len(arguments) == 0:
