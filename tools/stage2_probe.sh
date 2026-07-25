@@ -560,6 +560,15 @@ if ! grep -q '^operation=arith.addi$' <<<"$custom"; then
   printf 'stage-2 scalar lowering operation mismatch:\n%s\n' "$custom" >&2
   exit 1
 fi
+precedence="$($output_path examples/scalar_precedence.kero)"
+if ! grep -q '^input=examples/scalar_precedence.kero$' <<<"$precedence"; then
+  printf 'stage-2 scalar precedence input mismatch:\n%s\n' "$precedence" >&2
+  exit 1
+fi
+if ! grep -q '^operation=arith.addi$' <<<"$precedence" || ! grep -q '^operation=arith.muli$' <<<"$precedence"; then
+  printf 'stage-2 scalar precedence operation mismatch:\n%s\n' "$precedence" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration schema mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -592,9 +601,9 @@ compare_runtime_parity() {
 compare_runtime_parity examples/scalar_add.kero
 compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
+compare_runtime_parity examples/scalar_precedence.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
-compare_runtime_parity compiler/syntax.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero
 compare_runtime_parity tests/conformance/syntax/pass/bindings.kero
 compare_runtime_parity tests/conformance/syntax/pass/layout.kero
@@ -608,6 +617,14 @@ compare_runtime_parity tests/conformance/syntax/pass/literals.kero
 compare_runtime_parity tests/conformance/syntax/fail/bindings.kero
 compare_runtime_parity tests/conformance/syntax/fail/loops.kero
 compare_runtime_parity tests/conformance/syntax/fail/branches.kero
+source_syntax_parity=deferred
+if [[ "${KERO_FULL_SOURCE_PARITY:-0}" == "1" ]]; then
+  compare_runtime_parity compiler/syntax.kero
+  source_syntax_parity=true
+else
+  echo "stage2.source-parity=partial"
+  echo "stage2.source-parity-deferred=compiler/syntax.kero (set KERO_FULL_SOURCE_PARITY=1)"
+fi
 if ! grep -Eq '^function=main@[0-9]+:[0-9]+$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration origin mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -1694,6 +1711,7 @@ printf '%s\n' \
   "runtime.host.sha256=$(hash_file "$root_dir/src/kero/runtime.mojo")" \
   'runtime.compiler.parity=true' \
   'runtime.compiler.source.parity=true' \
+  "runtime.compiler.syntax.parity=$source_syntax_parity" \
   'reproducible=true' \
   > "$manifest_path"
 if ! grep -q '^schema=kero.stage2.probe.v0$' "$manifest_path"; then

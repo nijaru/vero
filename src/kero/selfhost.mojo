@@ -113,7 +113,11 @@ struct SelfHostReport(Movable):
             result += "source=" + self.source_paths[index] + "\n"
         result += "diagnostics=" + String(len(self.diagnostics.records)) + "\n"
         for index in range(len(self.diagnostics.records)):
-            result += self.diagnostics.records[index].code + "\n"
+            result += "diagnostic=" + self.diagnostics.records[index].code
+            result += "@" + String(self.diagnostics.records[index].span.source.raw)
+            result += ":" + String(self.diagnostics.records[index].span.start)
+            result += ":" + String(self.diagnostics.records[index].span.end)
+            result += " " + self.diagnostics.records[index].message + "\n"
         return result
 
     def canonical(self) -> String:
@@ -151,7 +155,11 @@ struct SelfHostExecutionReport(Movable):
         result += "result=" + String(self.result) + "\n"
         result += "diagnostics=" + String(len(self.diagnostics.records)) + "\n"
         for index in range(len(self.diagnostics.records)):
-            result += self.diagnostics.records[index].code + "\n"
+            result += "diagnostic=" + self.diagnostics.records[index].code
+            result += "@" + String(self.diagnostics.records[index].span.source.raw)
+            result += ":" + String(self.diagnostics.records[index].span.start)
+            result += ":" + String(self.diagnostics.records[index].span.end)
+            result += " " + self.diagnostics.records[index].message + "\n"
         return result
 
     def canonical(self) -> String:

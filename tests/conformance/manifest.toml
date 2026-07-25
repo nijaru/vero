@@ -582,6 +582,14 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "integer_literal", "multiplicative_expression"]
 
 [[case]]
+id = "W-MLIR-004"
+source = "../../examples/scalar_precedence.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "integer_literal", "additive_expression", "multiplicative_expression"]
+
+[[case]]
 id = "W-GENERATED-001"
 source = "workloads/generated_agent.kero"
 phase = "parse"

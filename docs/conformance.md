@@ -399,20 +399,25 @@ source. It proves generated-source execution, not general Kero pass semantics
 or stage-2/stage-3 reproducibility; those remain separate gates.
 The probe's `kero.stage2.probe.v0` manifest separately proves that generated
 source and seed facts are byte-reproducible from the ten committed compiler
-inputs; it does not compare a self-hosted stage 2 with stage 3.
+inputs; it does not compare a self-hosted stage 2 with stage 3. Default
+runtime/generated parity covers the supported source and fixture subset. The
+large `compiler/syntax.kero` attempt is deferred because the restricted seed
+runtime can reach B8114 call-depth exhaustion; run
+`KERO_FULL_SOURCE_PARITY=1 pixi run stage2-probe` to exercise that explicit
+bootstrap gate.
 
 `pixi run stage2-mlir-suite` exercises the Kero-authored scalar lowering from
 the generated stage-2 executable, then uses the same direct MLIR optimizer,
 translator, and linker boundary as the Mojo-hosted scalar suite. It verifies
-the same 42/38/42 results and source locations, but remains a hosted-stage
+the same 42/38/42/7 results and source locations, but remains a hosted-stage
 parity gate rather than Mojo-independent self-hosting evidence.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals and
-uniform addition, subtraction, or multiplication expressions, source-located
-textual MLIR, and an explicit optimizer / translation / linker command plan. A
-valid run must be complete, return the fixture's expected result, and prove
-that no Mojo compiler command was invoked. Generating a plan without the tools
-installed is not counted as a CPU execution result.
+`+`/`-`/`*` expressions with ordinary precedence and parentheses,
+source-located textual MLIR, and an explicit optimizer / translation / linker
+command plan. A valid run must be complete, return the fixture's expected
+result, and prove that no Mojo compiler command was invoked. Generating a plan
+without the tools installed is not counted as a CPU execution result.
 
 ## Updating evidence
 

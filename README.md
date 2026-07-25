@@ -41,7 +41,7 @@ frontend passes, `kero run <files>` executes a zero-argument `main` through the
 seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
 artifact. The run path is host execution evidence, not native CPU output.
 `pixi run selfhost` validates the committed Kero-authored frontend source
-boundary through that seed and executes the current stage-38 driver bridge;
+boundary through that seed and executes the current stage-42 driver bridge;
 this is still a pre-stage-2 gate, not a self-hosting claim.
 `pixi run stage2-probe` additionally generates and executes a Mojo program from
 the stable Kero source/host overlap, proving Kero-authored normalization and
@@ -49,9 +49,15 @@ lexical fact bodies run in a seed-built artifact. The generated program also
 accepts a source path and runs those facts over external input; it is still a
 probe, not a self-hosted compiler. It additionally emits Kero-authored
 declaration names and byte-origin facts for the input.
-`pixi run direct-mlir-suite` also lowers three source-located scalar workloads
-through MLIR/LLVM/Clang and executes the resulting CPU binaries without
-invoking the Mojo compiler.
+The default probe preserves runtime/generated parity for the supported source
+and fixture subset. Full `compiler/syntax.kero` parity is an explicit deferred
+gate: set `KERO_FULL_SOURCE_PARITY=1` when testing it; the current restricted
+seed runtime can reach B8114 call-depth exhaustion on that large input.
+`pixi run direct-mlir-suite` also lowers four source-located scalar workloads,
+including a mixed-precedence expression, through MLIR/LLVM/Clang and executes
+the resulting CPU binaries without invoking the Mojo compiler. Run
+`pixi run conformance` to validate the 74-case manifest before the compiler
+gates.
 These prove the Kero-owned frontend and first direct-backend slice, not full
 native language coverage.
 Compiler-private Mojo/MLIR integration remains deferred until the opened

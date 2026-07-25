@@ -45,5 +45,7 @@ exist.
 Before invoking a compiler runner, validate the source corpus with:
 
 ```text
-python3 tests/conformance/validate_manifest.py
+pixi run python tests/conformance/validate_manifest.py
 ```
+
+The validator also runs directly with Python 3.11 or newer.

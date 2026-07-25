@@ -92,11 +92,14 @@ Ambient environment, current-directory discovery, and partial process results
 are rejected before they become compiler facts. These are Kero-owned contracts,
 not dependencies on Mojo compiler-private APIs.
 
-The direct-MLIR scalar checkpoint currently lowers one integer literal or a
-literal addition to textual `func.func`, `arith.constant`, and `arith.addi`
-operations. Every emitted operation carries a Kero source location; the
-external optimizer/translator/linker protocol is explicit and Mojo-free. Tool
-availability and actual CPU execution are separate evidence gates.
+The direct-MLIR scalar checkpoint lowers an integer literal or an expression
+using `+`, `-`, `*`, and parentheses to textual `func.func`,
+`arith.constant`, and the corresponding `arith.addi`, `arith.subi`, or
+`arith.muli` operations. Every emitted operation carries a Kero source
+location; the external optimizer/translator/linker protocol is explicit and
+Mojo-free. The pinned scalar suite verifies actual CPU execution. Variables,
+unary operators, non-integer values, and general expression semantics remain
+outside this checkpoint.
 
 ## Source and origin model
 

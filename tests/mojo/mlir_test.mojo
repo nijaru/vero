@@ -89,6 +89,23 @@ def main() raises:
         String("fn main() -> I32:\n    1 + 2 * 3\n"),
     )
     var mixed_module = lower_scalar_module(parse_source(mixed), tools)
-    assert_true(not mixed_module.is_valid())
-    assert_equal(mixed_module.diagnostics.records[0].code, String("M9003"))
+    assert_true(mixed_module.is_valid())
+    assert_true(mixed_module.text.find("arith.muli") < mixed_module.text.find("arith.addi"))
+    assert_equal(len(mixed_module.operations), 5)
+
+    var parenthesized = SourceFile(
+        SourceId(2706),
+        String("fn main() -> I32:\n    (1 + 2) * 3\n"),
+    )
+    var parenthesized_module = lower_scalar_module(parse_source(parenthesized), tools)
+    assert_true(parenthesized_module.is_valid())
+    assert_true(parenthesized_module.text.find("arith.addi") < parenthesized_module.text.find("arith.muli"))
+
+    var unary = SourceFile(
+        SourceId(2707),
+        String("fn main() -> I32:\n    -1\n"),
+    )
+    var unary_module = lower_scalar_module(parse_source(unary), tools)
+    assert_true(not unary_module.is_valid())
+    assert_equal(unary_module.diagnostics.records[0].code, String("M9003"))
     print("mlir tests passed")

@@ -1,9 +1,10 @@
 # Kero-authored direct-MLIR lowering for the frozen scalar fixture subset.
 #
-# This intentionally accepts one `main` body containing one integer literal or
-# one binary operation. The generated MLIR carries Kero source locations; the
-# seed and the full Mojo frontend remain responsible for broader language
-# coverage until the corresponding Kero passes are self-hosted.
+# This intentionally accepts one `main` body containing an integer expression
+# made from up to eight values, +, -, *, and parentheses. The generated MLIR
+# carries Kero source locations; the seed and the full Mojo frontend remain
+# responsible for broader language coverage until the corresponding Kero passes
+# are self-hosted.
 
 fn scalar_is_digit(item: Str) -> Bool:
     if item == "0":
@@ -27,6 +28,39 @@ fn scalar_is_digit(item: Str) -> Bool:
     elif item == "9":
         return true
     false
+
+fn scalar_is_decimal(value: Str) -> Bool:
+    if value.byte_length() == 0:
+        return false
+    for item in value.codepoint_slices():
+        if not scalar_is_digit(String(item)):
+            return false
+    true
+
+fn scalar_is_operator(value: Str) -> Bool:
+    if value == "+":
+        return true
+    if value == "-":
+        return true
+    if value == "*":
+        return true
+    false
+
+fn scalar_precedence(value: Str) -> Int:
+    if value == "*":
+        return 2
+    if value == "+":
+        return 1
+    if value == "-":
+        return 1
+    return -1
+
+fn scalar_mlir_operation(value: Str) -> Str:
+    if value == "-":
+        return "arith.subi"
+    if value == "*":
+        return "arith.muli"
+    return "arith.addi"
 
 fn scalar_trim_leading(line: Str) -> Str:
     var result = ""
@@ -95,13 +129,13 @@ fn scalar_body_start(text: Str) -> Int:
 fn scalar_mlir_text(text: Str, target: Str) -> Str:
     var expression = scalar_expression(text)
     var body_start = scalar_body_start(text)
-    if expression.byte_length() == 0 or body_start < 0:
+    if expression.byte_length() == 0:
+        return ""
+    if body_start < 0:
         return ""
 
-    var left = ""
-    var right = ""
-    var operator = ""
-    var reading_right = false
+    var tokens: List[Str] = []
+    var current = ""
     var invalid = false
     for item in expression.codepoint_slices():
         if item == " ":
@@ -111,37 +145,98 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
         if item == "\r":
             continue
         if scalar_is_digit(String(item)):
-            if reading_right:
-                right += String(item)
-            else:
-                left += String(item)
+            current += String(item)
             continue
-        if item == "+":
-            if operator.byte_length() > 0:
-                invalid = true
-            else:
-                operator = String(item)
-                reading_right = true
+        if scalar_is_operator(String(item)):
+            if current.byte_length() > 0:
+                tokens.append(current.copy())
+                current = ""
+            tokens.append(String(item))
             continue
-        if item == "-":
-            if operator.byte_length() > 0:
-                invalid = true
-            else:
-                operator = String(item)
-                reading_right = true
+        if item == "(":
+            if current.byte_length() > 0:
+                tokens.append(current.copy())
+                current = ""
+            tokens.append(String(item))
             continue
-        if item == "*":
-            if operator.byte_length() > 0:
-                invalid = true
-            else:
-                operator = String(item)
-                reading_right = true
+        if item == ")":
+            if current.byte_length() > 0:
+                tokens.append(current.copy())
+                current = ""
+            tokens.append(String(item))
             continue
         invalid = true
+    if current.byte_length() > 0:
+        tokens.append(current.copy())
 
-    if invalid or left.byte_length() == 0:
+    if invalid:
         return ""
-    if operator.byte_length() > 0 and right.byte_length() == 0:
+    if len(tokens) == 0:
+        return ""
+
+    var postfix: List[Str] = []
+    var operators: List[Str] = []
+    var expecting_value = true
+    for token in tokens:
+        if scalar_is_decimal(token):
+            if not expecting_value:
+                return ""
+            postfix.append(token.copy())
+            expecting_value = false
+        elif token == "(":
+            if not expecting_value:
+                return ""
+            operators.append(token.copy())
+        elif token == ")":
+            if expecting_value:
+                return ""
+            var found_open = false
+            while len(operators) > 0:
+                var closing_top = operators[len(operators) - 1]
+                _ = operators.pop()
+                if closing_top == "(":
+                    found_open = true
+                    break
+                postfix.append(closing_top.copy())
+            if not found_open:
+                return ""
+            expecting_value = false
+        elif scalar_is_operator(token):
+            if expecting_value:
+                return ""
+            while len(operators) > 0:
+                var operator_top = operators[len(operators) - 1]
+                if operator_top == "(":
+                    break
+                if scalar_precedence(operator_top) < scalar_precedence(token):
+                    break
+                _ = operators.pop()
+                postfix.append(operator_top.copy())
+            operators.append(token.copy())
+            expecting_value = true
+        else:
+            return ""
+    if expecting_value:
+        return ""
+    while len(operators) > 0:
+        var final_top = operators[len(operators) - 1]
+        _ = operators.pop()
+        if final_top == "(":
+            return ""
+        postfix.append(final_top.copy())
+
+    var literal_count = 0
+    var operator_count = 0
+    for postfix_item in postfix:
+        if scalar_is_decimal(postfix_item):
+            literal_count += 1
+        else:
+            operator_count += 1
+    if literal_count == 0:
+        return ""
+    if literal_count > 8:
+        return ""
+    if operator_count != literal_count - 1:
         return ""
 
     var function_start = text.find("fn main")
@@ -155,18 +250,33 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
 
     var result = "module attributes {llvm.target_triple = \"" + target + "\"} {\n"
     result += "  func.func @main() -> i32 {\n"
-    result += "    %k0 = arith.constant " + left + " : i32 " + body_location + "\n"
-    var current = "%k0"
-    if operator.byte_length() > 0:
-        result += "    %k1 = arith.constant " + right + " : i32 " + body_location + "\n"
-        var operation = "arith.addi"
-        if operator == "-":
-            operation = "arith.subi"
-        elif operator == "*":
-            operation = "arith.muli"
-        result += "    %v1 = " + operation + " %k0, %k1 : i32 " + body_location + "\n"
-        current = "%v1"
-    result += "    return " + current + " : i32 " + function_location + "\n"
+    var values: List[Str] = []
+    var constant_index = 0
+    var value_index = 0
+    for output_item in postfix:
+        if scalar_is_decimal(output_item):
+            var constant_name = "%k" + String(constant_index)
+            result += "    " + constant_name + " = arith.constant " + output_item
+            result += " : i32 " + body_location + "\n"
+            values.append(constant_name.copy())
+            constant_index += 1
+        else:
+            if len(values) < 2:
+                return ""
+            var right = values[len(values) - 1]
+            _ = values.pop()
+            var left = values[len(values) - 1]
+            _ = values.pop()
+            var operation = scalar_mlir_operation(output_item)
+            var value_name = "%v" + String(value_index)
+            result += "    " + value_name + " = " + operation
+            result += " " + left + ", " + right + " : i32 " + body_location + "\n"
+            values.append(value_name.copy())
+            value_index += 1
+    if len(values) != 1:
+        return ""
+    var final_value = values[0]
+    result += "    return " + final_value + " : i32 " + function_location + "\n"
     result += "  }\n}\n"
     result
 
@@ -179,12 +289,16 @@ pub fn scalar_mlir_facts(text: Str) -> Str:
         return result
     result += "valid=true\n"
     result += "bytes=" + String(mlir.byte_length()) + "\n"
+    var found_operation = false
     if mlir.find("arith.addi") >= 0:
         result += "operation=arith.addi\n"
-    elif mlir.find("arith.subi") >= 0:
+        found_operation = true
+    if mlir.find("arith.subi") >= 0:
         result += "operation=arith.subi\n"
-    elif mlir.find("arith.muli") >= 0:
+        found_operation = true
+    if mlir.find("arith.muli") >= 0:
         result += "operation=arith.muli\n"
-    else:
+        found_operation = true
+    if not found_operation:
         result += "operation=arith.constant\n"
     result

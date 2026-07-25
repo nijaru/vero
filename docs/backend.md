@@ -111,13 +111,15 @@ translation, Clang linking, and CPU execution:
 pixi run direct-mlir-suite
 ```
 
-The workloads are intentionally small (`40 + 2`, `40 - 2`, and `6 * 7`) but
-real: they produce native CPU executables and verify exit statuses 42, 38, and
-42. The tool protocol records the exact executable paths and source, rejects
-Mojo compiler tools, and retains the pre-translation MLIR plus `kero.seed.v0`
-facts sidecars. This proves a source-located direct-MLIR scalar slice, not full
-Kero backend coverage; ownership, effects, mixed-expression semantics, and
-target debug metadata still need preservation tests beyond these workloads.
+The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`, and
+`1 + 2 * 3`) but real: they produce native CPU executables and verify exit
+statuses 42, 38, 42, and 7. The scalar lowering applies ordinary precedence
+(`*` before `+`/`-`) and accepts parenthesized integer expressions. The tool
+protocol records the exact executable paths and source, rejects Mojo compiler
+tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
+This proves a source-located direct-MLIR scalar slice, not full Kero backend
+coverage; variables, unary operators, non-integer values, ownership, effects,
+and target debug metadata still need preservation tests beyond these workloads.
 
 ### Integration gate after compiler opening
 
@@ -170,12 +172,15 @@ kero selfhost --runtime examples/scalar_add.kero
 ```
 
 The canonical compiler payloads from the runtime and generated stage-2
-compiler are compared byte-for-byte for the addition, subtraction, and
-multiplication fixtures by `pixi run stage2-probe`; only the generated
-driver's `stage` line and final `print` separator are removed. This is executable
-Kero-authored pass semantics, but it is still seed-hosted: parsing, semantic
-validation, and the runtime implementation remain Mojo code, so it is not yet
-stage-2/stage-3 self-hosting evidence.
+compiler are compared byte-for-byte for the supported scalar, compiler-source,
+and conformance fixtures by `pixi run stage2-probe`; only the generated
+driver's `stage` line and final `print` separator are removed. The large
+`compiler/syntax.kero` parity attempt is an explicit deferred gate rather than
+part of the default v0 workflow: set `KERO_FULL_SOURCE_PARITY=1` to run it.
+The current restricted seed runtime can reach B8114 call-depth exhaustion on
+that input. This is executable Kero-authored pass semantics, but it is still
+seed-hosted: parsing, semantic validation, and the runtime implementation
+remain Mojo code, so it is not yet stage-2/stage-3 self-hosting evidence.
 
 ### Verified seed-built stage-2 overlap probe
 
@@ -423,10 +428,11 @@ reproducibility gate, not stage-2/stage-3 equivalence evidence.
 
 The `pixi run stage2-mlir-suite` gate invokes the same generated executable in
 `--emit-mlir` mode. The Kero-authored scalar lowering emits source-located
-MLIR for the committed addition, subtraction, and multiplication fixtures;
-`mlir-opt`, `mlir-translate`, and Clang then produce and run CPU executables
-with results 42, 38, and 42. This proves Kero-authored lowering output, while
-the stage-2 executable itself remains Mojo-hosted until frontend self-hosting.
+MLIR for the committed addition, subtraction, multiplication, and mixed-
+precedence fixtures; `mlir-opt`, `mlir-translate`, and Clang then produce and
+run CPU executables with results 42, 38, 42, and 7. This proves Kero-authored
+lowering output, while the stage-2 executable itself remains Mojo-hosted until
+frontend self-hosting.
 
 ### Bootstrap and independence
 
@@ -473,14 +479,14 @@ and review artifact; it is not evidence that a compiler has already been
 self-hosted. The compiler-support subset is deliberately narrower than the
 full standard library; see [standard-library scope](ecosystem/stdlib.md).
 
-The direct-MLIR v0 boundary is likewise explicit before tool execution exists.
-The scalar subset emits textual `func`/`arith` operations with `loc("kero:...")`
-source locations. A plan runs only declared `mlir-opt`, MLIR translation, and
-linker commands in an explicit working directory and target; command text is
-rejected if it contains the Mojo compiler. A complete response must report the
-exit code and captured streams, and nonzero, incomplete, or Mojo-invoking
-responses are failures. This is an executable lowering/provenance contract,
-not a claim that the current environment can already link and run MLIR.
+The direct-MLIR v0 boundary is executable for the pinned scalar suite. The
+scalar subset emits textual `func`/`arith` operations with
+`loc("kero:...")` source locations. A plan runs only declared `mlir-opt`, MLIR
+translation, and linker commands in an explicit working directory and target;
+command text is rejected if it contains the Mojo compiler. A complete response
+must report the exit code and captured streams, and nonzero, incomplete, or
+Mojo-invoking responses are failures. The suite proves this boundary for the
+four integer workloads; it does not prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing

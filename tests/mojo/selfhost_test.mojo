@@ -234,7 +234,7 @@ def main() raises:
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
     assert_equal(execution.result, 42)
-    assert_equal(execution.functions, 169)
+    assert_equal(execution.functions, 173)
     assert_true(execution.canonical().find("result=42") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
@@ -260,6 +260,15 @@ def main() raises:
     assert_true(compiler_execution.value.kind == "string")
     assert_true(compiler_execution.value.text.find("schema=kero.stage2.compiler.v0") >= 0)
     assert_true(compiler_execution.value.text.find("operation=arith.addi") >= 0)
+
+    var precedence_execution = execute_self_host_compiler(
+        seed.sources,
+        String("fn main():\n    1 + 2 * 3\n"),
+    )
+    assert_true(precedence_execution.is_valid())
+    assert_true(
+        precedence_execution.value.text.find("operation=arith.addi\noperation=arith.muli") >= 0
+    )
 
     var incomplete_seed = compile_seed(
         String("selfhost"),
