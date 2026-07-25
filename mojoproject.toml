@@ -3,7 +3,7 @@ authors = ["Nick Russo <nijaru7@gmail.com>"]
 channels = ["https://conda.modular.com/max", "conda-forge"]
 name = "kero"
 platforms = ["osx-arm64", "linux-64"]
-version = "0.1.0"
+version = "0.0.1"
 
 [tasks]
 build = { cmd = "mkdir -p .kero-build && mojo build -I src src/main.mojo -o .kero-build/kero", description = "Build the source-only Kero frontend executable" }

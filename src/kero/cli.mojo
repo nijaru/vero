@@ -34,10 +34,23 @@ struct CliRequest(Movable):
         return len(self.diagnostics.records) == 0 and known_command(self.command)
 
 
+comptime KERO_VERSION = "0.0.1"
+
+
+def kero_version() -> String:
+    return String(KERO_VERSION)
+
+
 def parse_cli(arguments: List[String]) -> CliRequest:
     var request = CliRequest()
     if len(arguments) == 0:
         add_cli_error(request, "C5001", "a command is required")
+        return request^
+    if arguments[0] == "--version":
+        if len(arguments) != 1:
+            add_cli_error(request, "C5002", "--version does not accept arguments")
+            return request^
+        request.command = String("version")
         return request^
     request.command = arguments[0].copy()
     if not known_command(request.command):
@@ -136,6 +149,8 @@ def command_plan(request: CliRequest) -> List[String]:
             plan.append(String("stage2-probe"))
         else:
             plan.append(String("emit"))
+    elif request.command == "version":
+        plan.append(String("report"))
     return plan^
 
 
@@ -179,6 +194,7 @@ def known_command(command: String) -> Bool:
         or command == "fix"
         or command == "clean"
         or command == "selfhost"
+        or command == "version"
     )
 
 

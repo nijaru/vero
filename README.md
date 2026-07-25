@@ -32,11 +32,14 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 ## Current state
 
 The current reference design is a coherent implementation baseline, not a
-design freeze. The v0 grammar and conformance manifest cover all 145
+design freeze. The project version is `0.0.1`, an unstable developer preview
+with no compatibility promise. The v0 grammar and conformance manifest cover
+all 145
 productions, while ownership/borrow composition, allocator visibility, and
 zero-copy iterator design remain active review lanes before a permanent
 language freeze. The Mojo-hosted
-seed compiler is now source-driven: `kero check <files>` runs the deterministic
+seed compiler is now source-driven: `kero --version` reports the developer
+preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
 seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
 artifact. The run path is host execution evidence, not native CPU output.

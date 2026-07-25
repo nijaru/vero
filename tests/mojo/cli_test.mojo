@@ -1,4 +1,11 @@
-from kero.cli import CliRequest, cli_exit_code, command_plan, parse_cli, render_cli
+from kero.cli import (
+    CliRequest,
+    cli_exit_code,
+    command_plan,
+    kero_version,
+    parse_cli,
+    render_cli,
+)
 from std.testing import assert_equal, assert_true
 
 
@@ -62,6 +69,20 @@ def main() raises:
     )
     assert_true(not conflicting.is_valid())
     assert_true(render_cli(conflicting).find("C5002") >= 0)
+
+    var version = parse_cli([String("version")])
+    assert_true(version.is_valid())
+    assert_equal(kero_version(), String("0.0.1"))
+    assert_equal(len(command_plan(version)), 1)
+    assert_true(render_cli(version).find("report") >= 0)
+
+    var version_flag = parse_cli([String("--version")])
+    assert_true(version_flag.is_valid())
+    assert_equal(version_flag.command, String("version"))
+
+    var version_arguments = parse_cli([String("--version"), String("extra")])
+    assert_true(not version_arguments.is_valid())
+    assert_true(render_cli(version_arguments).find("C5002") >= 0)
 
     var bad_stage2 = parse_cli([String("check"), String("--stage2")])
     assert_true(not bad_stage2.is_valid())

@@ -1,4 +1,4 @@
-from kero.cli import parse_cli, render_cli
+from kero.cli import kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import SourceWrite, write_source_file
 from kero.lowering import LoweringTarget, analyze_lowering
@@ -30,6 +30,10 @@ def main() raises:
     if not request.is_valid():
         print(render_cli(request))
         exit(2)
+
+    if request.command == "version":
+        print("kero " + kero_version() + " (unstable developer preview)")
+        return
 
     if request.command == "selfhost":
         var paths = request.positionals.copy()
