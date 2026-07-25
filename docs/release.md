@@ -32,6 +32,11 @@ Useful manual smoke commands are:
 pixi run direct-mlir-suite
 ```
 
+The runnable fixture inventory is in [`examples/README.md`](../examples/README.md).
+Only the scalar examples are execution promises in this preview; the larger
+router, JSON, and matrix examples document intended language shape and remain
+outside the supported runtime/backend subset.
+
 ## Explicit limits
 
 The preview does not promise:

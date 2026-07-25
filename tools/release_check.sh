@@ -26,6 +26,29 @@ for invocation in --version version; do
   fi
 done
 
+check_output="$($kero_bin check "$root_dir/examples/scalar_precedence.kero")"
+if ! grep -q '^status=valid$' <<<"$check_output"; then
+  echo "supported example did not pass check: $check_output" >&2
+  exit 1
+fi
+
+run_output="$($kero_bin run "$root_dir/examples/scalar_precedence.kero")"
+if ! grep -q '^result=7$' <<<"$run_output"; then
+  echo "supported example did not return 7: $run_output" >&2
+  exit 1
+fi
+
+smoke_mlir="$root_dir/.kero-build/release-scalar.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$smoke_mlir" \
+  "$root_dir/examples/scalar_precedence.kero" \
+  >/dev/null
+if ! grep -q 'arith.muli' "$smoke_mlir" || ! grep -q 'arith.addi' "$smoke_mlir"; then
+  echo "supported example did not emit precedence-aware MLIR: $smoke_mlir" >&2
+  exit 1
+fi
+
 planned_output="$($kero_bin test 2>&1 || true)"
 if [[ "$planned_output" != "C5007: test is planned but not implemented" ]]; then
   echo "planned command was not rejected explicitly: $planned_output" >&2

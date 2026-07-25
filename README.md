@@ -19,6 +19,7 @@ Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` 
 - [Roadmap](docs/roadmap.md) — committed surface and future candidates
 - [Design review matrix](docs/design-review.md) — cross-language and hardware decisions
 - [Conformance](docs/conformance.md) — fixtures, diagnostics, lowering, and bootstrap evidence
+- [Examples](examples/README.md) — runnable scalar fixtures and current limits
 - [Developer preview release](docs/release.md) — v0.0.1 verification gate and explicit limits
 
 **Ecosystem**
