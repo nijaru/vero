@@ -69,4 +69,10 @@ if ! grep -q '^unsupported=0$' <<<"$test_output"; then
   exit 1
 fi
 
+backend_test_output="$($kero_bin test --backend=mlir "$root_dir/examples/scalar_test.kero" 2>&1 || true)"
+if [[ "$backend_test_output" != "C5006: kero test currently uses the seed runtime; direct MLIR execution uses tools/direct_mlir.sh" ]]; then
+  echo "test backend boundary was not explicit: $backend_test_output" >&2
+  exit 1
+fi
+
 printf 'release-check=pass\nversion=%s\nstatus=unstable-developer-preview\n' "$expected_version"

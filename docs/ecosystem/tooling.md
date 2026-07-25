@@ -55,7 +55,8 @@ subset; it reports the result and runtime diagnostics. `run --backend=mlir` is
 rejected explicitly because direct MLIR execution still uses the audited
 `tools/direct_mlir.sh` path. `test` executes bare `test "name":` declarations
 through the seed runtime, including `assert` and the current runtime subset.
-Async, fallible, and capability-bearing test headers are rejected with `T7002`.
+Async, fallible, and capability-bearing test headers are rejected with `T7002`;
+backend selection is not implemented for tests and returns `C5006`.
 The remaining command names retain their planned pipelines until their
 execution services are wired; invoking one returns
 `C5007` instead of a successful-looking plan.

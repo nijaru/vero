@@ -21,7 +21,9 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset;
 - native and generated-stage2 direct MLIR CPU workloads;
 - the 74-case conformance manifest and all 145 grammar productions.
-- the emitted seed artifact's `package.version=0.0.1` identity.
+
+The release check additionally builds a supported seed artifact and verifies
+its `package.version=0.0.1` identity.
 
 Useful manual smoke commands are:
 
@@ -55,6 +57,8 @@ The preview does not promise:
 - async, fallible, capability-bearing, and other test headers outside the
   bare `test "name":` preview subset; those return `T7002` while the current
   runtime test subset executes through the seed runtime;
+- `kero test --backend=mlir`; test execution is seed-runtime-only and returns
+  `C5006`, while direct MLIR remains the separate `tools/direct_mlir.sh` path;
 - formatting, package creation, documentation generation, or other planned
   CLI commands; these currently return an explicit `C5007` planned-command
   diagnostic rather than pretending to execute;

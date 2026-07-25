@@ -195,6 +195,12 @@ def main() raises:
         return
 
     if request.command == "test":
+        if request.backend.byte_length() > 0:
+            print(
+                "C5006: kero test currently uses the seed runtime; "
+                + "direct MLIR execution uses tools/direct_mlir.sh"
+            )
+            exit(2)
         if len(request.positionals) == 0:
             print("C5003: test requires at least one source path")
             exit(2)
