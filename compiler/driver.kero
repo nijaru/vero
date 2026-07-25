@@ -2,7 +2,8 @@
 
 from compiler.source import source_declaration_facts, source_facts, source_token_facts
 from compiler.source import source_trivia_facts
-from compiler.source_model import source_origin_facts, source_signature_facts
+from compiler.source_model import source_origin_facts, source_parameter_facts
+from compiler.source_model import source_signature_facts
 from compiler.bindings import source_binding_facts, source_name_match_facts
 from compiler.bindings import source_name_resolution_from_facts
 from compiler.diagnostics import diagnostic_facts
@@ -31,7 +32,7 @@ from compiler.syntax import syntax_expression_operands_from_facts
 from compiler.syntax import syntax_expression_operator_edges_from_facts
 
 fn frontend_pass_count() -> Int:
-    42
+    43
 
 fn stage() -> Int:
     frontend_pass_count()
@@ -89,10 +90,12 @@ pub fn compile_source(text: Str) -> Str:
     )
     var name_facts = source_name_facts(text)
     var binding_candidate_facts = source_binding_candidate_facts(text)
-    var name_match_facts = source_name_match_facts(text)
+    var parameter_facts = source_parameter_facts(text)
+    var name_match_facts = source_name_match_facts(text, parameter_facts)
     var name_resolution_facts = source_name_resolution_from_facts(
         name_facts,
         binding_candidate_facts,
+        parameter_facts,
         name_match_facts,
     )
     var expression_resolution_facts = syntax_expression_resolution_from_facts(
@@ -130,6 +133,7 @@ pub fn compile_source(text: Str) -> Str:
     )
     result += source_declaration_facts(text)
     result += source_signature_facts(text)
+    result += parameter_facts
     result += source_import_facts(text)
     result += name_facts
     result += source_binding_facts(text)

@@ -252,8 +252,8 @@ precedence or resolve names.
 
 The generated driver now calls the Kero-authored `compile_source` entrypoint,
 which imports and composes the source, origin, diagnostic, declaration,
-signature, module/import, top-level declaration/syntax, and lexical, layout,
-and operator fact modules. The module/import pass emits `kero.imports.v0`
+signature, parameter, module/import, top-level declaration/syntax, and lexical,
+layout, and operator fact modules. The module/import pass emits `kero.imports.v0`
 dependency-path
 records with source byte origins; it is intentionally a fact boundary while
 the seed continues to own complete module resolution. The stage-2 script
@@ -266,14 +266,17 @@ indentation, and byte origin; its companion `kero.binding-candidates.v0` pass
 preserves one first pattern-name candidate per binding with the same source
 origin, enclosing suite scope, and deterministic `scope:name` join key.
 Complex pattern elaboration, type inference, ownership checking, and semantic
-matching remain seed-owned. The companion `kero.names.matches.v0` pass only
-classifies reference candidates as local, outer, module, or unresolved against
-those bounded facts; it does not perform final lookup, shadowing, capture,
-import, ownership, or type checking. The generated driver now also emits the
-`kero.names.resolution.v0` bounded join: exact local/outer matches point to
-binding IDs, unique module matches point to definition IDs, and unresolved or
-inconsistent candidates retain deferred or ambiguous status for later semantic
-passes. The token pass emits `kero.tokens.v0`
+matching remain seed-owned. The `kero.parameters.v0` pass adds one flat,
+source-located candidate per function parameter with a function-scope ID; it
+does not expand patterns or infer parameter types or ownership. The companion
+`kero.names.matches.v0` pass classifies reference candidates as local, outer,
+parameter, module, or unresolved against those bounded facts; it does not
+perform final lookup, shadowing, capture, import, ownership, or type checking.
+The generated driver now also emits the `kero.names.resolution.v0` bounded
+join: exact local/outer matches point to binding IDs, parameter matches point
+to parameter IDs, unique module matches point to definition IDs, and unresolved
+or inconsistent candidates retain deferred or ambiguous status for later
+semantic passes. The token pass emits `kero.tokens.v0`
 records with source byte spans for the stable word/string/punctuation/newline
 overlap; malformed-token diagnostics remain seed-owned. The stage-2 script
 verifies the binding fixture and compares its generated and runtime facts. The

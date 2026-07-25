@@ -4,6 +4,9 @@
 # still supplies the full parser and semantic implementation; the stage-2
 # overlap compiles these records as ordinary Kero-authored source.
 
+from compiler.syntax import syntax_declaration_kind, syntax_declaration_name
+from compiler.syntax import syntax_line_delimiter_delta, syntax_logical_kind
+
 struct SourceId:
     raw: Int
 
@@ -79,6 +82,265 @@ fn source_parameter_count(line: Str) -> Int:
     if saw_value:
         count += 1
     count
+
+fn source_parameter_name_char(item: Str) -> Bool:
+    if item == " ":
+        return false
+    if item == "\t":
+        return false
+    if item == "\r":
+        return false
+    if item == "\n":
+        return false
+    if item == "#":
+        return false
+    if item == "\"":
+        return false
+    if item == "'":
+        return false
+    if item == "(":
+        return false
+    if item == ")":
+        return false
+    if item == "[":
+        return false
+    if item == "]":
+        return false
+    if item == "{":
+        return false
+    if item == "}":
+        return false
+    if item == ":":
+        return false
+    if item == ",":
+        return false
+    if item == ";":
+        return false
+    if item == "=":
+        return false
+    if item == ".":
+        return false
+    if item == "@":
+        return false
+    if item == "?":
+        return false
+    if item == "!":
+        return false
+    if item == "+":
+        return false
+    if item == "-":
+        return false
+    if item == "*":
+        return false
+    if item == "/":
+        return false
+    if item == "%":
+        return false
+    if item == "<":
+        return false
+    if item == ">":
+        return false
+    if item == "&":
+        return false
+    if item == "|":
+        return false
+    true
+
+fn source_parameter_ignored_name(name: Str) -> Bool:
+    if name == "mut":
+        return true
+    if name == "owned":
+        return true
+    if name == "borrow":
+        return true
+    if name == "copy":
+        return true
+    name == "_"
+
+fn source_parameter_record(
+    id: Int,
+    name: Str,
+    start: Int,
+    end: Int,
+    function: Str,
+    scope: Int,
+) -> Str:
+    var result = "parameter=" + String(id) + ":" + name
+    result += "@" + String(start) + ":" + String(end)
+    result += " function=" + function + " scope=" + String(scope) + "\n"
+    return result
+
+pub fn source_parameter_facts(text: Str) -> Str:
+    # Preserve one flat identifier candidate per function parameter. Tuple,
+    # struct, default-value, generic, and ownership syntax remains a later
+    # pattern/semantic pass; this record only gives name resolution a stable
+    # source span and function-scope join key.
+    var parameters = 0
+    var function_headers = 0
+    var logical_statements = 0
+    var depth = 0
+    var active = false
+    var current_root = -1
+    var current_function = ""
+    var records = ""
+    var offset = 0
+    for line_slice in text.split("\n"):
+        var line = String(line_slice)
+        var after = depth + syntax_line_delimiter_delta(line)
+        if after < 0:
+            after = 0
+        var logical_kind = syntax_logical_kind(line)
+        if not active:
+            if logical_kind.byte_length() > 0:
+                active = true
+                current_root = logical_statements
+                current_function = ""
+                if syntax_declaration_kind(line) == "function":
+                    current_function = syntax_declaration_name(line)
+
+        if current_function.byte_length() > 0:
+            var inside = false
+            var nested = 0
+            var parameter_candidate = ""
+            var parameter_start = -1
+            var parameter_end = -1
+            var token = ""
+            var token_start = -1
+            var parameter_state = 0
+            var line_offset = 0
+            for item_slice in line.codepoint_slices():
+                var item = String(item_slice)
+                var width = item.byte_length()
+                var absolute = offset + line_offset
+                if not inside:
+                    if item == "(":
+                        inside = true
+                        nested = 0
+                        parameter_state = 0
+                    line_offset += width
+                    continue
+                if item == "\"":
+                    line_offset += width
+                    continue
+                if item == "'":
+                    line_offset += width
+                    continue
+                if item == "(":
+                    nested += 1
+                    line_offset += width
+                    continue
+                if item == "[":
+                    nested += 1
+                    line_offset += width
+                    continue
+                if item == "{":
+                    nested += 1
+                    line_offset += width
+                    continue
+                if item == ")":
+                    if nested > 0:
+                        nested -= 1
+                        line_offset += width
+                        continue
+                    if token.byte_length() > 0:
+                        if parameter_candidate.byte_length() == 0:
+                            if parameter_state == 0:
+                                if not source_parameter_ignored_name(token):
+                                    parameter_candidate = token
+                                    parameter_start = offset + token_start
+                                    parameter_end = absolute
+                    if parameter_candidate.byte_length() > 0:
+                        records += source_parameter_record(
+                            parameters,
+                            parameter_candidate,
+                            parameter_start,
+                            parameter_end,
+                            current_function,
+                            current_root,
+                        )
+                        parameters += 1
+                    token = ""
+                    inside = false
+                    break
+                if item == "]":
+                    if nested > 0:
+                        nested -= 1
+                    line_offset += width
+                    continue
+                if item == "}":
+                    if nested > 0:
+                        nested -= 1
+                    line_offset += width
+                    continue
+                if nested == 0:
+                    if item == ",":
+                        if token.byte_length() > 0:
+                            if parameter_candidate.byte_length() == 0:
+                                if parameter_state == 0:
+                                    if not source_parameter_ignored_name(token):
+                                        parameter_candidate = token
+                                        parameter_start = offset + token_start
+                                        parameter_end = absolute
+                        if parameter_candidate.byte_length() > 0:
+                            records += source_parameter_record(
+                                parameters,
+                                parameter_candidate,
+                                parameter_start,
+                                parameter_end,
+                                current_function,
+                                current_root,
+                            )
+                            parameters += 1
+                        token = ""
+                        token_start = -1
+                        parameter_candidate = ""
+                        parameter_start = -1
+                        parameter_end = -1
+                        parameter_state = 0
+                        line_offset += width
+                        continue
+                    if item == ":":
+                        parameter_state = 1
+                        if token.byte_length() > 0:
+                            if parameter_candidate.byte_length() == 0:
+                                if not source_parameter_ignored_name(token):
+                                    parameter_candidate = token
+                                    parameter_start = offset + token_start
+                                    parameter_end = absolute
+                        token = ""
+                        line_offset += width
+                        continue
+                if parameter_state == 0:
+                    if source_parameter_name_char(item):
+                        if token.byte_length() == 0:
+                            token_start = line_offset
+                        token += item
+                    elif token.byte_length() > 0:
+                        if parameter_candidate.byte_length() == 0:
+                            if not source_parameter_ignored_name(token):
+                                parameter_candidate = token
+                                parameter_start = offset + token_start
+                                parameter_end = absolute
+                        token = ""
+                line_offset += width
+            if inside:
+                function_headers += 1
+            elif current_function.byte_length() > 0:
+                function_headers += 1
+
+        if active:
+            if after == 0:
+                logical_statements += 1
+                active = false
+                current_root = -1
+                current_function = ""
+        depth = after
+        offset += line.byte_length() + 1
+    var result = "schema=kero.parameters.v0\n"
+    result += "parameters=" + String(parameters) + "\n"
+    result += "function-headers=" + String(function_headers) + "\n"
+    result += records
+    return result
 
 pub fn source_signature_facts(text: Str) -> Str:
     var result = "schema=kero.signatures.v0\n"

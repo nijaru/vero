@@ -6,6 +6,34 @@
 
 from compiler.syntax import syntax_after_marker, syntax_atom_kind, syntax_before_marker, syntax_declaration_kind, syntax_declaration_name, syntax_expression_end, syntax_expression_operator_in_root, syntax_expression_start, syntax_first_field, syntax_indent_key, syntax_line_delimiter_delta, syntax_logical_kind, syntax_operator_word_char, syntax_record_value, syntax_statement_indent, syntax_strip_prefix, syntax_suite_header
 
+fn bindings_decimal_value(value: Str) -> Int:
+    var result = 0
+    for item_slice in value.codepoint_slices():
+        var item = String(item_slice)
+        if item == "0":
+            result = result * 10
+        elif item == "1":
+            result = result * 10 + 1
+        elif item == "2":
+            result = result * 10 + 2
+        elif item == "3":
+            result = result * 10 + 3
+        elif item == "4":
+            result = result * 10 + 4
+        elif item == "5":
+            result = result * 10 + 5
+        elif item == "6":
+            result = result * 10 + 6
+        elif item == "7":
+            result = result * 10 + 7
+        elif item == "8":
+            result = result * 10 + 8
+        elif item == "9":
+            result = result * 10 + 9
+        else:
+            break
+    result
+
 fn bindings_trim_left(line: Str) -> Str:
     var result = ""
     var leading = true
@@ -242,11 +270,13 @@ fn bindings_match_record(
     result += " status=" + status + " binding=" + String(binding) + "\n"
     return result
 
-pub fn source_name_match_facts(text: Str) -> Str:
+pub fn source_name_match_facts(text: Str, parameter_facts: Str) -> Str:
     # Match lexical reference candidates against already-seen binding
     # candidates in active scopes. This is a resolver input, not final name
-    # lookup: parameters, imports, patterns, captures, ownership, and type
-    # semantics remain outside this bounded pass.
+    # lookup: imports, patterns, captures, ownership, and type semantics
+    # remain outside this bounded pass. Parameters are included as explicit
+    # source-scoped candidates, but shadowing and complete patterns remain
+    # deferred.
     var module_names: List[Str] = []
     for module_slice in text.split("\n"):
         var module_line = String(module_slice)
@@ -258,6 +288,7 @@ pub fn source_name_match_facts(text: Str) -> Str:
     var references = 0
     var local_matches = 0
     var outer_matches = 0
+    var parameter_matches = 0
     var module_matches = 0
     var unresolved = 0
     var logical_statements = 0
@@ -272,6 +303,23 @@ pub fn source_name_match_facts(text: Str) -> Str:
     var suite_keys: List[Str] = []
     var binding_names: List[Str] = []
     var binding_scopes: List[Str] = []
+    var parameter_names: List[Str] = []
+    var parameter_ids: List[Str] = []
+    var parameter_scopes: List[Str] = []
+    for parameter_slice in parameter_facts.split("\n"):
+        var parameter_line = String(parameter_slice)
+        if parameter_line.find("parameter=") == 0:
+            var parameter_first = syntax_first_field(parameter_line)
+            var parameter_encoded = syntax_strip_prefix(
+                parameter_first,
+                "parameter=",
+            )
+            var parameter_id = syntax_before_marker(parameter_encoded, ":")
+            var parameter_payload = syntax_after_marker(parameter_encoded, ":")
+            var parameter_name = syntax_before_marker(parameter_payload, "@")
+            parameter_ids.append(parameter_id)
+            parameter_names.append(parameter_name)
+            parameter_scopes.append(syntax_record_value(parameter_line, "scope"))
     var pending_binding_name = ""
     var records = ""
     var offset = 0
@@ -363,7 +411,31 @@ pub fn source_name_match_facts(text: Str) -> Str:
                                         status = "outer"
                                     break
                             search -= 1
-                        if binding < 0:
+                        var parameter_binding = -1
+                        var parameter_index = len(parameter_names) - 1
+                        while parameter_index >= 0:
+                            if parameter_names[parameter_index] == word:
+                                var parameter_scope_active = parameter_scopes[parameter_index] == current_scope
+                                if not parameter_scope_active:
+                                    var parameter_scope_index = 0
+                                    while parameter_scope_index < len(suite_ids):
+                                        if suite_ids[parameter_scope_index] == parameter_scopes[parameter_index]:
+                                            parameter_scope_active = true
+                                            break
+                                        parameter_scope_index += 1
+                                if parameter_scope_active:
+                                    parameter_binding = bindings_decimal_value(
+                                        parameter_ids[parameter_index],
+                                    )
+                                    break
+                            parameter_index -= 1
+                        if binding >= 0 and parameter_binding >= 0:
+                            status = "ambiguous"
+                            binding = -1
+                        elif binding < 0 and parameter_binding >= 0:
+                            status = "parameter"
+                            binding = parameter_binding
+                        if binding < 0 and status != "ambiguous":
                             var module_index = 0
                             while module_index < len(module_names):
                                 if module_names[module_index] == word:
@@ -374,6 +446,8 @@ pub fn source_name_match_facts(text: Str) -> Str:
                             local_matches += 1
                         elif status == "outer":
                             outer_matches += 1
+                        elif status == "parameter":
+                            parameter_matches += 1
                         elif status == "module":
                             module_matches += 1
                         else:
@@ -444,7 +518,31 @@ pub fn source_name_match_facts(text: Str) -> Str:
                                     status = "outer"
                                 break
                         search -= 1
-                    if binding < 0:
+                    var parameter_binding = -1
+                    var parameter_index = len(parameter_names) - 1
+                    while parameter_index >= 0:
+                        if parameter_names[parameter_index] == word:
+                            var parameter_scope_active = parameter_scopes[parameter_index] == current_scope
+                            if not parameter_scope_active:
+                                var parameter_scope_index = 0
+                                while parameter_scope_index < len(suite_ids):
+                                    if suite_ids[parameter_scope_index] == parameter_scopes[parameter_index]:
+                                        parameter_scope_active = true
+                                        break
+                                    parameter_scope_index += 1
+                            if parameter_scope_active:
+                                parameter_binding = bindings_decimal_value(
+                                    parameter_ids[parameter_index],
+                                )
+                                break
+                        parameter_index -= 1
+                    if binding >= 0 and parameter_binding >= 0:
+                        status = "ambiguous"
+                        binding = -1
+                    elif binding < 0 and parameter_binding >= 0:
+                        status = "parameter"
+                        binding = parameter_binding
+                    if binding < 0 and status != "ambiguous":
                         var module_index = 0
                         while module_index < len(module_names):
                             if module_names[module_index] == word:
@@ -455,6 +553,8 @@ pub fn source_name_match_facts(text: Str) -> Str:
                         local_matches += 1
                     elif status == "outer":
                         outer_matches += 1
+                    elif status == "parameter":
+                        parameter_matches += 1
                     elif status == "module":
                         module_matches += 1
                     else:
@@ -491,6 +591,7 @@ pub fn source_name_match_facts(text: Str) -> Str:
     result += "references=" + String(references) + "\n"
     result += "local=" + String(local_matches) + "\n"
     result += "outer=" + String(outer_matches) + "\n"
+    result += "parameter=" + String(parameter_matches) + "\n"
     result += "module=" + String(module_matches) + "\n"
     result += "unresolved=" + String(unresolved) + "\n"
     result += records
@@ -499,12 +600,14 @@ pub fn source_name_match_facts(text: Str) -> Str:
 pub fn source_name_resolution_from_facts(
     name_facts: Str,
     binding_facts: Str,
+    parameter_facts: Str,
     match_facts: Str,
 ) -> Str:
     # Join the bounded name facts without promoting lexical gaps to hard
     # diagnostics. Local and outer matches resolve to binding IDs, unique
-    # module matches resolve to definition IDs, and the remaining candidates
-    # retain an explicit deferred status for later semantic passes.
+    # module matches resolve to definition IDs, parameter matches resolve to
+    # parameter IDs, and the remaining candidates retain an explicit deferred
+    # status for later semantic passes.
     var definition_names: List[Str] = []
     var definition_ids: List[Str] = []
     for definition_slice in name_facts.split("\n"):
@@ -544,6 +647,17 @@ pub fn source_name_resolution_from_facts(
             if binding_name.byte_length() > 0:
                 binding_ids.append(binding_id)
                 binding_names.append(binding_name)
+
+    var parameter_ids: List[Str] = []
+    for parameter_slice in parameter_facts.split("\n"):
+        var parameter_line = String(parameter_slice)
+        if parameter_line.find("parameter=") == 0:
+            var parameter_first = syntax_first_field(parameter_line)
+            var parameter_encoded = syntax_strip_prefix(
+                parameter_first,
+                "parameter=",
+            )
+            parameter_ids.append(syntax_before_marker(parameter_encoded, ":"))
 
     var references = 0
     var resolved = 0
@@ -586,6 +700,24 @@ pub fn source_name_resolution_from_facts(
             else:
                 status = "ambiguous"
                 reason = "inconsistent-binding"
+                ambiguous += 1
+        elif source_status == "parameter":
+            var parameter_index = 0
+            var parameter_found = false
+            while parameter_index < len(parameter_ids):
+                if parameter_ids[parameter_index] == source_binding_id:
+                    parameter_found = true
+                    break
+                parameter_index += 1
+            if parameter_found:
+                target = source_binding_id
+                status = "resolved"
+                target_kind = "parameter"
+                reason = "parameter"
+                resolved += 1
+            else:
+                status = "ambiguous"
+                reason = "inconsistent-parameter"
                 ambiguous += 1
         elif source_status == "module":
             var definition_index = 0
@@ -633,6 +765,7 @@ pub fn source_name_resolution_from_facts(
     result += "ambiguous=" + String(ambiguous) + "\n"
     result += "definitions=" + String(len(definition_names)) + "\n"
     result += "bindings=" + String(len(binding_names)) + "\n"
+    result += "parameters=" + String(len(parameter_ids)) + "\n"
     result += records
     return result
 

@@ -48,6 +48,8 @@ The preview does not promise:
 - source compatibility or stable package, runtime, or backend contracts;
 - full Kero language coverage, ownership/effects completeness, or general
   expression lowering;
+- complete parameter and pattern semantics; the preview only exposes bounded
+  source-located parameter candidates and parameter reference joins;
 - native execution for every source file; `kero run` uses the seed runtime
   subset, while the pinned direct-MLIR path currently covers integer scalars;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`

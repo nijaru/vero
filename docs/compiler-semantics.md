@@ -281,22 +281,29 @@ input for local and top-level binding statements. It preserves only the first
 identifier-like pattern candidate, binding kind, enclosing suite scope, and a
 deterministic `scope:name` join key; destructuring, aliases, refutability,
 scope matching, ownership, and type inference remain semantic work.
+The `kero.parameters.v0` record is the corresponding bounded input for
+function parameters. It preserves one flat identifier candidate per parameter
+with a source span, function name, and function-scope ID. Tuple/struct pattern
+expansion, generic parameters, captures, type checking, and ownership remain
+outside this pass.
 The `kero.names.matches.v0` record is the next bounded join input: it classifies
-expression-reference candidates as `local`, `outer`, `module`, or
+expression-reference candidates as `local`, `outer`, `parameter`, `module`, or
 `unresolved` against the available binding candidates and top-level declaration
-names, retaining the reference origin, enclosing scope, join key, and candidate
-ID. It is deliberately not the resolver: parameters, imports, complete
-patterns, shadowing rules, captures, duplicate checking, ownership, type
-inference, and unresolved-name diagnostics remain later semantic passes.
+names, and parameter candidates, retaining the reference origin, enclosing
+scope, join key, and candidate ID. It is deliberately not the resolver:
+imports, complete patterns, shadowing rules, captures, duplicate checking,
+ownership, type inference, and unresolved-name diagnostics remain later
+semantic passes.
 
 The `kero.names.resolution.v0` record is the first bounded resolution join. It
-turns an exact local or outer match into a binding target ID and a unique module
-match into a definition target ID. Lexical candidates that the match pass marks
-as unresolved remain `deferred`, while inconsistent or duplicate joins remain
-`ambiguous`; this preserves the semantic gap instead of reporting incomplete
-reference data as a hard name diagnostic. Parameters, imports, complete pattern
-elaboration, captures, shadowing policy, and final unresolved-name diagnostics
-remain later semantic work.
+turns an exact local or outer match into a binding target ID, a parameter match
+into a parameter target ID, and a unique module match into a definition target
+ID. Lexical candidates that the match pass marks as unresolved remain
+`deferred`, while inconsistent or duplicate joins remain `ambiguous`; this
+preserves the semantic gap instead of reporting incomplete reference data as a
+hard name diagnostic. Imports, complete pattern elaboration, captures,
+shadowing policy, and final unresolved-name diagnostics remain later semantic
+work.
 
 The `kero.syntax.expression-resolution.v0` record attaches each bounded
 resolution target to an exact expression atom by source span and word, then to

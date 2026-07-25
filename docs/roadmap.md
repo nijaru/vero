@@ -318,6 +318,13 @@ The pass contracts and executable evidence format are fixed by
     postfix, closure, and compiler-source seed/runtime/stage-2 parity while
     keeping typed AST construction, recovery, name/type checking, and ownership
     outside the structural parser handoff.
+54. Preserve one flat identifier candidate per function parameter with source
+    spans, function names, and function-scope IDs. Require seed/runtime/stage-2
+    parity on default and ownership-marked parameter fixtures, and let bounded
+    name matching/resolution classify and resolve parameter references. Keep
+    tuple/struct pattern expansion, generic parameters, captures, shadowing,
+    types, ownership, and final unresolved-name diagnostics outside this
+    handoff.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

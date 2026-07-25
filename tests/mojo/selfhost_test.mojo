@@ -192,6 +192,7 @@ def main() raises:
     assert_true(stage2.text.find("var raw: Int") >= 0)
     assert_true(stage2.text.find("def source_origin_facts") >= 0)
     assert_true(stage2.text.find("def source_parameter_count") >= 0)
+    assert_true(stage2.text.find("def source_parameter_facts") >= 0)
     assert_true(stage2.text.find("def source_signature_facts") >= 0)
     assert_true(stage2.text.find("struct Diagnostic") >= 0)
     assert_true(stage2.text.find("var code: String") >= 0)
@@ -233,9 +234,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 42)
-    assert_equal(execution.functions, 173)
-    assert_true(execution.canonical().find("result=42") >= 0)
+    assert_equal(execution.result, 43)
+    assert_equal(execution.functions, 178)
+    assert_true(execution.canonical().find("result=43") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(
