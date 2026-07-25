@@ -406,7 +406,7 @@ if ! grep -Eq '^indent-max=[0-9]+$' <<<"$actual"; then
   printf 'stage-2 probe fact indentation mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
-if ! grep -q '^stage=43$' <<<"$actual"; then
+if ! grep -q '^stage=44$' <<<"$actual"; then
   printf 'stage-2 probe driver mismatch:\n%s\n' "$actual" >&2
   exit 1
 fi
@@ -588,7 +588,7 @@ compare_runtime_parity() {
   "$kero_bin" selfhost --runtime "$fixture_path" --out="$runtime_facts" >/dev/null
   "$output_path" "$fixture_path" > "$generated_output"
   sed -n '/^schema=kero.stage2.compiler.v0/,$p' "$generated_output" \
-    | sed '/^stage=43$/d' \
+    | sed '/^stage=44$/d' \
     | sed '${/^$/d;}' \
     > "$stage2_facts"
   if ! cmp -s "$runtime_facts" "$stage2_facts"; then
@@ -634,11 +634,11 @@ if ! grep -q '^input=compiler/source_model.kero$' <<<"$source_model_fixture"; th
   printf 'stage-2 probe struct fixture input mismatch:\n%s\n' "$source_model_fixture" >&2
   exit 1
 fi
-if ! grep -q '^declarations=11$' <<<"$source_model_fixture"; then
+if ! grep -q '^declarations=15$' <<<"$source_model_fixture"; then
   printf 'stage-2 probe struct fixture declaration count mismatch:\n%s\n' "$source_model_fixture" >&2
   exit 1
 fi
-if ! grep -q '^functions=7$' <<<"$source_model_fixture"; then
+if ! grep -q '^functions=11$' <<<"$source_model_fixture"; then
   printf 'stage-2 source-model function count mismatch:\n%s\n' "$source_model_fixture" >&2
   exit 1
 fi
@@ -679,15 +679,19 @@ if ! grep -q '^function-headers=4$' <<<"$functions_fixture"; then
   printf 'stage-2 parameter fixture header count mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^parameter=[0-9]+:value@[0-9]+:[0-9]+ function=plain scope=0$' <<<"$functions_fixture"; then
+if ! grep -Eq '^parameter=[0-9]+:value@[0-9]+:[0-9]+ function=plain scope=0 ownership=plain typed=true default=false$' <<<"$functions_fixture"; then
   printf 'stage-2 plain parameter candidate mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^parameter=[0-9]+:fallback@[0-9]+:[0-9]+ function=generic scope=4$' <<<"$functions_fixture"; then
+if ! grep -Eq '^parameter=[0-9]+:fallback@[0-9]+:[0-9]+ function=generic scope=4 ownership=plain typed=true default=true$' <<<"$functions_fixture"; then
   printf 'stage-2 default parameter candidate mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^parameter=[0-9]+:value@[0-9]+:[0-9]+ function=receiver scope=6$' <<<"$functions_fixture"; then
+if ! grep -Eq '^parameter=[0-9]+:self@[0-9]+:[0-9]+ function=receiver scope=6 ownership=mut typed=true default=false$' <<<"$functions_fixture"; then
+  printf 'stage-2 receiver parameter ownership mismatch:\n%s\n' "$functions_fixture" >&2
+  exit 1
+fi
+if ! grep -Eq '^parameter=[0-9]+:value@[0-9]+:[0-9]+ function=receiver scope=6 ownership=owned typed=true default=false$' <<<"$functions_fixture"; then
   printf 'stage-2 ownership parameter candidate mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi

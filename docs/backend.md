@@ -267,8 +267,10 @@ preserves one first pattern-name candidate per binding with the same source
 origin, enclosing suite scope, and deterministic `scope:name` join key.
 Complex pattern elaboration, type inference, ownership checking, and semantic
 matching remain seed-owned. The `kero.parameters.v0` pass adds one flat,
-source-located candidate per function parameter with a function-scope ID; it
-does not expand patterns or infer parameter types or ownership. The companion
+source-located candidate per function parameter with a function-scope ID. It
+also preserves bounded source markers for ownership spelling, type-separator
+presence, and default initializers; it does not expand patterns or infer
+parameter types or ownership. The companion
 `kero.names.matches.v0` pass classifies reference candidates as local, outer,
 parameter, module, or unresolved against those bounded facts; it does not
 perform final lookup, shadowing, capture, import, ownership, or type checking.

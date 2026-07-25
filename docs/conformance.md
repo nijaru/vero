@@ -241,15 +241,16 @@ byte origins), the `kero.bindings.v0` local-binding record (including kind,
 indentation, and byte origins), the `kero.tokens.v0` record (including word,
 string, punctuation, and newline spans), the `kero.source.facts.v0` record,
 the `kero.layout.lines.v0` line-transition record (including significant-line
-indent, dedent, and EOF-dedent facts), and `stage=43` for the current source).
+indent, dedent, and EOF-dedent facts), and `stage=44` for the current source).
 The `kero.binding-candidates.v0` record preserves six first pattern-name
 candidates on the bindings fixture, including destructuring and `async let`,
 with enclosing suite scopes and deterministic `scope:name` join keys, without
 claiming complete pattern elaboration or semantic scope matching. The
 `kero.parameters.v0` record preserves six flat function-parameter candidates
 on the functions fixture, including default and ownership-marked parameters,
-with source spans, function names, and deterministic function-scope IDs. It
-does not claim tuple/struct pattern expansion, capture handling, or parameter
+with source spans, function names, deterministic function-scope IDs, and
+bounded `ownership`, `typed`, and `default` source-marker fields. It does not
+claim tuple/struct pattern expansion, capture handling, or parameter
 type/ownership semantics. The
 `kero.names.matches.v0` record then classifies the fixture's twelve
 expression-reference candidates into local, module, and unresolved statuses,

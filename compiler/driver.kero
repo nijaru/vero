@@ -32,7 +32,7 @@ from compiler.syntax import syntax_expression_operands_from_facts
 from compiler.syntax import syntax_expression_operator_edges_from_facts
 
 fn frontend_pass_count() -> Int:
-    43
+    44
 
 fn stage() -> Int:
     frontend_pass_count()

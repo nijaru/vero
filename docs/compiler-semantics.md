@@ -283,7 +283,10 @@ deterministic `scope:name` join key; destructuring, aliases, refutability,
 scope matching, ownership, and type inference remain semantic work.
 The `kero.parameters.v0` record is the corresponding bounded input for
 function parameters. It preserves one flat identifier candidate per parameter
-with a source span, function name, and function-scope ID. Tuple/struct pattern
+with a source span, function name, and function-scope ID. It also records
+spelling-level metadata: `ownership=plain|mut|owned|borrow|copy`, whether a
+top-level type separator was present, and whether a default initializer was
+present. These fields describe source markers only; tuple/struct pattern
 expansion, generic parameters, captures, type checking, and ownership remain
 outside this pass.
 The `kero.names.matches.v0` record is the next bounded join input: it classifies

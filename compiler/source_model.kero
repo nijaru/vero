@@ -157,6 +157,40 @@ fn source_parameter_ignored_name(name: Str) -> Bool:
         return true
     name == "_"
 
+fn source_parameter_ownership(segment: Str) -> Str:
+    var token = ""
+    var result = "plain"
+    for item_slice in (segment + " ").codepoint_slices():
+        var item = String(item_slice)
+        if source_parameter_name_char(item):
+            token += item
+            continue
+        if token == "mut":
+            result = "mut"
+        elif token == "owned":
+            result = "owned"
+        elif token == "borrow":
+            result = "borrow"
+        elif token == "copy":
+            result = "copy"
+        token = ""
+    result
+
+fn source_parameter_bool(value: Bool) -> Str:
+    if value:
+        return "true"
+    return "false"
+
+fn source_parameter_typed(segment: Str) -> Bool:
+    if segment.find(":") >= 0:
+        return true
+    return false
+
+fn source_parameter_has_default(segment: Str) -> Bool:
+    if segment.find("=") >= 0:
+        return true
+    return false
+
 fn source_parameter_record(
     id: Int,
     name: Str,
@@ -164,17 +198,23 @@ fn source_parameter_record(
     end: Int,
     function: Str,
     scope: Int,
+    ownership: Str,
+    typed: Bool,
+    has_default: Bool,
 ) -> Str:
     var result = "parameter=" + String(id) + ":" + name
     result += "@" + String(start) + ":" + String(end)
-    result += " function=" + function + " scope=" + String(scope) + "\n"
+    result += " function=" + function + " scope=" + String(scope)
+    result += " ownership=" + ownership
+    result += " typed=" + source_parameter_bool(typed)
+    result += " default=" + source_parameter_bool(has_default) + "\n"
     return result
 
 pub fn source_parameter_facts(text: Str) -> Str:
-    # Preserve one flat identifier candidate per function parameter. Tuple,
-    # struct, default-value, generic, and ownership syntax remains a later
-    # pattern/semantic pass; this record only gives name resolution a stable
-    # source span and function-scope join key.
+    # Preserve one flat identifier candidate per function parameter. The
+    # record also carries bounded spelling metadata for ownership markers,
+    # type separators, and defaults; tuple/struct expansion, generic
+    # parameters, captures, and semantic ownership remain later passes.
     var parameters = 0
     var function_headers = 0
     var logical_statements = 0
@@ -204,6 +244,7 @@ pub fn source_parameter_facts(text: Str) -> Str:
             var parameter_candidate = ""
             var parameter_start = -1
             var parameter_end = -1
+            var parameter_text = ""
             var token = ""
             var token_start = -1
             var parameter_state = 0
@@ -257,9 +298,13 @@ pub fn source_parameter_facts(text: Str) -> Str:
                             parameter_end,
                             current_function,
                             current_root,
+                            source_parameter_ownership(parameter_text),
+                            source_parameter_typed(parameter_text),
+                            source_parameter_has_default(parameter_text),
                         )
                         parameters += 1
                     token = ""
+                    parameter_text = ""
                     inside = false
                     break
                 if item == "]":
@@ -289,6 +334,9 @@ pub fn source_parameter_facts(text: Str) -> Str:
                                 parameter_end,
                                 current_function,
                                 current_root,
+                                source_parameter_ownership(parameter_text),
+                                source_parameter_typed(parameter_text),
+                                source_parameter_has_default(parameter_text),
                             )
                             parameters += 1
                         token = ""
@@ -297,6 +345,7 @@ pub fn source_parameter_facts(text: Str) -> Str:
                         parameter_start = -1
                         parameter_end = -1
                         parameter_state = 0
+                        parameter_text = ""
                         line_offset += width
                         continue
                     if item == ":":
@@ -308,6 +357,7 @@ pub fn source_parameter_facts(text: Str) -> Str:
                                     parameter_start = offset + token_start
                                     parameter_end = absolute
                         token = ""
+                        parameter_text += item
                         line_offset += width
                         continue
                 if parameter_state == 0:
@@ -322,6 +372,7 @@ pub fn source_parameter_facts(text: Str) -> Str:
                                 parameter_start = offset + token_start
                                 parameter_end = absolute
                         token = ""
+                parameter_text += item
                 line_offset += width
             if inside:
                 function_headers += 1

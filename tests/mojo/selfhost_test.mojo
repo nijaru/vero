@@ -234,9 +234,9 @@ def main() raises:
     assert_true(incomplete_stage2.explain().find("B8120") >= 0)
     var execution = execute_self_host_sources(seed.sources, String("stage"))
     assert_true(execution.is_valid())
-    assert_equal(execution.result, 43)
-    assert_equal(execution.functions, 178)
-    assert_true(execution.canonical().find("result=43") >= 0)
+    assert_equal(execution.result, 44)
+    assert_equal(execution.functions, 182)
+    assert_true(execution.canonical().find("result=44") >= 0)
 
     var unsupported_sources: List[ModuleSource] = []
     unsupported_sources.append(
