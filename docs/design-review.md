@@ -209,6 +209,51 @@ resolved or deliberately rejected with evidence. This is stricter than
 implementation readiness: a green prototype test cannot turn an unresolved
 source-level tradeoff into a permanent language rule.
 
+## 2026-07-26 general-program v0 closure review
+
+The earlier Sol review closed most surface-level syntax collisions and found a
+coherent nucleus: value-oriented programming, affine ownership when resources
+matter, explicit `Result`/`Optional`, and named capabilities. It did not close
+the architecture or ergonomics needed for a usable general-program v0. The
+previous v0 list mixed that milestone with eventual concurrency, dynamic
+protocols, broad FFI, GPU, and self-hosting.
+
+**Verdict:** conditional pass for the direction; no permanent language freeze.
+The single-threaded v0 contract is now narrower and must be pressure-tested
+through Kero compiler/tooling workloads. The first blocking design decision is
+the Kero-owned typed KIR defined in
+`docs/compiler-semantics.md#general-program-v0-kir`.
+
+| Area | v0 decision | Closure gate |
+| :-- | :-- | :-- |
+| Semantic convergence | One typed, target-independent, control-flow-explicit KIR; not target SSA | Seed and future generated frontends emit the same canonical digest; interpreter and native adapter consume it |
+| Surface control flow | Expression-oriented blocks, explicit early `return`, ordinary loops, `match`, and typed calls | KIR makes branches, jumps, returns, and cleanup edges explicit; no source scanner is a backend |
+| Ownership and regions | Affine values, borrow-by-default parameters, explicit `mut`/`owned`, no user lifetime syntax, constrained borrowed returns | Parser/compiler and collection workloads prove borrowed-return anchors, region escape, reborrow, drop order, and actionable diagnostics |
+| Failure | `Result`/`Optional`, explicit success, must-use, and `?` as branch plus return | Positive, negative, discard, nested propagation, and cleanup goldens agree in interpreter/native paths |
+| Generics and protocols | Monomorphized generic functions/structs and a small static protocol set (`Eq`, `Ord`, `Hash`, `Clone`, `Drop`) | Sorting/searching and collection workloads compile without associated types, dynamic dispatch, or specialization |
+| Capabilities | Narrow lexical console/filesystem requirements; no effect rows or type-directed authority search | Missing providers, `@no_alloc`, and capability propagation produce stable local diagnostics |
+| Modules and packages | Directory modules, explicit imports, public/module-private visibility, acyclic deterministic graphs | Multi-module compiler/tooling fixture proves resolution, duplicate checking, and reproducible artifacts |
+| Stdlib | Prelude, strings/bytes, collections, paths, synchronous console/filesystem, diagnostics, and tests | The compiler/tooling dogfood set can be implemented behind Kero-owned contracts without requiring async or networking |
+| Concurrency and dynamic features | Async, tasks, channels, atomics, `Send`/`Sync`, `Shared`/`Weak`, and `dyn` are post-v0 | Do not make them prerequisites; reopen only when a v0 workload demonstrates a blocking gap |
+| FFI and hardware | Public C/Mojo FFI, GPU/SIMD, networking/TLS, and cross-target support are post-v0 | Keep adapter contracts explicit; no language freeze claim from scalar MLIR evidence |
+
+The review corpus is intentionally concrete:
+
+1. Kero source indexing and diagnostic rendering;
+2. the source formatter and fixed-point formatter checks;
+3. a collection/algorithm workload over owned values and borrowed views;
+4. typed failure and cleanup through `Result`/`Optional`;
+5. deterministic multi-module resolution and package checking; and
+6. interpreter/native KIR parity, including origins, diagnostics, and the KIR
+   digest.
+
+The corpus fails if a backend scans source instead of consuming KIR, if a
+borrow or cleanup action is implicit, if a capability appears ambient, if
+native and interpreter semantics diverge, or if the compiler-support subset
+cannot be implemented in Kero without adding an unreviewed language feature.
+These are implementation and ergonomics gates, not reasons to add a random
+showcase application.
+
 ### Active design lanes before a permanent freeze
 
 1. **Borrow-carrying values and iterators.** The v0 callback-style combinator

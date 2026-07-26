@@ -10,6 +10,14 @@ It is human-first and agent-considerate. Source must remain understandable in a
 terminal, code review, or generated diff; the IDE may explain semantics but
 must not be the only place they are visible.
 
+### Milestone terminology
+
+The roadmap's **general-program v0** is the first usable product milestone:
+single-threaded, one supported target, and initially seed-compiler based. The
+`v0` wording in the semantic constitution and the eventual concurrency,
+hardware, and FFI specifications describes the broader language core that Kero
+may grow into; those features are not prerequisites for general-program v0.
+
 ## The core bargain
 
 Kero gives programmers:

@@ -2,6 +2,11 @@
 
 ## Scope
 
+This document specifies the eventual Kero concurrency surface. It is not a
+general-program v0 prerequisite: the first usable milestone is single-threaded
+and may defer all suspension, task, channel, and parallel-execution runtime
+work until a real workload requires it.
+
 Kero separates suspension, concurrency, and parallel execution.
 
 - `async` means a function may suspend and must be awaited.

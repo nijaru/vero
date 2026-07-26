@@ -1,5 +1,6 @@
 from kero.compiler_host import ProcessResponse
 from kero.diagnostics import Diagnostic, DiagnosticBag
+from kero.kir import KirModule, build_scalar_kir
 from kero.source import SourceId, SourceSpan
 from kero.syntax import SyntaxNode, SyntaxToken, SyntaxTree
 
@@ -48,6 +49,7 @@ struct MlirOperation(Movable):
 struct MlirModule(Movable):
     var target: String
     var source: SourceId
+    var kir: KirModule
     var text: String
     var operations: List[MlirOperation]
     var diagnostics: DiagnosticBag
@@ -55,6 +57,7 @@ struct MlirModule(Movable):
     def __init__(out self, var target: String, source: SourceId):
         self.target = target^
         self.source = source.copy()
+        self.kir = KirModule(source.copy(), String(""))
         self.text = String("")
         self.operations = []
         self.diagnostics = DiagnosticBag()
@@ -488,95 +491,54 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         )
         return module^
 
+    module.kir = build_scalar_kir(
+        tree.nodes[0].span.source.copy(),
+        function_name.copy(),
+        postfix_text,
+        postfix_kind,
+        postfix_spans,
+    )
+    if not module.kir.is_valid():
+        for index in range(len(module.kir.diagnostics.records)):
+            add_mlir_diagnostic(
+                module.diagnostics,
+                module.kir.diagnostics.records[index].code.copy(),
+                module.kir.diagnostics.records[index].message.copy(),
+            )
+        return module^
+
     var text = "module attributes {llvm.target_triple = \""
     text += target.target + "\"} {\n"
     text += "  func.func @" + function_name + "() -> i32 {\n"
-    var values: List[String] = []
-    var values_are_zero: List[Bool] = []
-    var values_exact: List[String] = []
-    var next_constant = 0
-    var next_value = 0
-    for index in range(len(postfix_text)):
-        if postfix_kind[index] == "literal":
-            var result_name = "%k" + String(next_constant)
-            var value = postfix_text[index].copy()
-            var span = postfix_spans[index].copy()
-            module.operations.append(
-                MlirOperation(
-                    String("arith.constant"),
-                    result_name.copy(),
-                    value.copy(),
-                    span.copy(),
-                )
-            )
-            text += "    " + result_name + " = arith.constant " + value
-            text += " : i32 " + location(span) + "\n"
-            values.append(result_name^)
-            values_are_zero.append(value == "0" or value == "-0")
-            values_exact.append(value.copy())
-            next_constant += 1
+    var value_names: List[String] = []
+    for index in range(len(module.kir.blocks[0].operations)):
+        var kir_op = module.kir.blocks[0].operations[index].copy()
+        var result_name: String
+        var operation_name: String
+        var operands: String
+        if kir_op.opcode == "const":
+            result_name = "%k" + String(kir_op.result)
+            operation_name = String("arith.constant")
+            operands = kir_op.literal.copy()
+            text += "    " + result_name + " = " + operation_name
+            text += " " + operands + " : i32 " + location(kir_op.span) + "\n"
         else:
-            if len(values) < 2:
-                add_mlir_diagnostic(module.diagnostics, "M9003", "scalar MLIR operator is missing an operand")
-                return module^
-            var right = values[len(values) - 1].copy()
-            _ = values.pop()
-            var right_is_zero = values_are_zero[len(values_are_zero) - 1]
-            _ = values_are_zero.pop()
-            var right_exact = values_exact[len(values_exact) - 1].copy()
-            _ = values_exact.pop()
-            var left = values[len(values) - 1].copy()
-            _ = values.pop()
-            var left_is_zero = values_are_zero[len(values_are_zero) - 1]
-            _ = values_are_zero.pop()
-            var left_exact = values_exact[len(values_exact) - 1].copy()
-            _ = values_exact.pop()
-            var operation = scalar_mlir_operation(postfix_text[index])
-            if (
-                (postfix_text[index] == "/" or postfix_text[index] == "%")
-                and right_is_zero
-            ):
-                add_mlir_diagnostic(
-                    module.diagnostics,
-                    "M9011",
-                    "scalar MLIR v0 rejects a statically known zero divisor",
-                )
-                return module^
-
-            var result_name = "%v" + String(next_value)
-            var operands = left + ", " + right
-            var span = postfix_spans[index].copy()
-            module.operations.append(
-                MlirOperation(
-                    operation.copy(),
-                    result_name.copy(),
-                    operands.copy(),
-                    span.copy(),
-                )
+            result_name = "%v" + String(kir_op.result)
+            operation_name = kir_mlir_operation(kir_op.opcode)
+            operands = value_names[kir_op.left] + ", " + value_names[kir_op.right]
+            text += "    " + result_name + " = " + operation_name
+            text += " " + operands + " : i32 " + location(kir_op.span) + "\n"
+        module.operations.append(
+            MlirOperation(
+                operation_name.copy(),
+                result_name.copy(),
+                operands.copy(),
+                kir_op.span.copy(),
             )
-            text += "    " + result_name + " = " + operation
-            text += " " + operands + " : i32 " + location(span) + "\n"
-            values.append(result_name^)
-            var result_exact = String("")
-            if postfix_text[index] == "-" and left_exact.byte_length() > 0 and left_exact == right_exact:
-                result_exact = String("0")
-            elif postfix_text[index] == "+" and left_is_zero:
-                result_exact = right_exact.copy()
-            elif postfix_text[index] == "+" and right_is_zero:
-                result_exact = left_exact.copy()
-            elif postfix_text[index] == "-" and right_is_zero:
-                result_exact = left_exact.copy()
-            elif postfix_text[index] == "*" and (left_is_zero or right_is_zero):
-                result_exact = String("0")
-            elif (postfix_text[index] == "/" or postfix_text[index] == "%") and left_is_zero:
-                result_exact = String("0")
-            values_are_zero.append(result_exact == "0")
-            values_exact.append(result_exact^)
-            next_value += 1
-    if len(values) != 1:
-        add_mlir_diagnostic(module.diagnostics, "M9003", "scalar MLIR expression did not produce one result")
-        return module^
-    var current = values[0].copy()
+        )
+        value_names.append(result_name^)
+
+    var current = value_names[module.kir.blocks[0].return_value].copy()
     text += "    return " + current + " : i32 " + location(function_span) + "\n"
     text += "  }\n}\n"
     module.text = text^
@@ -659,16 +621,16 @@ def scalar_precedence(text: String) -> Int:
     return -1
 
 
-def scalar_mlir_operation(text: String) -> String:
-    if text == "-":
+def kir_mlir_operation(opcode: String) -> String:
+    if opcode == "add":
+        return String("arith.addi")
+    if opcode == "sub":
         return String("arith.subi")
-    if text == "*":
+    if opcode == "mul":
         return String("arith.muli")
-    if text == "/":
+    if opcode == "div":
         return String("arith.divsi")
-    if text == "%":
-        return String("arith.remsi")
-    return String("arith.addi")
+    return String("arith.remsi")
 
 
 def scalar_binding_value(

@@ -19,7 +19,7 @@ This document covers:
   with the opened Mojo compiler and MLIR pipeline is a separate gate. There is
   no disposable Rust frontend by default.
 - **Kero-owned layer:** Layout parsing, Kero types, ownership, regions, effects,
-  structured concurrency, diagnostics, and source compatibility.
+  diagnostics, source compatibility, and the general-program v0 KIR.
 - **Delegated layer:** Reuse Mojo elaboration and compiler IR where contracts
   align, then reuse MLIR/LLVM layout, specialization, optimization, target, GPU,
   object, linker, and debug infrastructure.
@@ -27,8 +27,10 @@ This document covers:
   MLIR adapter later makes Mojo optional without forcing Kero to replace MLIR,
   LLVM, platform linkers, or useful Mojo libraries.
 
-Kero owns the facts that define its language but does not duplicate general
-compiler machinery merely to appear independent.
+Kero owns the facts that define its language and the target-independent KIR
+that connects elaboration to interpretation and native lowering. KIR is not a
+second target optimizer or SSA stack: MLIR/LLVM remains responsible for target
+layout, specialization, optimization, scheduling, and hardware lowering.
 
 ### Mojo status
 
@@ -55,18 +57,21 @@ Kero source
     -> Kero syntax and semantic elaboration
        - layout and lossless source tree
        - Kero types and protocol coherence
-       - ownership, regions, effects, tasks, and diagnostics
-    -> smallest compatible Mojo compiler representation
+       - ownership, regions, effects, and diagnostics
+    -> typed Kero KIR (`kero.kir.v0`)
+       - seed interpreter and `explain-lower`
+       - native MLIR adapter
     -> Mojo and MLIR optimization/lowering
     -> CPU, GPU, accelerator, object, and debug outputs
 ```
 
-The Kero boundary is a set of semantic facts, not a duplicate general-purpose
-SSA stack. Kero defines stable source IDs, syntax nodes, symbols, types,
-ownership/effect facts, diagnostics, and only those IR operations Mojo cannot
-represent faithfully. It should reuse Mojo control-flow, generic, layout, and
-hardware representations when their documented contracts fit. The detailed
-pass boundary is specified in [Compiler semantic boundary](compiler-semantics.md).
+The Kero boundary is the semantic facts plus KIR, not a duplicate target
+optimizer. Kero defines stable source IDs, syntax nodes, symbols, types,
+ownership/effect facts, diagnostics, and the small typed control-flow operation
+set required for one interpreter/native semantic contract. It reuses Mojo and
+MLIR control-flow, generic, layout, and hardware representations only after
+KIR validation. The detailed pass boundary is specified in
+[Compiler semantic boundary](compiler-semantics.md).
 
 Compiler data uses indexed arenas, explicit tags, stable IDs, deterministic
 serialization, and pass invariants. No public Kero artifact exposes a
@@ -704,7 +709,7 @@ Start with:
 - name resolution, ADTs, pattern matching, `Result` / `Optional`;
 - ownership, constrained borrowed returns, regions, and effect summaries;
 - source-mapped diagnostics for allocation, moves, regions, and task transfer;
-- a minimal Kero semantic boundary plus one Mojo/MLIR lowering slice;
+- the Kero-owned typed KIR plus one Mojo/MLIR lowering slice;
 - basic CLI build/run/test/fmt/check.
 
 Do not start with:
@@ -722,8 +727,9 @@ Do not start with:
 2. ~~How tightly coupled is Kero to Mojo/MLIR?~~ → Resolved: Kero begins as a
    Mojo/MLIR semantic frontend, owns its language facts, then self-hosts and
    adds direct MLIR lowering while retaining Mojo as an optional backend.
-3. ~~What is the v0 concurrency boundary?~~ → Resolved: scoped tasks,
-   cooperative cancellation, `Send`/`Sync`, and channels.
+3. What is the v0 concurrency boundary? → General-program v0 is
+   single-threaded; scoped tasks, cooperative cancellation, `Send`/`Sync`, and
+   channels remain an eventual-language design and implementation gate.
 4. ~~What syntax choices are fixed?~~ → Resolved in `docs/spec/`; grammar and
    desugaring tests are the next validation gate.
 5. ~~How much type inference?~~ → Resolved: local inference plus explicit API

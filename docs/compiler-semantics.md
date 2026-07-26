@@ -1,9 +1,16 @@
 # Compiler semantic boundary
 
 This document specifies the Kero-owned information that must survive regardless
-of how the opened Mojo compiler is integrated. It is intentionally not a full
-Kero IR design. Kero reuses compatible Mojo compiler and MLIR representations
-instead of duplicating control-flow, generic, layout, or hardware machinery.
+of how the opened Mojo compiler is integrated. For the general-program v0 it
+also defines `kero.kir.v0`: a typed, target-independent, control-flow-explicit
+semantic representation shared by the interpreter, native backend, and future
+generated frontend.
+
+KIR is not a target optimizer IR, a public ABI, or a replacement for MLIR/LLVM.
+It deliberately leaves target layout, register/SSA policy, scheduling,
+specialization, vectorization, and hardware lowering to the selected backend.
+This gives Kero one semantic convergence boundary without recreating general
+backend machinery.
 
 ## Pipeline
 
@@ -17,9 +24,15 @@ Source bytes
   -> Kero types and protocol selections
   -> ownership, initialization, region, and effect facts
   -> canonical elaboration
-  -> selected Mojo compiler representation
-  -> Mojo/MLIR lowering
+  -> Kero KIR (`kero.kir.v0`)
+     -> seed interpreter
+     -> native MLIR adapter
+     -> `explain-lower` and serialized semantic artifacts
 ```
+
+Future generated or self-hosted frontends must enter the KIR boundary. They may
+use different parser and elaboration implementations, but they must emit the
+same semantic facts and KIR invariants before execution or backend lowering.
 
 Each arrow is a pass boundary with explicit inputs, outputs, diagnostics, and
 invariants. A pass may be fused for performance after equivalence tests prove
@@ -675,13 +688,73 @@ artifact), and every artifact declares its schema version. An incompatible
 schema, edition, target, or adapter is a cache miss rather than an implicit
 migration.
 
-## Minimal Kero lowering boundary
+## General-program v0 KIR
 
-Kero does not define a second general-purpose control-flow or SSA IR. It emits
-the following boundary operations only when the selected Mojo/MLIR
-representation cannot preserve the Kero contract directly. Adapters may map
-each operation to native operations or metadata; the names and invariants are
-the stable Kero side of the interface.
+The general-program v0 semantic convergence artifact is `kero.kir.v0`. It is a
+typed control-flow graph with explicit values, places, ownership actions,
+cleanup edges, effects, and source origins. It is deliberately not SSA: mutable
+locals and borrow facts remain inspectable, and an MLIR adapter may lower the
+same graph to target-specific SSA or another backend representation.
+
+Every KIR function has a deterministic entry block and a finite ordered block
+table. Each block has typed parameters, zero or more operations, and exactly
+one terminator. Every value, place, operation, and terminator carries an
+`OriginId`; all references resolve to the same compilation graph.
+
+The v0 record families are:
+
+| Record | Required content |
+| :-- | :-- |
+| `KModule` | stable module key, imports, visible definitions, capability declarations, origin |
+| `KFunction` | `DefId`, typed parameters/result, locals, entry block, block table, effect summary, origin |
+| `KBlock` | deterministic block ID, typed block parameters, ordered operations, one terminator, origin |
+| `KValue` / `KPlace` | type, storage/ownership state, defining operation or local, origin |
+| `KOperation` | closed v0 opcode, result IDs, operand IDs, explicit type/ownership facts, origin |
+| `KTerminator` | `jump`, `branch`, `switch`, `return`, or `trap`, with typed successor arguments and origin |
+
+The initial opcode family is intentionally small:
+
+- values and data: `const`, `copy`, `move`, aggregate construction, field and
+  index read/write, and checked bounds operations;
+- calls and dependencies: resolved direct calls, monomorphized static-protocol
+  calls, and explicit capability requirements;
+- ownership and storage: `borrow_shared`, `borrow_mut`, `end_borrow`,
+  `region_enter`, `region_exit`, `alloc`, and `drop`;
+- control: `jump`, `branch`, `switch`, `return`, and `trap`.
+
+`match` lowers to `switch` or a sequence of typed branches. `?` lowers to an
+explicit discriminant test and an early `return` of `Err` or `None`; it is not
+an exception edge. `break` and `continue` lower to ordinary jumps. `defer`,
+`errdefer`, and deterministic destruction lower to explicit cleanup blocks and
+`drop` operations on each applicable normal-return or error-return path. A
+backend may not invent a clone, allocation, borrow, or destructor edge that is
+absent from KIR. Traps preserve the language's trap contract and do not acquire
+an implicit cleanup guarantee.
+
+KIR validation rejects:
+
+1. undefined values, places, blocks, definitions, or protocol witnesses;
+2. type or ownership mismatches at an operation, block argument, or return;
+3. a missing or multiple block terminator;
+4. an implicit move, copy, allocation, capability, or cleanup edge;
+5. a borrowed value whose permitted anchor or region is absent or ambiguous;
+6. a capability requirement not represented in the function effect summary; or
+7. a missing source origin for a user-observable operation or diagnostic.
+
+The seed frontend and future generated frontend must emit byte-equivalent
+canonical KIR for equivalent source and compilation inputs, after only the
+documented metadata normalization. The interpreter and native adapter consume
+that KIR; parity compares values, diagnostics, exit status, origin mapping,
+and the canonical KIR digest. A KIR artifact is a versioned compiler artifact,
+not a stable package ABI.
+
+## Minimal Kero backend-preservation boundary
+
+KIR is the semantic boundary; the following operations are the only additional
+adapter operations needed when a selected Mojo/MLIR representation cannot
+preserve a Kero contract directly. Adapters may map each operation to native
+operations or metadata; the names and invariants are the stable Kero side of
+the interface.
 
 | Operation | Meaning | Required preservation |
 | :-- | :-- | :-- |

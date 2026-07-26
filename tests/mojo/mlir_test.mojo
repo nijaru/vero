@@ -5,6 +5,7 @@ from kero.mlir import (
     make_mlir_plan,
     validate_mlir_result,
 )
+from kero.kir import execute_scalar_kir
 from kero.parser import parse_source
 from kero.source import SourceFile, SourceId
 from std.testing import assert_equal, assert_true
@@ -28,6 +29,12 @@ def main() raises:
     assert_true(module.text.find("arith.addi") >= 0)
     assert_true(module.text.find("kero:2700:") >= 0)
     assert_equal(len(module.operations), 3)
+    assert_true(module.kir.is_valid())
+    assert_true(module.kir.canonical().find("schema=kero.kir.v0") >= 0)
+    assert_true(module.kir.canonical().find("terminator=return") >= 0)
+    var kir_result = execute_scalar_kir(module.kir)
+    assert_true(kir_result.is_valid())
+    assert_equal(kir_result.value, 3)
 
     var plan = make_mlir_plan(module, tools)
     assert_true(plan.is_valid())
@@ -65,6 +72,7 @@ def main() raises:
     )
     var bad_zero_division = lower_scalar_module(parse_source(zero_division), tools)
     assert_true(not bad_zero_division.is_valid())
+    assert_true(not bad_zero_division.kir.is_valid())
     assert_equal(bad_zero_division.diagnostics.records[0].code, String("M9011"))
 
     var zero_remainder = SourceFile(

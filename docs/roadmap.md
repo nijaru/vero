@@ -9,79 +9,112 @@ A feature is committed only when it has a grammar rule, static contract,
 lowering story, diagnostic plan, and executable examples. See the
 [feature scorecard](design-review.md#complexity-discipline).
 
-## Committed v0 core
+## General-program v0 contract (provisional)
+
+This is the first usable language milestone, not the complete eventual Kero
+language. It targets single-threaded programs on macOS arm64 with a pinned,
+non-self-hosted seed compiler. The semantic convergence boundary is the
+Kero-owned typed control-flow representation defined in
+[compiler-semantics.md](compiler-semantics.md#general-program-v0-kir).
 
 ### Surface
 
 - colon + indentation blocks; braces for data; no brace blocks or `end`
 - expression-oriented blocks and functions; `return` is early exit
-- `let` / `var` / `const` / immutable `static`, structs, enums, tuples,
-  exhaustive borrow-by-default `match`, protocols, and explicit `dyn` protocol
-  values
-- `[]` compile-time parameters and `()` runtime arguments
-- `T?`, `T!E`, explicit `await`, and no user-defined operators
-- `let-else` for refutable bindings whose failure path diverges
-- `blocking` callable effects, lexical `nosuspend:` assertions, and explicit
-  `async let` / `async with TaskGroup[...]() as group` grammar
-- category-sensitive hard must-use for `Result`, `Optional`, `Task`, and fixed
-  `@must_use` types; `let _ =` is the explicit discard form
-- `assert` in every profile; explicitly elided, side-effect-free `debug_assert`
-- one statement per line; canonical formatter; explicit named-argument order
-- `fn` pointers are non-capturing; captured closures use inferred callable types
+- `let` / `var` / `const` / immutable `static`, functions, calls, structs,
+  enums, tuples, exhaustive `match`, and ordinary loops
+- monomorphized generic functions/structs and a small static protocol set;
+  dynamic `dyn` values, associated types, specialization, and HKTs are later
+- `T?`, `T!E`, explicit success construction, `?`, and no user-defined operators
+- one statement per line, canonical formatter, stable diagnostics, and explicit
+  named-argument order
+- non-capturing `fn` pointers and inferred captured closures where the KIR
+  ownership contract is executable
 
 ### Ownership and memory
 
 - affine ownership: shared borrow by default, explicit `mut` and `owned`
 - conditional `Copy` for `Result`/`Optional` when all components are copyable
-- no user-visible lifetimes; constrained borrowed-return anchors
-- `String` / `Str` / `Rune` / `Byte`, `Span[T]`, `List[T]`, `Box[T]`,
-  `Shared[T]`, `Weak[T]`, and fixed arrays
-- keyed unordered `Map`/`Set` plus deterministic `OrderedMap`/`OrderedSet`
-- explicit ordinary-allocation aborts plus `try_*` APIs returning `AllocError`
-- lexical regions: run drops, then bulk-release storage
+- no user-visible lifetimes; constrained borrowed-return anchors and explicit
+  diagnostics for ambiguous or escaping borrows
+- `String` / `Str` / `Rune` / `Byte`, `Span[T]`, `List[T]`, `Box[T]`, maps,
+  sets, and fixed arrays
+- default heap allocation plus a bounded lexical region contract; allocation,
+  borrow, move, copy, and drop facts are explicit in KIR
 - one reserved lexical `alloc` provider, explicit allocation effects, and
   verified `@no_alloc`
-- explicit unsafe and foreign-contract boundaries
-- `unsafe protocol` declarations with compiler-derived structural conformances
-  where possible and explicit `unsafe extend` for non-derivable `Send`/`Sync`-
-  style invariants
+- explicit unsafe and foreign-contract boundaries, without making public FFI a
+  v0 prerequisite
 
 ### Errors, APIs, and modules
 
 - typed `Result`/`Optional`; `?` with same-error or explicit `From` conversion
-- capability overrides use final-call `using name = value` bindings
-- `defer` and normal-error-only `errdefer`
-- named lexical capabilities: `using` requirements, `with` providers
-- private fields by default and orphan-plus-overlap protocol coherence
-- compatibility-checked public APIs and `@non_exhaustive` evolving ADTs
-- explicit C and Mojo foreign wrappers
+- `defer` and normal-error-only `errdefer`, lowered to explicit cleanup paths
+- narrow named lexical capabilities for console, filesystem, and process
+  boundaries; no generalized effect calculus
+- directory-based modules, imports, public/module-private visibility, acyclic
+  package graphs, deterministic builds, and compatibility-checked APIs
+- static protocol dispatch only in v0; public `dyn`, C/Mojo FFI, and package
+  registries remain later gates
 
-### Concurrency
+### Single-threaded runtime boundary
 
-- explicit `async` and `await`
-- scoped `TaskGroup[E]` with explicit `await join()?`; no safe detached spawn
-- cooperative cancellation and join-before-exit cleanup
-- structural `Send`/`Sync` checks
-- MPSC ownership-transfer channels
-- `async let` as explicit scoped tasks
+- synchronous execution, explicit `main`, console/filesystem/path operations,
+  process-free compiler/tooling workflows, and typed failures
+- no `async`, tasks, channels, atomics, `Send`/`Sync`, networking/TLS, GPU, or
+  cross-target contract is required for this milestone
 
-### Tooling and implementation
+### Stdlib and tooling
 
-- parser, formatter, AST, name resolution, type checker, and ownership checker
-- effect summaries and machine-readable public API output
-- stable diagnostics with ownership, allocation, and task-transfer explanations
-- a minimal Kero-owned semantic boundary over Mojo/MLIR, preserving only facts
-  Mojo cannot represent faithfully and avoiding a duplicate general-purpose IR
-- source-mapped diagnostics and `kero build --explain-lower`
+- prelude types and `Result`/`Optional`
+- strings/bytes, collections, sorting/searching, paths, synchronous filesystem
+  and console capabilities, diagnostics, and test support
+- `check`, `build`, `run`, `test`, `fmt`, module/package validation, and
+  machine-readable facts/explain-lowering output
+- dogfood the Kero compiler, formatter, diagnostics, source indexer, and
+  conformance runner; do not use random showcase applications as a proxy for
+  language validation
 
-The first implementation is Mojo-native and uses the opened Mojo compiler after
-an explicit integration gate. A later self-hosted frontend and direct MLIR
-backend make Mojo optional; Mojo remains a supported backend and interop target.
-The pass contracts and executable evidence format are fixed by
-[compiler-semantics.md](compiler-semantics.md) and
-[conformance.md](conformance.md).
+The first implementation may remain Mojo-native and use pinned providers. A
+future generated/self-hosted frontend and direct MLIR backend must still
+produce and consume the same KIR. The broader concurrency, FFI, hardware, and
+self-hosting contracts below remain eventual-language work, not v0 blockers.
 
-## Validation gates before implementation phases
+## General-program v0 validation gates
+
+The v0 gate is a vertical language/tooling corpus, not a collection of
+invented application ideas. Each workload must pass through source checking,
+KIR validation, interpreter execution, and the native adapter when the target
+contract supports it.
+
+1. Compiler source indexing and diagnostics: parse real compiler modules,
+   preserve origins, render stable diagnostics, and reject malformed input
+   without fabricating semantic facts.
+2. Formatter: format a source module, preserve meaning, reach a fixed point,
+   and expose a deterministic diff.
+3. Collections and algorithms: implement sorting/searching and one mutable
+   parser or index over owned values and borrowed views, with no hidden clone or
+   allocation in the explain-lowering report.
+4. Typed failure: implement an operation returning `Result` or `Optional`, use
+   `?`, exercise explicit discard, and verify cleanup on every normal error
+   return.
+5. Module graph: compile multiple directory modules with imports, private
+   helpers, public definitions, duplicate detection, and deterministic path
+   resolution.
+6. Runtime/native parity: compare interpreter and native KIR results,
+   diagnostics, exit status, source origins, and canonical KIR digest.
+7. Capability boundary: compile console/filesystem operations only when the
+   required lexical capability is present; `@no_alloc` and unsupported effects
+   must fail with actionable diagnostics.
+8. Kero dogfood: at least one compiler/tooling component must be authored in
+   Kero and execute through the same KIR path used by ordinary programs.
+
+The v0 review passes only when these workloads are executable with predictable
+diagnostics and the implementation does not bypass KIR. A missing KIR digest,
+source-scanning backend, hidden ownership operation, or unbounded runtime
+fallback is a failure, not a deferred warning.
+
+## Eventual-language validation gates
 
 1. A normative grammar and desugaring tests for every committed syntax form.
 2. Compile/pass-fail examples for moves, borrowed returns, regions, callbacks,
