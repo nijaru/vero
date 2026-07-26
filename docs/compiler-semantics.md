@@ -750,10 +750,13 @@ not a stable package ABI.
 
 The current executable subset covers scalar constants and arithmetic plus a
 three-block `if integer > integer` control-flow shape with direct integer
-returns. It validates block and result IDs, branch targets, comparison values,
-and bounded execution, then lowers the same KIR to MLIR `cf` and `arith`
-operations. Locals, calls, loops, computed conditions, ownership actions,
-cleanup, and typed failure remain later KIR slices.
+returns. One preceding direct literal `let`/`var` binding may supply a
+condition operand; source resolution lowers that name to the same KIR value
+representation used by the interpreter and native adapter. It validates block
+and result IDs, branch targets, comparison values, and bounded execution, then
+lowers the same KIR to MLIR `cf` and `arith` operations. General local values,
+calls, loops, computed conditions, ownership actions, cleanup, and typed failure
+remain later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

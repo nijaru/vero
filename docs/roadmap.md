@@ -401,6 +401,11 @@ fallback is a failure, not a deferred warning.
     parity, canonical block/branch validation, source origins, and direct CPU
     execution. Keep locals, calls, loops, computed conditions, ownership,
     cleanup, and typed failure outside this first control-flow slice.
+63. Carry one direct integer `let`/`var` binding into the KIR branch condition,
+    preserving source-to-value resolution and interpreter/native parity for the
+    bound workload. Keep computed bindings, shadowing, mutation in KIR, calls,
+    loops, ownership, cleanup, and typed failure outside this local value
+    slice.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

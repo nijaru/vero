@@ -228,6 +228,25 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
         tree.nodes[function_index].last_token,
     )
     var function_name = mlir_function_name(tree, function)
+    var function_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "suite"
+            and tree.nodes[index].parent == function_index
+        ):
+            function_suite = index
+            break
+    if function_suite < 0:
+        var missing_function_suite = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing_function_suite.diagnostics,
+            "M9014",
+            "conditional MLIR v0 requires a function suite",
+        )
+        return missing_function_suite^
     var if_index = -1
     var else_index = -1
     var then_suite = -1
@@ -277,6 +296,17 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
             )
             if token.kind == "WORD" and is_integer_literal(token.text):
                 values.append(kir_parse_integer(token.text))
+            elif token.kind == "WORD":
+                var binding_value = conditional_binding_value(
+                    tree,
+                    function_suite,
+                    tree.nodes[if_index].span.start,
+                    token.text,
+                )
+                if binding_value.byte_length() > 0:
+                    values.append(kir_parse_integer(binding_value))
+                else:
+                    condition_tokens += 1
             elif token.kind == "PUNCT" and (
                 token.text == ">" or token.text == "<" or token.text == "=="
             ):
@@ -875,6 +905,48 @@ def conditional_return_value(tree: SyntaxTree, suite_index: Int) -> Int:
                 break
             start += 1
     return -1
+
+
+def conditional_binding_value(
+    tree: SyntaxTree,
+    function_suite: Int,
+    before_source: Int,
+    name: String,
+) -> String:
+    var value = String("")
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].parent != function_suite
+            or tree.nodes[index].span.start >= before_source
+            or (
+                tree.nodes[index].kind != "let_stmt"
+                and tree.nodes[index].kind != "var_stmt"
+            )
+        ):
+            continue
+        var significant: List[Int] = []
+        for token_index in range(
+            tree.nodes[index].first_token,
+            tree.nodes[index].last_token + 1,
+        ):
+            if (
+                tree.lexed.tokens[token_index].kind != "WHITESPACE"
+                and tree.lexed.tokens[token_index].kind != "COMMENT"
+            ):
+                significant.append(token_index)
+        if len(significant) != 4:
+            continue
+        var keyword = tree.lexed.tokens[significant[0]].text.copy()
+        if (
+            (keyword != "let" and keyword != "var")
+            or tree.lexed.tokens[significant[1]].kind != "WORD"
+            or tree.lexed.tokens[significant[1]].text != name
+            or tree.lexed.tokens[significant[2]].text != "="
+            or not is_integer_literal(tree.lexed.tokens[significant[3]].text)
+        ):
+            continue
+        value = tree.lexed.tokens[significant[3]].text.copy()
+    return value^
 
 
 def scalar_binding_value(

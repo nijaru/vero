@@ -76,6 +76,30 @@ def main() raises:
     assert_true(false_branch_result.is_valid())
     assert_equal(false_branch_result.value, 38)
 
+    var bound_branch_source = SourceFile(
+        SourceId(2722),
+        String(
+            "fn main() -> I32:\n"
+            "    let threshold = 0\n"
+            "    if threshold > 1:\n"
+            "        return 42\n"
+            "    else:\n"
+            "        return 38\n"
+        ),
+    )
+    var bound_branch_module = lower_scalar_module(
+        parse_source(bound_branch_source),
+        tools,
+    )
+    assert_true(bound_branch_module.is_valid())
+    assert_true(bound_branch_module.kir.is_valid())
+    assert_equal(len(bound_branch_module.kir.blocks), 3)
+    var bound_branch_result = execute_kir(bound_branch_module.kir)
+    assert_true(bound_branch_result.is_valid())
+    assert_equal(bound_branch_result.value, 38)
+    assert_true(bound_branch_module.text.find("arith.constant 0") >= 0)
+    assert_true(bound_branch_module.text.find("cf.cond_br") >= 0)
+
     var plan = make_mlir_plan(module, tools)
     assert_true(plan.is_valid())
     assert_true(not plan.invokes_mojo)

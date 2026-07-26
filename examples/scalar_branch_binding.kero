@@ -1,0 +1,6 @@
+fn main() -> I32:
+    let threshold = 0
+    if threshold > 1:
+        return 42
+    else:
+        return 38
