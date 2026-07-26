@@ -578,6 +578,15 @@ if ! grep -q '^operation=arith.addi$' <<<"$bindings"; then
   printf 'stage-2 scalar bindings operation mismatch:\n%s\n' "$bindings" >&2
   exit 1
 fi
+unary="$($output_path examples/scalar_unary.kero)"
+if ! grep -q '^input=examples/scalar_unary.kero$' <<<"$unary"; then
+  printf 'stage-2 scalar unary input mismatch:\n%s\n' "$unary" >&2
+  exit 1
+fi
+if ! grep -q '^operation=arith.addi$' <<<"$unary"; then
+  printf 'stage-2 scalar unary operations mismatch:\n%s\n' "$unary" >&2
+  exit 1
+fi
 if ! grep -q '^schema=kero.declarations.v0$' <<<"$custom"; then
   printf 'stage-2 probe custom declaration schema mismatch:\n%s\n' "$custom" >&2
   exit 1
@@ -612,6 +621,7 @@ compare_runtime_parity examples/scalar_sub.kero
 compare_runtime_parity examples/scalar_mul.kero
 compare_runtime_parity examples/scalar_precedence.kero
 compare_runtime_parity examples/scalar_bindings.kero
+compare_runtime_parity examples/scalar_unary.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero
 compare_runtime_parity tests/conformance/syntax/pass/imports.kero

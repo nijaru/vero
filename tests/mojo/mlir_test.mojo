@@ -136,6 +136,23 @@ def main() raises:
         String("fn main() -> I32:\n    -1\n"),
     )
     var unary_module = lower_scalar_module(parse_source(unary), tools)
-    assert_true(not unary_module.is_valid())
-    assert_equal(unary_module.diagnostics.records[0].code, String("M9003"))
+    assert_true(unary_module.is_valid())
+    assert_true(unary_module.text.find("arith.constant -1") >= 0)
+
+    var unary_binding = SourceFile(
+        SourceId(2711),
+        String("fn main() -> I32:\n    let value = 40\n    -value + 42\n"),
+    )
+    var unary_binding_module = lower_scalar_module(parse_source(unary_binding), tools)
+    assert_true(unary_binding_module.is_valid())
+    assert_true(unary_binding_module.text.find("arith.constant -40") >= 0)
+    assert_true(unary_binding_module.text.find("arith.addi") >= 0)
+
+    var unary_plus = SourceFile(
+        SourceId(2712),
+        String("fn main() -> I32:\n    +1\n"),
+    )
+    var bad_unary_plus = lower_scalar_module(parse_source(unary_plus), tools)
+    assert_true(not bad_unary_plus.is_valid())
+    assert_equal(bad_unary_plus.diagnostics.records[0].code, String("M9003"))
     print("mlir tests passed")

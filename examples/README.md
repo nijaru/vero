@@ -11,6 +11,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_mul.kero` | 42 | 42 |
 | `scalar_precedence.kero` | 7 | 7 |
 | `scalar_bindings.kero` | 42 | 42 |
+| `scalar_unary.kero` | 1 | 1 |
 
 From the repository root:
 
@@ -37,8 +38,8 @@ validation or package-wide formatting.
 
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
 whose values are literals, followed by one final expression using integer
-names, `+`, `-`, `*`, and parentheses. It rejects typed or computed bindings,
-rebinding and mutation, unary operators, non-integer values, and broader
-language semantics. `http_router.kero`,
+names, unary `-`, binary `+`, `-`, `*`, and parentheses. Unary `+`, typed or
+computed bindings, rebinding and mutation, non-integer values, and broader
+language semantics remain unsupported. `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

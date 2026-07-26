@@ -236,6 +236,52 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 continue
         resolved_body.append(token^)
     body = resolved_body^
+    var normalized_body: List[SyntaxToken] = []
+    var normalize_index = 0
+    while normalize_index < len(body):
+        var token = SyntaxToken(
+            body[normalize_index].kind.copy(),
+            body[normalize_index].text.copy(),
+            body[normalize_index].span.copy(),
+        )
+        var unary_context = len(normalized_body) == 0
+        if not unary_context and normalized_body[len(normalized_body) - 1].text == "(":
+            unary_context = True
+        if (
+            not unary_context
+            and is_scalar_operator(
+                normalized_body[len(normalized_body) - 1].text
+            )
+        ):
+            unary_context = True
+        if (
+            token.text == "-"
+            and unary_context
+            and normalize_index + 1 < len(body)
+            and is_integer_literal(body[normalize_index + 1].text)
+        ):
+            var next_token = SyntaxToken(
+                body[normalize_index + 1].kind.copy(),
+                body[normalize_index + 1].text.copy(),
+                body[normalize_index + 1].span.copy(),
+            )
+            var combined_span = SourceSpan(
+                token.span.source.copy(),
+                token.span.start,
+                next_token.span.end,
+            )
+            normalized_body.append(
+                SyntaxToken(
+                    String("INTEGER"),
+                    String("-") + next_token.text,
+                    combined_span^,
+                )
+            )
+            normalize_index += 2
+            continue
+        normalized_body.append(token^)
+        normalize_index += 1
+    body = normalized_body^
     var postfix_text: List[String] = []
     var postfix_kind: List[String] = []
     var postfix_spans: List[SourceSpan] = []
@@ -476,11 +522,18 @@ def location(span: SourceSpan) -> String:
 def is_integer_literal(text: String) -> Bool:
     if text.byte_length() == 0:
         return False
+    var first = True
+    var digits = 0
     for codepoint in text.codepoint_slices():
         var value = String(codepoint)
+        if first and value == "-":
+            first = False
+            continue
+        first = False
         if value < "0" or value > "9":
             return False
-    return True
+        digits += 1
+    return digits > 0
 
 
 def is_scalar_operator(text: String) -> Bool:

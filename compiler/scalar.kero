@@ -2,7 +2,8 @@
 #
 # This intentionally accepts one `main` body containing optional simple integer
 # `let`/`var` bindings followed by an expression made from up to eight values,
-# +, -, *, and parentheses. The generated MLIR carries Kero source locations;
+# unary `-`, binary `+`/`-`, `*`, and parentheses. The generated MLIR carries
+# Kero source locations;
 # the seed and the full Mojo frontend remain responsible for broader language
 # coverage until the corresponding Kero passes are self-hosted.
 
@@ -34,10 +35,17 @@ fn scalar_is_digit(item: Str) -> Bool:
 fn scalar_is_decimal(value: Str) -> Bool:
     if value.byte_length() == 0:
         return false
+    var first = true
+    var digits = 0
     for item in value.codepoint_slices():
+        if first and String(item) == "-":
+            first = false
+            continue
+        first = false
         if not scalar_is_digit(String(item)):
             return false
-    true
+        digits += 1
+    digits > 0
 
 fn scalar_is_operator(value: Str) -> Bool:
     if value == "+":
@@ -323,6 +331,27 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
         return ""
     if len(tokens) == 0:
         return ""
+
+    var normalized_tokens: List[Str] = []
+    var token_index = 0
+    while token_index < len(tokens):
+        var token = tokens[token_index].copy()
+        var unary_context = len(normalized_tokens) == 0
+        if not unary_context:
+            if normalized_tokens[len(normalized_tokens) - 1] == "(":
+                unary_context = true
+            elif scalar_is_operator(normalized_tokens[len(normalized_tokens) - 1]):
+                unary_context = true
+        if token == "-" and unary_context:
+            if token_index + 1 < len(tokens):
+                var next_token = tokens[token_index + 1].copy()
+                if scalar_is_decimal(next_token):
+                    normalized_tokens.append("-" + next_token)
+                    token_index += 2
+                    continue
+        normalized_tokens.append(token.copy())
+        token_index += 1
+    tokens = normalized_tokens.copy()
 
     var postfix: List[Str] = []
     var operators: List[Str] = []

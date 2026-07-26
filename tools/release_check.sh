@@ -44,6 +44,12 @@ if ! grep -q '^result=42$' <<<"$binding_run_output"; then
   exit 1
 fi
 
+unary_run_output="$($kero_bin run "$root_dir/examples/scalar_unary.kero")"
+if ! grep -q '^result=1$' <<<"$unary_run_output"; then
+  echo "unary example did not return 1: $unary_run_output" >&2
+  exit 1
+fi
+
 formatted_output="$root_dir/.kero-build/release-formatted.kero"
 "$kero_bin" fmt \
   --out="$formatted_output" \

@@ -118,13 +118,13 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` through `W-MLIR-005` are the first executable backend cases. They
+`W-MLIR-001` through `W-MLIR-006` are the first executable backend cases. They
 run the scalar arithmetic, precedence, and simple-literal-binding examples
-through the pinned direct-MLIR scalar pipeline and expect the native CPU
-results recorded in the adjacent `.run.txt` artifacts. The cases prove
-source-located arithmetic, binding substitution, the tool boundary, and
-source-level facts sidecars, not full ownership/effect lowering or target debug
-metadata.
+through the pinned direct-MLIR scalar pipeline, including unary integer
+negation, and expect the native CPU results recorded in the adjacent `.run.txt`
+artifacts. The cases prove source-located arithmetic, binding substitution,
+unary negation, the tool boundary, and source-level facts sidecars, not full
+ownership/effect lowering or target debug metadata.
 
 Formatter cases must satisfy:
 
@@ -424,11 +424,12 @@ bootstrap gate.
 `pixi run stage2-mlir-suite` exercises the Kero-authored scalar lowering from
 the generated stage-2 executable, then uses the same direct MLIR optimizer,
 translator, and linker boundary as the Mojo-hosted scalar suite. It verifies
-the same 42/38/42/7/42 results and source locations, but remains a hosted-stage
-parity gate rather than Mojo-independent self-hosting evidence.
+the same 42/38/42/7/42/1 results, including unary integer negation, and source
+locations, but remains a hosted-stage parity gate rather than Mojo-independent
+self-hosting evidence.
 
 The direct-MLIR fixture set begins with the scalar subset: integer literals,
-simple literal `let`/`var` bindings, and `+`/`-`/`*` expressions with ordinary precedence and parentheses,
+simple literal `let`/`var` bindings, unary `-`, and `+`/`-`/`*` expressions with ordinary precedence and parentheses,
 source-located textual MLIR, and an explicit optimizer / translation / linker
 command plan. A valid run must be complete, return the fixture's expected
 result, and prove that no Mojo compiler command was invoked. Generating a plan
