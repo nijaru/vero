@@ -14,6 +14,10 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_unary.kero` | 1 | 1 |
 | `scalar_division.kero` | 6 | 6 |
 
+`scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
+reports a division-by-zero diagnostic, and direct MLIR rejects the expression
+when the divisor is statically known to be zero; it is not a runnable example.
+
 From the repository root:
 
 ```text
@@ -40,8 +44,10 @@ validation or package-wide formatting.
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
 whose values are literals, followed by one final expression using integer
 names, unary `-`, binary `+`, `-`, `*`, `/`, `%`, and parentheses. Unary `+`,
-zero-divisor behavior in the direct backend, typed or computed bindings,
-rebinding and mutation, non-integer values, and broader language semantics
-remain unsupported. `http_router.kero`,
+typed or computed bindings, rebinding and mutation, non-integer values, and
+broader language semantics remain unsupported. A statically known zero divisor
+is rejected by direct lowering; zero-divisor expressions whose value cannot be
+proven by this narrow constant analysis remain outside the direct contract.
+`http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

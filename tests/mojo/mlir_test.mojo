@@ -59,6 +59,33 @@ def main() raises:
     assert_true(division_module.is_valid())
     assert_true(division_module.text.find("arith.divsi") >= 0)
 
+    var zero_division = SourceFile(
+        SourceId(2713),
+        String("fn main() -> I32:\n    1 / 0\n"),
+    )
+    var bad_zero_division = lower_scalar_module(parse_source(zero_division), tools)
+    assert_true(not bad_zero_division.is_valid())
+    assert_equal(bad_zero_division.diagnostics.records[0].code, String("M9011"))
+
+    var zero_remainder = SourceFile(
+        SourceId(2714),
+        String("fn main() -> I32:\n    20 % 0\n"),
+    )
+    var bad_zero_remainder = lower_scalar_module(parse_source(zero_remainder), tools)
+    assert_true(not bad_zero_remainder.is_valid())
+    assert_equal(bad_zero_remainder.diagnostics.records[0].code, String("M9011"))
+
+    var computed_zero_division = SourceFile(
+        SourceId(2715),
+        String("fn main() -> I32:\n    10 / (2 - 2)\n"),
+    )
+    var bad_computed_zero = lower_scalar_module(
+        parse_source(computed_zero_division),
+        tools,
+    )
+    assert_true(not bad_computed_zero.is_valid())
+    assert_equal(bad_computed_zero.diagnostics.records[0].code, String("M9011"))
+
     var remainder = SourceFile(
         SourceId(2706),
         String("fn main() -> I32:\n    20 % 6\n"),

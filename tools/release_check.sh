@@ -56,6 +56,15 @@ if ! grep -q '^result=6$' <<<"$division_run_output"; then
   exit 1
 fi
 
+if zero_division_run_output="$($kero_bin run "$root_dir/examples/scalar_zero_division.kero" 2>&1)"; then
+  echo "zero-division example unexpectedly succeeded: $zero_division_run_output" >&2
+  exit 1
+fi
+if ! grep -q 'runtime division by zero' <<<"$zero_division_run_output"; then
+  echo "zero-division runtime diagnostic mismatch: $zero_division_run_output" >&2
+  exit 1
+fi
+
 formatted_output="$root_dir/.kero-build/release-formatted.kero"
 "$kero_bin" fmt \
   --out="$formatted_output" \
@@ -95,6 +104,18 @@ binding_smoke_mlir="$root_dir/.kero-build/release-bindings.mlir"
   >/dev/null
 if ! grep -q 'arith.addi' "$binding_smoke_mlir" || ! grep -q 'arith.constant 40' "$binding_smoke_mlir"; then
   echo "binding example did not emit binding-aware MLIR: $binding_smoke_mlir" >&2
+  exit 1
+fi
+
+if zero_division_mlir_output="$($kero_bin build \
+  --backend=mlir \
+  --out="$root_dir/.kero-build/release-zero-division.mlir" \
+  "$root_dir/examples/scalar_zero_division.kero" 2>&1)"; then
+  echo "direct MLIR zero-division lowering unexpectedly succeeded: $zero_division_mlir_output" >&2
+  exit 1
+fi
+if ! grep -q '^M9011: scalar MLIR v0 rejects a statically known zero divisor$' <<<"$zero_division_mlir_output"; then
+  echo "direct MLIR zero-division diagnostic mismatch: $zero_division_mlir_output" >&2
   exit 1
 fi
 

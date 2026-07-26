@@ -99,9 +99,11 @@ using unary `-`, `+`, `-`, `*`, `/`, `%`, and parentheses to textual `func.func`
 operation carries a Kero source
 location; the external optimizer/translator/linker protocol is explicit and
 Mojo-free. The pinned scalar suite verifies actual CPU execution. Simple
-literal bindings are supported; unary `+`, zero-divisor behavior in the direct
-backend, typed or computed bindings, non-integer values, and general
-expression semantics remain outside this checkpoint.
+literal bindings are supported; unary `+`, zero-divisor expressions whose
+value is not proven by the narrow constant analysis, typed or computed
+bindings, non-integer values, and general expression semantics remain outside
+this checkpoint. Statically known zero divisors are rejected during direct
+lowering and diagnosed by the seed runtime.
 
 ## Source and origin model
 

@@ -33,6 +33,7 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_unary.kero
 .kero-build/kero run examples/scalar_division.kero
+.kero-build/kero run examples/scalar_zero_division.kero  # expected diagnostic
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
@@ -60,7 +61,9 @@ The preview does not promise:
 - native execution for every source file; `kero run` uses the seed runtime
   subset, while the pinned direct-MLIR path currently covers integer scalar
   expressions with simple literal bindings, unary integer negation, and
-  integer division/remainder;
+  integer division/remainder. Statically known zero divisors are rejected;
+  zero-divisor expressions outside the narrow constant analysis are not
+  supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

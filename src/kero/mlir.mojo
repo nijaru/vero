@@ -425,6 +425,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     text += target.target + "\"} {\n"
     text += "  func.func @" + function_name + "() -> i32 {\n"
     var values: List[String] = []
+    var values_are_zero: List[Bool] = []
+    var values_exact: List[String] = []
     var next_constant = 0
     var next_value = 0
     for index in range(len(postfix_text)):
@@ -443,6 +445,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             text += "    " + result_name + " = arith.constant " + value
             text += " : i32 " + location(span) + "\n"
             values.append(result_name^)
+            values_are_zero.append(value == "0" or value == "-0")
+            values_exact.append(value.copy())
             next_constant += 1
         else:
             if len(values) < 2:
@@ -450,9 +454,28 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 return module^
             var right = values[len(values) - 1].copy()
             _ = values.pop()
+            var right_is_zero = values_are_zero[len(values_are_zero) - 1]
+            _ = values_are_zero.pop()
+            var right_exact = values_exact[len(values_exact) - 1].copy()
+            _ = values_exact.pop()
             var left = values[len(values) - 1].copy()
             _ = values.pop()
+            var left_is_zero = values_are_zero[len(values_are_zero) - 1]
+            _ = values_are_zero.pop()
+            var left_exact = values_exact[len(values_exact) - 1].copy()
+            _ = values_exact.pop()
             var operation = scalar_mlir_operation(postfix_text[index])
+            if (
+                (postfix_text[index] == "/" or postfix_text[index] == "%")
+                and right_is_zero
+            ):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9011",
+                    "scalar MLIR v0 rejects a statically known zero divisor",
+                )
+                return module^
+
             var result_name = "%v" + String(next_value)
             var operands = left + ", " + right
             var span = postfix_spans[index].copy()
@@ -467,6 +490,21 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             text += "    " + result_name + " = " + operation
             text += " " + operands + " : i32 " + location(span) + "\n"
             values.append(result_name^)
+            var result_exact = String("")
+            if postfix_text[index] == "-" and left_exact.byte_length() > 0 and left_exact == right_exact:
+                result_exact = String("0")
+            elif postfix_text[index] == "+" and left_is_zero:
+                result_exact = right_exact.copy()
+            elif postfix_text[index] == "+" and right_is_zero:
+                result_exact = left_exact.copy()
+            elif postfix_text[index] == "-" and right_is_zero:
+                result_exact = left_exact.copy()
+            elif postfix_text[index] == "*" and (left_is_zero or right_is_zero):
+                result_exact = String("0")
+            elif (postfix_text[index] == "/" or postfix_text[index] == "%") and left_is_zero:
+                result_exact = String("0")
+            values_are_zero.append(result_exact == "0")
+            values_exact.append(result_exact^)
             next_value += 1
     if len(values) != 1:
         add_mlir_diagnostic(module.diagnostics, "M9003", "scalar MLIR expression did not produce one result")

@@ -123,8 +123,8 @@ protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves a source-located direct-MLIR scalar slice, not full Kero backend
 coverage; typed or computed bindings, rebinding/mutation, unary `+`, zero
-divisors, non-integer values, ownership, effects, and target debug metadata
-still need
+divisors that are not proven statically, non-integer values, ownership,
+effects, and target debug metadata still need
 preservation tests beyond these workloads.
 
 ### Integration gate after compiler opening

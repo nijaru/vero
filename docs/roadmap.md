@@ -354,6 +354,10 @@ The pass contracts and executable evidence format are fixed by
     zero-divisor behavior in the direct backend, typed/computed bindings,
     non-integer expressions, ownership, effects, and general native lowering
     outside this unstable preview gate.
+60. Reject statically known zero divisors during direct MLIR scalar lowering
+    and preserve the same rejection in the Kero-authored stage-2 pass. Keep
+    runtime diagnostics, unknown divisor evaluation, and broader checked
+    arithmetic semantics outside this narrow preview boundary.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

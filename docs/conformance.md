@@ -127,6 +127,12 @@ arithmetic, binding substitution, unary negation, division/remainder, the tool
 boundary, and source-level facts sidecars, not full ownership/effect lowering
 or target debug metadata.
 
+The negative `examples/scalar_zero_division.kero` fixture is outside the
+positive W-MLIR workload range. Release and stage-2 probes require the seed
+runtime diagnostic and the direct lowerer rejection for a statically known
+zero divisor; the conformance manifest does not treat a backend rejection as a
+general source-parser failure.
+
 Formatter cases must satisfy:
 
 1. formatting is idempotent;
