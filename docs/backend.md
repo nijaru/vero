@@ -100,6 +100,10 @@ frontend is already a complete compiler.
 the seed runtime subset, returning the runtime result and diagnostics. It is a
 real host execution path for the supported subset, not native CPU execution;
 direct MLIR execution remains the explicit `tools/direct_mlir.sh` workflow.
+For an end-to-end parity check, `tools/preview.sh verify SOURCE [OUTPUT]`
+derives the expected process exit status from `kero run` and checks the same
+source through direct MLIR. The wrapper is a workflow adapter, not a claim that
+the Mojo host can execute child processes in-process.
 
 ### Verified direct-MLIR scalar slice
 

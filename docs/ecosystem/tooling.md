@@ -53,7 +53,10 @@ the project makes no compatibility promise at this version. `run` validates
 the source set and executes a zero-argument `main` through the seed runtime
 subset; it reports the result and runtime diagnostics. `run --backend=mlir` is
 rejected explicitly because direct MLIR execution still uses the audited
-`tools/direct_mlir.sh` path. `test` executes bare `test "name":` declarations
+`tools/direct_mlir.sh` path. The practical native parity workflow is
+`tools/preview.sh verify SOURCE [OUTPUT]`: it runs the seed result, derives the
+expected exit status, and checks it against direct MLIR. `test` executes bare
+`test "name":` declarations
 through the seed runtime, including `assert` and the current runtime subset.
 Async, fallible, and capability-bearing test headers are rejected with `T7002`;
 backend selection is not implemented for tests and returns `C5006`.

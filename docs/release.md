@@ -18,7 +18,8 @@ that `kero.toml`, `mojoproject.toml`, and the executable all identify the same
 version, then prints `release-check=pass`. The `check` dependency exercises:
 
 - the Mojo-hosted parser, semantic, runtime, self-host, and MLIR tests;
-- the supported seed/runtime/generated parity subset;
+- the supported seed/runtime/generated parity subset, including the
+  seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
 - the 78-case conformance manifest and all 145 grammar productions.
 
@@ -39,7 +40,15 @@ Useful manual smoke commands are:
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
 pixi run direct-mlir-suite
+pixi run preview-suite
 ```
+
+For one source file, `tools/preview.sh verify SOURCE [OUTPUT]` runs the seed
+runtime first, uses its integer result as the expected native exit status, and
+then runs the audited direct-MLIR pipeline. This is the shortest end-to-end
+parity check for the supported scalar subset. The command rejects values that
+cannot be represented by a native process exit status and does not widen the
+language or backend contract.
 
 The runnable fixture inventory is in [`examples/README.md`](../examples/README.md).
 Only the scalar examples are execution promises in this preview; the larger
