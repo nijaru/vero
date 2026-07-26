@@ -54,7 +54,7 @@ run_log="${output_path}.commands"
   printf 'target=%q\n' "$target"
   printf 'source=%q\n' "$source_path"
   printf 'frontend=build --backend=mlir --target=%q --out=%q %q\n' "$target" "$mlir_path" "$source_path"
-  printf 'opt=--convert-arith-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
+  printf 'opt=--convert-arith-to-llvm --convert-cf-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
   printf 'translate=--mlir-to-llvmir\n'
   printf 'link=-o %q\n' "$output_path"
   printf 'expected-exit=%q\n' "$expected_status"
@@ -71,6 +71,7 @@ if ! grep -q 'loc("kero:' "$mlir_path"; then
 fi
 "$mlir_opt" "$mlir_path" \
   --convert-arith-to-llvm \
+  --convert-cf-to-llvm \
   --convert-func-to-llvm \
   --reconcile-unrealized-casts \
   -o "$lowered_path"

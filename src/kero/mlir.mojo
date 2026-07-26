@@ -1,6 +1,11 @@
 from kero.compiler_host import ProcessResponse
 from kero.diagnostics import Diagnostic, DiagnosticBag
-from kero.kir import KirModule, build_scalar_kir
+from kero.kir import (
+    KirModule,
+    build_conditional_kir,
+    build_scalar_kir,
+    kir_parse_integer,
+)
 from kero.source import SourceId, SourceSpan
 from kero.syntax import SyntaxNode, SyntaxToken, SyntaxTree
 
@@ -115,7 +120,203 @@ struct MlirRunResult(Movable):
         self.invoked_mojo = invoked_mojo
 
 
+def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
+    var module = MlirModule(target.target.copy(), kir.source.copy())
+    module.kir = kir^
+    if not module.kir.is_valid():
+        for index in range(len(module.kir.diagnostics.records)):
+            var message = module.kir.diagnostics.records[index].message.copy()
+            if module.kir.diagnostics.records[index].code == "M9011":
+                message = String("scalar MLIR v0 rejects a statically known zero divisor")
+            add_mlir_diagnostic(
+                module.diagnostics,
+                module.kir.diagnostics.records[index].code.copy(),
+                message^,
+            )
+        if len(module.diagnostics.records) == 0:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9012",
+                "cannot lower invalid KIR",
+            )
+        return module^
+
+    var text = "module attributes {llvm.target_triple = \""
+    text += target.target + "\"} {\n"
+    text += "  func.func @" + module.kir.function_name + "() -> i32 {\n"
+    var value_names: List[String] = []
+    for block_index in range(len(module.kir.blocks)):
+        var block = module.kir.blocks[block_index].copy()
+        text += "    ^bb" + String(block.id) + ":\n"
+        for operation_index in range(len(block.operations)):
+            var kir_op = block.operations[operation_index].copy()
+            var result_name = "%v" + String(kir_op.result)
+            var operation_name: String
+            var operands: String
+            var result_type = String("i32")
+            if kir_op.opcode == "const":
+                result_name = "%k" + String(kir_op.result)
+                operation_name = String("arith.constant")
+                operands = kir_op.literal.copy()
+            elif kir_op.opcode == "cmp_gt":
+                operation_name = String("arith.cmpi")
+                operands = (
+                    String("sgt, ")
+                    + value_names[kir_op.left]
+                    + ", "
+                    + value_names[kir_op.right]
+                )
+            else:
+                operation_name = kir_mlir_operation(kir_op.opcode)
+                operands = (
+                    value_names[kir_op.left]
+                    + ", "
+                    + value_names[kir_op.right]
+                )
+            text += "      " + result_name + " = " + operation_name
+            text += " " + operands + " : " + result_type
+            text += " " + location(kir_op.span) + "\n"
+            module.operations.append(
+                MlirOperation(
+                    operation_name.copy(),
+                    result_name.copy(),
+                    operands.copy(),
+                    kir_op.span.copy(),
+                )
+            )
+            value_names.append(result_name^)
+
+        if block.terminator == "return":
+            text += "      return "
+            text += value_names[block.return_value] + " : i32 "
+            text += location(block.span) + "\n"
+        elif block.terminator == "jump":
+            text += "      cf.br ^bb" + String(block.target_block)
+            text += " " + location(block.span) + "\n"
+        else:
+            text += "      cf.cond_br "
+            text += value_names[block.condition]
+            text += ", ^bb" + String(block.true_block)
+            text += ", ^bb" + String(block.false_block)
+            text += " " + location(block.span) + "\n"
+    text += "  }\n}\n"
+    module.text = text^
+    return module^
+
+
+def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
+    var function_index = -1
+    var function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_index = index
+            function_count += 1
+    if function_count != 1:
+        var invalid = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+        add_mlir_diagnostic(
+            invalid.diagnostics,
+            "M9004",
+            "conditional MLIR v0 requires exactly one function",
+        )
+        return invalid^
+
+    var function = SyntaxNode(
+        tree.nodes[function_index].kind.copy(),
+        tree.nodes[function_index].span.copy(),
+        tree.nodes[function_index].parent,
+        tree.nodes[function_index].first_token,
+        tree.nodes[function_index].last_token,
+    )
+    var function_name = mlir_function_name(tree, function)
+    var if_index = -1
+    var else_index = -1
+    var then_suite = -1
+    var else_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "if_expression":
+            if tree.nodes[index].span.start >= function.span.start and tree.nodes[index].span.end <= function.span.end:
+                if_index = index
+                break
+    if if_index < 0:
+        var missing = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+        add_mlir_diagnostic(missing.diagnostics, "M9013", "conditional MLIR v0 requires an if expression")
+        return missing^
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != if_index:
+            continue
+        if tree.nodes[index].kind == "suite" and then_suite < 0:
+            then_suite = index
+        elif tree.nodes[index].kind == "else_clause":
+            else_index = index
+    if else_index >= 0:
+        for index in range(1, len(tree.nodes)):
+            if tree.nodes[index].parent == else_index and tree.nodes[index].kind == "suite":
+                else_suite = index
+                break
+    if then_suite < 0 or else_suite < 0:
+        var incomplete = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+        add_mlir_diagnostic(incomplete.diagnostics, "M9014", "conditional MLIR v0 requires direct then and else return suites")
+        return incomplete^
+
+    var condition_left = 0
+    var condition_right = 0
+    var condition_operator = String("")
+    var colon = -1
+    for index in range(tree.nodes[if_index].first_token, tree.nodes[if_index].last_token + 1):
+        if tree.lexed.tokens[index].text == ":":
+            colon = index
+            break
+    var condition_tokens = 0
+    if colon > tree.nodes[if_index].first_token:
+        var values: List[Int] = []
+        for index in range(tree.nodes[if_index].first_token + 1, colon):
+            var token = SyntaxToken(
+                tree.lexed.tokens[index].kind.copy(),
+                tree.lexed.tokens[index].text.copy(),
+                tree.lexed.tokens[index].span.copy(),
+            )
+            if token.kind == "WORD" and is_integer_literal(token.text):
+                values.append(kir_parse_integer(token.text))
+            elif token.kind == "PUNCT" and (
+                token.text == ">" or token.text == "<" or token.text == "=="
+            ):
+                condition_operator = token.text.copy()
+            elif token.kind != "WHITESPACE" and token.kind != "COMMENT":
+                condition_tokens += 1
+        if len(values) == 2:
+            condition_left = values[0]
+            condition_right = values[1]
+        else:
+            condition_tokens += 1
+    if condition_tokens != 0 or condition_operator != ">":
+        var unsupported = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+        add_mlir_diagnostic(unsupported.diagnostics, "M9015", "conditional MLIR v0 supports only `if integer > integer`")
+        return unsupported^
+
+    var then_value = conditional_return_value(tree, then_suite)
+    var else_value = conditional_return_value(tree, else_suite)
+    if then_value < 0 or else_value < 0:
+        var missing_return = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+        add_mlir_diagnostic(missing_return.diagnostics, "M9016", "conditional MLIR v0 suites require one integer return")
+        return missing_return^
+    var function_source = tree.nodes[0].span.source.copy()
+    var kir = build_conditional_kir(
+        function_source.copy(),
+        function_name.copy(),
+        condition_left,
+        condition_right,
+        then_value,
+        else_value,
+        tree.nodes[if_index].span.copy(),
+        tree.nodes[then_suite].span.copy(),
+        tree.nodes[else_suite].span.copy(),
+    )
+    return lower_kir_module(kir^, target)
+
+
 def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
+    if tree_has_if_expression(tree):
+        return lower_conditional_module(tree, target)
     var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
     var function_name = String("")
     var function_span = SourceSpan(tree.nodes[0].span.source.copy(), 0, 0)
@@ -500,10 +701,13 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     )
     if not module.kir.is_valid():
         for index in range(len(module.kir.diagnostics.records)):
+            var message = module.kir.diagnostics.records[index].message.copy()
+            if module.kir.diagnostics.records[index].code == "M9011":
+                message = String("scalar MLIR v0 rejects a statically known zero divisor")
             add_mlir_diagnostic(
                 module.diagnostics,
                 module.kir.diagnostics.records[index].code.copy(),
-                module.kir.diagnostics.records[index].message.copy(),
+                message^,
             )
         return module^
 
@@ -556,7 +760,7 @@ def make_mlir_plan(module: MlirModule, tools: MlirToolchain) -> MlirPlan:
         return plan^
     plan.commands.append(
         "cwd=" + tools.cwd + " " + tools.optimizer
-        + " --verify-each --convert-arith-to-llvm"
+        + " --verify-each --convert-arith-to-llvm --convert-cf-to-llvm"
         + " --convert-func-to-llvm --reconcile-unrealized-casts"
     )
     plan.commands.append(
@@ -631,6 +835,46 @@ def kir_mlir_operation(opcode: String) -> String:
     if opcode == "div":
         return String("arith.divsi")
     return String("arith.remsi")
+
+
+def tree_has_if_expression(tree: SyntaxTree) -> Bool:
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "if_expression":
+            return True
+    return False
+
+
+def mlir_function_name(tree: SyntaxTree, node: SyntaxNode) -> String:
+    var saw_fn = False
+    for index in range(node.first_token, node.last_token + 1):
+        if tree.lexed.tokens[index].text == "fn":
+            saw_fn = True
+        elif saw_fn and tree.lexed.tokens[index].kind == "WORD":
+            return tree.lexed.tokens[index].text.copy()
+    return String("")
+
+
+def conditional_return_value(tree: SyntaxTree, suite_index: Int) -> Int:
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind != "return_stmt"
+            or tree.nodes[index].parent != suite_index
+        ):
+            continue
+        var start = tree.nodes[index].first_token + 1
+        var end = tree.nodes[index].last_token
+        while start <= end:
+            var token = SyntaxToken(
+                tree.lexed.tokens[start].kind.copy(),
+                tree.lexed.tokens[start].text.copy(),
+                tree.lexed.tokens[start].span.copy(),
+            )
+            if token.kind != "WHITESPACE" and token.kind != "COMMENT":
+                if is_integer_literal(token.text) and start == end:
+                    return kir_parse_integer(token.text)
+                break
+            start += 1
+    return -1
 
 
 def scalar_binding_value(

@@ -396,6 +396,11 @@ fallback is a failure, not a deferred warning.
     generated stage 2, native execution, and conformance. Keep general
     control-flow lowering, multiple returns, typed/computed return values,
     ownership, effects, and broader native lowering outside this preview gate.
+62. Widen the Kero-owned KIR and native MLIR adapter with a three-block
+    `if integer > integer` workload, including true/false interpreter/native
+    parity, canonical block/branch validation, source origins, and direct CPU
+    execution. Keep locals, calls, loops, computed conditions, ownership,
+    cleanup, and typed failure outside this first control-flow slice.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

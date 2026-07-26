@@ -1,0 +1,5 @@
+fn main() -> I32:
+    if 1 > 0:
+        return 42
+    else:
+        return 0

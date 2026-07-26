@@ -748,6 +748,13 @@ that KIR; parity compares values, diagnostics, exit status, origin mapping,
 and the canonical KIR digest. A KIR artifact is a versioned compiler artifact,
 not a stable package ABI.
 
+The current executable subset covers scalar constants and arithmetic plus a
+three-block `if integer > integer` control-flow shape with direct integer
+returns. It validates block and result IDs, branch targets, comparison values,
+and bounded execution, then lowers the same KIR to MLIR `cf` and `arith`
+operations. Locals, calls, loops, computed conditions, ownership actions,
+cleanup, and typed failure remain later KIR slices.
+
 ## Minimal Kero backend-preservation boundary
 
 KIR is the semantic boundary; the following operations are the only additional

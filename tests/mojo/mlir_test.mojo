@@ -5,7 +5,7 @@ from kero.mlir import (
     make_mlir_plan,
     validate_mlir_result,
 )
-from kero.kir import execute_scalar_kir
+from kero.kir import execute_kir, execute_scalar_kir
 from kero.parser import parse_source
 from kero.source import SourceFile, SourceId
 from std.testing import assert_equal, assert_true
@@ -36,11 +36,52 @@ def main() raises:
     assert_true(kir_result.is_valid())
     assert_equal(kir_result.value, 3)
 
+    var branch_source = SourceFile(
+        SourceId(2720),
+        String(
+            "fn main() -> I32:\n"
+            "    if 1 > 0:\n"
+            "        return 42\n"
+            "    else:\n"
+            "        return 0\n"
+        ),
+    )
+    var branch_module = lower_scalar_module(parse_source(branch_source), tools)
+    assert_true(branch_module.is_valid())
+    assert_true(branch_module.kir.is_valid())
+    assert_equal(len(branch_module.kir.blocks), 3)
+    assert_true(branch_module.kir.canonical().find("terminator=branch") >= 0)
+    var branch_result = execute_kir(branch_module.kir)
+    assert_true(branch_result.is_valid())
+    assert_equal(branch_result.value, 42)
+    assert_true(branch_module.text.find("cf.cond_br") >= 0)
+    assert_true(branch_module.text.find("arith.cmpi") >= 0)
+
+    var false_branch_source = SourceFile(
+        SourceId(2721),
+        String(
+            "fn main() -> I32:\n"
+            "    if 0 > 1:\n"
+            "        return 42\n"
+            "    else:\n"
+            "        return 38\n"
+        ),
+    )
+    var false_branch_module = lower_scalar_module(
+        parse_source(false_branch_source),
+        tools,
+    )
+    var false_branch_result = execute_kir(false_branch_module.kir)
+    assert_true(false_branch_module.is_valid())
+    assert_true(false_branch_result.is_valid())
+    assert_equal(false_branch_result.value, 38)
+
     var plan = make_mlir_plan(module, tools)
     assert_true(plan.is_valid())
     assert_true(not plan.invokes_mojo)
     assert_equal(len(plan.commands), 3)
     assert_true(plan.commands[0].find("convert-arith-to-llvm") >= 0)
+    assert_true(plan.commands[0].find("convert-cf-to-llvm") >= 0)
     assert_true(plan.commands[1].find("mlir-to-llvmir") >= 0)
     assert_true(plan.commands[2].find("<llvm-ir>") >= 0)
     var success = MlirRunResult(0, String("cpu result"), String(""), True, False)

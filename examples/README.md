@@ -15,6 +15,8 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_division.kero` | 6 | 6 |
 | `scalar_mutation.kero` | 42 | 42 |
 | `scalar_return.kero` | 42 | 42 |
+| `scalar_branch.kero` | 42 | 42 |
+| `scalar_branch_false.kero` | 38 | 38 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -52,7 +54,10 @@ bindings or assignments, `let` rebinding, compound assignment, non-integer
 values, and broader language semantics remain unsupported. A statically known
 zero divisor
 is rejected by direct lowering; zero-divisor expressions whose value cannot be
-proven by this narrow constant analysis remain outside the direct contract.
+proven by this narrow constant analysis remain outside the direct contract. The
+first control-flow slice also accepts a zero-argument `if integer > integer`
+with direct `return` values in its `then` and `else` suites; general branches,
+locals, loops, calls, and computed conditions remain outside this slice.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

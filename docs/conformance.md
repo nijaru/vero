@@ -118,7 +118,9 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` through `W-MLIR-009` are the first executable backend cases. They
+`W-MLIR-001` through `W-MLIR-009` are the initial scalar executable backend
+cases, and `W-KIR-001`/`W-KIR-002` cover the first executable KIR control-flow
+cases. They
 run the scalar arithmetic, precedence, and simple-literal-binding examples
 through the pinned direct-MLIR scalar pipeline, including unary integer
 negation, division, and remainder, and expect the native CPU results recorded

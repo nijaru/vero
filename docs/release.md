@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 79-case conformance manifest and all 145 grammar productions.
+- the 81-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -36,6 +36,8 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_division.kero
 .kero-build/kero run examples/scalar_mutation.kero
 .kero-build/kero run examples/scalar_return.kero
+.kero-build/kero run examples/scalar_branch.kero
+.kero-build/kero run examples/scalar_branch_false.kero
 .kero-build/kero run examples/scalar_zero_division.kero  # expected diagnostic
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
@@ -47,12 +49,13 @@ pixi run preview-suite
 For one source file, `tools/preview.sh verify SOURCE [OUTPUT]` runs the seed
 runtime first, uses its integer result as the expected native exit status, and
 then runs the audited direct-MLIR pipeline. This is the shortest end-to-end
-parity check for the supported scalar subset. The command rejects values that
+parity check for the supported scalar and first-control-flow subset. The
+command rejects values that
 cannot be represented by a native process exit status and does not widen the
 language or backend contract.
 
 The runnable fixture inventory is in [`examples/README.md`](../examples/README.md).
-Only the scalar examples are execution promises in this preview; the larger
+Only the scalar and first-control-flow examples are execution promises in this preview; the larger
 router, JSON, and matrix examples document intended language shape and remain
 outside the supported runtime/backend subset.
 
@@ -75,7 +78,9 @@ The preview does not promise:
   `var`, explicit `return`, unary integer negation, and integer
   division/remainder. Statically known zero divisors are rejected;
   zero-divisor expressions outside the narrow constant analysis are not
-  supported;
+  supported. The first control-flow slice accepts only a zero-argument
+  `if integer > integer` with direct integer returns in both suites; general
+  branches, locals, loops, calls, and computed conditions are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

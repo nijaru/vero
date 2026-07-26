@@ -343,7 +343,7 @@ def main() raises:
             write_seed_report(report, facts_output.copy())
             write_source_file(SourceWrite(output.copy(), module.text.copy()))
             print(
-                "mlir: scalar frontend\nartifact=" + output
+                "mlir: KIR frontend\nartifact=" + output
                 + "\nfacts=" + facts_output
             )
             return

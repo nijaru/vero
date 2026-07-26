@@ -630,6 +630,22 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "return_stmt", "integer_literal"]
 
 [[case]]
+id = "W-KIR-001"
+source = "../../examples/scalar_branch.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "if_expression", "comparison_expression", "comparison_op", "return_stmt", "integer_literal"]
+
+[[case]]
+id = "W-KIR-002"
+source = "../../examples/scalar_branch_false.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "if_expression", "comparison_expression", "comparison_op", "return_stmt", "integer_literal"]
+
+[[case]]
 id = "W-GENERATED-001"
 source = "workloads/generated_agent.kero"
 phase = "parse"

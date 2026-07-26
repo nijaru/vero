@@ -54,6 +54,10 @@ struct KirBlock(Movable):
     var operations: List[KirOperation]
     var terminator: String
     var return_value: Int
+    var condition: Int
+    var true_block: Int
+    var false_block: Int
+    var target_block: Int
     var span: SourceSpan
 
     def __init__(out self, id: Int, var span: SourceSpan):
@@ -61,12 +65,20 @@ struct KirBlock(Movable):
         self.operations = []
         self.terminator = String("")
         self.return_value = -1
+        self.condition = -1
+        self.true_block = -1
+        self.false_block = -1
+        self.target_block = -1
         self.span = span^
 
     def copy(self) -> KirBlock:
         var copied = KirBlock(self.id, self.span.copy())
         copied.terminator = self.terminator.copy()
         copied.return_value = self.return_value
+        copied.condition = self.condition
+        copied.true_block = self.true_block
+        copied.false_block = self.false_block
+        copied.target_block = self.target_block
         for index in range(len(self.operations)):
             copied.operations.append(self.operations[index].copy())
         return copied^
@@ -87,32 +99,76 @@ struct KirModule(Movable):
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
-        if len(self.diagnostics.records) != 0 or len(self.blocks) != 1:
+        if len(self.diagnostics.records) != 0 or len(self.blocks) == 0:
             return False
-        var block = self.blocks[0].copy()
-        if block.terminator != "return":
+        if self.blocks[0].id != 0:
             return False
-        if block.return_value < 0 or block.return_value >= len(block.operations):
-            return False
-        for index in range(len(block.operations)):
-            var operation = block.operations[index].copy()
-            if operation.result != index:
+        var operation_count = 0
+        var operation_types: List[String] = []
+        for block_index in range(len(self.blocks)):
+            var block = self.blocks[block_index].copy()
+            if block.id != block_index:
                 return False
-            if operation.opcode == "const":
-                if operation.left != -1 or operation.right != -1:
+            for operation_index in range(len(block.operations)):
+                var operation = block.operations[operation_index].copy()
+                if operation.result != operation_count:
                     return False
-            elif (
-                operation.opcode == "add"
-                or operation.opcode == "sub"
-                or operation.opcode == "mul"
-                or operation.opcode == "div"
-                or operation.opcode == "rem"
-            ):
+                if operation.opcode == "const":
+                    if (
+                        operation.left != -1
+                        or operation.right != -1
+                        or operation.type_name != "I32"
+                    ):
+                        return False
+                elif (
+                    operation.opcode == "add"
+                    or operation.opcode == "sub"
+                    or operation.opcode == "mul"
+                    or operation.opcode == "div"
+                    or operation.opcode == "rem"
+                    or operation.opcode == "cmp_gt"
+                ):
+                    if (
+                        operation.left < 0
+                        or operation.left >= operation_count
+                        or operation.right < 0
+                        or operation.right >= operation_count
+                        or operation_types[operation.left] != "I32"
+                        or operation_types[operation.right] != "I32"
+                    ):
+                        return False
+                    if operation.opcode == "cmp_gt":
+                        if operation.type_name != "Bool":
+                            return False
+                    elif operation.type_name != "I32":
+                        return False
+                else:
+                    return False
+                operation_types.append(operation.type_name.copy())
+                operation_count += 1
+            if block.terminator == "return":
                 if (
-                    operation.left < 0
-                    or operation.left >= index
-                    or operation.right < 0
-                    or operation.right >= index
+                    block.return_value < 0
+                    or block.return_value >= operation_count
+                    or operation_types[block.return_value] != "I32"
+                ):
+                    return False
+            elif block.terminator == "jump":
+                if (
+                    block.target_block < 0
+                    or block.target_block >= len(self.blocks)
+                ):
+                    return False
+            elif block.terminator == "branch":
+                if (
+                    block.condition < 0
+                    or block.condition >= operation_count
+                    or operation_types[block.condition] != "Bool"
+                    or block.true_block < 0
+                    or block.true_block >= len(self.blocks)
+                    or block.false_block < 0
+                    or block.false_block >= len(self.blocks)
+                    or block.true_block == block.false_block
                 ):
                     return False
             else:
@@ -137,6 +193,12 @@ struct KirModule(Movable):
                 result += ":" + String(operation.span.end) + "\n"
             result += "terminator=" + self.blocks[block_index].terminator
             result += " value=" + String(self.blocks[block_index].return_value)
+            if self.blocks[block_index].terminator == "branch":
+                result += " condition=" + String(self.blocks[block_index].condition)
+                result += " true=" + String(self.blocks[block_index].true_block)
+                result += " false=" + String(self.blocks[block_index].false_block)
+            elif self.blocks[block_index].terminator == "jump":
+                result += " target=" + String(self.blocks[block_index].target_block)
             result += "\n"
         for index in range(len(self.diagnostics.records)):
             result += "diagnostic=" + self.diagnostics.records[index].code
@@ -184,6 +246,28 @@ def kir_operation(
         literal,
         known,
         known_zero,
+        span.copy(),
+    )
+
+
+def kir_typed_operation(
+    opcode: String,
+    result: Int,
+    left: Int,
+    right: Int,
+    type_name: String,
+    literal: String,
+    span: SourceSpan,
+) -> KirOperation:
+    return KirOperation(
+        opcode,
+        result,
+        left,
+        right,
+        type_name,
+        literal,
+        String(""),
+        False,
         span.copy(),
     )
 
@@ -316,6 +400,97 @@ def build_scalar_kir(
     return module^
 
 
+def build_conditional_kir(
+    source: SourceId,
+    function_name: String,
+    condition_left: Int,
+    condition_right: Int,
+    then_value: Int,
+    else_value: Int,
+    condition_span: SourceSpan,
+    then_span: SourceSpan,
+    else_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source, function_name)
+    var entry = KirBlock(0, condition_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(condition_left),
+            String(condition_left),
+            condition_left == 0,
+            condition_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            1,
+            -1,
+            -1,
+            String(condition_right),
+            String(condition_right),
+            condition_right == 0,
+            condition_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_typed_operation(
+            String("cmp_gt"),
+            2,
+            0,
+            1,
+            String("Bool"),
+            String(""),
+            condition_span.copy(),
+        )
+    )
+    entry.terminator = String("branch")
+    entry.condition = 2
+    entry.true_block = 1
+    entry.false_block = 2
+
+    var then_block = KirBlock(1, then_span.copy())
+    then_block.operations.append(
+        kir_operation(
+            String("const"),
+            3,
+            -1,
+            -1,
+            String(then_value),
+            String(then_value),
+            then_value == 0,
+            then_span.copy(),
+        )
+    )
+    then_block.terminator = String("return")
+    then_block.return_value = 3
+
+    var else_block = KirBlock(2, else_span.copy())
+    else_block.operations.append(
+        kir_operation(
+            String("const"),
+            4,
+            -1,
+            -1,
+            String(else_value),
+            String(else_value),
+            else_value == 0,
+            else_span.copy(),
+        )
+    )
+    else_block.terminator = String("return")
+    else_block.return_value = 4
+
+    module.blocks.append(entry^)
+    module.blocks.append(then_block^)
+    module.blocks.append(else_block^)
+    return module^
+
+
 def kir_parse_integer(text: String) -> Int:
     var negative = False
     var digits = text.copy()
@@ -349,78 +524,97 @@ def kir_parse_integer(text: String) -> Int:
     return result
 
 
-def execute_scalar_kir(module: KirModule) -> KirExecutionResult:
+def execute_kir(module: KirModule) -> KirExecutionResult:
     var result = KirExecutionResult()
-    if not module.is_valid() or len(module.blocks) != 1:
+    if not module.is_valid():
         kir_add_diagnostic(
             result.diagnostics,
             String("KIR1003"),
             SourceSpan(module.source.copy(), 0, 0),
-            String("cannot execute invalid scalar KIR"),
+            String("cannot execute invalid KIR"),
         )
         return result^
 
-    var block = module.blocks[0].copy()
     var values: List[Int] = []
-    for index in range(len(block.operations)):
-        var operation = block.operations[index].copy()
-        if operation.opcode == "const":
-            values.append(kir_parse_integer(operation.literal))
-            continue
-        if operation.left < 0 or operation.right < 0:
-            kir_add_diagnostic(
-                result.diagnostics,
-                String("KIR1004"),
-                operation.span.copy(),
-                String("scalar KIR operation has invalid operands"),
-            )
-            return result^
-        var left = values[operation.left]
-        var right = values[operation.right]
-        var computed: Int
-        if operation.opcode == "add":
-            computed = left + right
-        elif operation.opcode == "sub":
-            computed = left - right
-        elif operation.opcode == "mul":
-            computed = left * right
-        elif operation.opcode == "div":
-            if right == 0:
-                kir_add_diagnostic(
-                    result.diagnostics,
-                    String("KIR1005"),
-                    operation.span.copy(),
-                    String("scalar KIR division by zero"),
-                )
-                return result^
-            computed = left / right
-        elif operation.opcode == "rem":
-            if right == 0:
-                kir_add_diagnostic(
-                    result.diagnostics,
-                    String("KIR1005"),
-                    operation.span.copy(),
-                    String("scalar KIR remainder by zero"),
-                )
-                return result^
-            computed = left % right
-        else:
-            kir_add_diagnostic(
-                result.diagnostics,
-                String("KIR1006"),
-                operation.span.copy(),
-                String("unknown scalar KIR operation"),
-            )
-            return result^
-        values.append(computed)
+    var operation_count = 0
+    for block_index in range(len(module.blocks)):
+        operation_count += len(module.blocks[block_index].operations)
+    for _ in range(operation_count):
+        values.append(0)
 
-    if block.terminator != "return" or block.return_value < 0 or block.return_value >= len(values):
-        kir_add_diagnostic(
-            result.diagnostics,
-            String("KIR1007"),
-            block.span.copy(),
-            String("scalar KIR block has an invalid return terminator"),
-        )
-        return result^
-    result.value = values[block.return_value]
+    var block_index = 0
+    var steps = 0
+    while steps < 100000:
+        var block = module.blocks[block_index].copy()
+        for operation_index in range(len(block.operations)):
+            var operation = block.operations[operation_index].copy()
+            var computed: Int
+            if operation.opcode == "const":
+                computed = kir_parse_integer(operation.literal)
+            else:
+                var left = values[operation.left]
+                var right = values[operation.right]
+                if operation.opcode == "add":
+                    computed = left + right
+                elif operation.opcode == "sub":
+                    computed = left - right
+                elif operation.opcode == "mul":
+                    computed = left * right
+                elif operation.opcode == "div":
+                    if right == 0:
+                        kir_add_diagnostic(
+                            result.diagnostics,
+                            String("KIR1005"),
+                            operation.span.copy(),
+                            String("KIR division by zero"),
+                        )
+                        return result^
+                    computed = left / right
+                elif operation.opcode == "rem":
+                    if right == 0:
+                        kir_add_diagnostic(
+                            result.diagnostics,
+                            String("KIR1005"),
+                            operation.span.copy(),
+                            String("KIR remainder by zero"),
+                        )
+                        return result^
+                    computed = left % right
+                elif operation.opcode == "cmp_gt":
+                    if left > right:
+                        computed = 1
+                    else:
+                        computed = 0
+                else:
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1006"),
+                        operation.span.copy(),
+                        String("unknown KIR operation"),
+                    )
+                    return result^
+            values[operation.result] = computed
+
+        if block.terminator == "return":
+            result.value = values[block.return_value]
+            return result^
+        if block.terminator == "jump":
+            block_index = block.target_block
+        elif block.terminator == "branch":
+            if values[block.condition] != 0:
+                block_index = block.true_block
+            else:
+                block_index = block.false_block
+        steps += 1
+
+    kir_add_diagnostic(
+        result.diagnostics,
+        String("KIR1008"),
+        SourceSpan(module.source.copy(), 0, 0),
+        String("KIR execution exceeded its step limit"),
+    )
     return result^
+
+
+def execute_scalar_kir(module: KirModule) -> KirExecutionResult:
+    return execute_kir(module)

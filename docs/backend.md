@@ -110,7 +110,7 @@ derives the expected process exit status from `kero run` and checks the same
 source through direct MLIR. The wrapper is a workflow adapter, not a claim that
 the Mojo host can execute child processes in-process.
 
-### Verified direct-MLIR scalar slice
+### Verified direct-MLIR scalar and control-flow slice
 
 The repository now pins conda-forge MLIR/LLVM/Clang 22.1.8 and exercises a
 Mojo-hosted frontend to direct textual MLIR, then `mlir-opt`, MLIR-to-LLVM
@@ -122,8 +122,9 @@ pixi run direct-mlir-suite
 
 The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`,
 `1 + 2 * 3`, literal bindings for `40 + 2`, `-1 + 2`, `40 / 2 % 7`, one
-literal `var` rebinding, and `return 42`) but real: they produce native CPU
-executables and verify exit statuses 42, 38, 42, 7, 42, 1, 6, 42, and 42.
+literal `var` rebinding, `return 42`, and true/false integer branches) but
+real: they produce native CPU executables and verify exit statuses
+42, 38, 42, 7, 42, 1, 6, 42, 42, 42, and 38.
 The scalar lowering applies ordinary precedence (`*` before `+`/`-`), accepts
 parenthesized integer expressions, substitutes simple literal `let`/`var`
 bindings, applies one literal assignment to a prior `var`, and accepts one
@@ -131,9 +132,9 @@ explicit `return`; unary `-`, integer division, and integer remainder are
 supported for the scalar subset. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
-This proves a source-located direct-MLIR scalar slice, not full Kero backend
-coverage; typed or computed bindings or assignments, `let` rebinding, compound
-assignment, unary `+`, zero
+This proves source-located direct-MLIR scalar and first-control-flow slices,
+not full Kero backend coverage; typed or computed bindings or assignments,
+`let` rebinding, compound assignment, unary `+`, zero
 divisors that are not proven statically, non-integer values, ownership,
 effects, and target debug metadata still need
 preservation tests beyond these workloads.
@@ -504,14 +505,15 @@ and review artifact; it is not evidence that a compiler has already been
 self-hosted. The compiler-support subset is deliberately narrower than the
 full standard library; see [standard-library scope](ecosystem/stdlib.md).
 
-The direct-MLIR v0 boundary is executable for the pinned scalar suite. The
+The direct-MLIR v0 boundary is executable for the pinned scalar/control-flow
+suite. The
 scalar subset emits textual `func`/`arith` operations with
 `loc("kero:...")` source locations. A plan runs only declared `mlir-opt`, MLIR
 translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-nine integer workloads; it does not prove general Kero lowering.
+eleven integer workloads; it does not prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing
