@@ -121,6 +121,25 @@ def main() raises:
     assert_true(mutation_module.is_valid())
     assert_true(mutation_module.text.find("arith.constant 42") >= 0)
 
+    var explicit_return = SourceFile(
+        SourceId(2718),
+        String("fn main() -> I32:\n    return 42\n"),
+    )
+    var explicit_return_module = lower_scalar_module(
+        parse_source(explicit_return),
+        tools,
+    )
+    assert_true(explicit_return_module.is_valid())
+    assert_true(explicit_return_module.text.find("arith.constant 42") >= 0)
+
+    var empty_return = SourceFile(
+        SourceId(2719),
+        String("fn main() -> I32:\n    return\n"),
+    )
+    var bad_empty_return = lower_scalar_module(parse_source(empty_return), tools)
+    assert_true(not bad_empty_return.is_valid())
+    assert_equal(bad_empty_return.diagnostics.records[0].code, String("M9003"))
+
     var let_mutation = SourceFile(
         SourceId(2717),
         String(

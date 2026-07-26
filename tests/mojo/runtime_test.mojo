@@ -29,6 +29,9 @@ def main() raises:
                 "    total = 42\n"
                 "    total\n"
                 "\n"
+                "fn explicit_return() -> Int:\n"
+                "    return 42\n"
+                "\n"
                 "fn division() -> Int:\n"
                 "    20 / 5 % 3\n"
                 "\n"
@@ -100,6 +103,9 @@ def main() raises:
     var var_rebinding = execute_runtime(sources, String("var_rebinding"), [])
     assert_true(var_rebinding.is_valid())
     assert_equal(var_rebinding.value.int_value, 42)
+    var explicit_return = execute_runtime(sources, String("explicit_return"), [])
+    assert_true(explicit_return.is_valid())
+    assert_equal(explicit_return.value.int_value, 42)
     var division = execute_runtime(sources, String("division"), [])
     assert_true(division.is_valid())
     assert_equal(division.value.int_value, 1)

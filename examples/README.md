@@ -14,6 +14,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_unary.kero` | 1 | 1 |
 | `scalar_division.kero` | 6 | 6 |
 | `scalar_mutation.kero` | 42 | 42 |
+| `scalar_return.kero` | 42 | 42 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -29,6 +30,7 @@ pixi run build
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
 pixi run direct-mlir-suite
+pixi run preview-suite
 ```
 
 The test command executes the bare `test "name":` form through the same seed
@@ -44,10 +46,11 @@ validation or package-wide formatting.
 
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
 whose values are literals, one literal assignment to a prior `var`, followed
-by one final expression using integer names, unary `-`, binary `+`, `-`, `*`,
-`/`, `%`, and parentheses. Unary `+`, typed or computed bindings or
-assignments, `let` rebinding, compound assignment, non-integer values, and
-broader language semantics remain unsupported. A statically known zero divisor
+by one final expression or explicit `return` using integer names, unary `-`,
+binary `+`, `-`, `*`, `/`, `%`, and parentheses. Unary `+`, typed or computed
+bindings or assignments, `let` rebinding, compound assignment, non-integer
+values, and broader language semantics remain unsupported. A statically known
+zero divisor
 is rejected by direct lowering; zero-divisor expressions whose value cannot be
 proven by this narrow constant analysis remain outside the direct contract.
 `http_router.kero`,

@@ -358,6 +358,11 @@ The pass contracts and executable evidence format are fixed by
     and preserve the same rejection in the Kero-authored stage-2 pass. Keep
     runtime diagnostics, unknown divisor evaluation, and broader checked
     arithmetic semantics outside this narrow preview boundary.
+61. Carry one explicit `return` of the supported integer scalar expression
+    through the seed runtime, Mojo-hosted and Kero-authored scalar lowering,
+    generated stage 2, native execution, and conformance. Keep general
+    control-flow lowering, multiple returns, typed/computed return values,
+    ownership, effects, and broader native lowering outside this preview gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

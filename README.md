@@ -61,9 +61,9 @@ The default probe preserves runtime/generated parity for the supported source
 and fixture subset. Full `compiler/syntax.kero` parity is an explicit deferred
 gate: set `KERO_FULL_SOURCE_PARITY=1` when testing it; the current restricted
 seed runtime can reach B8114 call-depth exhaustion on that large input.
-`pixi run direct-mlir-suite` also lowers eight source-located scalar workloads,
+`pixi run direct-mlir-suite` also lowers nine source-located scalar workloads,
 including mixed precedence, simple literal bindings, unary integer negation,
-integer division/remainder, and simple `var` rebinding, through
+integer division/remainder, simple `var` rebinding, and explicit `return`, through
 MLIR/LLVM/Clang and executes the resulting CPU binaries without invoking the
 Mojo compiler. `pixi run preview-suite` runs the same workloads through both
 `kero run` and direct MLIR, derives the native exit expectation from the seed

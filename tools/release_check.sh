@@ -62,6 +62,12 @@ if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   exit 1
 fi
 
+return_run_output="$($kero_bin run "$root_dir/examples/scalar_return.kero")"
+if ! grep -q '^result=42$' <<<"$return_run_output"; then
+  echo "explicit-return example did not return 42: $return_run_output" >&2
+  exit 1
+fi
+
 if zero_division_run_output="$($kero_bin run "$root_dir/examples/scalar_zero_division.kero" 2>&1)"; then
   echo "zero-division example unexpectedly succeeded: $zero_division_run_output" >&2
   exit 1
@@ -121,6 +127,17 @@ mutation_smoke_mlir="$root_dir/.kero-build/release-mutation.mlir"
   >/dev/null
 if ! grep -q 'arith.constant 42' "$mutation_smoke_mlir"; then
   echo "mutation example did not emit rebound scalar MLIR: $mutation_smoke_mlir" >&2
+  exit 1
+fi
+
+return_smoke_mlir="$root_dir/.kero-build/release-return.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$return_smoke_mlir" \
+  "$root_dir/examples/scalar_return.kero" \
+  >/dev/null
+if ! grep -q 'arith.constant 42' "$return_smoke_mlir"; then
+  echo "explicit-return example did not emit scalar MLIR: $return_smoke_mlir" >&2
   exit 1
 fi
 

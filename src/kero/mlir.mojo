@@ -201,6 +201,31 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             binding_values.append(binding_value^)
             binding_mutable.append(first == "var")
             continue
+        if first == "return":
+            if saw_expression:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 requires one final expression or return",
+                )
+                return module^
+            if line_end - line_start <= 1:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 return requires an integer expression",
+                )
+                return module^
+            saw_expression = True
+            for line_index in range(line_start + 1, line_end):
+                expression_body.append(
+                    SyntaxToken(
+                        body[line_index].kind.copy(),
+                        body[line_index].text.copy(),
+                        body[line_index].span.copy(),
+                    )
+                )
+            continue
         if (
             line_end - line_start >= 2
             and body[line_start].kind == "WORD"

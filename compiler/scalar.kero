@@ -1,7 +1,7 @@
 # Kero-authored direct-MLIR lowering for the frozen scalar fixture subset.
 #
 # This intentionally accepts one `main` body containing optional simple integer
-# `let`/`var` bindings followed by an expression made from up to eight values,
+# `let`/`var` bindings followed by an expression or explicit `return` made from up to eight values,
 # unary `-`, binary `+`/`-`/`*`/`/`/`%`, and parentheses. The generated MLIR carries
 # Kero source locations;
 # the seed and the full Mojo frontend remain responsible for broader language
@@ -129,6 +129,20 @@ fn scalar_is_assignment(line: Str) -> Bool:
         return true
     false
 
+fn scalar_is_return(line: Str) -> Bool:
+    if line == "return":
+        return true
+    line.find("return ") == 0
+
+fn scalar_return_expression(line: Str) -> Str:
+    var result = ""
+    var index = 0
+    for item_slice in line.codepoint_slices():
+        if index >= 7:
+            result += String(item_slice)
+        index += 1
+    result
+
 fn scalar_binding_name(line: Str) -> Str:
     var kind = ""
     if line.find("let ") == 0:
@@ -230,10 +244,16 @@ fn scalar_expression(text: Str) -> Str:
             if not scalar_is_comment(line):
                 var candidate = scalar_trim_leading(line)
                 if candidate.byte_length() > 0:
-                    if not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
+                    if candidate == "return":
+                        return ""
+                    if scalar_is_return(candidate):
+                        result = scalar_return_expression(candidate)
+                    elif not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                         result = candidate
         elif saw_header and not scalar_is_comment(line):
             var candidate = scalar_trim_leading(line)
+            if candidate.byte_length() > 0 and scalar_is_return(candidate):
+                return ""
             if candidate.byte_length() > 0 and not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                 return ""
     result
@@ -257,6 +277,8 @@ fn scalar_body_start(text: Str) -> Int:
                 else:
                     break
             var candidate = scalar_trim_leading(line)
+            if candidate.find("return ") == 0:
+                return offset + leading + 7
             if candidate.byte_length() > 0 and not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                 return offset + leading
         offset += line.byte_length() + 1

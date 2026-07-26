@@ -113,6 +113,7 @@ sources=(
   examples/scalar_unary.kero
   examples/scalar_division.kero
   examples/scalar_mutation.kero
+  examples/scalar_return.kero
 )
 
 for source_path in "${sources[@]}"; do
