@@ -68,7 +68,7 @@ MLIR/LLVM/Clang and executes the resulting CPU binaries without invoking the
 Mojo compiler. `pixi run preview-suite` runs the same workloads through both
 `kero run` and direct MLIR, derives the native exit expectation from the seed
 result, and fails if the two paths disagree. Run `pixi run conformance` to
-validate the 78-case manifest before the compiler gates.
+validate the 79-case manifest before the compiler gates.
 These prove the Kero-owned frontend and first direct-backend slice, not full
 native language coverage.
 Compiler-private Mojo/MLIR integration remains deferred until the opened
