@@ -24,6 +24,11 @@ def main() raises:
                 "    let increment = 2\n"
                 "    base + increment\n"
                 "\n"
+                "fn var_rebinding() -> Int:\n"
+                "    var total = 40\n"
+                "    total = 42\n"
+                "    total\n"
+                "\n"
                 "fn division() -> Int:\n"
                 "    20 / 5 % 3\n"
                 "\n"
@@ -92,6 +97,9 @@ def main() raises:
     var let_binding = execute_runtime(sources, String("let_binding"), [])
     assert_true(let_binding.is_valid())
     assert_equal(let_binding.value.int_value, 42)
+    var var_rebinding = execute_runtime(sources, String("var_rebinding"), [])
+    assert_true(var_rebinding.is_valid())
+    assert_equal(var_rebinding.value.int_value, 42)
     var division = execute_runtime(sources, String("division"), [])
     assert_true(division.is_valid())
     assert_equal(division.value.int_value, 1)

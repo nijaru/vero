@@ -13,6 +13,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_bindings.kero` | 42 | 42 |
 | `scalar_unary.kero` | 1 | 1 |
 | `scalar_division.kero` | 6 | 6 |
+| `scalar_mutation.kero` | 42 | 42 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -42,9 +43,10 @@ source to that path. Formatting is source-only and does not claim semantic
 validation or package-wide formatting.
 
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
-whose values are literals, followed by one final expression using integer
-names, unary `-`, binary `+`, `-`, `*`, `/`, `%`, and parentheses. Unary `+`,
-typed or computed bindings, rebinding and mutation, non-integer values, and
+whose values are literals, one literal assignment to a prior `var`, followed
+by one final expression using integer names, unary `-`, binary `+`, `-`, `*`,
+`/`, `%`, and parentheses. Unary `+`, typed or computed bindings or
+assignments, `let` rebinding, compound assignment, non-integer values, and
 broader language semantics remain unsupported. A statically known zero divisor
 is rejected by direct lowering; zero-divisor expressions whose value cannot be
 proven by this narrow constant analysis remain outside the direct contract.

@@ -124,6 +124,11 @@ fn scalar_is_binding(line: Str) -> Bool:
         return true
     false
 
+fn scalar_is_assignment(line: Str) -> Bool:
+    if line.find(" = ") >= 0:
+        return true
+    false
+
 fn scalar_binding_name(line: Str) -> Str:
     var kind = ""
     if line.find("let ") == 0:
@@ -179,6 +184,19 @@ fn scalar_binding_value(line: Str) -> Str:
         result += item
     result
 
+fn scalar_assignment_name(line: Str) -> Str:
+    var result = ""
+    for item_slice in line.codepoint_slices():
+        var item = String(item_slice)
+        if item == "=":
+            break
+        if item == " ":
+            continue
+        if item == "\t":
+            continue
+        result += item
+    result
+
 fn scalar_binding_lookup(
     names: List[Str],
     values: List[Str],
@@ -212,11 +230,11 @@ fn scalar_expression(text: Str) -> Str:
             if not scalar_is_comment(line):
                 var candidate = scalar_trim_leading(line)
                 if candidate.byte_length() > 0:
-                    if not scalar_is_binding(candidate):
+                    if not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                         result = candidate
         elif saw_header and not scalar_is_comment(line):
             var candidate = scalar_trim_leading(line)
-            if candidate.byte_length() > 0 and not scalar_is_binding(candidate):
+            if candidate.byte_length() > 0 and not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                 return ""
     result
 
@@ -239,7 +257,7 @@ fn scalar_body_start(text: Str) -> Int:
                 else:
                     break
             var candidate = scalar_trim_leading(line)
-            if candidate.byte_length() > 0 and not scalar_is_binding(candidate):
+            if candidate.byte_length() > 0 and not scalar_is_binding(candidate) and not scalar_is_assignment(candidate):
                 return offset + leading
         offset += line.byte_length() + 1
     return -1
@@ -254,6 +272,7 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
 
     var binding_names: List[Str] = []
     var binding_values: List[Str] = []
+    var mutable_names = "|"
     var saw_header = false
     var saw_expression = false
     for line_slice in text.split("\n"):
@@ -281,6 +300,21 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
                     return ""
                 binding_names.append(binding_name)
                 binding_values.append(binding_value)
+                if candidate.find("var ") == 0:
+                    mutable_names += binding_name + "|"
+                continue
+            elif scalar_is_assignment(candidate):
+                if saw_expression:
+                    return ""
+                var assignment_name = scalar_assignment_name(candidate)
+                var assignment_value = scalar_binding_value(candidate)
+                var assignment_valid = mutable_names.find("|" + assignment_name + "|") >= 0
+                if assignment_valid and not scalar_is_decimal(assignment_value):
+                    assignment_valid = false
+                if not assignment_valid:
+                    return ""
+                binding_names.append(assignment_name)
+                binding_values.append(assignment_value)
             elif candidate.byte_length() > 0:
                 saw_expression = true
 

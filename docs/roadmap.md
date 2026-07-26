@@ -336,7 +336,7 @@ The pass contracts and executable evidence format are fixed by
     before one final integer expression, and carry the same behavior through
     the Mojo seed, Kero-authored scalar lowering, generated stage-2 probe,
     native execution, and conformance fixtures. Keep typed or computed
-    bindings, rebinding/mutation, unary `+`/non-integer expressions, ownership,
+    bindings, general mutation, unary `+`/non-integer expressions, ownership,
     effects, and general native lowering outside this unstable preview gate.
 57. Make the source-only formatter part of the executable preview workflow:
     `kero fmt <file>` prints canonical source and `--out` writes it, with a
@@ -346,7 +346,7 @@ The pass contracts and executable evidence format are fixed by
 58. Extend the direct MLIR CPU scalar slice with unary integer negation for
     literals and simple literal bindings, and require seed/runtime/generated
     parity, native execution, and conformance coverage. Keep unary `+`, typed
-    or computed bindings, mutation, non-integer expressions, ownership,
+    or computed bindings or assignments, compound assignment, non-integer expressions, ownership,
     effects, and general native lowering outside this unstable preview gate.
 59. Extend the direct MLIR CPU scalar slice with integer division and
     remainder, carrying the operators through the seed runtime, Kero-authored

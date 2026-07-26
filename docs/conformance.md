@@ -118,14 +118,14 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` through `W-MLIR-007` are the first executable backend cases. They
+`W-MLIR-001` through `W-MLIR-008` are the first executable backend cases. They
 run the scalar arithmetic, precedence, and simple-literal-binding examples
 through the pinned direct-MLIR scalar pipeline, including unary integer
 negation, division, and remainder, and expect the native CPU results recorded
 in the adjacent `.run.txt` artifacts. The cases prove source-located
-arithmetic, binding substitution, unary negation, division/remainder, the tool
-boundary, and source-level facts sidecars, not full ownership/effect lowering
-or target debug metadata.
+arithmetic, binding substitution, one simple `var` reassignment, unary
+negation, division/remainder, the tool boundary, and source-level facts
+sidecars, not full ownership/effect lowering or target debug metadata.
 
 The negative `examples/scalar_zero_division.kero` fixture is outside the
 positive W-MLIR workload range. Release and stage-2 probes require the seed

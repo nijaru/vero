@@ -112,17 +112,19 @@ pixi run direct-mlir-suite
 ```
 
 The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`,
-`1 + 2 * 3`, literal bindings for `40 + 2`, `-1 + 2`, and `40 / 2 % 7`) but
-real: they produce native CPU executables and verify exit statuses 42, 38, 42,
-7, 42, 1, and 6. The scalar
+`1 + 2 * 3`, literal bindings for `40 + 2`, `-1 + 2`, `40 / 2 % 7`, and one
+literal `var` rebinding) but real: they produce native CPU executables and
+verify exit statuses 42, 38, 42, 7, 42, 1, 6, and 42. The scalar
 lowering applies ordinary precedence (`*` before `+`/`-`), accepts
-parenthesized integer expressions, and substitutes simple literal `let`/`var`
-bindings; unary `-`, integer division, and integer remainder are supported for
+parenthesized integer expressions, substitutes simple literal `let`/`var`
+bindings, and applies one literal assignment to a prior `var`; unary `-`,
+integer division, and integer remainder are supported for
 the scalar subset. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves a source-located direct-MLIR scalar slice, not full Kero backend
-coverage; typed or computed bindings, rebinding/mutation, unary `+`, zero
+coverage; typed or computed bindings or assignments, `let` rebinding, compound
+assignment, unary `+`, zero
 divisors that are not proven statically, non-integer values, ownership,
 effects, and target debug metadata still need
 preservation tests beyond these workloads.

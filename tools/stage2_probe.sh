@@ -596,6 +596,15 @@ if ! grep -q '^operation=arith.divsi$' <<<"$division" || ! grep -q '^operation=a
   printf 'stage-2 scalar division operations mismatch:\n%s\n' "$division" >&2
   exit 1
 fi
+mutation="$($output_path examples/scalar_mutation.kero)"
+if ! grep -q '^input=examples/scalar_mutation.kero$' <<<"$mutation"; then
+  printf 'stage-2 scalar mutation input mismatch:\n%s\n' "$mutation" >&2
+  exit 1
+fi
+if ! grep -q '^operation=arith.constant$' <<<"$mutation"; then
+  printf 'stage-2 scalar mutation operation mismatch:\n%s\n' "$mutation" >&2
+  exit 1
+fi
 zero_division="$($output_path examples/scalar_zero_division.kero)"
 if ! grep -q '^input=examples/scalar_zero_division.kero$' <<<"$zero_division"; then
   printf 'stage-2 scalar zero-division input mismatch:\n%s\n' "$zero_division" >&2
@@ -641,6 +650,7 @@ compare_runtime_parity examples/scalar_precedence.kero
 compare_runtime_parity examples/scalar_bindings.kero
 compare_runtime_parity examples/scalar_unary.kero
 compare_runtime_parity examples/scalar_division.kero
+compare_runtime_parity examples/scalar_mutation.kero
 compare_runtime_parity examples/scalar_zero_division.kero
 compare_runtime_parity compiler/source.kero
 compare_runtime_parity compiler/source_model.kero

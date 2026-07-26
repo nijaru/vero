@@ -108,6 +108,32 @@ def main() raises:
     assert_true(binding_module.text.find("arith.addi") >= 0)
     assert_true(binding_module.text.find("kero:2705:") >= 0)
 
+    var mutation = SourceFile(
+        SourceId(2716),
+        String(
+            "fn main() -> I32:\n"
+            "    var total = 40\n"
+            "    total = 42\n"
+            "    total\n",
+        ),
+    )
+    var mutation_module = lower_scalar_module(parse_source(mutation), tools)
+    assert_true(mutation_module.is_valid())
+    assert_true(mutation_module.text.find("arith.constant 42") >= 0)
+
+    var let_mutation = SourceFile(
+        SourceId(2717),
+        String(
+            "fn main() -> I32:\n"
+            "    let total = 40\n"
+            "    total = 42\n"
+            "    total\n",
+        ),
+    )
+    var bad_let_mutation = lower_scalar_module(parse_source(let_mutation), tools)
+    assert_true(not bad_let_mutation.is_valid())
+    assert_equal(bad_let_mutation.diagnostics.records[0].code, String("M9003"))
+
     var typed_binding = SourceFile(
         SourceId(2708),
         String("fn main() -> I32:\n    let value: I32 = 40\n    value + 2\n"),

@@ -152,6 +152,7 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     var expression_body: List[SyntaxToken] = []
     var binding_names: List[String] = []
     var binding_values: List[String] = []
+    var binding_mutable: List[Bool] = []
     var body_index = 0
     var saw_expression = False
     while body_index < len(body):
@@ -198,6 +199,47 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 return module^
             binding_names.append(body[line_start + 1].text.copy())
             binding_values.append(binding_value^)
+            binding_mutable.append(first == "var")
+            continue
+        if (
+            line_end - line_start >= 2
+            and body[line_start].kind == "WORD"
+            and body[line_start + 1].text == "="
+        ):
+            if saw_expression:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 requires assignments before the final expression",
+                )
+                return module^
+            if line_end - line_start != 3:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 assignments require `name = integer`",
+                )
+                return module^
+            var assignment_index = scalar_binding_index(
+                binding_names,
+                body[line_start].text,
+            )
+            if assignment_index < 0 or not binding_mutable[assignment_index]:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 assignments require a prior `var` binding",
+                )
+                return module^
+            var assignment_value = body[line_start + 2].text.copy()
+            if not is_integer_literal(assignment_value):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 assignment values must be integer literals",
+                )
+                return module^
+            binding_values[assignment_index] = assignment_value^
             continue
         if saw_expression:
             add_mlir_diagnostic(
@@ -615,6 +657,18 @@ def scalar_binding_value(
             return values[index].copy()
         index -= 1
     return String("")
+
+
+def scalar_binding_index(
+    names: List[String],
+    name: String,
+) -> Int:
+    var index = len(names) - 1
+    while index >= 0:
+        if names[index] == name:
+            return index
+        index -= 1
+    return -1
 
 
 def scalar_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
