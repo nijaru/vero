@@ -2,7 +2,7 @@
 #
 # This intentionally accepts one `main` body containing optional simple integer
 # `let`/`var` bindings followed by an expression made from up to eight values,
-# unary `-`, binary `+`/`-`, `*`, and parentheses. The generated MLIR carries
+# unary `-`, binary `+`/`-`/`*`/`/`/`%`, and parentheses. The generated MLIR carries
 # Kero source locations;
 # the seed and the full Mojo frontend remain responsible for broader language
 # coverage until the corresponding Kero passes are self-hosted.
@@ -54,10 +54,18 @@ fn scalar_is_operator(value: Str) -> Bool:
         return true
     if value == "*":
         return true
+    if value == "/":
+        return true
+    if value == "%":
+        return true
     false
 
 fn scalar_precedence(value: Str) -> Int:
     if value == "*":
+        return 2
+    if value == "/":
+        return 2
+    if value == "%":
         return 2
     if value == "+":
         return 1
@@ -70,6 +78,10 @@ fn scalar_mlir_operation(value: Str) -> Str:
         return "arith.subi"
     if value == "*":
         return "arith.muli"
+    if value == "/":
+        return "arith.divsi"
+    if value == "%":
+        return "arith.remsi"
     return "arith.addi"
 
 fn scalar_trim_leading(line: Str) -> Str:
@@ -477,6 +489,12 @@ pub fn scalar_mlir_facts(text: Str) -> Str:
         found_operation = true
     if mlir.find("arith.muli") >= 0:
         result += "operation=arith.muli\n"
+        found_operation = true
+    if mlir.find("arith.divsi") >= 0:
+        result += "operation=arith.divsi\n"
+        found_operation = true
+    if mlir.find("arith.remsi") >= 0:
+        result += "operation=arith.remsi\n"
         found_operation = true
     if not found_operation:
         result += "operation=arith.constant\n"

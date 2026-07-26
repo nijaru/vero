@@ -348,6 +348,12 @@ The pass contracts and executable evidence format are fixed by
     parity, native execution, and conformance coverage. Keep unary `+`, typed
     or computed bindings, mutation, non-integer expressions, ownership,
     effects, and general native lowering outside this unstable preview gate.
+59. Extend the direct MLIR CPU scalar slice with integer division and
+    remainder, carrying the operators through the seed runtime, Kero-authored
+    lowering, generated stage-2, native execution, and conformance. Keep
+    zero-divisor behavior in the direct backend, typed/computed bindings,
+    non-integer expressions, ownership, effects, and general native lowering
+    outside this unstable preview gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

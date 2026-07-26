@@ -597,6 +597,54 @@ def runtime_mul(left: RuntimeValue, right: RuntimeValue) -> RuntimeValue:
     return runtime_int(left.int_value * right.int_value)
 
 
+def runtime_div(
+    left: RuntimeValue,
+    right: RuntimeValue,
+    mut diagnostics: DiagnosticBag,
+) -> RuntimeValue:
+    if left.kind != "int" or right.kind != "int":
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("runtime integer division requires integer operands"),
+        )
+        return runtime_unit()
+    if right.int_value == 0:
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("runtime division by zero"),
+        )
+        return runtime_unit()
+    return runtime_int(left.int_value / right.int_value)
+
+
+def runtime_rem(
+    left: RuntimeValue,
+    right: RuntimeValue,
+    mut diagnostics: DiagnosticBag,
+) -> RuntimeValue:
+    if left.kind != "int" or right.kind != "int":
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("runtime integer remainder requires integer operands"),
+        )
+        return runtime_unit()
+    if right.int_value == 0:
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("runtime remainder by zero"),
+        )
+        return runtime_unit()
+    return runtime_int(left.int_value % right.int_value)
+
+
 def runtime_method(
     var receiver: RuntimeValue,
     name: String,
@@ -1052,7 +1100,7 @@ def runtime_parse_mul(
     while True:
         var current = runtime_skip_expression(tokens, index, end)
         var operator = runtime_operator_at(tokens, current, end)
-        if operator != "*":
+        if operator != "*" and operator != "/" and operator != "%":
             break
         index = current + 1
         var right = runtime_parse_unary(
@@ -1064,7 +1112,12 @@ def runtime_parse_mul(
             depth,
             diagnostics,
         )
-        left = runtime_mul(left, right)
+        if operator == "*":
+            left = runtime_mul(left, right)
+        elif operator == "/":
+            left = runtime_div(left, right, diagnostics)
+        else:
+            left = runtime_rem(left, right, diagnostics)
     return left^
 
 

@@ -50,6 +50,12 @@ if ! grep -q '^result=1$' <<<"$unary_run_output"; then
   exit 1
 fi
 
+division_run_output="$($kero_bin run "$root_dir/examples/scalar_division.kero")"
+if ! grep -q '^result=6$' <<<"$division_run_output"; then
+  echo "division example did not return 6: $division_run_output" >&2
+  exit 1
+fi
+
 formatted_output="$root_dir/.kero-build/release-formatted.kero"
 "$kero_bin" fmt \
   --out="$formatted_output" \

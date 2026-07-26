@@ -372,7 +372,7 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             add_mlir_diagnostic(
                 module.diagnostics,
                 "M9003",
-                "scalar MLIR v0 body must be an integer expression using +, -, *, and parentheses",
+                "scalar MLIR v0 body must be an integer expression using +, -, *, /, %, and parentheses",
             )
             return module^
 
@@ -537,11 +537,17 @@ def is_integer_literal(text: String) -> Bool:
 
 
 def is_scalar_operator(text: String) -> Bool:
-    return text == "+" or text == "-" or text == "*"
+    return (
+        text == "+"
+        or text == "-"
+        or text == "*"
+        or text == "/"
+        or text == "%"
+    )
 
 
 def scalar_precedence(text: String) -> Int:
-    if text == "*":
+    if text == "*" or text == "/" or text == "%":
         return 2
     if text == "+" or text == "-":
         return 1
@@ -553,6 +559,10 @@ def scalar_mlir_operation(text: String) -> String:
         return String("arith.subi")
     if text == "*":
         return String("arith.muli")
+    if text == "/":
+        return String("arith.divsi")
+    if text == "%":
+        return String("arith.remsi")
     return String("arith.addi")
 
 

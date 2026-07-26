@@ -20,7 +20,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the Mojo-hosted parser, semantic, runtime, self-host, and MLIR tests;
 - the supported seed/runtime/generated parity subset;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 76-case conformance manifest and all 145 grammar productions.
+- the 77-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -32,6 +32,7 @@ Useful manual smoke commands are:
 .kero-build/kero check examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_precedence.kero
 .kero-build/kero run examples/scalar_unary.kero
+.kero-build/kero run examples/scalar_division.kero
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero
 .kero-build/kero test examples/scalar_test.kero
@@ -58,7 +59,8 @@ The preview does not promise:
   reference joins;
 - native execution for every source file; `kero run` uses the seed runtime
   subset, while the pinned direct-MLIR path currently covers integer scalar
-  expressions with simple literal bindings and unary integer negation;
+  expressions with simple literal bindings, unary integer negation, and
+  integer division/remainder;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

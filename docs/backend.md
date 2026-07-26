@@ -112,18 +112,19 @@ pixi run direct-mlir-suite
 ```
 
 The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`,
-`1 + 2 * 3`, literal bindings for `40 + 2`, and `-1 + 2`) but real: they
-produce native CPU executables and verify exit statuses 42, 38, 42, 7, 42,
-and 1. The scalar
+`1 + 2 * 3`, literal bindings for `40 + 2`, `-1 + 2`, and `40 / 2 % 7`) but
+real: they produce native CPU executables and verify exit statuses 42, 38, 42,
+7, 42, 1, and 6. The scalar
 lowering applies ordinary precedence (`*` before `+`/`-`), accepts
 parenthesized integer expressions, and substitutes simple literal `let`/`var`
-bindings; unary `-` is supported for integer literals and simple bindings. The
-tool
+bindings; unary `-`, integer division, and integer remainder are supported for
+the scalar subset. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves a source-located direct-MLIR scalar slice, not full Kero backend
-coverage; typed or computed bindings, rebinding/mutation, unary `+`,
-non-integer values, ownership, effects, and target debug metadata still need
+coverage; typed or computed bindings, rebinding/mutation, unary `+`, zero
+divisors, non-integer values, ownership, effects, and target debug metadata
+still need
 preservation tests beyond these workloads.
 
 ### Integration gate after compiler opening
@@ -499,7 +500,7 @@ translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-six integer workloads; it does not prove general Kero lowering.
+seven integer workloads; it does not prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing

@@ -51,13 +51,21 @@ def main() raises:
     var invoked = MlirRunResult(0, String(""), String(""), True, True)
     assert_true(len(validate_mlir_result(plan, invoked).records) >= 1)
 
-    var unsupported = SourceFile(
+    var division = SourceFile(
         SourceId(2701),
         String("fn main() -> I32:\n    1 / 2\n"),
     )
-    var bad_module = lower_scalar_module(parse_source(unsupported), tools)
-    assert_true(not bad_module.is_valid())
-    assert_equal(bad_module.diagnostics.records[0].code, String("M9003"))
+    var division_module = lower_scalar_module(parse_source(division), tools)
+    assert_true(division_module.is_valid())
+    assert_true(division_module.text.find("arith.divsi") >= 0)
+
+    var remainder = SourceFile(
+        SourceId(2706),
+        String("fn main() -> I32:\n    20 % 6\n"),
+    )
+    var remainder_module = lower_scalar_module(parse_source(remainder), tools)
+    assert_true(remainder_module.is_valid())
+    assert_true(remainder_module.text.find("arith.remsi") >= 0)
 
     var binding = SourceFile(
         SourceId(2705),

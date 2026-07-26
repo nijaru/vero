@@ -606,6 +606,14 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "let_stmt", "var_stmt", "integer_literal", "additive_expression"]
 
 [[case]]
+id = "W-MLIR-007"
+source = "../../examples/scalar_division.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "integer_literal", "additive_expression", "multiplicative_expression"]
+
+[[case]]
 id = "W-GENERATED-001"
 source = "workloads/generated_agent.kero"
 phase = "parse"

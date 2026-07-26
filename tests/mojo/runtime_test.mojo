@@ -24,6 +24,12 @@ def main() raises:
                 "    let increment = 2\n"
                 "    base + increment\n"
                 "\n"
+                "fn division() -> Int:\n"
+                "    20 / 5 % 3\n"
+                "\n"
+                "fn zero_division() -> Int:\n"
+                "    1 / 0\n"
+                "\n"
                 "fn balanced(text: Str) -> Bool:\n"
                 "    var depth = 0\n"
                 "    for item in text.codepoint_slices():\n"
@@ -86,6 +92,16 @@ def main() raises:
     var let_binding = execute_runtime(sources, String("let_binding"), [])
     assert_true(let_binding.is_valid())
     assert_equal(let_binding.value.int_value, 42)
+    var division = execute_runtime(sources, String("division"), [])
+    assert_true(division.is_valid())
+    assert_equal(division.value.int_value, 1)
+    var zero_division = execute_runtime(sources, String("zero_division"), [])
+    assert_true(not zero_division.is_valid())
+    assert_true(
+        zero_division.diagnostics.records[0].message.find(
+            "division by zero"
+        ) >= 0
+    )
     var balanced_args: List[RuntimeValue] = [runtime_string(String("fn main():\n    40 + 2\n"))]
     var balanced = execute_runtime(sources, String("balanced"), balanced_args)
     assert_true(balanced.is_valid())
