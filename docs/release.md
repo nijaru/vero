@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 82-case conformance manifest and all 145 grammar productions.
+- the 83-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -39,6 +39,7 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_branch.kero
 .kero-build/kero run examples/scalar_branch_false.kero
 .kero-build/kero run examples/scalar_branch_binding.kero
+.kero-build/kero run examples/scalar_computed_binding.kero
 .kero-build/kero run examples/scalar_zero_division.kero  # expected diagnostic
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
 .kero-build/kero fmt --out=.kero-build/scalar-formatted.kero examples/scalar_bindings.kero

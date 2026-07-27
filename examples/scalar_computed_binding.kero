@@ -1,0 +1,5 @@
+fn main() -> I32:
+    let base = 40
+    let increment = 1 + 1
+    let total = base + increment
+    total

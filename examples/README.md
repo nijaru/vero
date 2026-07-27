@@ -18,6 +18,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_branch.kero` | 42 | 42 |
 | `scalar_branch_false.kero` | 38 | 38 |
 | `scalar_branch_binding.kero` | 38 | 38 |
+| `scalar_computed_binding.kero` | 42 | 42 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -48,9 +49,11 @@ source to that path. Formatting is source-only and does not claim semantic
 validation or package-wide formatting.
 
 The direct-MLIR path currently accepts simple integer `let`/`var` bindings
-whose values are literals, one literal assignment to a prior `var`, followed
-by one final expression or explicit `return` using integer names, unary `-`,
-binary `+`, `-`, `*`, `/`, `%`, and parentheses. Unary `+`, typed or computed
+whose values are literals or arithmetic expressions over earlier integer
+bindings, one literal assignment to a prior `var`, followed by one final
+expression or explicit `return` using integer names, unary `-`, binary `+`,
+`-`, `*`, `/`, `%`, and parentheses. Computed bindings are lowered as real KIR
+operations and are not compile-time-only substitution. Unary `+`, typed
 bindings or assignments, `let` rebinding, compound assignment, non-integer
 values, and broader language semantics remain unsupported. A statically known
 zero divisor
@@ -58,8 +61,7 @@ is rejected by direct lowering; zero-divisor expressions whose value cannot be
 proven by this narrow constant analysis remain outside the direct contract. The
 first control-flow slice also accepts a zero-argument `if integer > integer`
 with direct `return` values in its `then` and `else` suites; general branches,
-computed conditions, local values beyond one direct literal binding, loops,
-and calls remain outside this slice.
+computed conditions, loops, and calls remain outside this slice.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

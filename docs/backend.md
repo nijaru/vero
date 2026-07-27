@@ -134,8 +134,8 @@ supported for the scalar subset. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves source-located direct-MLIR scalar and first-control-flow slices,
-not full Kero backend coverage; typed or computed bindings or assignments,
-`let` rebinding, compound assignment, unary `+`, zero
+not full Kero backend coverage; typed bindings or assignments beyond the
+existing literal `var` case, `let` rebinding, compound assignment, unary `+`, zero
 divisors that are not proven statically, non-integer values, ownership,
 effects, and target debug metadata still need
 preservation tests beyond these workloads.
@@ -514,7 +514,8 @@ translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-twelve integer workloads; it does not prove general Kero lowering.
+thirteen integer workloads, including computed integer locals represented by
+real KIR operations; it does not prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing

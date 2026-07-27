@@ -49,6 +49,40 @@ struct KirOperation(Movable):
         )
 
 
+struct KirScalarBinding(Movable):
+    var name: String
+    var postfix_text: List[String]
+    var postfix_kind: List[String]
+    var postfix_spans: List[SourceSpan]
+
+    def __init__(
+        out self,
+        var name: String,
+        var postfix_text: List[String],
+        var postfix_kind: List[String],
+        var postfix_spans: List[SourceSpan],
+    ):
+        self.name = name^
+        self.postfix_text = postfix_text^
+        self.postfix_kind = postfix_kind^
+        self.postfix_spans = postfix_spans^
+
+    def copy(self) -> KirScalarBinding:
+        var copied_text: List[String] = []
+        var copied_kind: List[String] = []
+        var copied_spans: List[SourceSpan] = []
+        for index in range(len(self.postfix_text)):
+            copied_text.append(self.postfix_text[index].copy())
+            copied_kind.append(self.postfix_kind[index].copy())
+            copied_spans.append(self.postfix_spans[index].copy())
+        return KirScalarBinding(
+            self.name.copy(),
+            copied_text^,
+            copied_kind^,
+            copied_spans^,
+        )
+
+
 struct KirBlock(Movable):
     var id: Int
     var operations: List[KirOperation]
@@ -396,6 +430,199 @@ def build_scalar_kir(
 
     block.terminator = String("return")
     block.return_value = values[0]
+    module.blocks.append(block^)
+    return module^
+
+
+def kir_binding_index(names: List[String], name: String) -> Int:
+    for index in range(len(names) - 1, -1, -1):
+        if names[index] == name:
+            return index
+    return -1
+
+
+def append_scalar_expression_kir(
+    mut module: KirModule,
+    mut block: KirBlock,
+    postfix_text: List[String],
+    postfix_kind: List[String],
+    postfix_spans: List[SourceSpan],
+    binding_names: List[String],
+    binding_values: List[Int],
+    mut known_values: List[String],
+    mut values_are_zero: List[Bool],
+    mut next_result: Int,
+) -> Int:
+    var values: List[Int] = []
+    var known: List[String] = []
+    var zeroes: List[Bool] = []
+    for index in range(len(postfix_text)):
+        if postfix_kind[index] == "literal":
+            var literal = postfix_text[index].copy()
+            block.operations.append(
+                kir_operation(
+                    String("const"),
+                    next_result,
+                    -1,
+                    -1,
+                    literal.copy(),
+                    literal.copy(),
+                    literal == "0" or literal == "-0",
+                    postfix_spans[index].copy(),
+                )
+            )
+            values.append(next_result)
+            known.append(literal^)
+            zeroes.append(postfix_text[index] == "0" or postfix_text[index] == "-0")
+            known_values.append(block.operations[len(block.operations) - 1].known.copy())
+            values_are_zero.append(block.operations[len(block.operations) - 1].known_zero)
+            next_result += 1
+            continue
+
+        if postfix_kind[index] == "binding":
+            var binding_index = kir_binding_index(binding_names, postfix_text[index])
+            if binding_index < 0:
+                kir_add_diagnostic(
+                    module.diagnostics,
+                    String("KIR1004"),
+                    postfix_spans[index].copy(),
+                    String("KIR scalar expression references an unknown binding"),
+                )
+                return -1
+            values.append(binding_values[binding_index])
+            var binding_value = binding_values[binding_index]
+            known.append(known_values[binding_value].copy())
+            zeroes.append(values_are_zero[binding_value])
+            continue
+
+        if len(values) < 2:
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1001"),
+                postfix_spans[index].copy(),
+                String("KIR scalar operation is missing an operand"),
+            )
+            return -1
+
+        var right = values[len(values) - 1]
+        _ = values.pop()
+        var right_known = known[len(known) - 1].copy()
+        _ = known.pop()
+        var right_is_zero = zeroes[len(zeroes) - 1]
+        _ = zeroes.pop()
+        var left = values[len(values) - 1]
+        _ = values.pop()
+        var left_known = known[len(known) - 1].copy()
+        _ = known.pop()
+        var left_is_zero = zeroes[len(zeroes) - 1]
+        _ = zeroes.pop()
+
+        if (
+            (postfix_text[index] == "/" or postfix_text[index] == "%")
+            and right_is_zero
+        ):
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("M9011"),
+                postfix_spans[index].copy(),
+                String("scalar KIR rejects a statically known zero divisor"),
+            )
+            return -1
+
+        var operation_known = String("")
+        if postfix_text[index] == "-" and left_known.byte_length() > 0 and left_known == right_known:
+            operation_known = String("0")
+        elif postfix_text[index] == "+" and left_is_zero:
+            operation_known = right_known.copy()
+        elif postfix_text[index] == "+" and right_is_zero:
+            operation_known = left_known.copy()
+        elif postfix_text[index] == "-" and right_is_zero:
+            operation_known = left_known.copy()
+        elif postfix_text[index] == "*" and (left_is_zero or right_is_zero):
+            operation_known = String("0")
+        elif (postfix_text[index] == "/" or postfix_text[index] == "%") and left_is_zero:
+            operation_known = String("0")
+
+        block.operations.append(
+            kir_operation(
+                scalar_kir_opcode(postfix_text[index]),
+                next_result,
+                left,
+                right,
+                String(""),
+                operation_known.copy(),
+                operation_known == "0",
+                postfix_spans[index].copy(),
+            )
+        )
+        values.append(next_result)
+        known.append(operation_known.copy())
+        var operation_is_zero = operation_known == "0"
+        zeroes.append(operation_is_zero)
+        known_values.append(operation_known^)
+        values_are_zero.append(operation_is_zero)
+        next_result += 1
+    if len(values) != 1:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1002"),
+            SourceSpan(module.source.copy(), 0, 0),
+            String("KIR scalar expression must produce exactly one value"),
+        )
+        return -1
+    return values[0]
+
+
+def build_scalar_kir_with_bindings(
+    source: SourceId,
+    function_name: String,
+    bindings: List[KirScalarBinding],
+    final_text: List[String],
+    final_kind: List[String],
+    final_spans: List[SourceSpan],
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name)
+    var block = KirBlock(0, SourceSpan(source.copy(), 0, 0))
+    var binding_names: List[String] = []
+    var binding_values: List[Int] = []
+    var known_values: List[String] = []
+    var values_are_zero: List[Bool] = []
+    var next_result = 0
+
+    for binding_index in range(len(bindings)):
+        var binding = bindings[binding_index].copy()
+        var value = append_scalar_expression_kir(
+            module,
+            block,
+            binding.postfix_text,
+            binding.postfix_kind,
+            binding.postfix_spans,
+            binding_names,
+            binding_values,
+            known_values,
+            values_are_zero,
+            next_result,
+        )
+        if value < 0:
+            return module^
+        binding_names.append(binding.name.copy())
+        binding_values.append(value)
+    var final_value = append_scalar_expression_kir(
+        module,
+        block,
+        final_text,
+        final_kind,
+        final_spans,
+        binding_names,
+        binding_values,
+        known_values,
+        values_are_zero,
+        next_result,
+    )
+    if final_value < 0:
+        return module^
+    block.terminator = String("return")
+    block.return_value = final_value
     module.blocks.append(block^)
     return module^
 

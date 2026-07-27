@@ -630,6 +630,14 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "return_stmt", "integer_literal"]
 
 [[case]]
+id = "W-MLIR-010"
+source = "../../examples/scalar_computed_binding.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "let_stmt", "integer_literal", "additive_expression"]
+
+[[case]]
 id = "W-KIR-001"
 source = "../../examples/scalar_branch.kero"
 phase = "lower"

@@ -1,9 +1,11 @@
 from kero.compiler_host import ProcessResponse
 from kero.diagnostics import Diagnostic, DiagnosticBag
 from kero.kir import (
+    KirScalarBinding,
     KirModule,
     build_conditional_kir,
     build_scalar_kir,
+    build_scalar_kir_with_bindings,
     kir_parse_integer,
 )
 from kero.source import SourceId, SourceSpan
@@ -118,6 +120,31 @@ struct MlirRunResult(Movable):
         self.stderr = stderr^
         self.complete = complete
         self.invoked_mojo = invoked_mojo
+
+
+struct ScalarPostfix(Movable):
+    var text: List[String]
+    var kind: List[String]
+    var spans: List[SourceSpan]
+    var diagnostics: DiagnosticBag
+
+    def __init__(out self):
+        self.text = []
+        self.kind = []
+        self.spans = []
+        self.diagnostics = DiagnosticBag()
+
+    def is_valid(self) -> Bool:
+        return len(self.diagnostics.records) == 0
+
+    def into_binding(mut self, name: String) -> KirScalarBinding:
+        var text = self.text^
+        var kind = self.kind^
+        var spans = self.spans^
+        self.text = []
+        self.kind = []
+        self.spans = []
+        return KirScalarBinding(name, text^, kind^, spans^)
 
 
 def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
@@ -344,6 +371,132 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
     return lower_kir_module(kir^, target)
 
 
+def build_scalar_kir_from_postfixes(
+    source: SourceId,
+    function_name: String,
+    bindings: List[KirScalarBinding],
+    var final_postfix: ScalarPostfix,
+) -> KirModule:
+    return build_scalar_kir_with_bindings(
+        source,
+        function_name,
+        bindings,
+        final_postfix.text^,
+        final_postfix.kind^,
+        final_postfix.spans^,
+    )
+
+
+def lower_computed_scalar_module(
+    tree: SyntaxTree,
+    function: SyntaxNode,
+    body: List[SyntaxToken],
+    target: MlirToolchain,
+) -> MlirModule:
+    var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+    var function_name = mlir_function_name(tree, function)
+    var bindings: List[KirScalarBinding] = []
+    var final_tokens: List[SyntaxToken] = []
+    var saw_final = False
+    var body_index = 0
+    while body_index < len(body):
+        while body_index < len(body) and body[body_index].kind == "NEWLINE":
+            body_index += 1
+        if body_index >= len(body):
+            break
+        var line_start = body_index
+        while body_index < len(body) and body[body_index].kind != "NEWLINE":
+            body_index += 1
+        var line_end = body_index
+        if line_end <= line_start:
+            continue
+        var first = body[line_start].text.copy()
+        if first == "let" or first == "var":
+            if saw_final:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "scalar MLIR v0 requires bindings before the final expression",
+                )
+                return module^
+            if (
+                line_end - line_start < 4
+                or body[line_start + 1].kind != "WORD"
+                or body[line_start + 2].text != "="
+            ):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9003",
+                    "computed scalar bindings require `let name = expression` or `var name = expression`",
+                )
+                return module^
+            var expression_tokens: List[SyntaxToken] = []
+            for index in range(line_start + 3, line_end):
+                expression_tokens.append(
+                    SyntaxToken(
+                        body[index].kind.copy(),
+                        body[index].text.copy(),
+                        body[index].span.copy(),
+                    )
+                )
+            var postfix = parse_scalar_postfix(expression_tokens^)
+            if not postfix.is_valid():
+                append_mlir_diagnostics(module.diagnostics, postfix.diagnostics)
+                return module^
+            var binding = postfix.into_binding(body[line_start + 1].text.copy())
+            bindings.append(binding^)
+            continue
+        if (
+            line_end - line_start >= 2
+            and body[line_start].kind == "WORD"
+            and body[line_start + 1].text == "="
+        ):
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9003",
+                "computed scalar MLIR v0 does not yet support assignment statements",
+            )
+            return module^
+        if saw_final:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9003",
+                "computed scalar MLIR v0 supports one final expression",
+            )
+            return module^
+        saw_final = True
+        var start = line_start
+        if first == "return":
+            start += 1
+        for index in range(start, line_end):
+            final_tokens.append(
+                SyntaxToken(
+                    body[index].kind.copy(),
+                    body[index].text.copy(),
+                    body[index].span.copy(),
+                )
+            )
+
+    if not saw_final:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9003",
+            "computed scalar MLIR v0 requires one final expression or return",
+        )
+        return module^
+    var final_postfix = parse_scalar_postfix(final_tokens^)
+    if not final_postfix.is_valid():
+        append_mlir_diagnostics(module.diagnostics, final_postfix.diagnostics)
+        return module^
+    var kir = build_scalar_kir_from_postfixes(
+        tree.nodes[0].span.source.copy(),
+        function_name.copy(),
+        bindings^,
+        final_postfix^,
+    )
+    return lower_kir_module(kir^, target)
+
+
 def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     if tree_has_if_expression(tree):
         return lower_conditional_module(tree, target)
@@ -383,6 +536,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             break
 
     var body = scalar_body_tokens(tree, function)
+    if has_computed_scalar_binding(body):
+        return lower_computed_scalar_module(tree, function, body^, target)
     var expression_body: List[SyntaxToken] = []
     var binding_names: List[String] = []
     var binding_values: List[String] = []
@@ -818,6 +973,241 @@ def validate_mlir_result(plan: MlirPlan, result: MlirRunResult) -> DiagnosticBag
 
 def location(span: SourceSpan) -> String:
     return "loc(\"kero:" + String(span.source.raw) + ":" + String(span.start) + ":" + String(span.end) + "\")"
+
+
+def scalar_diagnostic(
+    mut result: ScalarPostfix,
+    span: SourceSpan,
+    message: String,
+):
+    result.diagnostics.add(
+        Diagnostic(String("M9003"), span.copy(), message.copy())
+    )
+
+
+def normalized_scalar_tokens(tokens: List[SyntaxToken]) -> List[SyntaxToken]:
+    var result: List[SyntaxToken] = []
+    var index = 0
+    while index < len(tokens):
+        var token = SyntaxToken(
+            tokens[index].kind.copy(),
+            tokens[index].text.copy(),
+            tokens[index].span.copy(),
+        )
+        var unary_context = len(result) == 0
+        if not unary_context and result[len(result) - 1].text == "(":
+            unary_context = True
+        if (
+            not unary_context
+            and is_scalar_operator(result[len(result) - 1].text)
+        ):
+            unary_context = True
+        if (
+            token.text == "-"
+            and unary_context
+            and index + 1 < len(tokens)
+            and is_integer_literal(tokens[index + 1].text)
+        ):
+            var next_token = SyntaxToken(
+                tokens[index + 1].kind.copy(),
+                tokens[index + 1].text.copy(),
+                tokens[index + 1].span.copy(),
+            )
+            result.append(
+                SyntaxToken(
+                    String("INTEGER"),
+                    String("-") + next_token.text,
+                    SourceSpan(
+                        token.span.source.copy(),
+                        token.span.start,
+                        next_token.span.end,
+                    ),
+                )
+            )
+            index += 2
+            continue
+        result.append(token^)
+        index += 1
+    return result^
+
+
+def parse_scalar_postfix(tokens: List[SyntaxToken]) -> ScalarPostfix:
+    var result = ScalarPostfix()
+    var body = normalized_scalar_tokens(tokens)
+    var operator_stack: List[String] = []
+    var operator_spans: List[SourceSpan] = []
+    var expecting_value = True
+    var operand_count = 0
+
+    for index in range(len(body)):
+        var token = SyntaxToken(
+            body[index].kind.copy(),
+            body[index].text.copy(),
+            body[index].span.copy(),
+        )
+        if is_integer_literal(token.text):
+            if not expecting_value:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 body has adjacent integer values"),
+                )
+                return result^
+            result.text.append(token.text.copy())
+            result.kind.append(String("literal"))
+            result.spans.append(token.span.copy())
+            operand_count += 1
+            expecting_value = False
+        elif token.kind == "WORD":
+            if not expecting_value:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 body has adjacent names"),
+                )
+                return result^
+            result.text.append(token.text.copy())
+            result.kind.append(String("binding"))
+            result.spans.append(token.span.copy())
+            operand_count += 1
+            expecting_value = False
+        elif token.text == "(":
+            if not expecting_value:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 body has an unexpected opening parenthesis"),
+                )
+                return result^
+            operator_stack.append(token.text.copy())
+            operator_spans.append(token.span.copy())
+        elif token.text == ")":
+            if expecting_value:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 body has an empty or incomplete parenthesized expression"),
+                )
+                return result^
+            var found_open = False
+            while len(operator_stack) > 0:
+                var top_index = len(operator_stack) - 1
+                var top = operator_stack[top_index].copy()
+                var top_span = operator_spans[top_index].copy()
+                _ = operator_stack.pop()
+                _ = operator_spans.pop()
+                if top == "(":
+                    found_open = True
+                    break
+                result.text.append(top^)
+                result.kind.append(String("operator"))
+                result.spans.append(top_span^)
+            if not found_open:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 body has an unmatched closing parenthesis"),
+                )
+                return result^
+            expecting_value = False
+        elif is_scalar_operator(token.text):
+            if expecting_value:
+                scalar_diagnostic(
+                    result,
+                    token.span.copy(),
+                    String("scalar MLIR v0 does not support unary operators"),
+                )
+                return result^
+            while len(operator_stack) > 0:
+                var top_index = len(operator_stack) - 1
+                var top = operator_stack[top_index].copy()
+                if top == "(" or scalar_precedence(top) < scalar_precedence(token.text):
+                    break
+                var top_span = operator_spans[top_index].copy()
+                _ = operator_stack.pop()
+                _ = operator_spans.pop()
+                result.text.append(top^)
+                result.kind.append(String("operator"))
+                result.spans.append(top_span^)
+            operator_stack.append(token.text.copy())
+            operator_spans.append(token.span.copy())
+            expecting_value = True
+        else:
+            scalar_diagnostic(
+                result,
+                token.span.copy(),
+                String("scalar MLIR v0 body must use integer values, names, +, -, *, /, %, and parentheses"),
+            )
+            return result^
+
+    if len(result.text) == 0 or expecting_value:
+        scalar_diagnostic(
+            result,
+            SourceSpan(SourceId(0), 0, 0),
+            String("scalar MLIR v0 body must end with an integer value or name"),
+        )
+        return result^
+    while len(operator_stack) > 0:
+        var top_index = len(operator_stack) - 1
+        var top = operator_stack[top_index].copy()
+        var top_span = operator_spans[top_index].copy()
+        _ = operator_stack.pop()
+        _ = operator_spans.pop()
+        if top == "(":
+            scalar_diagnostic(
+                result,
+                top_span.copy(),
+                String("scalar MLIR v0 body has an unmatched opening parenthesis"),
+            )
+            return result^
+        result.text.append(top^)
+        result.kind.append(String("operator"))
+        result.spans.append(top_span^)
+
+    var operator_count = len(result.text) - operand_count
+    if operand_count == 0 or operand_count > 8 or operator_count != operand_count - 1:
+        scalar_diagnostic(
+            result,
+            SourceSpan(SourceId(0), 0, 0),
+            String("scalar MLIR v0 supports up to eight integer values in one expression"),
+        )
+    return result^
+
+
+def append_mlir_diagnostics(
+    mut target: DiagnosticBag,
+    source: DiagnosticBag,
+):
+    for index in range(len(source.records)):
+        target.add(
+            Diagnostic(
+                source.records[index].code.copy(),
+                source.records[index].span.copy(),
+                source.records[index].message.copy(),
+            )
+        )
+
+
+def has_computed_scalar_binding(body: List[SyntaxToken]) -> Bool:
+    var body_index = 0
+    while body_index < len(body):
+        while body_index < len(body) and body[body_index].kind == "NEWLINE":
+            body_index += 1
+        if body_index >= len(body):
+            break
+        var line_start = body_index
+        while body_index < len(body) and body[body_index].kind != "NEWLINE":
+            body_index += 1
+        var line_end = body_index
+        if line_end - line_start < 4:
+            continue
+        if body[line_start].text != "let" and body[line_start].text != "var":
+            continue
+        if body[line_start + 2].text != "=":
+            continue
+        if line_end - line_start != 4 or not is_integer_literal(body[line_start + 3].text):
+            return True
+    return False
 
 
 def is_integer_literal(text: String) -> Bool:

@@ -181,6 +181,28 @@ def main() raises:
     assert_true(binding_module.text.find("arith.addi") >= 0)
     assert_true(binding_module.text.find("kero:2705:") >= 0)
 
+    var computed_binding = SourceFile(
+        SourceId(2723),
+        String(
+            "fn main() -> I32:\n"
+            "    let base = 40\n"
+            "    let increment = 1 + 1\n"
+            "    let total = base + increment\n"
+            "    total\n",
+        ),
+    )
+    var computed_binding_module = lower_scalar_module(
+        parse_source(computed_binding),
+        tools,
+    )
+    assert_true(computed_binding_module.is_valid())
+    assert_true(computed_binding_module.kir.is_valid())
+    assert_equal(len(computed_binding_module.kir.blocks[0].operations), 5)
+    var computed_binding_result = execute_kir(computed_binding_module.kir)
+    assert_true(computed_binding_result.is_valid())
+    assert_equal(computed_binding_result.value, 42)
+    assert_true(computed_binding_module.text.find("arith.addi") >= 0)
+
     var mutation = SourceFile(
         SourceId(2716),
         String(

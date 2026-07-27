@@ -194,6 +194,15 @@ This is required for expression-oriented code: without `Never`, a `match` arm th
 - `let` for immutable bindings (preferred)
 - `var` for mutable bindings
 
+These keywords describe the writability of the local place, not the value's
+ownership or representation. A `let` place and its ordinary projections cannot
+be assigned, passed to a `mut` parameter, or used to originate a mutable borrow.
+The value may still be read, shared-borrowed, copied when its type is `Copy`, or
+moved/consumed when the ownership rules permit it. A `var` place is writable and
+may be passed to a `mut` parameter or used to originate a mutable borrow when
+the checker proves exclusive access. Neither keyword implies `Copy`, ownership,
+uniqueness, thread safety, or a particular storage lifetime.
+
 Every safe binding is initialized when introduced. Kero has no implicit zero
 value and no readable uninitialized local. Struct construction initializes
 every field explicitly or through a const field default before the value

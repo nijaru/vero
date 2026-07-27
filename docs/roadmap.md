@@ -406,6 +406,11 @@ fallback is a failure, not a deferred warning.
     bound workload. Keep computed bindings, shadowing, mutation in KIR, calls,
     loops, ownership, cleanup, and typed failure outside this local value
     slice.
+64. Carry arithmetic expressions in earlier integer `let`/`var` bindings into
+    one ordered KIR operation stream, and require seed/interpreter/native MLIR
+    parity for the computed-local workload. Keep typed values, general
+    assignment, computed branch conditions, calls, loops, ownership, cleanup,
+    typed failure, and generated-stage KIR parity outside this slice.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
