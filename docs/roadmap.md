@@ -421,6 +421,11 @@ fallback is a failure, not a deferred warning.
     MLIR lowering, CPU execution, and conformance. Keep nested loops, computed
     conditions, general mutation, ownership, cleanup, typed failure, and
     generated-stage KIR parity outside this gate.
+67. Carry an index and accumulator through two loop-carried KIR block
+    arguments, explicit multi-value backedges, seed/interpreter/native MLIR
+    parity, CPU execution, and conformance. Keep nested loops, computed
+    conditions, arbitrary mutation, ownership, cleanup, typed failure, and
+    generated-stage KIR parity outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

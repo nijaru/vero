@@ -95,7 +95,7 @@ struct KirBlock(Movable):
     var true_block: Int
     var false_block: Int
     var target_block: Int
-    var target_value: Int
+    var target_values: List[Int]
     var span: SourceSpan
 
     def __init__(out self, id: Int, var span: SourceSpan):
@@ -107,7 +107,7 @@ struct KirBlock(Movable):
         self.true_block = -1
         self.false_block = -1
         self.target_block = -1
-        self.target_value = -1
+        self.target_values = []
         self.span = span^
 
     def copy(self) -> KirBlock:
@@ -118,7 +118,8 @@ struct KirBlock(Movable):
         copied.true_block = self.true_block
         copied.false_block = self.false_block
         copied.target_block = self.target_block
-        copied.target_value = self.target_value
+        for index in range(len(self.target_values)):
+            copied.target_values.append(self.target_values[index])
         for index in range(len(self.operations)):
             copied.operations.append(self.operations[index].copy())
         return copied^
@@ -319,11 +320,10 @@ struct KirModule(Movable):
                         block_argument_count += 1
                         if (
                             block_index == 0
-                            or operation_index != 0
-                            or block_argument_count != 1
+                            or operation_index != block_argument_count - 1
                             or operation.left != -1
                             or operation.right != -1
-                            or operation.literal != "0"
+                            or operation.literal != String(block_argument_count - 1)
                             or operation.type_name != "I32"
                         ):
                             return False
@@ -390,25 +390,27 @@ struct KirModule(Movable):
                     if (
                         block.target_block < 0
                         or block.target_block >= len(function.blocks)
-                        or block.target_value < -1
-                        or (
-                            block.target_value >= 0
-                            and (
-                                block.target_value >= operation_count
-                                or not dominators[block_index][operation_blocks[block.target_value]]
-                                or operation_types[block.target_value] != "I32"
-                            )
-                        )
                     ):
                         return False
-                    var target_has_argument = False
-                    if len(function.blocks[block.target_block].operations) > 0:
-                        target_has_argument = (
-                            function.blocks[block.target_block].operations[0].opcode
-                            == "block_arg"
-                        )
-                    if target_has_argument != (block.target_value >= 0):
+                    var target_argument_count = 0
+                    for target_operation_index in range(
+                        len(function.blocks[block.target_block].operations)
+                    ):
+                        var target_operation = function.blocks[block.target_block].operations[target_operation_index].copy()
+                        if target_operation.opcode != "block_arg":
+                            break
+                        target_argument_count += 1
+                    if len(block.target_values) != target_argument_count:
                         return False
+                    for argument_index in range(len(block.target_values)):
+                        var target_value = block.target_values[argument_index]
+                        if (
+                            target_value < 0
+                            or target_value >= operation_count
+                            or not dominators[block_index][operation_blocks[target_value]]
+                            or operation_types[target_value] != "I32"
+                        ):
+                            return False
                 elif block.terminator == "branch":
                     if (
                         block.condition < 0
@@ -444,6 +446,12 @@ struct KirModule(Movable):
                         == "block_arg"
                     )
                 if target_has_argument:
+                    var target_argument_count = 0
+                    for operation_index in range(len(function.blocks[target_index].operations)):
+                        var operation = function.blocks[target_index].operations[operation_index].copy()
+                        if operation.opcode != "block_arg":
+                            break
+                        target_argument_count += 1
                     var incoming_edges = 0
                     for source_index in range(len(function.blocks)):
                         var source_block = function.blocks[source_index].copy()
@@ -451,6 +459,8 @@ struct KirModule(Movable):
                             source_block.terminator == "jump"
                             and source_block.target_block == target_index
                         ):
+                            if len(source_block.target_values) != target_argument_count:
+                                return False
                             incoming_edges += 1
                     if incoming_edges == 0:
                         return False
@@ -488,7 +498,14 @@ struct KirModule(Movable):
                     result += " false=" + String(function.blocks[block_index].false_block)
                 elif function.blocks[block_index].terminator == "jump":
                     result += " target=" + String(function.blocks[block_index].target_block)
-                    result += " argument=" + String(function.blocks[block_index].target_value)
+                    if len(function.blocks[block_index].target_values) == 1:
+                        result += " argument=" + String(function.blocks[block_index].target_values[0])
+                    else:
+                        result += " arguments="
+                        for argument_index in range(len(function.blocks[block_index].target_values)):
+                            if argument_index > 0:
+                                result += ","
+                            result += String(function.blocks[block_index].target_values[argument_index])
                 result += "\n"
         for index in range(len(self.diagnostics.records)):
             result += "diagnostic=" + self.diagnostics.records[index].code
@@ -580,14 +597,18 @@ def kir_parameter_operation(
     )
 
 
-def kir_block_argument_operation(result: Int, span: SourceSpan) -> KirOperation:
+def kir_block_argument_operation(
+    result: Int,
+    argument_index: Int,
+    span: SourceSpan,
+) -> KirOperation:
     return KirOperation(
         String("block_arg"),
         result,
         -1,
         -1,
         String("I32"),
-        String("0"),
+        String(argument_index),
         String(""),
         False,
         span.copy(),
@@ -1184,10 +1205,10 @@ def build_loop_kir(
     )
     entry.terminator = String("jump")
     entry.target_block = 1
-    entry.target_value = 0
+    entry.target_values.append(0)
 
     var header = KirBlock(1, loop_span.copy())
-    header.operations.append(kir_block_argument_operation(1, loop_span.copy()))
+    header.operations.append(kir_block_argument_operation(1, 0, loop_span.copy()))
     header.operations.append(
         kir_operation(
             String("const"),
@@ -1243,11 +1264,200 @@ def build_loop_kir(
     )
     body.terminator = String("jump")
     body.target_block = 1
-    body.target_value = 5
+    body.target_values.append(5)
 
     var exit = KirBlock(3, result_span.copy())
     exit.terminator = String("return")
     exit.return_value = 1
+
+    var function = KirFunction(
+        function_name.copy(),
+        0,
+        String("I32"),
+        loop_span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(header^)
+    function.blocks.append(body^)
+    function.blocks.append(exit^)
+    module.functions.append(function^)
+    return module^
+
+
+def build_accumulator_loop_kir(
+    source: SourceId,
+    function_name: String,
+    initial_index: Int,
+    initial_total: Int,
+    limit_value: Int,
+    index_increment: Int,
+    total_increment: Int,
+    loop_span: SourceSpan,
+    body_span: SourceSpan,
+    result_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    if index_increment <= 0 or total_increment <= 0:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1013"),
+            body_span.copy(),
+            String("KIR accumulator loop increments must be positive"),
+        )
+        return module^
+    var iterations = 0
+    if initial_index < limit_value:
+        var distance = limit_value - initial_index
+        iterations = (distance + index_increment - 1) / index_increment
+    var estimated_steps = iterations * 2 + 3
+    if estimated_steps > KIR_MAX_STEPS:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1012"),
+            loop_span.copy(),
+            String("KIR accumulator loop exceeds its bounded execution budget"),
+        )
+        return module^
+    var final_index = initial_index + iterations * index_increment
+    var final_total = initial_total + iterations * total_increment
+    if (
+        initial_index < -2147483648
+        or initial_index > 2147483647
+        or initial_total < -2147483648
+        or initial_total > 2147483647
+        or limit_value < -2147483648
+        or limit_value > 2147483647
+        or final_index < -2147483648
+        or final_index > 2147483647
+        or final_total < -2147483648
+        or final_total > 2147483647
+    ):
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1013"),
+            body_span.copy(),
+            String("KIR accumulator loop value exceeds the I32 range"),
+        )
+        return module^
+
+    var entry = KirBlock(0, loop_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(initial_index),
+            String(initial_index),
+            initial_index == 0,
+            loop_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            1,
+            -1,
+            -1,
+            String(initial_total),
+            String(initial_total),
+            initial_total == 0,
+            loop_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            2,
+            -1,
+            -1,
+            String(limit_value),
+            String(limit_value),
+            limit_value == 0,
+            loop_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            3,
+            -1,
+            -1,
+            String(index_increment),
+            String(index_increment),
+            index_increment == 0,
+            body_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            4,
+            -1,
+            -1,
+            String(total_increment),
+            String(total_increment),
+            total_increment == 0,
+            body_span.copy(),
+        )
+    )
+    entry.terminator = String("jump")
+    entry.target_block = 1
+    entry.target_values.append(0)
+    entry.target_values.append(1)
+
+    var header = KirBlock(1, loop_span.copy())
+    header.operations.append(kir_block_argument_operation(5, 0, loop_span.copy()))
+    header.operations.append(kir_block_argument_operation(6, 1, loop_span.copy()))
+    header.operations.append(
+        kir_typed_operation(
+            String("cmp_lt"),
+            7,
+            5,
+            2,
+            String("Bool"),
+            String(""),
+            loop_span.copy(),
+        )
+    )
+    header.terminator = String("branch")
+    header.condition = 7
+    header.true_block = 2
+    header.false_block = 3
+
+    var body = KirBlock(2, body_span.copy())
+    body.operations.append(
+        kir_operation(
+            String("add"),
+            8,
+            5,
+            3,
+            String(""),
+            String(""),
+            False,
+            body_span.copy(),
+        )
+    )
+    body.operations.append(
+        kir_operation(
+            String("add"),
+            9,
+            6,
+            4,
+            String(""),
+            String(""),
+            False,
+            body_span.copy(),
+        )
+    )
+    body.terminator = String("jump")
+    body.target_block = 1
+    body.target_values.append(8)
+    body.target_values.append(9)
+
+    var exit = KirBlock(3, result_span.copy())
+    exit.terminator = String("return")
+    exit.return_value = 6
 
     var function = KirFunction(
         function_name.copy(),
@@ -1336,8 +1546,8 @@ def execute_kir_function(
         values.append(0)
 
     var block_index = 0
-    var incoming_value = 0
-    var has_incoming_value = False
+    var incoming_values: List[Int] = []
+    var has_incoming_values = False
     var steps = 0
     while steps < KIR_MAX_STEPS:
         var block = function.blocks[block_index].copy()
@@ -1347,7 +1557,12 @@ def execute_kir_function(
             if operation.opcode == "const":
                 computed = kir_parse_integer(operation.literal)
             elif operation.opcode == "block_arg":
-                if not has_incoming_value:
+                var argument_index = kir_parse_integer(operation.literal)
+                if (
+                    not has_incoming_values
+                    or argument_index < 0
+                    or argument_index >= len(incoming_values)
+                ):
                     kir_add_diagnostic(
                         result.diagnostics,
                         String("KIR1011"),
@@ -1355,7 +1570,7 @@ def execute_kir_function(
                         String("KIR block argument has no incoming edge value"),
                     )
                     return result^
-                computed = incoming_value
+                computed = incoming_values[argument_index]
             elif operation.opcode == "param":
                 computed = arguments[0]
             elif operation.opcode == "call":
@@ -1432,16 +1647,14 @@ def execute_kir_function(
             result.value = values[block.return_value]
             return result^
         if block.terminator == "jump":
-            if block.target_value >= 0:
-                incoming_value = values[block.target_value]
-                has_incoming_value = True
-            else:
-                incoming_value = 0
-                has_incoming_value = False
+            incoming_values = []
+            for argument_index in range(len(block.target_values)):
+                incoming_values.append(values[block.target_values[argument_index]])
+            has_incoming_values = len(incoming_values) > 0
             block_index = block.target_block
         elif block.terminator == "branch":
-            incoming_value = 0
-            has_incoming_value = False
+            incoming_values = []
+            has_incoming_values = False
             if values[block.condition] != 0:
                 block_index = block.true_block
             else:

@@ -515,10 +515,10 @@ translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-fifteen integer scalar, control-flow, direct-call, and loop workloads,
-including computed integer locals, a bounded `I32` call, and a loop-carried
-block argument represented by real KIR operations; it does not prove general
-Kero lowering.
+sixteen integer scalar, control-flow, direct-call, and loop workloads,
+including computed integer locals, a bounded `I32` call, and one- and two-value
+loop-carried block arguments represented by real KIR operations; it does not
+prove general Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing

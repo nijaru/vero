@@ -21,6 +21,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_computed_binding.kero` | 42 | 42 |
 | `scalar_call.kero` | 42 | 42 |
 | `scalar_loop.kero` | 42 | 42 |
+| `scalar_loop_accumulator.kero` | 42 | 42 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -64,11 +65,11 @@ ownership remain unsupported. A statically known zero divisor
 is rejected by direct lowering; zero-divisor expressions whose value cannot be
 proven by this narrow constant analysis remain outside the direct contract. The
 first control-flow slice also accepts a zero-argument `if integer > integer`
-with direct `return` values in its `then` and `else` suites. The loop slice
-accepts one mutable non-negative integer binding, one positive-step `while`
-with a non-negative integer bound, one loop-carried assignment, and the binding
-as the final result; general branches, computed conditions, nested loops, and
-other mutation remain outside these slices.
+with direct `return` values in its `then` and `else` suites. The loop slice accepts one or two mutable non-negative integer bindings, one
+positive-step `while` with a non-negative integer bound, and one assignment per
+loop-carried binding. The two-binding form returns its accumulator. General
+branches, computed conditions, nested loops, and other mutation remain outside
+these slices.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

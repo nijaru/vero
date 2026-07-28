@@ -10,6 +10,7 @@ from kero.kir import (
     KirFunction,
     KirModule,
     build_loop_kir,
+    build_accumulator_loop_kir,
     execute_kir,
     execute_scalar_kir,
     kir_operation,
@@ -400,6 +401,63 @@ def main() raises:
     assert_true(loop_module.text.find("arith.cmpi slt") >= 0)
     assert_true(loop_module.text.find("cf.br ^bb1(%k0 : i32)") >= 0)
     assert_true(loop_module.text.find("^bb1 (%bb1_arg0: i32):") >= 0)
+
+    var accumulator_source = SourceFile(
+        SourceId(2735),
+        String(
+            "fn main() -> I32:\n"
+            "    var index = 0\n"
+            "    var total = 0\n"
+            "    while index < 42:\n"
+            "        index = index + 1\n"
+            "        total = total + 1\n"
+            "    total\n",
+        ),
+    )
+    var accumulator_module = lower_scalar_module(
+        parse_source(accumulator_source),
+        tools,
+    )
+    assert_true(accumulator_module.is_valid())
+    assert_true(accumulator_module.kir.is_valid())
+    assert_true(accumulator_module.kir.canonical().find("arguments=0,1") >= 0)
+    var accumulator_result = execute_kir(accumulator_module.kir)
+    assert_true(accumulator_result.is_valid())
+    assert_equal(accumulator_result.value, 42)
+    assert_true(accumulator_module.text.find("%bb1_arg1: i32") >= 0)
+    assert_true(accumulator_module.text.find("cf.br ^bb1(%v8, %v9 : i32, i32)") >= 0)
+
+    var accumulator_span = SourceSpan(SourceId(2736), 0, 0)
+    var direct_accumulator = build_accumulator_loop_kir(
+        SourceId(2736),
+        String("main"),
+        0,
+        10,
+        4,
+        1,
+        3,
+        accumulator_span.copy(),
+        accumulator_span.copy(),
+        accumulator_span.copy(),
+    )
+    assert_true(direct_accumulator.is_valid())
+    var malformed_accumulator = build_accumulator_loop_kir(
+        SourceId(2737),
+        String("main"),
+        0,
+        10,
+        4,
+        1,
+        3,
+        accumulator_span.copy(),
+        accumulator_span.copy(),
+        accumulator_span.copy(),
+    )
+    _ = malformed_accumulator.functions[0].blocks[0].target_values.pop()
+    assert_true(not malformed_accumulator.is_valid())
+    var direct_accumulator_result = execute_kir(direct_accumulator)
+    assert_true(direct_accumulator_result.is_valid())
+    assert_equal(direct_accumulator_result.value, 22)
 
     var negative_span = SourceSpan(SourceId(2731), 0, 0)
     var negative_loop = build_loop_kir(

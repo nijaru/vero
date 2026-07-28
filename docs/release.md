@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 85-case conformance manifest and all 145 grammar productions.
+- the 86-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -87,8 +87,9 @@ The preview does not promise:
   slice accepts one `I32` parameter, one direct integer argument, and one
   `I32` result; general calls, overloads, and closures are not supported. The
   loop slice accepts one positive-step `while` over non-negative integer
-  literals with one loop-carried mutable binding; nested loops, computed
-  conditions, and general mutation are not supported;
+  literals with one or two loop-carried mutable bindings; the two-binding form
+  returns its accumulator. Nested loops, computed conditions, and general
+  mutation are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

@@ -678,6 +678,14 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", "comparison_expression", "comparison_op", "assignment", "integer_literal", "additive_expression"]
 
 [[case]]
+id = "W-KIR-006"
+source = "../../examples/scalar_loop_accumulator.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", "comparison_expression", "comparison_op", "assignment", "integer_literal", "additive_expression"]
+
+[[case]]
 id = "W-GENERATED-001"
 source = "workloads/generated_agent.kero"
 phase = "parse"

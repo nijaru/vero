@@ -1,0 +1,7 @@
+fn main() -> I32:
+    var index = 0
+    var total = 0
+    while index < 42:
+        index = index + 1
+        total = total + 1
+    total
