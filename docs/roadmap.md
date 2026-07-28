@@ -411,6 +411,11 @@ fallback is a failure, not a deferred warning.
     parity for the computed-local workload. Keep typed values, general
     assignment, computed branch conditions, calls, loops, ownership, cleanup,
     typed failure, and generated-stage KIR parity outside this slice.
+65. Carry one bounded direct integer call through a typed KIR function table,
+    seed execution, native MLIR lowering, CPU execution, and conformance. The
+    slice permits one `I32` parameter, one direct integer argument, and one
+    `I32` result; keep general calls, overloads, closures, loops, ownership,
+    cleanup, typed failure, and generated-stage KIR parity outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

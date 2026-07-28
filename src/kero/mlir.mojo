@@ -3,6 +3,7 @@ from kero.diagnostics import Diagnostic, DiagnosticBag
 from kero.kir import (
     KirScalarBinding,
     KirModule,
+    build_call_kir,
     build_conditional_kir,
     build_scalar_kir,
     build_scalar_kir_with_bindings,
@@ -170,63 +171,83 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
 
     var text = "module attributes {llvm.target_triple = \""
     text += target.target + "\"} {\n"
-    text += "  func.func @" + module.kir.function_name + "() -> i32 {\n"
-    var value_names: List[String] = []
-    for block_index in range(len(module.kir.blocks)):
-        var block = module.kir.blocks[block_index].copy()
-        text += "    ^bb" + String(block.id) + ":\n"
-        for operation_index in range(len(block.operations)):
-            var kir_op = block.operations[operation_index].copy()
-            var result_name = "%v" + String(kir_op.result)
-            var operation_name: String
-            var operands: String
-            var result_type = String("i32")
-            if kir_op.opcode == "const":
-                result_name = "%k" + String(kir_op.result)
-                operation_name = String("arith.constant")
-                operands = kir_op.literal.copy()
-            elif kir_op.opcode == "cmp_gt":
-                operation_name = String("arith.cmpi")
-                operands = (
-                    String("sgt, ")
-                    + value_names[kir_op.left]
-                    + ", "
-                    + value_names[kir_op.right]
+    for function_index in range(len(module.kir.functions)):
+        var function = module.kir.functions[function_index].copy()
+        text += "  func.func @" + function.name + "("
+        for parameter_index in range(function.parameter_count):
+            if parameter_index > 0:
+                text += ", "
+            text += "%arg" + String(parameter_index) + ": i32"
+        text += ") -> i32 {\n"
+        var value_names: List[String] = []
+        for block_index in range(len(function.blocks)):
+            var block = function.blocks[block_index].copy()
+            if not (function.parameter_count > 0 and block.id == 0):
+                text += "    ^bb" + String(block.id) + ":\n"
+            for operation_index in range(len(block.operations)):
+                var kir_op = block.operations[operation_index].copy()
+                var result_name = "%v" + String(kir_op.result)
+                var operation_name: String
+                var operands: String
+                var operand_type = String("i32")
+                if kir_op.opcode == "param":
+                    result_name = "%arg" + kir_op.literal
+                    value_names.append(result_name^)
+                    continue
+                if kir_op.opcode == "const":
+                    result_name = "%k" + String(kir_op.result)
+                    operation_name = String("arith.constant")
+                    operands = kir_op.literal.copy()
+                elif kir_op.opcode == "cmp_gt":
+                    operation_name = String("arith.cmpi")
+                    operands = (
+                        String("sgt, ")
+                        + value_names[kir_op.left]
+                        + ", "
+                        + value_names[kir_op.right]
+                    )
+                elif kir_op.opcode == "call":
+                    operation_name = String("func.call")
+                    operands = value_names[kir_op.left].copy()
+                else:
+                    operation_name = kir_mlir_operation(kir_op.opcode)
+                    operands = (
+                        value_names[kir_op.left]
+                        + ", "
+                        + value_names[kir_op.right]
+                    )
+                text += "      " + result_name + " = " + operation_name
+                if kir_op.opcode == "call":
+                    text += " @" + kir_op.literal + "(" + operands + ")"
+                    text += " : (i32) -> i32"
+                else:
+                    text += " " + operands + " : " + operand_type
+                text += " " + location(kir_op.span) + "\n"
+                module.operations.append(
+                    MlirOperation(
+                        operation_name.copy(),
+                        result_name.copy(),
+                        operands.copy(),
+                        kir_op.span.copy(),
+                    )
                 )
-            else:
-                operation_name = kir_mlir_operation(kir_op.opcode)
-                operands = (
-                    value_names[kir_op.left]
-                    + ", "
-                    + value_names[kir_op.right]
-                )
-            text += "      " + result_name + " = " + operation_name
-            text += " " + operands + " : " + result_type
-            text += " " + location(kir_op.span) + "\n"
-            module.operations.append(
-                MlirOperation(
-                    operation_name.copy(),
-                    result_name.copy(),
-                    operands.copy(),
-                    kir_op.span.copy(),
-                )
-            )
-            value_names.append(result_name^)
+                value_names.append(result_name^)
 
-        if block.terminator == "return":
-            text += "      return "
-            text += value_names[block.return_value] + " : i32 "
-            text += location(block.span) + "\n"
-        elif block.terminator == "jump":
-            text += "      cf.br ^bb" + String(block.target_block)
-            text += " " + location(block.span) + "\n"
-        else:
-            text += "      cf.cond_br "
-            text += value_names[block.condition]
-            text += ", ^bb" + String(block.true_block)
-            text += ", ^bb" + String(block.false_block)
-            text += " " + location(block.span) + "\n"
-    text += "  }\n}\n"
+            if block.terminator == "return":
+                text += "      return "
+                text += value_names[block.return_value] + " : i32 "
+                text += location(block.span) + "\n"
+            elif block.terminator == "jump":
+                text += "      cf.br ^bb" + String(block.target_block)
+                text += " " + location(block.span) + "\n"
+            else:
+                text += "      cf.cond_br "
+                text += value_names[block.condition]
+                text += ", ^bb" + String(block.true_block)
+                text += ", ^bb" + String(block.false_block)
+                text += " " + location(block.span) + "\n"
+        text += "  }\n"
+    text += "}\n"
     module.text = text^
     return module^
 
@@ -497,7 +518,271 @@ def lower_computed_scalar_module(
     return lower_kir_module(kir^, target)
 
 
+def lower_call_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
+    var function_indices: List[Int] = []
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_indices.append(index)
+    if len(function_indices) != 2:
+        var invalid = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid.diagnostics,
+            "M9020",
+            "KIR call v0 requires exactly two functions",
+        )
+        return invalid^
+
+    var main_index = -1
+    var callee_index = -1
+    for index in range(len(function_indices)):
+        var candidate = function_indices[index]
+        var candidate_name = mlir_function_name(tree, tree.nodes[candidate])
+        if candidate_name == "main":
+            main_index = candidate
+        else:
+            callee_index = candidate
+    if main_index < 0 or callee_index < 0:
+        var missing = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing.diagnostics,
+            "M9020",
+            "KIR call v0 requires one `main` and one direct callee",
+        )
+        return missing^
+
+    var callee_node = SyntaxNode(
+        tree.nodes[callee_index].kind.copy(),
+        tree.nodes[callee_index].span.copy(),
+        tree.nodes[callee_index].parent,
+        tree.nodes[callee_index].first_token,
+        tree.nodes[callee_index].last_token,
+    )
+    var main_node = SyntaxNode(
+        tree.nodes[main_index].kind.copy(),
+        tree.nodes[main_index].span.copy(),
+        tree.nodes[main_index].parent,
+        tree.nodes[main_index].first_token,
+        tree.nodes[main_index].last_token,
+    )
+    var main_parameter_count = scalar_parameter_count(tree, main_node)
+    var main_result_type = scalar_return_type(tree, main_node)
+    var callee_parameter_count = scalar_parameter_count(tree, callee_node)
+    var callee_parameter_type = scalar_parameter_type(tree, callee_node)
+    var callee_result_type = scalar_return_type(tree, callee_node)
+    if (
+        main_parameter_count != 0
+        or main_result_type != "I32"
+        or callee_parameter_count != 1
+        or callee_parameter_type != "I32"
+        or callee_result_type != "I32"
+    ):
+        var invalid_signature = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_signature.diagnostics,
+            "M9021",
+            "KIR call v0 requires `main() -> I32` and one `I32` -> `I32` callee",
+        )
+        return invalid_signature^
+    var parameter_name = scalar_parameter_name(tree, callee_node)
+    if parameter_name.byte_length() == 0:
+        var missing_parameter = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing_parameter.diagnostics,
+            "M9021",
+            "KIR call v0 requires one integer callee parameter",
+        )
+        return missing_parameter^
+    var callee_body = scalar_body_tokens(tree, callee_node)
+    var callee_expression: List[SyntaxToken] = []
+    for index in range(len(callee_body)):
+        if callee_body[index].kind != "NEWLINE":
+            if len(callee_expression) == 0 and callee_body[index].text == "return":
+                continue
+            callee_expression.append(
+                SyntaxToken(
+                    callee_body[index].kind.copy(),
+                    callee_body[index].text.copy(),
+                    callee_body[index].span.copy(),
+                )
+            )
+    var callee_postfix = parse_scalar_postfix(callee_expression^)
+    if not callee_postfix.is_valid():
+        var invalid_callee = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        append_mlir_diagnostics(invalid_callee.diagnostics, callee_postfix.diagnostics)
+        return invalid_callee^
+
+    var main_body = scalar_body_tokens(tree, main_node)
+    var call_tokens: List[SyntaxToken] = []
+    for index in range(len(main_body)):
+        if main_body[index].kind != "NEWLINE":
+            if len(call_tokens) == 0 and main_body[index].text == "return":
+                continue
+            call_tokens.append(
+                SyntaxToken(
+                    main_body[index].kind.copy(),
+                    main_body[index].text.copy(),
+                    main_body[index].span.copy(),
+                )
+            )
+    if (
+        len(call_tokens) != 4
+        or call_tokens[0].kind != "WORD"
+        or call_tokens[1].text != "("
+        or not is_integer_literal(call_tokens[2].text)
+        or call_tokens[3].text != ")"
+    ):
+        var invalid_call = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_call.diagnostics,
+            "M9022",
+            "KIR call v0 requires one direct call with one integer argument",
+        )
+        return invalid_call^
+    var callee_name = mlir_function_name(tree, callee_node)
+    if call_tokens[0].text != callee_name:
+        var wrong_callee = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            wrong_callee.diagnostics,
+            "M9023",
+            "KIR call v0 call target does not match the declared callee",
+        )
+        return wrong_callee^
+    var call_span = SourceSpan(
+        call_tokens[0].span.source.copy(),
+        call_tokens[0].span.start,
+        call_tokens[3].span.end,
+    )
+    var kir = build_call_kir(
+        tree.nodes[0].span.source.copy(),
+        String("main"),
+        callee_name.copy(),
+        parameter_name.copy(),
+        kir_parse_integer(call_tokens[2].text),
+        callee_postfix.text^,
+        callee_postfix.kind^,
+        callee_postfix.spans^,
+        call_span^,
+    )
+    return lower_kir_module(kir^, target)
+
+
+def scalar_parameter_name(tree: SyntaxTree, node: SyntaxNode) -> String:
+    var in_parameters = False
+    for index in range(node.first_token, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if token.text == "(":
+            in_parameters = True
+            continue
+        if token.text == ")":
+            break
+        if in_parameters and token.kind == "WORD":
+            return token.text.copy()
+    return String("")
+
+
+def scalar_parameter_count(tree: SyntaxTree, node: SyntaxNode) -> Int:
+    var in_parameters = False
+    var count = 0
+    var segment_has_name = False
+    for index in range(node.first_token, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if token.text == "(":
+            in_parameters = True
+            continue
+        if token.text == ")":
+            break
+        if not in_parameters:
+            continue
+        if token.text == ",":
+            if segment_has_name:
+                count += 1
+            segment_has_name = False
+        elif token.text == ":":
+            continue
+        elif token.kind == "WORD" and not segment_has_name:
+            segment_has_name = True
+    if segment_has_name:
+        count += 1
+    return count
+
+
+def scalar_parameter_type(tree: SyntaxTree, node: SyntaxNode) -> String:
+    var in_parameters = False
+    var saw_separator = False
+    for index in range(node.first_token, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if token.text == "(":
+            in_parameters = True
+            continue
+        if token.text == ")":
+            break
+        if not in_parameters:
+            continue
+        if token.text == ":":
+            saw_separator = True
+            continue
+        if saw_separator and token.kind == "WORD":
+            return token.text.copy()
+    return String("")
+
+
+def scalar_return_type(tree: SyntaxTree, node: SyntaxNode) -> String:
+    var saw_arrow = False
+    for index in range(node.first_token, node.last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if token.text == "-":
+            if index + 1 <= node.last_token and tree.lexed.tokens[index + 1].text == ">":
+                saw_arrow = True
+            continue
+        if saw_arrow and token.kind == "WORD":
+            return token.text.copy()
+    return String("")
+
+
 def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
+    var top_level_function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            top_level_function_count += 1
+    if top_level_function_count > 1:
+        return lower_call_module(tree, target)
     if tree_has_if_expression(tree):
         return lower_conditional_module(tree, target)
     var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
@@ -900,8 +1185,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
     text += target.target + "\"} {\n"
     text += "  func.func @" + function_name + "() -> i32 {\n"
     var value_names: List[String] = []
-    for index in range(len(module.kir.blocks[0].operations)):
-        var kir_op = module.kir.blocks[0].operations[index].copy()
+    for index in range(len(module.kir.functions[0].blocks[0].operations)):
+        var kir_op = module.kir.functions[0].blocks[0].operations[index].copy()
         var result_name: String
         var operation_name: String
         var operands: String
@@ -927,7 +1212,7 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         )
         value_names.append(result_name^)
 
-    var current = value_names[module.kir.blocks[0].return_value].copy()
+    var current = value_names[module.kir.functions[0].blocks[0].return_value].copy()
     text += "    return " + current + " : i32 " + location(function_span) + "\n"
     text += "  }\n}\n"
     module.text = text^

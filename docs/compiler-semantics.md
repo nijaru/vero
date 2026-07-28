@@ -753,11 +753,14 @@ The current executable subset covers scalar constants and arithmetic plus a
 three-block `if integer > integer` control-flow shape with direct integer
 returns. One preceding direct literal `let`/`var` binding may supply a
 condition operand; source resolution lowers that name to the same KIR value
-representation used by the interpreter and native adapter. It validates block
-and result IDs, branch targets, comparison values, and bounded execution, then
-lowers the same KIR to MLIR `cf` and `arith` operations. General local values,
-calls, loops, computed conditions, ownership actions, cleanup, and typed failure
-remain later KIR slices.
+representation used by the interpreter and native adapter. It also covers a
+bounded two-function direct call: one `I32` parameter, one integer argument,
+and one `I32` result. The function table, `param`, and `call` operations are
+validated before execution or native lowering. It validates block and result
+IDs, branch targets, comparison values, call targets, and bounded execution,
+then lowers the same KIR to MLIR `cf`, `arith`, and `func.call` operations.
+General local values, overloads, closures, loops, computed conditions,
+ownership actions, cleanup, and typed failure remain later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

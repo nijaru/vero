@@ -56,6 +56,12 @@ if ! grep -q '^result=6$' <<<"$division_run_output"; then
   exit 1
 fi
 
+call_run_output="$($kero_bin run "$root_dir/examples/scalar_call.kero")"
+if ! grep -q '^result=42$' <<<"$call_run_output"; then
+  echo "call example did not return 42: $call_run_output" >&2
+  exit 1
+fi
+
 mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_mutation.kero")"
 if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   echo "mutation example did not return 42: $mutation_run_output" >&2
@@ -138,6 +144,17 @@ return_smoke_mlir="$root_dir/.kero-build/release-return.mlir"
   >/dev/null
 if ! grep -q 'arith.constant 42' "$return_smoke_mlir"; then
   echo "explicit-return example did not emit scalar MLIR: $return_smoke_mlir" >&2
+  exit 1
+fi
+
+call_smoke_mlir="$root_dir/.kero-build/release-call.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$call_smoke_mlir" \
+  "$root_dir/examples/scalar_call.kero" \
+  >/dev/null
+if ! grep -q 'func.call @increment' "$call_smoke_mlir"; then
+  echo "call example did not emit direct KIR call MLIR: $call_smoke_mlir" >&2
   exit 1
 fi
 

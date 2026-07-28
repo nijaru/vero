@@ -118,6 +118,7 @@ sources=(
   examples/scalar_branch_false.kero
   examples/scalar_branch_binding.kero
   examples/scalar_computed_binding.kero
+  examples/scalar_call.kero
 )
 
 for source_path in "${sources[@]}"; do

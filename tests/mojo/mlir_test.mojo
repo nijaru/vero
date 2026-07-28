@@ -5,9 +5,9 @@ from kero.mlir import (
     make_mlir_plan,
     validate_mlir_result,
 )
-from kero.kir import execute_kir, execute_scalar_kir
+from kero.kir import KirBlock, KirFunction, KirModule, execute_kir, execute_scalar_kir, kir_operation
 from kero.parser import parse_source
-from kero.source import SourceFile, SourceId
+from kero.source import SourceFile, SourceId, SourceSpan
 from std.testing import assert_equal, assert_true
 
 
@@ -49,7 +49,7 @@ def main() raises:
     var branch_module = lower_scalar_module(parse_source(branch_source), tools)
     assert_true(branch_module.is_valid())
     assert_true(branch_module.kir.is_valid())
-    assert_equal(len(branch_module.kir.blocks), 3)
+    assert_equal(len(branch_module.kir.functions[0].blocks), 3)
     assert_true(branch_module.kir.canonical().find("terminator=branch") >= 0)
     var branch_result = execute_kir(branch_module.kir)
     assert_true(branch_result.is_valid())
@@ -93,7 +93,7 @@ def main() raises:
     )
     assert_true(bound_branch_module.is_valid())
     assert_true(bound_branch_module.kir.is_valid())
-    assert_equal(len(bound_branch_module.kir.blocks), 3)
+    assert_equal(len(bound_branch_module.kir.functions[0].blocks), 3)
     var bound_branch_result = execute_kir(bound_branch_module.kir)
     assert_true(bound_branch_result.is_valid())
     assert_equal(bound_branch_result.value, 38)
@@ -197,7 +197,7 @@ def main() raises:
     )
     assert_true(computed_binding_module.is_valid())
     assert_true(computed_binding_module.kir.is_valid())
-    assert_equal(len(computed_binding_module.kir.blocks[0].operations), 5)
+    assert_equal(len(computed_binding_module.kir.functions[0].blocks[0].operations), 5)
     var computed_binding_result = execute_kir(computed_binding_module.kir)
     assert_true(computed_binding_result.is_valid())
     assert_equal(computed_binding_result.value, 42)
@@ -330,4 +330,72 @@ def main() raises:
     var bad_unary_plus = lower_scalar_module(parse_source(unary_plus), tools)
     assert_true(not bad_unary_plus.is_valid())
     assert_equal(bad_unary_plus.diagnostics.records[0].code, String("M9003"))
+
+    var call_source = SourceFile(
+        SourceId(2724),
+        String(
+            "fn increment(value: I32) -> I32:\n"
+            "    value + 1\n"
+            "\n"
+            "fn main() -> I32:\n"
+            "    increment(41)\n",
+        ),
+    )
+    var call_module = lower_scalar_module(parse_source(call_source), tools)
+    assert_true(call_module.is_valid())
+    assert_true(call_module.kir.is_valid())
+    assert_equal(len(call_module.kir.functions), 2)
+    assert_true(call_module.kir.canonical().find("op=call") >= 0)
+    var call_result = execute_kir(call_module.kir)
+    assert_true(call_result.is_valid())
+    assert_equal(call_result.value, 42)
+    assert_true(call_module.text.find("func.call @increment") >= 0)
+    assert_true(call_module.text.find("func.func @increment(%arg0: i32)") >= 0)
+
+    var bad_signature_source = SourceFile(
+        SourceId(2725),
+        String(
+            "fn increment(value: Bool) -> I32:\n"
+            "    1\n"
+            "\n"
+            "fn main() -> I32:\n"
+            "    increment(41)\n",
+        ),
+    )
+    var bad_signature_module = lower_scalar_module(
+        parse_source(bad_signature_source),
+        tools,
+    )
+    assert_true(not bad_signature_module.is_valid())
+    assert_equal(bad_signature_module.diagnostics.records[0].code, String("M9021"))
+
+    var malformed_source = SourceId(2726)
+    var malformed_span = SourceSpan(malformed_source.copy(), 0, 0)
+    var malformed_kir = KirModule(malformed_source.copy(), String("main"))
+    var malformed_block = KirBlock(0, malformed_span.copy())
+    malformed_block.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String("1"),
+            String("1"),
+            False,
+            malformed_span.copy(),
+        )
+    )
+    malformed_block.terminator = String("return")
+    malformed_block.return_value = 0
+    var malformed_function = KirFunction(
+        String("main"),
+        1,
+        String("I32"),
+        malformed_span.copy(),
+    )
+    malformed_function.blocks.append(malformed_block^)
+    malformed_kir.functions.append(malformed_function^)
+    assert_true(not malformed_kir.is_valid())
+    var malformed_result = execute_kir(malformed_kir)
+    assert_true(not malformed_result.is_valid())
     print("mlir tests passed")

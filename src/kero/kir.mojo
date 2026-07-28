@@ -118,122 +118,200 @@ struct KirBlock(Movable):
         return copied^
 
 
+struct KirFunction(Movable):
+    var name: String
+    var parameter_count: Int
+    var result_type: String
+    var blocks: List[KirBlock]
+    var span: SourceSpan
+
+    def __init__(
+        out self,
+        var name: String,
+        parameter_count: Int,
+        var result_type: String,
+        var span: SourceSpan,
+    ):
+        self.name = name^
+        self.parameter_count = parameter_count
+        self.result_type = result_type^
+        self.blocks = []
+        self.span = span^
+
+    def copy(self) -> KirFunction:
+        var copied = KirFunction(
+            self.name.copy(),
+            self.parameter_count,
+            self.result_type.copy(),
+            self.span.copy(),
+        )
+        for index in range(len(self.blocks)):
+            copied.blocks.append(self.blocks[index].copy())
+        return copied^
+
+
 struct KirModule(Movable):
     var schema: String
     var source: SourceId
-    var function_name: String
-    var blocks: List[KirBlock]
+    var entry_function: String
+    var functions: List[KirFunction]
     var diagnostics: DiagnosticBag
 
-    def __init__(out self, source: SourceId, var function_name: String):
+    def __init__(out self, source: SourceId, var entry_function: String):
         self.schema = String("kero.kir.v0")
         self.source = source.copy()
-        self.function_name = function_name^
-        self.blocks = []
+        self.entry_function = entry_function^
+        self.functions = []
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
-        if len(self.diagnostics.records) != 0 or len(self.blocks) == 0:
+        if len(self.diagnostics.records) != 0 or len(self.functions) == 0:
             return False
-        if self.blocks[0].id != 0:
-            return False
-        var operation_count = 0
-        var operation_types: List[String] = []
-        for block_index in range(len(self.blocks)):
-            var block = self.blocks[block_index].copy()
-            if block.id != block_index:
-                return False
-            for operation_index in range(len(block.operations)):
-                var operation = block.operations[operation_index].copy()
-                if operation.result != operation_count:
+        var entry_found = False
+        for function_index in range(len(self.functions)):
+            var function = self.functions[function_index].copy()
+            if function.name == self.entry_function:
+                entry_found = True
+                if function.parameter_count != 0:
                     return False
-                if operation.opcode == "const":
-                    if (
-                        operation.left != -1
-                        or operation.right != -1
-                        or operation.type_name != "I32"
-                    ):
+            if function.name.byte_length() == 0 or len(function.blocks) == 0:
+                return False
+            for previous_index in range(function_index):
+                if self.functions[previous_index].name == function.name:
+                    return False
+            if function.blocks[0].id != 0:
+                return False
+            var operation_count = 0
+            var operation_types: List[String] = []
+            for block_index in range(len(function.blocks)):
+                var block = function.blocks[block_index].copy()
+                if block.id != block_index:
+                    return False
+                for operation_index in range(len(block.operations)):
+                    var operation = block.operations[operation_index].copy()
+                    if operation.result != operation_count:
                         return False
-                elif (
-                    operation.opcode == "add"
-                    or operation.opcode == "sub"
-                    or operation.opcode == "mul"
-                    or operation.opcode == "div"
-                    or operation.opcode == "rem"
-                    or operation.opcode == "cmp_gt"
-                ):
-                    if (
-                        operation.left < 0
-                        or operation.left >= operation_count
-                        or operation.right < 0
-                        or operation.right >= operation_count
-                        or operation_types[operation.left] != "I32"
-                        or operation_types[operation.right] != "I32"
-                    ):
-                        return False
-                    if operation.opcode == "cmp_gt":
-                        if operation.type_name != "Bool":
+                    if operation.opcode == "const":
+                        if (
+                            operation.left != -1
+                            or operation.right != -1
+                            or operation.type_name != "I32"
+                        ):
                             return False
-                    elif operation.type_name != "I32":
+                    elif operation.opcode == "param":
+                        if (
+                            function.parameter_count != 1
+                            or operation.left != -1
+                            or operation.right != -1
+                            or operation.literal != "0"
+                            or operation.type_name != "I32"
+                        ):
+                            return False
+                    elif operation.opcode == "call":
+                        var target_index = -1
+                        for candidate_index in range(len(self.functions)):
+                            if self.functions[candidate_index].name == operation.literal:
+                                target_index = candidate_index
+                                break
+                        if (
+                            target_index < 0
+                            or self.functions[target_index].parameter_count != 1
+                            or operation.left < 0
+                            or operation.left >= operation_count
+                            or operation.right != -1
+                            or operation.type_name != "I32"
+                        ):
+                            return False
+                        if operation_types[operation.left] != "I32":
+                            return False
+                    elif (
+                        operation.opcode == "add"
+                        or operation.opcode == "sub"
+                        or operation.opcode == "mul"
+                        or operation.opcode == "div"
+                        or operation.opcode == "rem"
+                        or operation.opcode == "cmp_gt"
+                    ):
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or operation_types[operation.left] != "I32"
+                            or operation_types[operation.right] != "I32"
+                        ):
+                            return False
+                        if operation.opcode == "cmp_gt":
+                            if operation.type_name != "Bool":
+                                return False
+                        elif operation.type_name != "I32":
+                            return False
+                    else:
+                        return False
+                    operation_types.append(operation.type_name.copy())
+                    operation_count += 1
+                if block.terminator == "return":
+                    if (
+                        block.return_value < 0
+                        or block.return_value >= operation_count
+                        or operation_types[block.return_value] != function.result_type
+                    ):
+                        return False
+                elif block.terminator == "jump":
+                    if (
+                        block.target_block < 0
+                        or block.target_block >= len(function.blocks)
+                    ):
+                        return False
+                elif block.terminator == "branch":
+                    if (
+                        block.condition < 0
+                        or block.condition >= operation_count
+                        or operation_types[block.condition] != "Bool"
+                        or block.true_block < 0
+                        or block.true_block >= len(function.blocks)
+                        or block.false_block < 0
+                        or block.false_block >= len(function.blocks)
+                        or block.true_block == block.false_block
+                    ):
                         return False
                 else:
                     return False
-                operation_types.append(operation.type_name.copy())
-                operation_count += 1
-            if block.terminator == "return":
-                if (
-                    block.return_value < 0
-                    or block.return_value >= operation_count
-                    or operation_types[block.return_value] != "I32"
-                ):
-                    return False
-            elif block.terminator == "jump":
-                if (
-                    block.target_block < 0
-                    or block.target_block >= len(self.blocks)
-                ):
-                    return False
-            elif block.terminator == "branch":
-                if (
-                    block.condition < 0
-                    or block.condition >= operation_count
-                    or operation_types[block.condition] != "Bool"
-                    or block.true_block < 0
-                    or block.true_block >= len(self.blocks)
-                    or block.false_block < 0
-                    or block.false_block >= len(self.blocks)
-                    or block.true_block == block.false_block
-                ):
-                    return False
-            else:
+            if function.result_type != "I32":
                 return False
-        return True
+        return entry_found
 
     def canonical(self) -> String:
         var result = "schema=" + self.schema + "\n"
         result += "source=" + String(self.source.raw) + "\n"
-        result += "function=" + self.function_name + "\n"
-        for block_index in range(len(self.blocks)):
-            result += "block=" + String(self.blocks[block_index].id) + "\n"
-            for operation_index in range(len(self.blocks[block_index].operations)):
-                var operation = self.blocks[block_index].operations[operation_index].copy()
-                result += "op=" + operation.opcode
-                result += " result=" + String(operation.result)
-                result += " left=" + String(operation.left)
-                result += " right=" + String(operation.right)
-                result += " type=" + operation.type_name
-                result += " literal=" + operation.literal
-                result += " origin=" + String(operation.span.start)
-                result += ":" + String(operation.span.end) + "\n"
-            result += "terminator=" + self.blocks[block_index].terminator
-            result += " value=" + String(self.blocks[block_index].return_value)
-            if self.blocks[block_index].terminator == "branch":
-                result += " condition=" + String(self.blocks[block_index].condition)
-                result += " true=" + String(self.blocks[block_index].true_block)
-                result += " false=" + String(self.blocks[block_index].false_block)
-            elif self.blocks[block_index].terminator == "jump":
-                result += " target=" + String(self.blocks[block_index].target_block)
-            result += "\n"
+        result += "entry=" + self.entry_function + "\n"
+        result += "functions=" + String(len(self.functions)) + "\n"
+        for function_index in range(len(self.functions)):
+            var function = self.functions[function_index].copy()
+            result += "function=" + function.name
+            result += " params=" + String(function.parameter_count)
+            result += " result=" + function.result_type + "\n"
+            for block_index in range(len(function.blocks)):
+                result += "block=" + String(function.blocks[block_index].id) + "\n"
+                for operation_index in range(len(function.blocks[block_index].operations)):
+                    var operation = function.blocks[block_index].operations[operation_index].copy()
+                    result += "op=" + operation.opcode
+                    result += " result=" + String(operation.result)
+                    result += " left=" + String(operation.left)
+                    result += " right=" + String(operation.right)
+                    result += " type=" + operation.type_name
+                    result += " literal=" + operation.literal
+                    result += " origin=" + String(operation.span.start)
+                    result += ":" + String(operation.span.end) + "\n"
+                result += "terminator=" + function.blocks[block_index].terminator
+                result += " value=" + String(function.blocks[block_index].return_value)
+                if function.blocks[block_index].terminator == "branch":
+                    result += " condition=" + String(function.blocks[block_index].condition)
+                    result += " true=" + String(function.blocks[block_index].true_block)
+                    result += " false=" + String(function.blocks[block_index].false_block)
+                elif function.blocks[block_index].terminator == "jump":
+                    result += " target=" + String(function.blocks[block_index].target_block)
+                result += "\n"
         for index in range(len(self.diagnostics.records)):
             result += "diagnostic=" + self.diagnostics.records[index].code
             result += "\n"
@@ -300,6 +378,43 @@ def kir_typed_operation(
         right,
         type_name,
         literal,
+        String(""),
+        False,
+        span.copy(),
+    )
+
+
+def kir_parameter_operation(
+    result: Int,
+    parameter_index: Int,
+    span: SourceSpan,
+) -> KirOperation:
+    return KirOperation(
+        String("param"),
+        result,
+        -1,
+        -1,
+        String("I32"),
+        String(parameter_index),
+        String(""),
+        False,
+        span.copy(),
+    )
+
+
+def kir_call_operation(
+    result: Int,
+    argument: Int,
+    callee: String,
+    span: SourceSpan,
+) -> KirOperation:
+    return KirOperation(
+        String("call"),
+        result,
+        argument,
+        -1,
+        String("I32"),
+        callee,
         String(""),
         False,
         span.copy(),
@@ -430,7 +545,14 @@ def build_scalar_kir(
 
     block.terminator = String("return")
     block.return_value = values[0]
-    module.blocks.append(block^)
+    var function = KirFunction(
+        module.entry_function.copy(),
+        0,
+        String("I32"),
+        block.span.copy(),
+    )
+    function.blocks.append(block^)
+    module.functions.append(function^)
     return module^
 
 
@@ -623,7 +745,95 @@ def build_scalar_kir_with_bindings(
         return module^
     block.terminator = String("return")
     block.return_value = final_value
-    module.blocks.append(block^)
+    var function = KirFunction(
+        module.entry_function.copy(),
+        0,
+        String("I32"),
+        block.span.copy(),
+    )
+    function.blocks.append(block^)
+    module.functions.append(function^)
+    return module^
+
+
+def build_call_kir(
+    source: SourceId,
+    entry_name: String,
+    callee_name: String,
+    parameter_name: String,
+    argument: Int,
+    callee_postfix_text: List[String],
+    callee_postfix_kind: List[String],
+    callee_postfix_spans: List[SourceSpan],
+    call_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), entry_name.copy())
+
+    var entry_block = KirBlock(0, call_span.copy())
+    entry_block.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(argument),
+            String(argument),
+            argument == 0,
+            call_span.copy(),
+        )
+    )
+    entry_block.operations.append(
+        kir_call_operation(
+            1,
+            0,
+            callee_name.copy(),
+            call_span.copy(),
+        )
+    )
+    entry_block.terminator = String("return")
+    entry_block.return_value = 1
+    var entry = KirFunction(
+        entry_name.copy(),
+        0,
+        String("I32"),
+        call_span.copy(),
+    )
+    entry.blocks.append(entry_block^)
+    module.functions.append(entry^)
+
+    var callee_block = KirBlock(0, call_span.copy())
+    callee_block.operations.append(kir_parameter_operation(0, 0, call_span.copy()))
+    var binding_names: List[String] = []
+    var binding_values: List[Int] = []
+    var known_values: List[String] = [String("")]
+    var values_are_zero: List[Bool] = [False]
+    binding_names.append(parameter_name.copy())
+    binding_values.append(0)
+    var next_result = 1
+    var callee_value = append_scalar_expression_kir(
+        module,
+        callee_block,
+        callee_postfix_text,
+        callee_postfix_kind,
+        callee_postfix_spans,
+        binding_names,
+        binding_values,
+        known_values,
+        values_are_zero,
+        next_result,
+    )
+    if callee_value < 0:
+        return module^
+    callee_block.terminator = String("return")
+    callee_block.return_value = callee_value
+    var callee = KirFunction(
+        callee_name.copy(),
+        1,
+        String("I32"),
+        call_span.copy(),
+    )
+    callee.blocks.append(callee_block^)
+    module.functions.append(callee^)
     return module^
 
 
@@ -712,9 +922,16 @@ def build_conditional_kir(
     else_block.terminator = String("return")
     else_block.return_value = 4
 
-    module.blocks.append(entry^)
-    module.blocks.append(then_block^)
-    module.blocks.append(else_block^)
+    var function = KirFunction(
+        module.entry_function.copy(),
+        0,
+        String("I32"),
+        entry.span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(then_block^)
+    function.blocks.append(else_block^)
+    module.functions.append(function^)
     return module^
 
 
@@ -751,33 +968,77 @@ def kir_parse_integer(text: String) -> Int:
     return result
 
 
-def execute_kir(module: KirModule) -> KirExecutionResult:
+def kir_function_index(module: KirModule, name: String) -> Int:
+    for index in range(len(module.functions)):
+        if module.functions[index].name == name:
+            return index
+    return -1
+
+
+def execute_kir_function(
+    module: KirModule,
+    function_index: Int,
+    arguments: List[Int],
+    depth: Int,
+) -> KirExecutionResult:
     var result = KirExecutionResult()
-    if not module.is_valid():
+    if depth > 64:
         kir_add_diagnostic(
             result.diagnostics,
-            String("KIR1003"),
+            String("KIR1009"),
             SourceSpan(module.source.copy(), 0, 0),
-            String("cannot execute invalid KIR"),
+            String("KIR call depth exceeded its bound"),
         )
         return result^
 
+    var function = module.functions[function_index].copy()
+    if len(arguments) != function.parameter_count:
+        kir_add_diagnostic(
+            result.diagnostics,
+            String("KIR1010"),
+            function.span.copy(),
+            String("KIR call argument count does not match the function signature"),
+        )
+        return result^
     var values: List[Int] = []
     var operation_count = 0
-    for block_index in range(len(module.blocks)):
-        operation_count += len(module.blocks[block_index].operations)
+    for block_index in range(len(function.blocks)):
+        operation_count += len(function.blocks[block_index].operations)
     for _ in range(operation_count):
         values.append(0)
 
     var block_index = 0
     var steps = 0
     while steps < 100000:
-        var block = module.blocks[block_index].copy()
+        var block = function.blocks[block_index].copy()
         for operation_index in range(len(block.operations)):
             var operation = block.operations[operation_index].copy()
             var computed: Int
             if operation.opcode == "const":
                 computed = kir_parse_integer(operation.literal)
+            elif operation.opcode == "param":
+                computed = arguments[0]
+            elif operation.opcode == "call":
+                var callee_index = kir_function_index(module, operation.literal)
+                var call_arguments: List[Int] = []
+                call_arguments.append(values[operation.left])
+                var call_result = execute_kir_function(
+                    module,
+                    callee_index,
+                    call_arguments^,
+                    depth + 1,
+                )
+                if not call_result.is_valid():
+                    for diagnostic_index in range(len(call_result.diagnostics.records)):
+                        result.diagnostics.add(
+                            Diagnostic(
+                                call_result.diagnostics.records[diagnostic_index].code.copy(),
+                                call_result.diagnostics.records[diagnostic_index].span.copy(),
+                                call_result.diagnostics.records[diagnostic_index].message.copy(),
+                            )
+                        )
+                    return result^
+                computed = call_result.value
             else:
                 var left = values[operation.left]
                 var right = values[operation.right]
@@ -841,6 +1102,29 @@ def execute_kir(module: KirModule) -> KirExecutionResult:
         String("KIR execution exceeded its step limit"),
     )
     return result^
+
+
+def execute_kir(module: KirModule) -> KirExecutionResult:
+    var result = KirExecutionResult()
+    if not module.is_valid():
+        kir_add_diagnostic(
+            result.diagnostics,
+            String("KIR1003"),
+            SourceSpan(module.source.copy(), 0, 0),
+            String("cannot execute invalid KIR"),
+        )
+        return result^
+    var entry_index = kir_function_index(module, module.entry_function)
+    if entry_index < 0:
+        kir_add_diagnostic(
+            result.diagnostics,
+            String("KIR1003"),
+            SourceSpan(module.source.copy(), 0, 0),
+            String("KIR entry function is missing"),
+        )
+        return result^
+    var arguments: List[Int] = []
+    return execute_kir_function(module, entry_index, arguments^, 0)
 
 
 def execute_scalar_kir(module: KirModule) -> KirExecutionResult:

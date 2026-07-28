@@ -1,0 +1,5 @@
+fn increment(value: I32) -> I32:
+    value + 1
+
+fn main() -> I32:
+    increment(41)
