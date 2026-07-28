@@ -5,7 +5,16 @@ from kero.mlir import (
     make_mlir_plan,
     validate_mlir_result,
 )
-from kero.kir import KirBlock, KirFunction, KirModule, execute_kir, execute_scalar_kir, kir_operation
+from kero.kir import (
+    KirBlock,
+    KirFunction,
+    KirModule,
+    build_loop_kir,
+    execute_kir,
+    execute_scalar_kir,
+    kir_operation,
+    kir_typed_operation,
+)
 from kero.parser import parse_source
 from kero.source import SourceFile, SourceId, SourceSpan
 from std.testing import assert_equal, assert_true
@@ -369,6 +378,93 @@ def main() raises:
     assert_true(not bad_signature_module.is_valid())
     assert_equal(bad_signature_module.diagnostics.records[0].code, String("M9021"))
 
+    var loop_source = SourceFile(
+        SourceId(2727),
+        String(
+            "fn main() -> I32:\n"
+            "    var total = 0\n"
+            "    while total < 42:\n"
+            "        total = total + 1\n"
+            "    total\n",
+        ),
+    )
+    var loop_module = lower_scalar_module(parse_source(loop_source), tools)
+    assert_true(loop_module.is_valid())
+    assert_true(loop_module.kir.is_valid())
+    assert_equal(len(loop_module.kir.functions[0].blocks), 4)
+    assert_true(loop_module.kir.canonical().find("op=cmp_lt") >= 0)
+    assert_true(loop_module.kir.canonical().find("argument=0") >= 0)
+    var loop_result = execute_kir(loop_module.kir)
+    assert_true(loop_result.is_valid())
+    assert_equal(loop_result.value, 42)
+    assert_true(loop_module.text.find("arith.cmpi slt") >= 0)
+    assert_true(loop_module.text.find("cf.br ^bb1(%k0 : i32)") >= 0)
+    assert_true(loop_module.text.find("^bb1 (%bb1_arg0: i32):") >= 0)
+
+    var negative_span = SourceSpan(SourceId(2731), 0, 0)
+    var negative_loop = build_loop_kir(
+        SourceId(2731),
+        String("main"),
+        -1,
+        2,
+        1,
+        negative_span.copy(),
+        negative_span.copy(),
+        negative_span.copy(),
+    )
+    assert_true(negative_loop.is_valid())
+    var negative_loop_result = execute_kir(negative_loop)
+    assert_true(negative_loop_result.is_valid())
+    assert_equal(negative_loop_result.value, 2)
+
+    var bad_loop_body = SourceFile(
+        SourceId(2732),
+        String(
+            "fn main() -> I32:\n"
+            "    var total = 0\n"
+            "    while total < 2:\n"
+            "        break\n"
+            "    total\n",
+        ),
+    )
+    var bad_loop_body_module = lower_scalar_module(
+        parse_source(bad_loop_body),
+        tools,
+    )
+    assert_true(not bad_loop_body_module.is_valid())
+    assert_equal(bad_loop_body_module.diagnostics.records[0].code, String("M9032"))
+
+    var huge_loop_source = SourceFile(
+        SourceId(2733),
+        String(
+            "fn main() -> I32:\n"
+            "    var total = 0\n"
+            "    while total < 18446744073709551616:\n"
+            "        total = total + 1\n"
+            "    total\n",
+        ),
+    )
+    var huge_loop_module = lower_scalar_module(
+        parse_source(huge_loop_source),
+        tools,
+    )
+    assert_true(not huge_loop_module.is_valid())
+    assert_equal(huge_loop_module.diagnostics.records[0].code, String("M9033"))
+
+    var huge_literal_source = SourceFile(
+        SourceId(2734),
+        String("fn main() -> I32:\n    2147483648\n"),
+    )
+    var huge_literal_module = lower_scalar_module(
+        parse_source(huge_literal_source),
+        tools,
+    )
+    assert_true(not huge_literal_module.is_valid())
+    assert_equal(
+        huge_literal_module.diagnostics.records[0].code,
+        String("M9012"),
+    )
+
     var malformed_source = SourceId(2726)
     var malformed_span = SourceSpan(malformed_source.copy(), 0, 0)
     var malformed_kir = KirModule(malformed_source.copy(), String("main"))
@@ -398,4 +494,86 @@ def main() raises:
     assert_true(not malformed_kir.is_valid())
     var malformed_result = execute_kir(malformed_kir)
     assert_true(not malformed_result.is_valid())
+
+    var literal_source = SourceId(2728)
+    var literal_span = SourceSpan(literal_source.copy(), 0, 0)
+    var literal_kir = KirModule(literal_source.copy(), String("main"))
+    var literal_block = KirBlock(0, literal_span.copy())
+    literal_block.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String("abc"),
+            String("abc"),
+            False,
+            literal_span.copy(),
+        )
+    )
+    literal_block.terminator = String("return")
+    literal_block.return_value = 0
+    var literal_function = KirFunction(
+        String("main"),
+        0,
+        String("I32"),
+        literal_span.copy(),
+    )
+    literal_function.blocks.append(literal_block^)
+    literal_kir.functions.append(literal_function^)
+    assert_true(not literal_kir.is_valid())
+
+    var dominance_source = SourceId(2729)
+    var dominance_span = SourceSpan(dominance_source.copy(), 0, 0)
+    var dominance_kir = KirModule(dominance_source.copy(), String("main"))
+    var dominance_entry = KirBlock(0, dominance_span.copy())
+    dominance_entry.operations.append(
+        kir_operation(String("const"), 0, -1, -1, String("1"), String("1"), False, dominance_span.copy())
+    )
+    dominance_entry.operations.append(
+        kir_operation(String("const"), 1, -1, -1, String("0"), String("0"), True, dominance_span.copy())
+    )
+    dominance_entry.operations.append(
+        kir_typed_operation(String("cmp_gt"), 2, 0, 1, String("Bool"), String(""), dominance_span.copy())
+    )
+    dominance_entry.terminator = String("branch")
+    dominance_entry.condition = 2
+    dominance_entry.true_block = 1
+    dominance_entry.false_block = 2
+    var dominance_true = KirBlock(1, dominance_span.copy())
+    dominance_true.operations.append(
+        kir_operation(String("const"), 3, -1, -1, String("7"), String("7"), False, dominance_span.copy())
+    )
+    dominance_true.terminator = String("return")
+    dominance_true.return_value = 3
+    var dominance_false = KirBlock(2, dominance_span.copy())
+    dominance_false.operations.append(
+        kir_operation(String("add"), 4, 3, 0, String(""), String(""), False, dominance_span.copy())
+    )
+    dominance_false.terminator = String("return")
+    dominance_false.return_value = 4
+    var dominance_function = KirFunction(
+        String("main"),
+        0,
+        String("I32"),
+        dominance_span.copy(),
+    )
+    dominance_function.blocks.append(dominance_entry^)
+    dominance_function.blocks.append(dominance_true^)
+    dominance_function.blocks.append(dominance_false^)
+    dominance_kir.functions.append(dominance_function^)
+    assert_true(not dominance_kir.is_valid())
+
+    var budget_kir = build_loop_kir(
+        SourceId(2730),
+        String("main"),
+        0,
+        49999,
+        1,
+        literal_span.copy(),
+        literal_span.copy(),
+        literal_span.copy(),
+    )
+    assert_true(not budget_kir.is_valid())
+    assert_equal(budget_kir.diagnostics.records[0].code, String("KIR1012"))
     print("mlir tests passed")

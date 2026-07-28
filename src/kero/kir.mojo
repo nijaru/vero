@@ -2,6 +2,9 @@ from kero.diagnostics import Diagnostic, DiagnosticBag
 from kero.source import SourceId, SourceSpan
 
 
+comptime KIR_MAX_STEPS = 100000
+
+
 struct KirOperation(Movable):
     var opcode: String
     var result: Int
@@ -92,6 +95,7 @@ struct KirBlock(Movable):
     var true_block: Int
     var false_block: Int
     var target_block: Int
+    var target_value: Int
     var span: SourceSpan
 
     def __init__(out self, id: Int, var span: SourceSpan):
@@ -103,6 +107,7 @@ struct KirBlock(Movable):
         self.true_block = -1
         self.false_block = -1
         self.target_block = -1
+        self.target_value = -1
         self.span = span^
 
     def copy(self) -> KirBlock:
@@ -113,6 +118,7 @@ struct KirBlock(Movable):
         copied.true_block = self.true_block
         copied.false_block = self.false_block
         copied.target_block = self.target_block
+        copied.target_value = self.target_value
         for index in range(len(self.operations)):
             copied.operations.append(self.operations[index].copy())
         return copied^
@@ -150,6 +156,51 @@ struct KirFunction(Movable):
         return copied^
 
 
+def kir_integer_literal_is_valid(text: String) -> Bool:
+    if text.byte_length() == 0:
+        return False
+    var negative = False
+    var digits = text.copy()
+    if digits[byte=0] == "-":
+        negative = True
+        digits = String(digits[byte=1 : digits.byte_length()])
+    if digits.byte_length() == 0:
+        return False
+    for item in digits.codepoint_slices():
+        var value = String(item)
+        if (
+            value != "0"
+            and value != "1"
+            and value != "2"
+            and value != "3"
+            and value != "4"
+            and value != "5"
+            and value != "6"
+            and value != "7"
+            and value != "8"
+            and value != "9"
+        ):
+            return False
+    var first_nonzero = 0
+    while (
+        first_nonzero < digits.byte_length()
+        and digits[byte=first_nonzero] == "0"
+    ):
+        first_nonzero += 1
+    var significant_length = digits.byte_length() - first_nonzero
+    if significant_length < 10:
+        return True
+    if significant_length > 10:
+        return False
+    var significant = String(
+        digits[byte=first_nonzero : digits.byte_length()]
+    )
+    var maximum = String("2147483647")
+    if negative:
+        maximum = String("2147483648")
+    return significant <= maximum
+
+
 struct KirModule(Movable):
     var schema: String
     var source: SourceId
@@ -183,10 +234,66 @@ struct KirModule(Movable):
                 return False
             var operation_count = 0
             var operation_types: List[String] = []
+            var operation_blocks: List[Int] = []
+            var dominators: List[List[Bool]] = []
+            for block_index in range(len(function.blocks)):
+                var row: List[Bool] = []
+                for candidate_index in range(len(function.blocks)):
+                    if block_index == 0:
+                        row.append(candidate_index == 0)
+                    else:
+                        row.append(True)
+                dominators.append(row^)
+            var dominators_changed = True
+            while dominators_changed:
+                dominators_changed = False
+                for block_index in range(1, len(function.blocks)):
+                    var next_row: List[Bool] = []
+                    for _ in range(len(function.blocks)):
+                        next_row.append(True)
+                    var has_predecessor = False
+                    for predecessor_index in range(len(function.blocks)):
+                        var predecessor = function.blocks[predecessor_index].copy()
+                        var is_predecessor = False
+                        if (
+                            predecessor.terminator == "jump"
+                            and predecessor.target_block == block_index
+                        ):
+                            is_predecessor = True
+                        elif predecessor.terminator == "branch":
+                            is_predecessor = (
+                                predecessor.true_block == block_index
+                                or predecessor.false_block == block_index
+                            )
+                        if not is_predecessor:
+                            continue
+                        if not has_predecessor:
+                            next_row = dominators[predecessor_index].copy()
+                            has_predecessor = True
+                        else:
+                            for candidate_index in range(len(function.blocks)):
+                                next_row[candidate_index] = (
+                                    next_row[candidate_index]
+                                    and dominators[predecessor_index][candidate_index]
+                                )
+                    if has_predecessor:
+                        next_row[block_index] = True
+                    else:
+                        for candidate_index in range(len(function.blocks)):
+                            next_row[candidate_index] = False
+                        next_row[block_index] = True
+                    for candidate_index in range(len(function.blocks)):
+                        if (
+                            next_row[candidate_index]
+                            != dominators[block_index][candidate_index]
+                        ):
+                            dominators_changed = True
+                    dominators[block_index] = next_row^
             for block_index in range(len(function.blocks)):
                 var block = function.blocks[block_index].copy()
                 if block.id != block_index:
                     return False
+                var block_argument_count = 0
                 for operation_index in range(len(block.operations)):
                     var operation = block.operations[operation_index].copy()
                     if operation.result != operation_count:
@@ -196,11 +303,24 @@ struct KirModule(Movable):
                             operation.left != -1
                             or operation.right != -1
                             or operation.type_name != "I32"
+                            or not kir_integer_literal_is_valid(operation.literal)
                         ):
                             return False
                     elif operation.opcode == "param":
                         if (
                             function.parameter_count != 1
+                            or operation.left != -1
+                            or operation.right != -1
+                            or operation.literal != "0"
+                            or operation.type_name != "I32"
+                        ):
+                            return False
+                    elif operation.opcode == "block_arg":
+                        block_argument_count += 1
+                        if (
+                            block_index == 0
+                            or operation_index != 0
+                            or block_argument_count != 1
                             or operation.left != -1
                             or operation.right != -1
                             or operation.literal != "0"
@@ -218,6 +338,7 @@ struct KirModule(Movable):
                             or self.functions[target_index].parameter_count != 1
                             or operation.left < 0
                             or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "I32"
                         ):
@@ -231,17 +352,23 @@ struct KirModule(Movable):
                         or operation.opcode == "div"
                         or operation.opcode == "rem"
                         or operation.opcode == "cmp_gt"
+                        or operation.opcode == "cmp_lt"
                     ):
                         if (
                             operation.left < 0
                             or operation.left >= operation_count
                             or operation.right < 0
                             or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or not dominators[block_index][operation_blocks[operation.right]]
                             or operation_types[operation.left] != "I32"
                             or operation_types[operation.right] != "I32"
                         ):
                             return False
-                        if operation.opcode == "cmp_gt":
+                        if (
+                            operation.opcode == "cmp_gt"
+                            or operation.opcode == "cmp_lt"
+                        ):
                             if operation.type_name != "Bool":
                                 return False
                         elif operation.type_name != "I32":
@@ -249,11 +376,13 @@ struct KirModule(Movable):
                     else:
                         return False
                     operation_types.append(operation.type_name.copy())
+                    operation_blocks.append(block_index)
                     operation_count += 1
                 if block.terminator == "return":
                     if (
                         block.return_value < 0
                         or block.return_value >= operation_count
+                        or not dominators[block_index][operation_blocks[block.return_value]]
                         or operation_types[block.return_value] != function.result_type
                     ):
                         return False
@@ -261,12 +390,30 @@ struct KirModule(Movable):
                     if (
                         block.target_block < 0
                         or block.target_block >= len(function.blocks)
+                        or block.target_value < -1
+                        or (
+                            block.target_value >= 0
+                            and (
+                                block.target_value >= operation_count
+                                or not dominators[block_index][operation_blocks[block.target_value]]
+                                or operation_types[block.target_value] != "I32"
+                            )
+                        )
                     ):
+                        return False
+                    var target_has_argument = False
+                    if len(function.blocks[block.target_block].operations) > 0:
+                        target_has_argument = (
+                            function.blocks[block.target_block].operations[0].opcode
+                            == "block_arg"
+                        )
+                    if target_has_argument != (block.target_value >= 0):
                         return False
                 elif block.terminator == "branch":
                     if (
                         block.condition < 0
                         or block.condition >= operation_count
+                        or not dominators[block_index][operation_blocks[block.condition]]
                         or operation_types[block.condition] != "Bool"
                         or block.true_block < 0
                         or block.true_block >= len(function.blocks)
@@ -275,8 +422,38 @@ struct KirModule(Movable):
                         or block.true_block == block.false_block
                     ):
                         return False
+                    var true_has_argument = (
+                        len(function.blocks[block.true_block].operations) > 0
+                        and function.blocks[block.true_block].operations[0].opcode
+                            == "block_arg"
+                    )
+                    var false_has_argument = (
+                        len(function.blocks[block.false_block].operations) > 0
+                        and function.blocks[block.false_block].operations[0].opcode
+                            == "block_arg"
+                    )
+                    if true_has_argument or false_has_argument:
+                        return False
                 else:
                     return False
+            for target_index in range(len(function.blocks)):
+                var target_has_argument = False
+                if len(function.blocks[target_index].operations) > 0:
+                    target_has_argument = (
+                        function.blocks[target_index].operations[0].opcode
+                        == "block_arg"
+                    )
+                if target_has_argument:
+                    var incoming_edges = 0
+                    for source_index in range(len(function.blocks)):
+                        var source_block = function.blocks[source_index].copy()
+                        if (
+                            source_block.terminator == "jump"
+                            and source_block.target_block == target_index
+                        ):
+                            incoming_edges += 1
+                    if incoming_edges == 0:
+                        return False
             if function.result_type != "I32":
                 return False
         return entry_found
@@ -311,6 +488,7 @@ struct KirModule(Movable):
                     result += " false=" + String(function.blocks[block_index].false_block)
                 elif function.blocks[block_index].terminator == "jump":
                     result += " target=" + String(function.blocks[block_index].target_block)
+                    result += " argument=" + String(function.blocks[block_index].target_value)
                 result += "\n"
         for index in range(len(self.diagnostics.records)):
             result += "diagnostic=" + self.diagnostics.records[index].code
@@ -396,6 +574,20 @@ def kir_parameter_operation(
         -1,
         String("I32"),
         String(parameter_index),
+        String(""),
+        False,
+        span.copy(),
+    )
+
+
+def kir_block_argument_operation(result: Int, span: SourceSpan) -> KirOperation:
+    return KirOperation(
+        String("block_arg"),
+        result,
+        -1,
+        -1,
+        String("I32"),
+        String("0"),
         String(""),
         False,
         span.copy(),
@@ -935,6 +1127,142 @@ def build_conditional_kir(
     return module^
 
 
+def build_loop_kir(
+    source: SourceId,
+    function_name: String,
+    initial_value: Int,
+    limit_value: Int,
+    increment_value: Int,
+    loop_span: SourceSpan,
+    body_span: SourceSpan,
+    result_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    if increment_value <= 0:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1013"),
+            body_span.copy(),
+            String("KIR loop increment must be positive"),
+        )
+        return module^
+    var iterations = 0
+    if initial_value < limit_value:
+        var distance = limit_value - initial_value
+        iterations = (distance + increment_value - 1) / increment_value
+    var estimated_steps = iterations * 2 + 3
+    if estimated_steps > KIR_MAX_STEPS:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1012"),
+            loop_span.copy(),
+            String("KIR loop exceeds its bounded execution budget"),
+        )
+        return module^
+    var final_value = initial_value + iterations * increment_value
+    if final_value < -2147483648 or final_value > 2147483647:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1013"),
+            body_span.copy(),
+            String("KIR loop value exceeds the I32 range"),
+        )
+        return module^
+
+    var entry = KirBlock(0, loop_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(initial_value),
+            String(initial_value),
+            initial_value == 0,
+            loop_span.copy(),
+        )
+    )
+    entry.terminator = String("jump")
+    entry.target_block = 1
+    entry.target_value = 0
+
+    var header = KirBlock(1, loop_span.copy())
+    header.operations.append(kir_block_argument_operation(1, loop_span.copy()))
+    header.operations.append(
+        kir_operation(
+            String("const"),
+            2,
+            -1,
+            -1,
+            String(limit_value),
+            String(limit_value),
+            limit_value == 0,
+            loop_span.copy(),
+        )
+    )
+    header.operations.append(
+        kir_typed_operation(
+            String("cmp_lt"),
+            3,
+            1,
+            2,
+            String("Bool"),
+            String(""),
+            loop_span.copy(),
+        )
+    )
+    header.terminator = String("branch")
+    header.condition = 3
+    header.true_block = 2
+    header.false_block = 3
+
+    var body = KirBlock(2, body_span.copy())
+    body.operations.append(
+        kir_operation(
+            String("const"),
+            4,
+            -1,
+            -1,
+            String(increment_value),
+            String(increment_value),
+            increment_value == 0,
+            body_span.copy(),
+        )
+    )
+    body.operations.append(
+        kir_operation(
+            String("add"),
+            5,
+            1,
+            4,
+            String(""),
+            String(""),
+            False,
+            body_span.copy(),
+        )
+    )
+    body.terminator = String("jump")
+    body.target_block = 1
+    body.target_value = 5
+
+    var exit = KirBlock(3, result_span.copy())
+    exit.terminator = String("return")
+    exit.return_value = 1
+
+    var function = KirFunction(
+        function_name.copy(),
+        0,
+        String("I32"),
+        loop_span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(header^)
+    function.blocks.append(body^)
+    function.blocks.append(exit^)
+    module.functions.append(function^)
+    return module^
+
+
 def kir_parse_integer(text: String) -> Int:
     var negative = False
     var digits = text.copy()
@@ -1008,14 +1336,26 @@ def execute_kir_function(
         values.append(0)
 
     var block_index = 0
+    var incoming_value = 0
+    var has_incoming_value = False
     var steps = 0
-    while steps < 100000:
+    while steps < KIR_MAX_STEPS:
         var block = function.blocks[block_index].copy()
         for operation_index in range(len(block.operations)):
             var operation = block.operations[operation_index].copy()
             var computed: Int
             if operation.opcode == "const":
                 computed = kir_parse_integer(operation.literal)
+            elif operation.opcode == "block_arg":
+                if not has_incoming_value:
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1011"),
+                        operation.span.copy(),
+                        String("KIR block argument has no incoming edge value"),
+                    )
+                    return result^
+                computed = incoming_value
             elif operation.opcode == "param":
                 computed = arguments[0]
             elif operation.opcode == "call":
@@ -1073,6 +1413,11 @@ def execute_kir_function(
                         computed = 1
                     else:
                         computed = 0
+                elif operation.opcode == "cmp_lt":
+                    if left < right:
+                        computed = 1
+                    else:
+                        computed = 0
                 else:
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -1087,8 +1432,16 @@ def execute_kir_function(
             result.value = values[block.return_value]
             return result^
         if block.terminator == "jump":
+            if block.target_value >= 0:
+                incoming_value = values[block.target_value]
+                has_incoming_value = True
+            else:
+                incoming_value = 0
+                has_incoming_value = False
             block_index = block.target_block
         elif block.terminator == "branch":
+            incoming_value = 0
+            has_incoming_value = False
             if values[block.condition] != 0:
                 block_index = block.true_block
             else:

@@ -121,16 +121,17 @@ pixi run direct-mlir-suite
 ```
 
 The workloads are intentionally small (`40 + 2`, `40 - 2`, `6 * 7`,
-`1 + 2 * 3`, literal bindings for `40 + 2`, `-1 + 2`, `40 / 2 % 7`, one
-literal `var` rebinding, `return 42`, true/false integer branches, and one
-literal binding used in a branch condition) but
-real: they produce native CPU executables and verify exit statuses
-42, 38, 42, 7, 42, 1, 6, 42, 42, 42, 38, and 38.
-The scalar lowering applies ordinary precedence (`*` before `+`/`-`), accepts
-parenthesized integer expressions, substitutes simple literal `let`/`var`
-bindings, applies one literal assignment to a prior `var`, and accepts one
-explicit `return`; unary `-`, integer division, and integer remainder are
-supported for the scalar subset. The tool
+`1 + 2 * 3`, literal bindings for `40 + 2`, a computed `40 + 2` binding,
+`-1 + 2`, `40 / 2 % 7`, one literal `var` rebinding, `return 42`, true/false
+integer branches, one literal binding used in a branch condition,
+`increment(41)`, and a loop from `0` to `42`) but real: they produce native CPU
+executables and verify exit statuses 42, 38, 42, 7, 42, 42, 1, 6, 42, 42,
+42, 38, 38, 42, and 42. The scalar
+lowering applies ordinary precedence (`*` before `+`/`-`), accepts parenthesized
+integer expressions, substitutes simple literal `let`/`var` bindings, applies
+one literal assignment to a prior `var`, and accepts one explicit `return`;
+unary `-`, integer division, and integer remainder are supported for the
+scalar subset. The tool
 protocol records the exact executable paths and source, rejects Mojo compiler
 tools, and retains the pre-translation MLIR plus `kero.seed.v0` facts sidecars.
 This proves source-located direct-MLIR scalar and first-control-flow slices,
@@ -514,9 +515,10 @@ translation, and linker commands in an explicit working directory and target;
 command text is rejected if it contains the Mojo compiler. A complete response
 must report the exit code and captured streams, and nonzero, incomplete, or
 Mojo-invoking responses are failures. The suite proves this boundary for the
-fourteen integer scalar, control-flow, and direct-call workloads, including
-computed integer locals and a bounded `I32` call represented by real KIR
-operations; it does not prove general Kero lowering.
+fifteen integer scalar, control-flow, direct-call, and loop workloads,
+including computed integer locals, a bounded `I32` call, and a loop-carried
+block argument represented by real KIR operations; it does not prove general
+Kero lowering.
 
 Kero should continue to depend on mature MLIR/LLVM, object, linker, debugger,
 Unicode, and operating-system standards unless evidence justifies replacing

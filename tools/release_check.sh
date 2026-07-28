@@ -62,6 +62,12 @@ if ! grep -q '^result=42$' <<<"$call_run_output"; then
   exit 1
 fi
 
+loop_run_output="$($kero_bin run "$root_dir/examples/scalar_loop.kero")"
+if ! grep -q '^result=42$' <<<"$loop_run_output"; then
+  echo "loop example did not return 42: $loop_run_output" >&2
+  exit 1
+fi
+
 mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_mutation.kero")"
 if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   echo "mutation example did not return 42: $mutation_run_output" >&2
@@ -155,6 +161,17 @@ call_smoke_mlir="$root_dir/.kero-build/release-call.mlir"
   >/dev/null
 if ! grep -q 'func.call @increment' "$call_smoke_mlir"; then
   echo "call example did not emit direct KIR call MLIR: $call_smoke_mlir" >&2
+  exit 1
+fi
+
+loop_smoke_mlir="$root_dir/.kero-build/release-loop.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$loop_smoke_mlir" \
+  "$root_dir/examples/scalar_loop.kero" \
+  >/dev/null
+if ! grep -q 'arith.cmpi slt' "$loop_smoke_mlir" || ! grep -q 'cf.br ^bb1' "$loop_smoke_mlir"; then
+  echo "loop example did not emit loop-carried KIR MLIR: $loop_smoke_mlir" >&2
   exit 1
 fi
 

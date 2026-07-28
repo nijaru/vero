@@ -759,8 +759,11 @@ and one `I32` result. The function table, `param`, and `call` operations are
 validated before execution or native lowering. It validates block and result
 IDs, branch targets, comparison values, call targets, and bounded execution,
 then lowers the same KIR to MLIR `cf`, `arith`, and `func.call` operations.
-General local values, overloads, closures, loops, computed conditions,
-ownership actions, cleanup, and typed failure remain later KIR slices.
+It also covers one loop-carried `I32` block argument with a positive-step
+`while` condition over non-negative integer literals, bounded by the
+interpreter step limit and explicit native backedge arguments. General local values, overloads, closures, nested loops,
+computed conditions, ownership actions, cleanup, and typed failure remain later
+KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

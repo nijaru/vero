@@ -416,6 +416,11 @@ fallback is a failure, not a deferred warning.
     slice permits one `I32` parameter, one direct integer argument, and one
     `I32` result; keep general calls, overloads, closures, loops, ownership,
     cleanup, typed failure, and generated-stage KIR parity outside this gate.
+66. Carry one positive-step `while` over non-negative integer literals through
+    a loop-carried KIR block argument, explicit backedge, seed execution, native
+    MLIR lowering, CPU execution, and conformance. Keep nested loops, computed
+    conditions, general mutation, ownership, cleanup, typed failure, and
+    generated-stage KIR parity outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

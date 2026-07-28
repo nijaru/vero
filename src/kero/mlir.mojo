@@ -5,7 +5,9 @@ from kero.kir import (
     KirModule,
     build_call_kir,
     build_conditional_kir,
+    build_loop_kir,
     build_scalar_kir,
+    kir_integer_literal_is_valid,
     build_scalar_kir_with_bindings,
     kir_parse_integer,
 )
@@ -182,8 +184,15 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
         var value_names: List[String] = []
         for block_index in range(len(function.blocks)):
             var block = function.blocks[block_index].copy()
+            var has_block_argument = (
+                len(block.operations) > 0
+                and block.operations[0].opcode == "block_arg"
+            )
             if not (function.parameter_count > 0 and block.id == 0):
-                text += "    ^bb" + String(block.id) + ":\n"
+                text += "    ^bb" + String(block.id)
+                if has_block_argument:
+                    text += " (%bb" + String(block.id) + "_arg0: i32)"
+                text += ":\n"
             for operation_index in range(len(block.operations)):
                 var kir_op = block.operations[operation_index].copy()
                 var result_name = "%v" + String(kir_op.result)
@@ -194,14 +203,24 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                     result_name = "%arg" + kir_op.literal
                     value_names.append(result_name^)
                     continue
+                if kir_op.opcode == "block_arg":
+                    result_name = "%bb" + String(block.id) + "_arg" + kir_op.literal
+                    value_names.append(result_name^)
+                    continue
                 if kir_op.opcode == "const":
                     result_name = "%k" + String(kir_op.result)
                     operation_name = String("arith.constant")
                     operands = kir_op.literal.copy()
-                elif kir_op.opcode == "cmp_gt":
+                elif (
+                    kir_op.opcode == "cmp_gt"
+                    or kir_op.opcode == "cmp_lt"
+                ):
                     operation_name = String("arith.cmpi")
+                    var comparison = String("sgt, ")
+                    if kir_op.opcode == "cmp_lt":
+                        comparison = String("slt, ")
                     operands = (
-                        String("sgt, ")
+                        comparison
                         + value_names[kir_op.left]
                         + ", "
                         + value_names[kir_op.right]
@@ -239,6 +258,8 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                 text += location(block.span) + "\n"
             elif block.terminator == "jump":
                 text += "      cf.br ^bb" + String(block.target_block)
+                if block.target_value >= 0:
+                    text += "(" + value_names[block.target_value] + " : i32)"
                 text += " " + location(block.span) + "\n"
             else:
                 text += "      cf.cond_br "
@@ -342,7 +363,7 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
                 tree.lexed.tokens[index].text.copy(),
                 tree.lexed.tokens[index].span.copy(),
             )
-            if token.kind == "WORD" and is_integer_literal(token.text):
+            if token.kind == "WORD" and kir_integer_literal_is_valid(token.text):
                 values.append(kir_parse_integer(token.text))
             elif token.kind == "WORD":
                 var binding_value = conditional_binding_value(
@@ -351,7 +372,10 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
                     tree.nodes[if_index].span.start,
                     token.text,
                 )
-                if binding_value.byte_length() > 0:
+                if (
+                    binding_value.byte_length() > 0
+                    and kir_integer_literal_is_valid(binding_value)
+                ):
                     values.append(kir_parse_integer(binding_value))
                 else:
                     condition_tokens += 1
@@ -388,6 +412,310 @@ def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirMod
         tree.nodes[if_index].span.copy(),
         tree.nodes[then_suite].span.copy(),
         tree.nodes[else_suite].span.copy(),
+    )
+    return lower_kir_module(kir^, target)
+
+
+def lower_loop_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
+    var function_index = -1
+    var function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_index = index
+            function_count += 1
+    if function_count != 1:
+        var invalid = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid.diagnostics,
+            "M9030",
+            "loop MLIR v0 requires exactly one function",
+        )
+        return invalid^
+
+    var function = SyntaxNode(
+        tree.nodes[function_index].kind.copy(),
+        tree.nodes[function_index].span.copy(),
+        tree.nodes[function_index].parent,
+        tree.nodes[function_index].first_token,
+        tree.nodes[function_index].last_token,
+    )
+    if (
+        mlir_function_name(tree, function) != "main"
+        or scalar_parameter_count(tree, function) != 0
+        or scalar_return_type(tree, function) != "I32"
+    ):
+        var invalid_signature = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_signature.diagnostics,
+            "M9031",
+            "loop MLIR v0 requires `main() -> I32`",
+        )
+        return invalid_signature^
+
+    var function_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "suite"
+            and tree.nodes[index].parent == function_index
+        ):
+            function_suite = index
+            break
+    if function_suite < 0:
+        var missing_suite = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing_suite.diagnostics,
+            "M9032",
+            "loop MLIR v0 requires a function suite",
+        )
+        return missing_suite^
+
+    var binding_index = -1
+    var while_index = -1
+    var result_index = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != function_suite:
+            continue
+        if tree.nodes[index].kind == "var_stmt":
+            if binding_index >= 0:
+                var duplicate_binding = MlirModule(
+                    target.target.copy(),
+                    tree.nodes[0].span.source.copy(),
+                )
+                add_mlir_diagnostic(
+                    duplicate_binding.diagnostics,
+                    "M9032",
+                    "loop MLIR v0 requires one initial `var` binding",
+                )
+                return duplicate_binding^
+            binding_index = index
+        elif tree.nodes[index].kind == "while_stmt":
+            if while_index >= 0:
+                var duplicate_loop = MlirModule(
+                    target.target.copy(),
+                    tree.nodes[0].span.source.copy(),
+                )
+                add_mlir_diagnostic(
+                    duplicate_loop.diagnostics,
+                    "M9032",
+                    "loop MLIR v0 requires one `while` statement",
+                )
+                return duplicate_loop^
+            while_index = index
+        elif (
+            tree.nodes[index].kind == "expression"
+            or tree.nodes[index].kind == "return_stmt"
+        ):
+            if result_index >= 0:
+                var duplicate_result = MlirModule(
+                    target.target.copy(),
+                    tree.nodes[0].span.source.copy(),
+                )
+                add_mlir_diagnostic(
+                    duplicate_result.diagnostics,
+                    "M9032",
+                    "loop MLIR v0 requires one final integer result",
+                )
+                return duplicate_result^
+            result_index = index
+        else:
+            var unsupported_statement = MlirModule(
+                target.target.copy(),
+                tree.nodes[0].span.source.copy(),
+            )
+            add_mlir_diagnostic(
+                unsupported_statement.diagnostics,
+                "M9032",
+                "loop MLIR v0 supports one binding, one while, and one final result",
+            )
+            return unsupported_statement^
+
+    if binding_index < 0 or while_index < 0 or result_index < 0:
+        var incomplete = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            incomplete.diagnostics,
+            "M9032",
+            "loop MLIR v0 requires one binding, one while, and one final result",
+        )
+        return incomplete^
+
+    var binding_tokens = scalar_node_tokens(tree, binding_index)
+    if (
+        len(binding_tokens) != 4
+        or binding_tokens[0].text != "var"
+        or binding_tokens[1].kind != "WORD"
+        or binding_tokens[2].text != "="
+        or not kir_integer_literal_is_valid(binding_tokens[3].text)
+    ):
+        var invalid_binding = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_binding.diagnostics,
+            "M9033",
+            "loop MLIR v0 requires `var name = non-negative_integer`",
+        )
+        return invalid_binding^
+    var binding_name = binding_tokens[1].text.copy()
+    var initial_value = kir_parse_integer(binding_tokens[3].text)
+
+    var while_tokens = scalar_node_tokens(tree, while_index)
+    if (
+        len(while_tokens) != 5
+        or while_tokens[0].text != "while"
+        or while_tokens[1].kind != "WORD"
+        or while_tokens[2].text != "<"
+        or not kir_integer_literal_is_valid(while_tokens[3].text)
+        or while_tokens[4].text != ":"
+        or while_tokens[1].text != binding_name
+    ):
+        var invalid_condition = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_condition.diagnostics,
+            "M9033",
+            "loop MLIR v0 supports only `while name < non-negative_integer:`",
+        )
+        return invalid_condition^
+    var limit_value = kir_parse_integer(while_tokens[3].text)
+
+    var loop_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "suite"
+            and tree.nodes[index].parent == while_index
+        ):
+            loop_suite = index
+            break
+    if loop_suite < 0:
+        var missing_loop_suite = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing_loop_suite.diagnostics,
+            "M9032",
+            "loop MLIR v0 requires a while suite",
+        )
+        return missing_loop_suite^
+
+    var assignment_index = -1
+    var body_statement_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != loop_suite:
+            continue
+        body_statement_count += 1
+        if tree.nodes[index].kind != "assignment":
+            var unsupported_body = MlirModule(
+                target.target.copy(),
+                tree.nodes[0].span.source.copy(),
+            )
+            add_mlir_diagnostic(
+                unsupported_body.diagnostics,
+                "M9032",
+                "loop MLIR v0 supports only one assignment in the while body",
+            )
+            return unsupported_body^
+        if assignment_index >= 0:
+            var duplicate_assignment = MlirModule(
+                target.target.copy(),
+                tree.nodes[0].span.source.copy(),
+            )
+            add_mlir_diagnostic(
+                duplicate_assignment.diagnostics,
+                "M9032",
+                "loop MLIR v0 requires one loop assignment",
+            )
+            return duplicate_assignment^
+        assignment_index = index
+    if assignment_index < 0 or body_statement_count != 1:
+        var missing_assignment = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            missing_assignment.diagnostics,
+            "M9032",
+            "loop MLIR v0 requires one assignment in the while body",
+        )
+        return missing_assignment^
+    var assignment_tokens = scalar_node_tokens(tree, assignment_index)
+    if (
+        len(assignment_tokens) != 5
+        or assignment_tokens[0].text != binding_name
+        or assignment_tokens[1].text != "="
+        or assignment_tokens[2].text != binding_name
+        or assignment_tokens[3].text != "+"
+        or not kir_integer_literal_is_valid(assignment_tokens[4].text)
+    ):
+        var invalid_assignment = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_assignment.diagnostics,
+            "M9033",
+            "loop MLIR v0 supports only `name = name + positive_integer`",
+        )
+        return invalid_assignment^
+    var increment_value = kir_parse_integer(assignment_tokens[4].text)
+    if increment_value <= 0:
+        var non_progressing = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            non_progressing.diagnostics,
+            "M9033",
+            "loop MLIR v0 requires a positive loop increment",
+        )
+        return non_progressing^
+
+    var result_tokens = scalar_node_tokens(tree, result_index)
+    var result_name = String("")
+    if len(result_tokens) == 1 and result_tokens[0].kind == "WORD":
+        result_name = result_tokens[0].text.copy()
+    elif (
+        len(result_tokens) == 2
+        and result_tokens[0].text == "return"
+        and result_tokens[1].kind == "WORD"
+    ):
+        result_name = result_tokens[1].text.copy()
+    if result_name != binding_name:
+        var invalid_result = MlirModule(
+            target.target.copy(),
+            tree.nodes[0].span.source.copy(),
+        )
+        add_mlir_diagnostic(
+            invalid_result.diagnostics,
+            "M9033",
+            "loop MLIR v0 final result must name the mutable loop binding",
+        )
+        return invalid_result^
+
+    var kir = build_loop_kir(
+        tree.nodes[0].span.source.copy(),
+        mlir_function_name(tree, function),
+        initial_value,
+        limit_value,
+        increment_value,
+        tree.nodes[while_index].span.copy(),
+        tree.nodes[assignment_index].span.copy(),
+        tree.nodes[result_index].span.copy(),
     )
     return lower_kir_module(kir^, target)
 
@@ -643,7 +971,7 @@ def lower_call_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         len(call_tokens) != 4
         or call_tokens[0].kind != "WORD"
         or call_tokens[1].text != "("
-        or not is_integer_literal(call_tokens[2].text)
+        or not kir_integer_literal_is_valid(call_tokens[2].text)
         or call_tokens[3].text != ")"
     ):
         var invalid_call = MlirModule(
@@ -783,6 +1111,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             top_level_function_count += 1
     if top_level_function_count > 1:
         return lower_call_module(tree, target)
+    if tree_has_while_statement(tree):
+        return lower_loop_module(tree, target)
     if tree_has_if_expression(tree):
         return lower_conditional_module(tree, target)
     var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
@@ -1179,6 +1509,12 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 module.kir.diagnostics.records[index].code.copy(),
                 message^,
             )
+        if len(module.diagnostics.records) == 0:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9012",
+                "cannot lower invalid KIR",
+            )
         return module^
 
     var text = "module attributes {llvm.target_triple = \""
@@ -1549,6 +1885,13 @@ def tree_has_if_expression(tree: SyntaxTree) -> Bool:
     return False
 
 
+def tree_has_while_statement(tree: SyntaxTree) -> Bool:
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "while_stmt":
+            return True
+    return False
+
+
 def mlir_function_name(tree: SyntaxTree, node: SyntaxNode) -> String:
     var saw_fn = False
     for index in range(node.first_token, node.last_token + 1):
@@ -1575,7 +1918,7 @@ def conditional_return_value(tree: SyntaxTree, suite_index: Int) -> Int:
                 tree.lexed.tokens[start].span.copy(),
             )
             if token.kind != "WHITESPACE" and token.kind != "COMMENT":
-                if is_integer_literal(token.text) and start == end:
+                if kir_integer_literal_is_valid(token.text) and start == end:
                     return kir_parse_integer(token.text)
                 break
             start += 1
@@ -1617,7 +1960,7 @@ def conditional_binding_value(
             or tree.lexed.tokens[significant[1]].kind != "WORD"
             or tree.lexed.tokens[significant[1]].text != name
             or tree.lexed.tokens[significant[2]].text != "="
-            or not is_integer_literal(tree.lexed.tokens[significant[3]].text)
+            or not kir_integer_literal_is_valid(tree.lexed.tokens[significant[3]].text)
         ):
             continue
         value = tree.lexed.tokens[significant[3]].text.copy()
@@ -1647,6 +1990,26 @@ def scalar_binding_index(
             return index
         index -= 1
     return -1
+
+
+def scalar_node_tokens(tree: SyntaxTree, node: Int) -> List[SyntaxToken]:
+    var result: List[SyntaxToken] = []
+    for index in range(tree.nodes[node].first_token, tree.nodes[node].last_token + 1):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if (
+            token.kind != "WHITESPACE"
+            and token.kind != "COMMENT"
+            and token.kind != "NEWLINE"
+            and token.kind != "INDENT"
+            and token.kind != "DEDENT"
+            and token.kind != "EOF"
+        ):
+            result.append(token^)
+    return result^
 
 
 def scalar_body_tokens(tree: SyntaxTree, node: SyntaxNode) -> List[SyntaxToken]:
