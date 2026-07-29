@@ -694,6 +694,22 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "var_stmt", "list_expression", "bracket_suffix", "integer_literal", "additive_expression"]
 
 [[case]]
+id = "W-MLIR-014"
+source = "../../examples/scalar_result_call.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "function_name", "parameter_clause", "parameter", "type_name", "result_type", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-MLIR-015"
+source = "../../examples/scalar_result_call_error.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "function_name", "parameter_clause", "parameter", "type_name", "result_type", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
 id = "W-MLIR-013"
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"
@@ -716,6 +732,22 @@ phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-KIR-011"
+source = "../../examples/scalar_result_call.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "function_name", "parameter_clause", "parameter", "type_name", "result_type", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-KIR-012"
+source = "../../examples/scalar_result_call_error.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "function_name", "parameter_clause", "parameter", "type_name", "result_type", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-010"

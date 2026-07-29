@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 93-case conformance manifest and all 145 grammar productions.
+- the 97-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -43,6 +43,8 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_owned_collection_mutation.kero
 .kero-build/kero run examples/scalar_result.kero
 .kero-build/kero run examples/scalar_result_error.kero
+.kero-build/kero run examples/scalar_result_call.kero
+.kero-build/kero run examples/scalar_result_call_error.kero
 .kero-build/kero run examples/scalar_computed_binding.kero
 .kero-build/kero run examples/scalar_zero_division.kero  # expected diagnostic
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
@@ -83,7 +85,8 @@ The preview does not promise:
   expressions with simple literal bindings, one literal assignment to a prior
   `var`, explicit `return`, unary integer negation, and integer
   division/remainder, and bounded `Result[I32,I32]` `?` propagation with
-  explicit `Ok`/`Err` paths. Statically known zero divisors are rejected;
+  explicit `Ok`/`Err` paths, including one typed direct call. Statically known
+  zero divisors are rejected;
   zero-divisor expressions outside the narrow constant analysis are not
   supported. The first control-flow slice accepts only a zero-argument
   `if integer > integer` with direct integer returns in both suites and one

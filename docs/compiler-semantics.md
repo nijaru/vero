@@ -773,7 +773,7 @@ payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
 `result_error` operations make `?` propagation a checked branch with a normal
 error return, and native MLIR lowers the pair to `(i32, i1)`. General local
 values, overloads, closures, nested loops, computed conditions, ownership
-cleanup, error conversion, and general `Result`/`Optional` composition remain
+cleanup, error conversion, general result calls, and `Optional` composition remain
 later KIR slices.
 
 ## Minimal Kero backend-preservation boundary

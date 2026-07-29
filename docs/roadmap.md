@@ -434,10 +434,10 @@ fallback is a failure, not a deferred warning.
     KIR parity outside this gate.
 69. Carry one bounded `Result[I32,I32]` propagation workload through explicit
     KIR result-tag/payload operations and a three-block `?` branch, covering
-    both `Ok` and `Err` normal returns in the interpreter and native MLIR. Keep
-    error conversion, `Optional`, cleanup plans, must-use diagnostics, calls
-    returning general results, and generated-stage KIR parity outside this
-    gate.
+    both `Ok` and `Err` normal returns in the interpreter and native MLIR,
+    including one typed direct call. Keep error conversion, `Optional`, cleanup
+    plans, must-use diagnostics, calls returning general results, and
+    generated-stage KIR parity outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

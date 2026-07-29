@@ -9,6 +9,7 @@ from kero.kir import (
     build_accumulator_loop_kir,
     build_owned_collection_kir,
     build_result_propagation_kir,
+    build_result_call_propagation_kir,
     build_scalar_kir,
     kir_integer_literal_is_valid,
     build_scalar_kir_with_bindings,
@@ -1192,6 +1193,69 @@ def lower_result_module(
     ):
         add_mlir_diagnostic(module.diagnostics, "M9050", "result MLIR v0 requires `main() -> I32!I32`")
         return module^
+    var helper_index = -1
+    var function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_count += 1
+            if tree.nodes[index].span.start != function.span.start:
+                helper_index = index
+    if function_count > 2 or helper_index >= 0 and (
+        scalar_parameter_count(tree, SyntaxNode(
+            tree.nodes[helper_index].kind.copy(),
+            tree.nodes[helper_index].span.copy(),
+            tree.nodes[helper_index].parent,
+            tree.nodes[helper_index].first_token,
+            tree.nodes[helper_index].last_token,
+        )) != 1
+    ):
+        add_mlir_diagnostic(module.diagnostics, "M9050", "result MLIR v0 allows at most one I32 -> Result helper")
+        return module^
+    var callee_name = String("")
+    var parameter_name = String("")
+    var callee_success = True
+    if helper_index >= 0:
+        var helper_node = SyntaxNode(
+            tree.nodes[helper_index].kind.copy(),
+            tree.nodes[helper_index].span.copy(),
+            tree.nodes[helper_index].parent,
+            tree.nodes[helper_index].first_token,
+            tree.nodes[helper_index].last_token,
+        )
+        callee_name = mlir_function_name(tree, helper_node)
+        parameter_name = scalar_parameter_name(tree, helper_node)
+        if (
+            callee_name == "main"
+            or parameter_name.byte_length() == 0
+            or scalar_parameter_type(tree, helper_node) != "I32"
+            or result_return_type(tree, helper_node) != "Result[I32,I32]"
+        ):
+            add_mlir_diagnostic(module.diagnostics, "M9050", "result MLIR v0 helper requires `fn name(value: I32) -> I32!I32`")
+            return module^
+        var helper_body = scalar_body_tokens(tree, helper_node)
+        var helper_tokens: List[SyntaxToken] = []
+        for index in range(len(helper_body)):
+            if helper_body[index].kind == "NEWLINE":
+                continue
+            if len(helper_tokens) == 0 and helper_body[index].text == "return":
+                continue
+            helper_tokens.append(
+                SyntaxToken(
+                    helper_body[index].kind.copy(),
+                    helper_body[index].text.copy(),
+                    helper_body[index].span.copy(),
+                )
+            )
+        if (
+            len(helper_tokens) != 4
+            or (helper_tokens[0].text != "Ok" and helper_tokens[0].text != "Err")
+            or helper_tokens[1].text != "("
+            or helper_tokens[2].text != parameter_name
+            or helper_tokens[3].text != ")"
+        ):
+            add_mlir_diagnostic(module.diagnostics, "M9051", "result MLIR v0 helper must return `Ok(name)` or `Err(name)`")
+            return module^
+        callee_success = helper_tokens[0].text == "Ok"
     var body = scalar_body_tokens(tree, function)
     var binding: List[SyntaxToken] = []
     var final: List[SyntaxToken] = []
@@ -1215,8 +1279,29 @@ def lower_result_module(
             add_mlir_diagnostic(module.diagnostics, "M9051", "result MLIR v0 supports one propagation binding and one final Ok expression")
             return module^
         if line[0].text == "let":
-            if saw_binding or len(line) != 8 or line[1].kind != "WORD" or line[2].text != "=" or (line[3].text != "Ok" and line[3].text != "Err") or line[4].text != "(" or not kir_integer_literal_is_valid(line[5].text) or line[6].text != ")" or line[7].text != "?":
-                add_mlir_diagnostic(module.diagnostics, "M9051", "result MLIR v0 binding must be `let name = Ok(integer)?` or `let name = Err(integer)?`")
+            var valid_direct_binding = (
+                len(line) == 8
+                and line[1].kind == "WORD"
+                and line[2].text == "="
+                and (line[3].text == "Ok" or line[3].text == "Err")
+                and line[4].text == "("
+                and kir_integer_literal_is_valid(line[5].text)
+                and line[6].text == ")"
+                and line[7].text == "?"
+            )
+            var valid_call_binding = (
+                helper_index >= 0
+                and len(line) == 8
+                and line[1].kind == "WORD"
+                and line[2].text == "="
+                and line[3].text == callee_name
+                and line[4].text == "("
+                and kir_integer_literal_is_valid(line[5].text)
+                and line[6].text == ")"
+                and line[7].text == "?"
+            )
+            if saw_binding or (not valid_direct_binding and not valid_call_binding):
+                add_mlir_diagnostic(module.diagnostics, "M9051", "result MLIR v0 binding must be `let name = Ok(integer)?`, `Err(integer)?`, or one Result call")
                 return module^
             binding = []
             for token_index in range(len(line)):
@@ -1247,16 +1332,30 @@ def lower_result_module(
         return module^
     var binding_span = SourceSpan(binding[0].span.source.copy(), binding[0].span.start, binding[len(binding) - 1].span.end)
     var final_span = SourceSpan(final[0].span.source.copy(), final[0].span.start, final[len(final) - 1].span.end)
-    var initial_success = binding[3].text == "Ok"
-    var kir = build_result_propagation_kir(
-        tree.nodes[0].span.source.copy(),
-        mlir_function_name(tree, function),
-        kir_parse_integer(binding[5].text),
-        initial_success,
-        binding_span.copy(),
-        final_span.copy(),
-        binding_span.copy(),
-    )
+    var kir: KirModule
+    if helper_index >= 0:
+        kir = build_result_call_propagation_kir(
+            tree.nodes[0].span.source.copy(),
+            mlir_function_name(tree, function),
+            callee_name.copy(),
+            parameter_name.copy(),
+            kir_parse_integer(binding[5].text),
+            callee_success,
+            binding_span.copy(),
+            final_span.copy(),
+            binding_span.copy(),
+        )
+    else:
+        var initial_success = binding[3].text == "Ok"
+        kir = build_result_propagation_kir(
+            tree.nodes[0].span.source.copy(),
+            mlir_function_name(tree, function),
+            kir_parse_integer(binding[5].text),
+            initial_success,
+            binding_span.copy(),
+            final_span.copy(),
+            binding_span.copy(),
+        )
     return lower_kir_module(kir^, target)
 
 
@@ -1634,6 +1733,21 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
         if tree.nodes[index].kind == "function_decl":
             top_level_function_count += 1
     if top_level_function_count > 1:
+        for index in range(1, len(tree.nodes)):
+            if tree.nodes[index].kind != "function_decl":
+                continue
+            var candidate = SyntaxNode(
+                tree.nodes[index].kind.copy(),
+                tree.nodes[index].span.copy(),
+                tree.nodes[index].parent,
+                tree.nodes[index].first_token,
+                tree.nodes[index].last_token,
+            )
+            if (
+                mlir_function_name(tree, candidate) == "main"
+                and result_return_type(tree, candidate) == "Result[I32,I32]"
+            ):
+                return lower_result_module(tree, candidate, target)
         return lower_call_module(tree, target)
     if top_level_function_count == 1:
         for index in range(1, len(tree.nodes)):

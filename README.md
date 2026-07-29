@@ -61,7 +61,7 @@ The default probe preserves runtime/generated parity for the supported source
 and fixture subset. Full `compiler/syntax.kero` parity is an explicit deferred
 gate: set `KERO_FULL_SOURCE_PARITY=1` when testing it; the current restricted
 seed runtime can reach B8114 call-depth exhaustion on that large input.
-`pixi run direct-mlir-suite` also lowers twenty source-located scalar,
+`pixi run direct-mlir-suite` also lowers twenty-two source-located scalar,
 control-flow, direct-call, loop, owned-collection, and typed-result workloads, including mixed
 precedence, simple literal and computed integer bindings, unary integer negation,
 integer division/remainder, simple `var` rebinding, explicit `return`,
@@ -70,12 +70,13 @@ bounded `I32` direct call, one positive-step loop-carried binding, one
 positive-step two-value accumulator loop, and one bounded owned `List[I32]`
 with explicit allocation, indexed stores/loads, drop, and one explicit
 indexed mutation, plus success and error `Result[I32,I32]` propagation with
-`?`, through MLIR/LLVM/Clang and
-executes the resulting CPU binaries without invoking the Mojo compiler.
+`?`, including propagation across one typed direct call, through
+MLIR/LLVM/Clang and executes the resulting CPU binaries without invoking the
+Mojo compiler.
 `pixi run preview-suite` runs the same workloads through both
 `kero run` and direct MLIR, derives the native exit expectation from the seed
 result, and fails if the two paths disagree. Run `pixi run conformance` to
-validate the 93-case manifest before the compiler gates.
+validate the 97-case manifest before the compiler gates.
 These prove the Kero-owned frontend and first direct-backend slice, not full
 native language coverage.
 Compiler-private Mojo/MLIR integration remains deferred until the opened

@@ -98,6 +98,18 @@ if ! grep -q '^result-status=error$' <<<"$result_error_run_output" || ! grep -q 
   exit 1
 fi
 
+result_call_run_output="$($kero_bin run "$root_dir/examples/scalar_result_call.kero")"
+if ! grep -q '^result-status=ok$' <<<"$result_call_run_output" || ! grep -q '^result=40$' <<<"$result_call_run_output"; then
+  echo "typed result call example did not return Ok(40): $result_call_run_output" >&2
+  exit 1
+fi
+
+result_call_error_run_output="$($kero_bin run "$root_dir/examples/scalar_result_call_error.kero")"
+if ! grep -q '^result-status=error$' <<<"$result_call_error_run_output" || ! grep -q '^result=7$' <<<"$result_call_error_run_output"; then
+  echo "typed result call error example did not return Err(7): $result_call_error_run_output" >&2
+  exit 1
+fi
+
 mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_mutation.kero")"
 if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   echo "mutation example did not return 42: $mutation_run_output" >&2
@@ -246,6 +258,17 @@ result_smoke_mlir="$root_dir/.kero-build/release-result.mlir"
   >/dev/null
 if ! grep -q -- '-> (i32, i1)' "$result_smoke_mlir" || ! grep -q 'cf.cond_br' "$result_smoke_mlir"; then
   echo "typed result did not emit explicit result control flow: $result_smoke_mlir" >&2
+  exit 1
+fi
+
+result_call_smoke_mlir="$root_dir/.kero-build/release-result-call.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$result_call_smoke_mlir" \
+  "$root_dir/examples/scalar_result_call.kero" \
+  >/dev/null
+if ! grep -q 'func.call @make_result' "$result_call_smoke_mlir"; then
+  echo "typed result call did not emit a Result-returning func.call: $result_call_smoke_mlir" >&2
   exit 1
 fi
 

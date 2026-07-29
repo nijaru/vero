@@ -1054,6 +1054,168 @@ def build_result_propagation_kir(
     return module^
 
 
+def kir_result_call_operation(
+    result: Int,
+    argument: Int,
+    callee: String,
+    span: SourceSpan,
+) -> KirOperation:
+    return KirOperation(
+        String("call"),
+        result,
+        argument,
+        -1,
+        String("Result[I32,I32]"),
+        callee,
+        String(""),
+        False,
+        span.copy(),
+    )
+
+
+def build_result_call_propagation_kir(
+    source: SourceId,
+    entry_name: String,
+    callee_name: String,
+    parameter_name: String,
+    argument: Int,
+    callee_success: Bool,
+    call_span: SourceSpan,
+    success_span: SourceSpan,
+    error_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), entry_name.copy())
+    var entry = KirBlock(0, call_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(argument),
+            String(argument),
+            argument == 0,
+            call_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_result_call_operation(
+            1,
+            0,
+            callee_name.copy(),
+            call_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_typed_operation(
+            String("result_tag"),
+            2,
+            1,
+            -1,
+            String("Bool"),
+            String(""),
+            call_span.copy(),
+        )
+    )
+    entry.terminator = String("branch")
+    entry.condition = 2
+    entry.true_block = 1
+    entry.false_block = 2
+
+    var success = KirBlock(1, success_span.copy())
+    success.operations.append(
+        kir_typed_operation(
+            String("result_value"),
+            3,
+            1,
+            -1,
+            String("I32"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.operations.append(
+        kir_typed_operation(
+            String("result_ok"),
+            4,
+            3,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.terminator = String("return")
+    success.return_value = 4
+
+    var error = KirBlock(2, error_span.copy())
+    error.operations.append(
+        kir_typed_operation(
+            String("result_error"),
+            5,
+            1,
+            -1,
+            String("I32"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.operations.append(
+        kir_typed_operation(
+            String("result_err"),
+            6,
+            5,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.terminator = String("return")
+    error.return_value = 6
+
+    var main_function = KirFunction(
+        entry_name.copy(),
+        0,
+        String("Result[I32,I32]"),
+        call_span.copy(),
+    )
+    main_function.blocks.append(entry^)
+    main_function.blocks.append(success^)
+    main_function.blocks.append(error^)
+    module.functions.append(main_function^)
+
+    var callee_block = KirBlock(0, call_span.copy())
+    callee_block.operations.append(
+        kir_parameter_operation(0, 0, call_span.copy())
+    )
+    var callee_opcode = String("result_err")
+    if callee_success:
+        callee_opcode = String("result_ok")
+    callee_block.operations.append(
+        kir_typed_operation(
+            callee_opcode,
+            1,
+            0,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            call_span.copy(),
+        )
+    )
+    callee_block.terminator = String("return")
+    callee_block.return_value = 1
+    var callee_function = KirFunction(
+        callee_name.copy(),
+        1,
+        String("Result[I32,I32]"),
+        call_span.copy(),
+    )
+    callee_function.blocks.append(callee_block^)
+    module.functions.append(callee_function^)
+    return module^
+
+
 def build_scalar_kir(
     source: SourceId,
     function_name: String,

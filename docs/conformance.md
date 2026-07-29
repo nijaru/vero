@@ -118,8 +118,8 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` through `W-MLIR-013` are the initial scalar, owned-data, and typed-result
-executable backend cases, and `W-KIR-001` through `W-KIR-009` cover the first
+`W-MLIR-001` through `W-MLIR-015` are the initial scalar, owned-data, and typed-result
+executable backend cases, and `W-KIR-001` through `W-KIR-012` cover the first
 executable KIR control-flow, call, loop, owned-collection, and typed-failure
 cases. They run the scalar
 arithmetic, precedence, and simple-literal-binding examples
@@ -131,7 +131,8 @@ negation, division/remainder, explicit return, a literal binding used in a
 branch condition, direct calls, positive-step loops, one bounded owned
 `List[I32]` with explicit allocation/store/load/drop plus one indexed mutation,
 and `Result[I32,I32]`
-`?` propagation on both `Ok` and `Err` paths. They also prove the tool boundary
+`?` propagation on both `Ok` and `Err` paths, including one typed direct call.
+They also prove the tool boundary
 and source-level facts sidecars, not full ownership/effect lowering, error
 conversion, or target debug metadata.
 

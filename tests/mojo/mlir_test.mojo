@@ -547,6 +547,51 @@ def main() raises:
     assert_true(not error_execution.success)
     assert_equal(error_execution.error, 7)
 
+    var result_call_source = SourceFile(
+        SourceId(2742),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    let value = make_result(40)?\n"
+            "    Ok(value)\n"
+            "\n"
+            "fn make_result(value: I32) -> I32!I32:\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var result_call_module = lower_scalar_module(
+        parse_source(result_call_source),
+        tools,
+    )
+    assert_true(result_call_module.is_valid())
+    assert_equal(len(result_call_module.kir.functions), 2)
+    assert_true(result_call_module.kir.canonical().find("op=call") >= 0)
+    var result_call_execution = execute_kir(result_call_module.kir)
+    assert_true(result_call_execution.is_valid())
+    assert_true(result_call_execution.success)
+    assert_equal(result_call_execution.value, 40)
+    assert_true(result_call_module.text.find("func.call @make_result") >= 0)
+
+    var result_call_error_source = SourceFile(
+        SourceId(2743),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    let value = make_result(7)?\n"
+            "    Ok(value)\n"
+            "\n"
+            "fn make_result(value: I32) -> I32!I32:\n"
+            "    Err(value)\n",
+        ),
+    )
+    var result_call_error_module = lower_scalar_module(
+        parse_source(result_call_error_source),
+        tools,
+    )
+    assert_true(result_call_error_module.is_valid())
+    var result_call_error_execution = execute_kir(result_call_error_module.kir)
+    assert_true(result_call_error_execution.is_valid())
+    assert_true(not result_call_error_execution.success)
+    assert_equal(result_call_error_execution.error, 7)
+
     var negative_span = SourceSpan(SourceId(2731), 0, 0)
     var negative_loop = build_loop_kir(
         SourceId(2731),
