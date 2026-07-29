@@ -426,6 +426,11 @@ fallback is a failure, not a deferred warning.
     parity, CPU execution, and conformance. Keep nested loops, computed
     conditions, arbitrary mutation, ownership, cleanup, typed failure, and
     generated-stage KIR parity outside this gate.
+68. Carry one bounded owned `List[I32]` literal through explicit KIR
+    allocation, stores, indexed loads, and drop, with seed/interpreter/native
+    MLIR parity, static memref lowering, CPU execution, and conformance. Keep
+    general collections, mutation, implicit cleanup, collection control flow,
+    typed failure, and generated-stage KIR parity outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

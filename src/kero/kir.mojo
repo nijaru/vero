@@ -3,6 +3,7 @@ from kero.source import SourceId, SourceSpan
 
 
 comptime KIR_MAX_STEPS = 100000
+comptime KIR_MAX_COLLECTION_ELEMENTS = 64
 
 
 struct KirOperation(Movable):
@@ -236,6 +237,9 @@ struct KirModule(Movable):
             var operation_count = 0
             var operation_types: List[String] = []
             var operation_blocks: List[Int] = []
+            var operation_ownership: List[String] = []
+            var operation_lengths: List[Int] = []
+            var has_collection = False
             var dominators: List[List[Bool]] = []
             for block_index in range(len(function.blocks)):
                 var row: List[Bool] = []
@@ -299,6 +303,8 @@ struct KirModule(Movable):
                     var operation = block.operations[operation_index].copy()
                     if operation.result != operation_count:
                         return False
+                    var operation_ownership_state = String("")
+                    var operation_length = -1
                     if operation.opcode == "const":
                         if (
                             operation.left != -1
@@ -307,6 +313,76 @@ struct KirModule(Movable):
                             or not kir_integer_literal_is_valid(operation.literal)
                         ):
                             return False
+                    elif operation.opcode == "alloc":
+                        if (
+                            len(function.blocks) != 1
+                            or operation.left != -1
+                            or operation.right != -1
+                            or operation.type_name != "List[I32]"
+                            or not kir_integer_literal_is_valid(operation.literal)
+                        ):
+                            return False
+                        operation_length = kir_parse_integer(operation.literal)
+                        if (
+                            operation_length < 0
+                            or operation_length > KIR_MAX_COLLECTION_ELEMENTS
+                        ):
+                            return False
+                        has_collection = True
+                        operation_ownership_state = String("live")
+                    elif operation.opcode == "load":
+                        if (
+                            len(function.blocks) != 1
+                            or operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "I32"
+                            or operation_types[operation.left] != "List[I32]"
+                            or operation_ownership[operation.left] != "live"
+                            or not kir_integer_literal_is_valid(operation.literal)
+                        ):
+                            return False
+                        operation_length = operation_lengths[operation.left]
+                        var load_index = kir_parse_integer(operation.literal)
+                        if load_index < 0 or load_index >= operation_length:
+                            return False
+                        has_collection = True
+                    elif operation.opcode == "store":
+                        if (
+                            len(function.blocks) != 1
+                            or operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or operation.type_name != "Unit"
+                            or operation_types[operation.left] != "List[I32]"
+                            or operation_types[operation.right] != "I32"
+                            or operation_ownership[operation.left] != "live"
+                            or not kir_integer_literal_is_valid(operation.literal)
+                        ):
+                            return False
+                        operation_length = operation_lengths[operation.left]
+                        var store_index = kir_parse_integer(operation.literal)
+                        if store_index < 0 or store_index >= operation_length:
+                            return False
+                        has_collection = True
+                    elif operation.opcode == "drop":
+                        if (
+                            len(function.blocks) != 1
+                            or operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "Unit"
+                            or operation_types[operation.left] != "List[I32]"
+                            or operation_ownership[operation.left] != "live"
+                        ):
+                            return False
+                        operation_ownership[operation.left] = String("dropped")
+                        has_collection = True
                     elif operation.opcode == "param":
                         if (
                             function.parameter_count != 1
@@ -377,6 +453,8 @@ struct KirModule(Movable):
                         return False
                     operation_types.append(operation.type_name.copy())
                     operation_blocks.append(block_index)
+                    operation_ownership.append(operation_ownership_state^)
+                    operation_lengths.append(operation_length)
                     operation_count += 1
                 if block.terminator == "return":
                     if (
@@ -463,6 +541,10 @@ struct KirModule(Movable):
                                 return False
                             incoming_edges += 1
                     if incoming_edges == 0:
+                        return False
+            if has_collection:
+                for operation_index in range(len(operation_ownership)):
+                    if operation_ownership[operation_index] == "live":
                         return False
             if function.result_type != "I32":
                 return False
@@ -644,6 +726,137 @@ def scalar_kir_opcode(operator: String) -> String:
     if operator == "/":
         return String("div")
     return String("rem")
+
+
+def build_owned_collection_kir(
+    source: SourceId,
+    function_name: String,
+    elements: List[Int],
+    first_index: Int,
+    second_index: Int,
+    binding_span: SourceSpan,
+    access_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    if (
+        len(elements) == 0
+        or len(elements) > KIR_MAX_COLLECTION_ELEMENTS
+        or first_index < 0
+        or first_index >= len(elements)
+        or second_index < 0
+        or second_index >= len(elements)
+    ):
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1020"),
+            binding_span.copy(),
+            String("KIR owned collection has an invalid shape"),
+        )
+        return module^
+
+    var block = KirBlock(0, binding_span.copy())
+    var next_result = 0
+    block.operations.append(
+        kir_typed_operation(
+            String("alloc"),
+            next_result,
+            -1,
+            -1,
+            String("List[I32]"),
+            String(len(elements)),
+            binding_span.copy(),
+        )
+    )
+    var collection_value = next_result
+    next_result += 1
+    for index in range(len(elements)):
+        block.operations.append(
+            kir_operation(
+                String("const"),
+                next_result,
+                -1,
+                -1,
+                String(elements[index]),
+                String(elements[index]),
+                elements[index] == 0,
+                binding_span.copy(),
+            )
+        )
+        var element_value = next_result
+        next_result += 1
+        block.operations.append(
+            kir_typed_operation(
+                String("store"),
+                next_result,
+                collection_value,
+                element_value,
+                String("Unit"),
+                String(index),
+                binding_span.copy(),
+            )
+        )
+        next_result += 1
+
+    block.operations.append(
+        kir_typed_operation(
+            String("load"),
+            next_result,
+            collection_value,
+            -1,
+            String("I32"),
+            String(first_index),
+            access_span.copy(),
+        )
+    )
+    var first_value = next_result
+    next_result += 1
+    block.operations.append(
+        kir_typed_operation(
+            String("load"),
+            next_result,
+            collection_value,
+            -1,
+            String("I32"),
+            String(second_index),
+            access_span.copy(),
+        )
+    )
+    var second_value = next_result
+    next_result += 1
+    block.operations.append(
+        kir_typed_operation(
+            String("drop"),
+            next_result,
+            collection_value,
+            -1,
+            String("Unit"),
+            String(""),
+            binding_span.copy(),
+        )
+    )
+    next_result += 1
+    block.operations.append(
+        kir_typed_operation(
+            String("add"),
+            next_result,
+            first_value,
+            second_value,
+            String("I32"),
+            String(""),
+            access_span.copy(),
+        )
+    )
+    block.terminator = String("return")
+    block.return_value = next_result
+    var function = KirFunction(
+        module.entry_function.copy(),
+        0,
+        String("I32"),
+        binding_span.copy(),
+    )
+    function.blocks.append(block^)
+    module.functions.append(function^)
+    return module^
 
 
 def build_scalar_kir(
@@ -1539,6 +1752,8 @@ def execute_kir_function(
         )
         return result^
     var values: List[Int] = []
+    var list_storage: List[List[Int]] = []
+    var list_live: List[Bool] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -1556,6 +1771,67 @@ def execute_kir_function(
             var computed: Int
             if operation.opcode == "const":
                 computed = kir_parse_integer(operation.literal)
+            elif operation.opcode == "alloc":
+                var length = kir_parse_integer(operation.literal)
+                var elements: List[Int] = []
+                for _ in range(length):
+                    elements.append(0)
+                list_storage.append(elements^)
+                list_live.append(True)
+                computed = len(list_storage) - 1
+            elif operation.opcode == "load":
+                var handle = values[operation.left]
+                var index = kir_parse_integer(operation.literal)
+                if (
+                    handle < 0
+                    or handle >= len(list_storage)
+                    or not list_live[handle]
+                    or index < 0
+                    or index >= len(list_storage[handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR collection load is out of bounds or after drop"),
+                    )
+                    return result^
+                computed = list_storage[handle][index]
+            elif operation.opcode == "store":
+                var handle = values[operation.left]
+                var index = kir_parse_integer(operation.literal)
+                if (
+                    handle < 0
+                    or handle >= len(list_storage)
+                    or not list_live[handle]
+                    or index < 0
+                    or index >= len(list_storage[handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR collection store is out of bounds or after drop"),
+                    )
+                    return result^
+                list_storage[handle][index] = values[operation.right]
+                computed = 0
+            elif operation.opcode == "drop":
+                var handle = values[operation.left]
+                if (
+                    handle < 0
+                    or handle >= len(list_storage)
+                    or not list_live[handle]
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1015"),
+                        operation.span.copy(),
+                        String("KIR collection was dropped more than once"),
+                    )
+                    return result^
+                list_live[handle] = False
+                computed = 0
             elif operation.opcode == "block_arg":
                 var argument_index = kir_parse_integer(operation.literal)
                 if (

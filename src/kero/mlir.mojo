@@ -7,6 +7,7 @@ from kero.kir import (
     build_conditional_kir,
     build_loop_kir,
     build_accumulator_loop_kir,
+    build_owned_collection_kir,
     build_scalar_kir,
     kir_integer_literal_is_valid,
     build_scalar_kir_with_bindings,
@@ -183,6 +184,7 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
             text += "%arg" + String(parameter_index) + ": i32"
         text += ") -> i32 {\n"
         var value_names: List[String] = []
+        var value_memref_types: List[String] = []
         for block_index in range(len(function.blocks)):
             var block = function.blocks[block_index].copy()
             var block_argument_count = 0
@@ -209,15 +211,45 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                 if kir_op.opcode == "param":
                     result_name = "%arg" + kir_op.literal
                     value_names.append(result_name^)
+                    value_memref_types.append(String(""))
                     continue
                 if kir_op.opcode == "block_arg":
                     result_name = "%bb" + String(block.id) + "_arg" + kir_op.literal
                     value_names.append(result_name^)
+                    value_memref_types.append(String(""))
                     continue
+                var memref_type = String("")
                 if kir_op.opcode == "const":
                     result_name = "%k" + String(kir_op.result)
                     operation_name = String("arith.constant")
                     operands = kir_op.literal.copy()
+                elif kir_op.opcode == "alloc":
+                    result_name = "%m" + String(kir_op.result)
+                    operation_name = String("memref.alloc")
+                    memref_type = String("memref<") + kir_op.literal + "xi32>"
+                    operands = String("")
+                elif kir_op.opcode == "load":
+                    result_name = "%v" + String(kir_op.result)
+                    operation_name = String("affine.load")
+                    memref_type = value_memref_types[kir_op.left].copy()
+                    operands = value_names[kir_op.left] + "[" + kir_op.literal + "]"
+                elif kir_op.opcode == "store":
+                    result_name = String("")
+                    operation_name = String("affine.store")
+                    memref_type = value_memref_types[kir_op.left].copy()
+                    operands = (
+                        value_names[kir_op.right]
+                        + ", "
+                        + value_names[kir_op.left]
+                        + "["
+                        + kir_op.literal
+                        + "]"
+                    )
+                elif kir_op.opcode == "drop":
+                    result_name = String("")
+                    operation_name = String("memref.dealloc")
+                    memref_type = value_memref_types[kir_op.left].copy()
+                    operands = value_names[kir_op.left].copy()
                 elif (
                     kir_op.opcode == "cmp_gt"
                     or kir_op.opcode == "cmp_lt"
@@ -242,12 +274,21 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                         + ", "
                         + value_names[kir_op.right]
                     )
-                text += "      " + result_name + " = " + operation_name
-                if kir_op.opcode == "call":
-                    text += " @" + kir_op.literal + "(" + operands + ")"
-                    text += " : (i32) -> i32"
+                if kir_op.opcode == "alloc":
+                    text += "      " + result_name + " = memref.alloc() : " + memref_type
+                elif kir_op.opcode == "load":
+                    text += "      " + result_name + " = affine.load " + operands + " : " + memref_type
+                elif kir_op.opcode == "store":
+                    text += "      affine.store " + operands + " : " + memref_type
+                elif kir_op.opcode == "drop":
+                    text += "      memref.dealloc " + operands + " : " + memref_type
                 else:
-                    text += " " + operands + " : " + operand_type
+                    text += "      " + result_name + " = " + operation_name
+                    if kir_op.opcode == "call":
+                        text += " @" + kir_op.literal + "(" + operands + ")"
+                        text += " : (i32) -> i32"
+                    else:
+                        text += " " + operands + " : " + operand_type
                 text += " " + location(kir_op.span) + "\n"
                 module.operations.append(
                     MlirOperation(
@@ -258,6 +299,7 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                     )
                 )
                 value_names.append(result_name^)
+                value_memref_types.append(memref_type^)
 
             if block.terminator == "return":
                 text += "      return "
@@ -842,6 +884,180 @@ def build_scalar_kir_from_postfixes(
     )
 
 
+def lower_owned_collection_module(
+    tree: SyntaxTree,
+    function: SyntaxNode,
+    body: List[SyntaxToken],
+    target: MlirToolchain,
+) -> MlirModule:
+    var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+    var binding_tokens: List[SyntaxToken] = []
+    var final_tokens: List[SyntaxToken] = []
+    var saw_binding = False
+    var saw_final = False
+    var body_index = 0
+    while body_index < len(body):
+        while body_index < len(body) and body[body_index].kind == "NEWLINE":
+            body_index += 1
+        if body_index >= len(body):
+            break
+        var line_start = body_index
+        while body_index < len(body) and body[body_index].kind != "NEWLINE":
+            body_index += 1
+        var line_end = body_index
+        if line_end <= line_start:
+            continue
+        var first = body[line_start].text.copy()
+        if first == "var" or first == "let":
+            if saw_binding or saw_final:
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9040",
+                    "owned collection MLIR v0 requires one list binding before one final indexed expression",
+                )
+                return module^
+            if first != "var":
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9040",
+                    "owned collection MLIR v0 requires a mutable `var name = [integer, ...]` binding",
+                )
+                return module^
+            saw_binding = True
+            for index in range(line_start, line_end):
+                binding_tokens.append(
+                    SyntaxToken(
+                        body[index].kind.copy(),
+                        body[index].text.copy(),
+                        body[index].span.copy(),
+                    )
+                )
+            continue
+        if saw_final:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9040",
+                "owned collection MLIR v0 supports one final indexed expression",
+            )
+            return module^
+        saw_final = True
+        var start = line_start
+        if first == "return":
+            start += 1
+        for index in range(start, line_end):
+            final_tokens.append(
+                SyntaxToken(
+                    body[index].kind.copy(),
+                    body[index].text.copy(),
+                    body[index].span.copy(),
+                )
+            )
+
+    if not saw_binding or not saw_final:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9040",
+            "owned collection MLIR v0 requires `var name = [integer, ...]` and one final indexed expression",
+        )
+        return module^
+    if (
+        len(binding_tokens) < 6
+        or binding_tokens[0].text != "var"
+        or binding_tokens[1].kind != "WORD"
+        or binding_tokens[2].text != "="
+        or binding_tokens[3].text != "["
+        or binding_tokens[len(binding_tokens) - 1].text != "]"
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9041",
+            "owned collection MLIR v0 binding must be `var name = [integer, ...]`",
+        )
+        return module^
+
+    var elements: List[Int] = []
+    var binding_index = 4
+    var binding_last = len(binding_tokens) - 1
+    var expecting_value = True
+    while binding_index < binding_last:
+        if expecting_value:
+            if not kir_integer_literal_is_valid(binding_tokens[binding_index].text):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9041",
+                    "owned collection MLIR v0 elements must be I32 integer literals",
+                )
+                return module^
+            elements.append(kir_parse_integer(binding_tokens[binding_index].text))
+            expecting_value = False
+        else:
+            if binding_tokens[binding_index].text != ",":
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9041",
+                    "owned collection MLIR v0 list elements require comma separators",
+                )
+                return module^
+            expecting_value = True
+        binding_index += 1
+    if expecting_value or len(elements) == 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9041",
+            "owned collection MLIR v0 requires at least one list element",
+        )
+        return module^
+
+    if len(final_tokens) != 9:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9042",
+            "owned collection MLIR v0 final expression must be `name[index] + name[index]`",
+        )
+        return module^
+    if (
+        final_tokens[0].kind != "WORD"
+        or final_tokens[1].text != "["
+        or not kir_integer_literal_is_valid(final_tokens[2].text)
+        or final_tokens[3].text != "]"
+        or final_tokens[4].text != "+"
+        or final_tokens[5].kind != "WORD"
+        or final_tokens[6].text != "["
+        or not kir_integer_literal_is_valid(final_tokens[7].text)
+        or final_tokens[8].text != "]"
+        or final_tokens[0].text != binding_tokens[1].text
+        or final_tokens[5].text != binding_tokens[1].text
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9042",
+            "owned collection MLIR v0 final expression must index the bound list on both sides of `+`",
+        )
+        return module^
+    var first_index = kir_parse_integer(final_tokens[2].text)
+    var second_index = kir_parse_integer(final_tokens[7].text)
+    var binding_span = SourceSpan(
+        binding_tokens[0].span.source.copy(),
+        binding_tokens[0].span.start,
+        binding_tokens[len(binding_tokens) - 1].span.end,
+    )
+    var access_span = SourceSpan(
+        final_tokens[0].span.source.copy(),
+        final_tokens[0].span.start,
+        final_tokens[len(final_tokens) - 1].span.end,
+    )
+    var kir = build_owned_collection_kir(
+        tree.nodes[0].span.source.copy(),
+        mlir_function_name(tree, function),
+        elements^,
+        first_index,
+        second_index,
+        binding_span^,
+        access_span^,
+    )
+    return lower_kir_module(kir^, target)
+
+
 def lower_computed_scalar_module(
     tree: SyntaxTree,
     function: SyntaxNode,
@@ -1257,6 +1473,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
             break
 
     var body = scalar_body_tokens(tree, function)
+    if has_owned_collection_binding(body):
+        return lower_owned_collection_module(tree, function, body^, target)
     if has_computed_scalar_binding(body):
         return lower_computed_scalar_module(tree, function, body^, target)
     var expression_body: List[SyntaxToken] = []
@@ -1672,8 +1890,10 @@ def make_mlir_plan(module: MlirModule, tools: MlirToolchain) -> MlirPlan:
         return plan^
     plan.commands.append(
         "cwd=" + tools.cwd + " " + tools.optimizer
-        + " --verify-each --convert-arith-to-llvm --convert-cf-to-llvm"
-        + " --convert-func-to-llvm --reconcile-unrealized-casts"
+        + " --verify-each --lower-affine --finalize-memref-to-llvm"
+        + " --convert-arith-to-llvm --convert-index-to-llvm"
+        + " --convert-cf-to-llvm --convert-func-to-llvm"
+        + " --reconcile-unrealized-casts"
     )
     plan.commands.append(
         "cwd=" + tools.cwd + " " + tools.translator + " --mlir-to-llvmir"
@@ -1913,6 +2133,27 @@ def append_mlir_diagnostics(
                 source.records[index].message.copy(),
             )
         )
+
+
+def has_owned_collection_binding(body: List[SyntaxToken]) -> Bool:
+    var body_index = 0
+    while body_index < len(body):
+        while body_index < len(body) and body[body_index].kind == "NEWLINE":
+            body_index += 1
+        if body_index >= len(body):
+            break
+        var line_start = body_index
+        while body_index < len(body) and body[body_index].kind != "NEWLINE":
+            body_index += 1
+        var line_end = body_index
+        if (
+            line_end - line_start >= 4
+            and (body[line_start].text == "var" or body[line_start].text == "let")
+            and body[line_start + 2].text == "="
+            and body[line_start + 3].text == "["
+        ):
+            return True
+    return False
 
 
 def has_computed_scalar_binding(body: List[SyntaxToken]) -> Bool:

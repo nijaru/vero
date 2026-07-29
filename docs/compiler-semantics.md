@@ -116,8 +116,13 @@ computed integer bindings are lowered as KIR operations and preserve source
 locations; unary `+`, zero-divisor expressions whose value is not proven by the
 narrow constant analysis, typed bindings, non-integer values, assignments beyond
 the existing literal `var` case, and general expression semantics remain
-outside this checkpoint. Statically known zero divisors are rejected during
-direct lowering and diagnosed by the seed runtime.
+outside this checkpoint. The first owned-collection slice additionally lowers
+one bounded `var` `List[I32]` literal through explicit `alloc`, `store`, `load`,
+and `drop` KIR operations to static memrefs and affine indexed accesses. It
+requires linear construction and cleanup; general collections, mutation,
+implicit cleanup, and collection control flow remain outside the checkpoint.
+Statically known zero divisors are rejected during direct lowering and
+diagnosed by the seed runtime.
 
 ## Source and origin model
 

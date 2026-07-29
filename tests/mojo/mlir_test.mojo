@@ -459,6 +459,33 @@ def main() raises:
     assert_true(direct_accumulator_result.is_valid())
     assert_equal(direct_accumulator_result.value, 22)
 
+    var collection_source = SourceFile(
+        SourceId(2738),
+        String(
+            "fn main() -> I32:\n"
+            "    var values = [40, 2]\n"
+            "    values[0] + values[1]\n",
+        ),
+    )
+    var collection_module = lower_scalar_module(
+        parse_source(collection_source),
+        tools,
+    )
+    assert_true(collection_module.is_valid())
+    assert_true(collection_module.kir.is_valid())
+    assert_equal(len(collection_module.kir.functions[0].blocks[0].operations), 9)
+    assert_true(collection_module.kir.canonical().find("op=alloc") >= 0)
+    assert_true(collection_module.kir.canonical().find("op=store") >= 0)
+    assert_true(collection_module.kir.canonical().find("op=load") >= 0)
+    assert_true(collection_module.kir.canonical().find("op=drop") >= 0)
+    var collection_result = execute_kir(collection_module.kir)
+    assert_true(collection_result.is_valid())
+    assert_equal(collection_result.value, 42)
+    assert_true(collection_module.text.find("memref.alloc") >= 0)
+    assert_true(collection_module.text.find("affine.store") >= 0)
+    assert_true(collection_module.text.find("affine.load") >= 0)
+    assert_true(collection_module.text.find("memref.dealloc") >= 0)
+
     var negative_span = SourceSpan(SourceId(2731), 0, 0)
     var negative_loop = build_loop_kir(
         SourceId(2731),

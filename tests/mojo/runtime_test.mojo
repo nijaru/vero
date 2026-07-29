@@ -90,6 +90,10 @@ def main() raises:
                 "    var values = [\"a\", \"b\"]\n"
                 "    _ = values.pop()\n"
                 "    len(values)\n"
+                "\n"
+                "fn int_list() -> Int:\n"
+                "    var values = [40, 2]\n"
+                "    values[0] + values[1]\n"
             ),
         )
     )
@@ -137,6 +141,9 @@ def main() raises:
     var while_total = execute_runtime(sources, String("while_total"), [])
     assert_true(while_total.is_valid())
     assert_equal(while_total.value.int_value, 3)
+    var int_list = execute_runtime(sources, String("int_list"), [])
+    assert_true(int_list.is_valid())
+    assert_equal(int_list.value.int_value, 42)
     var discard_pop = execute_runtime(sources, String("discard_pop"), [])
     if not discard_pop.is_valid():
         print(discard_pop.explain())

@@ -61,7 +61,7 @@ run_log="${output_path}.commands"
   printf 'target=%q\n' "$target"
   printf 'source=%q\n' "$source_path"
   printf 'frontend=compile_source --emit-mlir --target=%q %q\n' "$target" "$source_path"
-  printf 'opt=--convert-arith-to-llvm --convert-cf-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
+  printf 'opt=--lower-affine --finalize-memref-to-llvm --convert-arith-to-llvm --convert-index-to-llvm --convert-cf-to-llvm --convert-func-to-llvm --reconcile-unrealized-casts\n'
   printf 'translate=--mlir-to-llvmir\n'
   printf 'link=-o %q\n' "$output_path"
   printf 'expected-exit=%q\n' "$expected_exit"
@@ -91,7 +91,10 @@ if ! grep -q '^valid=true$' "$facts_path"; then
 fi
 
 "$mlir_opt" "$mlir_path" \
+  --lower-affine \
+  --finalize-memref-to-llvm \
   --convert-arith-to-llvm \
+  --convert-index-to-llvm \
   --convert-cf-to-llvm \
   --convert-func-to-llvm \
   --reconcile-unrealized-casts \

@@ -74,6 +74,12 @@ if ! grep -q '^result=42$' <<<"$accumulator_loop_run_output"; then
   exit 1
 fi
 
+owned_collection_run_output="$($kero_bin run "$root_dir/examples/scalar_owned_collection.kero")"
+if ! grep -q '^result=42$' <<<"$owned_collection_run_output"; then
+  echo "owned collection example did not return 42: $owned_collection_run_output" >&2
+  exit 1
+fi
+
 mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_mutation.kero")"
 if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   echo "mutation example did not return 42: $mutation_run_output" >&2
@@ -189,6 +195,17 @@ accumulator_loop_smoke_mlir="$root_dir/.kero-build/release-loop-accumulator.mlir
   >/dev/null
 if ! grep -q '%bb1_arg1: i32' "$accumulator_loop_smoke_mlir" || ! grep -q 'cf.br ^bb1(%v8, %v9 : i32, i32)' "$accumulator_loop_smoke_mlir"; then
   echo "accumulator loop did not emit multi-value KIR MLIR: $accumulator_loop_smoke_mlir" >&2
+  exit 1
+fi
+
+owned_collection_smoke_mlir="$root_dir/.kero-build/release-owned-collection.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$owned_collection_smoke_mlir" \
+  "$root_dir/examples/scalar_owned_collection.kero" \
+  >/dev/null
+if ! grep -q 'memref.alloc' "$owned_collection_smoke_mlir" || ! grep -q 'affine.load' "$owned_collection_smoke_mlir" || ! grep -q 'memref.dealloc' "$owned_collection_smoke_mlir"; then
+  echo "owned collection did not emit explicit KIR storage operations: $owned_collection_smoke_mlir" >&2
   exit 1
 fi
 

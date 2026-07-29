@@ -11,6 +11,8 @@ struct RuntimeValue(Movable):
     var bool_value: Bool
     var text: String
     var items: List[String]
+    var int_items: List[Int]
+    var item_kind: String
 
     def __init__(
         out self,
@@ -19,44 +21,57 @@ struct RuntimeValue(Movable):
         bool_value: Bool,
         var text: String,
         var items: List[String],
+        var int_items: List[Int],
+        var item_kind: String,
     ):
         self.kind = kind^
         self.int_value = int_value
         self.bool_value = bool_value
         self.text = text^
         self.items = items^
+        self.int_items = int_items^
+        self.item_kind = item_kind^
 
     def copy(self) -> RuntimeValue:
         var copied: List[String] = []
         for index in range(len(self.items)):
             copied.append(self.items[index].copy())
+        var copied_ints: List[Int] = []
+        for index in range(len(self.int_items)):
+            copied_ints.append(self.int_items[index])
         return RuntimeValue(
             self.kind.copy(),
             self.int_value,
             self.bool_value,
             self.text.copy(),
             copied^,
+            copied_ints^,
+            self.item_kind.copy(),
         )
 
 
 def runtime_unit() -> RuntimeValue:
-    return RuntimeValue(String("unit"), 0, False, String(""), [])
+    return RuntimeValue(String("unit"), 0, False, String(""), [], [], String(""))
 
 
 def runtime_int(value: Int) -> RuntimeValue:
-    return RuntimeValue(String("int"), value, False, String(""), [])
+    return RuntimeValue(String("int"), value, False, String(""), [], [], String(""))
 
 
 def runtime_bool(value: Bool) -> RuntimeValue:
-    return RuntimeValue(String("bool"), 0, value, String(""), [])
+    return RuntimeValue(String("bool"), 0, value, String(""), [], [], String(""))
 
 
 def runtime_string(var value: String) -> RuntimeValue:
-    return RuntimeValue(String("string"), 0, False, value^, [])
+    return RuntimeValue(String("string"), 0, False, value^, [], [], String(""))
 
 
 def runtime_list(var values: List[String]) -> RuntimeValue:
-    return RuntimeValue(String("list"), 0, False, String(""), values^)
+    return RuntimeValue(String("list"), 0, False, String(""), values^, [], String("string"))
+
+
+def runtime_list_int(var values: List[Int]) -> RuntimeValue:
+    return RuntimeValue(String("list"), 0, False, String(""), [], values^, String("int"))
 
 
 struct RuntimeBinding(Movable):
@@ -388,6 +403,12 @@ def runtime_frame_set(
     frame.bindings.append(RuntimeBinding(name.copy(), value^))
 
 
+def runtime_list_length(value: RuntimeValue) -> Int:
+    if value.item_kind == "int":
+        return len(value.int_items)
+    return len(value.items)
+
+
 def runtime_to_string(value: RuntimeValue) -> String:
     if value.kind == "string":
         return value.text.copy()
@@ -398,7 +419,7 @@ def runtime_to_string(value: RuntimeValue) -> String:
             return String("true")
         return String("false")
     if value.kind == "list":
-        return String("[" + String(len(value.items)) + "]")
+        return String("[" + String(runtime_list_length(value)) + "]")
     return String("")
 
 
@@ -410,7 +431,7 @@ def runtime_truthy(value: RuntimeValue) -> Bool:
     if value.kind == "string":
         return value.text.byte_length() > 0
     if value.kind == "list":
-        return len(value.items) > 0
+        return runtime_list_length(value) > 0
     return False
 
 
@@ -548,6 +569,15 @@ def runtime_equal(left: RuntimeValue, right: RuntimeValue) -> Bool:
     if left.kind == "string":
         return left.text == right.text
     if left.kind == "list":
+        if left.item_kind != right.item_kind:
+            return False
+        if left.item_kind == "int":
+            if len(left.int_items) != len(right.int_items):
+                return False
+            for index in range(len(left.int_items)):
+                if left.int_items[index] != right.int_items[index]:
+                    return False
+            return True
         if len(left.items) != len(right.items):
             return False
         for index in range(len(left.items)):
@@ -671,13 +701,19 @@ def runtime_method(
     if (
         name == "append"
         and receiver.kind == "list"
+        and receiver.item_kind == "string"
         and len(args) == 1
         and args[0].kind == "string"
     ):
         var result = receiver.copy()
         result.items.append(runtime_to_string(args[0]))
         return result^
-    if name == "pop" and receiver.kind == "list" and len(args) == 0:
+    if (
+        name == "pop"
+        and receiver.kind == "list"
+        and receiver.item_kind == "string"
+        and len(args) == 0
+    ):
         if len(receiver.items) == 0:
             runtime_add_diagnostic(
                 diagnostics,
@@ -712,7 +748,7 @@ def runtime_builtin_or_call(
         if args[0].kind == "string":
             return runtime_int(args[0].text.byte_length())
         if args[0].kind == "list":
-            return runtime_int(len(args[0].items))
+            return runtime_int(runtime_list_length(args[0]))
     if name == "range" and len(args) == 1 and args[0].kind == "int":
         var values: List[String] = []
         if args[0].int_value >= 0:
@@ -772,6 +808,8 @@ def runtime_parse_list_literal(
     mut diagnostics: DiagnosticBag,
 ) -> RuntimeValue:
     var values: List[String] = []
+    var int_values: List[Int] = []
+    var item_kind = String("")
     index += 1
     while index < end:
         index = runtime_skip_expression(tokens, index, end)
@@ -789,15 +827,36 @@ def runtime_parse_list_literal(
             depth,
             diagnostics,
         )
-        if value.kind != "string":
+        if value.kind == "string":
+            if item_kind.byte_length() > 0 and item_kind != "string":
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    runtime_zero_span(),
+                    String("runtime list literals cannot mix integer and string elements"),
+                )
+                break
+            item_kind = String("string")
+            values.append(value.text.copy())
+        elif value.kind == "int":
+            if item_kind.byte_length() > 0 and item_kind != "int":
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    runtime_zero_span(),
+                    String("runtime list literals cannot mix integer and string elements"),
+                )
+                break
+            item_kind = String("int")
+            int_values.append(value.int_value)
+        else:
             runtime_add_diagnostic(
                 diagnostics,
                 String("B8116"),
                 runtime_zero_span(),
-                String("runtime list literals require string elements"),
+                String("runtime list literals require integer or string elements"),
             )
             break
-        values.append(value.text.copy())
         index = runtime_skip_expression(tokens, index, end)
         if index < end and tokens[index].text == ",":
             index += 1
@@ -812,6 +871,8 @@ def runtime_parse_list_literal(
             String("runtime list literal is missing a separator"),
         )
         break
+    if item_kind == "int":
+        return runtime_list_int(int_values^)
     return runtime_list(values^)
 
 
@@ -989,7 +1050,7 @@ def runtime_parse_primary(
                 value.kind != "list"
                 or position.kind != "int"
                 or position.int_value < 0
-                or position.int_value >= len(value.items)
+                or position.int_value >= runtime_list_length(value)
             ):
                 runtime_add_diagnostic(
                     diagnostics,
@@ -998,6 +1059,8 @@ def runtime_parse_primary(
                     String("runtime list index is invalid"),
                 )
                 value = runtime_unit()
+            elif value.item_kind == "int":
+                value = runtime_int(value.int_items[position.int_value])
             else:
                 value = runtime_string(value.items[position.int_value].copy())
             continue

@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 86-case conformance manifest and all 145 grammar productions.
+- the 87-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -39,6 +39,7 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_branch.kero
 .kero-build/kero run examples/scalar_branch_false.kero
 .kero-build/kero run examples/scalar_branch_binding.kero
+.kero-build/kero run examples/scalar_owned_collection.kero
 .kero-build/kero run examples/scalar_computed_binding.kero
 .kero-build/kero run examples/scalar_zero_division.kero  # expected diagnostic
 .kero-build/kero build --backend=mlir --out=.kero-build/scalar.mlir examples/scalar_precedence.kero
@@ -88,8 +89,10 @@ The preview does not promise:
   `I32` result; general calls, overloads, and closures are not supported. The
   loop slice accepts one positive-step `while` over non-negative integer
   literals with one or two loop-carried mutable bindings; the two-binding form
-  returns its accumulator. Nested loops, computed conditions, and general
-  mutation are not supported;
+  returns its accumulator. The owned-collection slice accepts one bounded
+  `var` `List[I32]` literal, indexed reads, explicit KIR stores/drop, and a
+  two-read integer sum. General collections, mutation, implicit cleanup,
+  nested loops, and computed conditions are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;
