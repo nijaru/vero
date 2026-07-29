@@ -302,7 +302,7 @@ def main() raises:
                 LoweringTarget(
                     String("direct-mlir-v0"),
                     True,
-                    False,
+                    True,
                     False,
                     False,
                     False,

@@ -122,6 +122,18 @@ if ! grep -q '^result-status=error$' <<<"$cleanup_result_error_run_output" || ! 
   exit 1
 fi
 
+action_run_output="$($kero_bin run "$root_dir/examples/scalar_cleanup_actions.kero")"
+if ! grep -q '^result-status=ok$' <<<"$action_run_output" || ! grep -q '^result=40$' <<<"$action_run_output"; then
+  echo "cleanup action success example did not return Ok(40): $action_run_output" >&2
+  exit 1
+fi
+
+action_error_run_output="$($kero_bin run "$root_dir/examples/scalar_cleanup_actions_error.kero")"
+if ! grep -q '^result-status=error$' <<<"$action_error_run_output" || ! grep -q '^result=7$' <<<"$action_error_run_output"; then
+  echo "cleanup action error example did not return Err(7): $action_error_run_output" >&2
+  exit 1
+fi
+
 mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_mutation.kero")"
 if ! grep -q '^result=42$' <<<"$mutation_run_output"; then
   echo "mutation example did not return 42: $mutation_run_output" >&2
@@ -292,6 +304,17 @@ cleanup_result_smoke_mlir="$root_dir/.kero-build/release-cleanup-result.mlir"
   >/dev/null
 if [[ "$(grep -c 'memref.dealloc' "$cleanup_result_smoke_mlir")" -ne 2 ]] || ! grep -q 'cf.cond_br' "$cleanup_result_smoke_mlir"; then
   echo "cleanup result did not emit one deallocation per Result path: $cleanup_result_smoke_mlir" >&2
+  exit 1
+fi
+
+action_smoke_mlir="$root_dir/.kero-build/release-cleanup-actions.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$action_smoke_mlir" \
+  "$root_dir/examples/scalar_cleanup_actions_error.kero" \
+  >/dev/null
+if [[ "$(grep -c 'memref.dealloc' "$action_smoke_mlir")" -ne 2 ]] || [[ "$(grep -c 'func.call @kero_cleanup_' "$action_smoke_mlir")" -ne 1 ]] || ! grep -q 'cf.cond_br' "$action_smoke_mlir"; then
+  echo "cleanup actions did not emit path-sensitive deallocation and errdefer call: $action_smoke_mlir" >&2
   exit 1
 fi
 

@@ -782,6 +782,38 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
+id = "W-MLIR-018"
+source = "../../examples/scalar_cleanup_actions.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-MLIR-019"
+source = "../../examples/scalar_cleanup_actions_error.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-KIR-015"
+source = "../../examples/scalar_cleanup_actions.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
+id = "W-KIR-016"
+source = "../../examples/scalar_cleanup_actions_error.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+
+[[case]]
 id = "W-KIR-010"
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"

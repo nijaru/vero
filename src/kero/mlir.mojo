@@ -1,3 +1,4 @@
+from kero.cleanup import analyze_cleanup
 from kero.compiler_host import ProcessResponse
 from kero.diagnostics import Diagnostic, DiagnosticBag
 from kero.kir import (
@@ -9,6 +10,7 @@ from kero.kir import (
     build_accumulator_loop_kir,
     build_owned_collection_kir,
     build_cleanup_result_kir,
+    build_cleanup_result_kir_with_actions,
     build_result_propagation_kir,
     build_result_call_propagation_kir,
     build_scalar_kir,
@@ -259,6 +261,10 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                     operation_name = String("memref.dealloc")
                     memref_type = value_memref_types[kir_op.left].copy()
                     operands = value_names[kir_op.left].copy()
+                elif kir_op.opcode == "cleanup":
+                    result_name = String("")
+                    operation_name = String("func.call")
+                    operands = String("")
                 elif (
                     kir_op.opcode == "cmp_gt"
                     or kir_op.opcode == "cmp_lt"
@@ -314,6 +320,8 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                     text += "      affine.store " + operands + " : " + memref_type
                 elif kir_op.opcode == "drop":
                     text += "      memref.dealloc " + operands + " : " + memref_type
+                elif kir_op.opcode == "cleanup":
+                    text += "      func.call @kero_cleanup_" + function.name + "_" + String(kir_op.result) + "() : () -> ()"
                 else:
                     if kir_op.opcode == "call" and kir_op.type_name == "Result[I32,I32]":
                         text += "      " + result_name + ", %r" + String(kir_op.result) + "_tag = " + operation_name
@@ -373,6 +381,16 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                 text += ", ^bb" + String(block.false_block)
                 text += " " + location(block.span) + "\n"
         text += "  }\n"
+    for function_index in range(len(module.kir.functions)):
+        var function = module.kir.functions[function_index].copy()
+        for block_index in range(len(function.blocks)):
+            var block = function.blocks[block_index].copy()
+            for operation_index in range(len(block.operations)):
+                var kir_op = block.operations[operation_index].copy()
+                if kir_op.opcode == "cleanup":
+                    text += "  func.func private @kero_cleanup_" + function.name + "_" + String(kir_op.result) + "() {\n"
+                    text += "    return\n"
+                    text += "  }\n"
     text += "}\n"
     module.text = text^
     return module^
@@ -1195,6 +1213,27 @@ def lower_cleanup_result_module(
         add_mlir_diagnostic(module.diagnostics, "M9060", "cleanup result MLIR v0 requires `main() -> I32!I32`")
         return module^
 
+    var cleanup_report = analyze_cleanup(tree)
+    if not cleanup_report.is_valid():
+        append_mlir_diagnostics(module.diagnostics, cleanup_report.diagnostics)
+        return module^
+    var action_kinds: List[String] = []
+    var action_expressions: List[String] = []
+    var action_spans: List[SourceSpan] = []
+    for action_index in range(len(cleanup_report.actions)):
+        if (
+            cleanup_report.actions[action_index].function != mlir_function_name(tree, function)
+            or cleanup_report.actions[action_index].depth != 0
+        ):
+            add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 supports only top-level main cleanup actions")
+            return module^
+        action_kinds.append(cleanup_report.actions[action_index].kind.copy())
+        action_expressions.append(cleanup_report.actions[action_index].expression.copy())
+        action_spans.append(cleanup_report.actions[action_index].span.copy())
+    if len(action_kinds) > 8:
+        add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 supports at most eight cleanup actions")
+        return module^
+
     var body = scalar_body_tokens(tree, function)
     var elements: List[Int] = []
     var list_name = String("")
@@ -1217,7 +1256,11 @@ def lower_cleanup_result_module(
             continue
         if len(line) == 0:
             continue
-        if line[0].text == "var" and not saw_list:
+        if line[0].text == "defer" or line[0].text == "errdefer":
+            if saw_final:
+                add_mlir_diagnostic(module.diagnostics, "M9062", "cleanup result MLIR v0 requires cleanup actions before the final result")
+                return module^
+        elif line[0].text == "var" and not saw_list:
             if (
                 len(line) < 6
                 or line[1].kind != "WORD"
@@ -1287,6 +1330,21 @@ def lower_cleanup_result_module(
             saw_final = True
         line = []
 
+    var collection_drop_expression = list_name + ".drop()"
+    var collection_drop_actions = 0
+    for action_index in range(len(action_kinds)):
+        if action_kinds[action_index] == "defer" and action_expressions[action_index] == collection_drop_expression:
+            collection_drop_actions += 1
+        elif action_kinds[action_index] == "errdefer" and action_expressions[action_index] == collection_drop_expression:
+            add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 requires the owned collection drop to run on normal and error exits")
+            return module^
+        elif action_kinds[action_index] != "errdefer" or action_expressions[action_index] != "rollback()":
+            add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 supports only `errdefer rollback()` besides the collection drop")
+            return module^
+    if len(action_kinds) > 0 and collection_drop_actions != 1:
+        add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 requires exactly one `defer collection.drop()` action")
+        return module^
+
     if (
         not saw_list
         or list_name.byte_length() == 0
@@ -1312,12 +1370,15 @@ def lower_cleanup_result_module(
         final[0].span.start,
         final[len(final) - 1].span.end,
     )
-    var kir = build_cleanup_result_kir(
+    var kir = build_cleanup_result_kir_with_actions(
         tree.nodes[0].span.source.copy(),
         mlir_function_name(tree, function),
         elements^,
         kir_parse_integer(binding[5].text),
         binding[3].text == "Ok",
+        action_kinds^,
+        action_expressions^,
+        action_spans^,
         binding_span.copy(),
         final_span.copy(),
         binding_span.copy(),

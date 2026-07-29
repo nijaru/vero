@@ -774,10 +774,14 @@ payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
 `result_error` operations make `?` propagation a checked branch with a normal
 error return, and native MLIR lowers the pair to `(i32, i1)`. One bounded owned
 collection may be dropped explicitly in both normal and error successors, with
-path-sensitive exactly-once validation. General local values, overloads,
-closures, nested loops, computed conditions, `defer`/`errdefer` scheduling,
-error conversion, general result calls, and `Optional` composition remain later
-KIR slices.
+path-sensitive exactly-once validation. A bounded top-level source schedule
+with one `defer collection.drop()` and the fixed non-fallible
+`errdefer rollback()` action now
+lowers to path-local `drop`/`cleanup` operations, with LIFO ordering preserved
+in the interpreter and native call markers for the action. General local
+values, overloads, closures, nested loops, computed conditions, arbitrary
+cleanup calls or scopes, error conversion, general result calls, and `Optional`
+composition remain later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

@@ -431,6 +431,14 @@ struct KirModule(Movable):
                         if len(function.blocks) == 1:
                             operation_ownership[operation.left] = String("dropped")
                         has_collection = True
+                    elif operation.opcode == "cleanup":
+                        if (
+                            operation.left != -1
+                            or operation.right != -1
+                            or operation.type_name != "Unit"
+                            or operation.literal.byte_length() == 0
+                        ):
+                            return False
                     elif operation.opcode == "result_ok" or operation.opcode == "result_err":
                         if (
                             operation.left < 0
@@ -680,12 +688,14 @@ struct KirExecutionResult(Movable):
     var value: Int
     var success: Bool
     var error: Int
+    var cleanup_events: List[String]
     var diagnostics: DiagnosticBag
 
     def __init__(out self):
         self.value = 0
         self.success = True
         self.error = 0
+        self.cleanup_events = []
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
@@ -983,12 +993,22 @@ def build_owned_collection_kir(
     return module^
 
 
-def build_cleanup_result_kir(
+def kir_is_collection_drop_action(expression: String) -> Bool:
+    if expression.byte_length() < 7:
+        return False
+    var start = expression.byte_length() - 7
+    return expression[byte=start : expression.byte_length()] == ".drop()"
+
+
+def build_cleanup_result_kir_with_actions(
     source: SourceId,
     function_name: String,
     elements: List[Int],
     payload: Int,
     initial_success: Bool,
+    action_kinds: List[String],
+    action_expressions: List[String],
+    action_spans: List[SourceSpan],
     source_span: SourceSpan,
     success_span: SourceSpan,
     error_span: SourceSpan,
@@ -1000,6 +1020,17 @@ def build_cleanup_result_kir(
             String("KIR1021"),
             source_span.copy(),
             String("KIR cleanup result requires a bounded owned collection"),
+        )
+        return module^
+    if (
+        len(action_kinds) != len(action_expressions)
+        or len(action_kinds) != len(action_spans)
+    ):
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1022"),
+            source_span.copy(),
+            String("KIR cleanup action metadata must have matching kinds, expressions, and origins"),
         )
         return module^
 
@@ -1087,27 +1118,61 @@ def build_cleanup_result_kir(
             source_span.copy(),
         )
     )
+    var condition = next_result
+    next_result += 1
     entry.terminator = String("branch")
-    entry.condition = next_result
+    entry.condition = condition
     entry.true_block = 1
     entry.false_block = 2
 
     var success = KirBlock(1, success_span.copy())
-    success.operations.append(
-        kir_typed_operation(
-            String("drop"),
-            next_result + 1,
-            collection,
-            -1,
-            String("Unit"),
-            String(""),
-            success_span.copy(),
+    if len(action_kinds) == 0:
+        success.operations.append(
+            kir_typed_operation(
+                String("drop"),
+                next_result,
+                collection,
+                -1,
+                String("Unit"),
+                String(""),
+                success_span.copy(),
+            )
         )
-    )
+        next_result += 1
+    else:
+        for action_index in range(len(action_kinds)):
+            var reverse_index = len(action_kinds) - 1 - action_index
+            if action_kinds[reverse_index] == "errdefer":
+                continue
+            if kir_is_collection_drop_action(action_expressions[reverse_index]):
+                success.operations.append(
+                    kir_typed_operation(
+                        String("drop"),
+                        next_result,
+                        collection,
+                        -1,
+                        String("Unit"),
+                        String(""),
+                        action_spans[reverse_index].copy(),
+                    )
+                )
+            else:
+                success.operations.append(
+                    kir_typed_operation(
+                        String("cleanup"),
+                        next_result,
+                        -1,
+                        -1,
+                        String("Unit"),
+                        action_expressions[reverse_index].copy(),
+                        action_spans[reverse_index].copy(),
+                    )
+                )
+            next_result += 1
     success.operations.append(
         kir_typed_operation(
             String("result_ok"),
-            next_result + 2,
+            next_result,
             payload_value,
             -1,
             String("Result[I32,I32]"),
@@ -1116,24 +1181,55 @@ def build_cleanup_result_kir(
         )
     )
     success.terminator = String("return")
-    success.return_value = next_result + 2
+    success.return_value = next_result
+    next_result += 1
 
     var error = KirBlock(2, error_span.copy())
-    error.operations.append(
-        kir_typed_operation(
-            String("drop"),
-            next_result + 3,
-            collection,
-            -1,
-            String("Unit"),
-            String(""),
-            error_span.copy(),
+    if len(action_kinds) == 0:
+        error.operations.append(
+            kir_typed_operation(
+                String("drop"),
+                next_result,
+                collection,
+                -1,
+                String("Unit"),
+                String(""),
+                error_span.copy(),
+            )
         )
-    )
+        next_result += 1
+    else:
+        for action_index in range(len(action_kinds)):
+            var reverse_index = len(action_kinds) - 1 - action_index
+            if kir_is_collection_drop_action(action_expressions[reverse_index]):
+                error.operations.append(
+                    kir_typed_operation(
+                        String("drop"),
+                        next_result,
+                        collection,
+                        -1,
+                        String("Unit"),
+                        String(""),
+                        action_spans[reverse_index].copy(),
+                    )
+                )
+            else:
+                error.operations.append(
+                    kir_typed_operation(
+                        String("cleanup"),
+                        next_result,
+                        -1,
+                        -1,
+                        String("Unit"),
+                        action_expressions[reverse_index].copy(),
+                        action_spans[reverse_index].copy(),
+                    )
+                )
+            next_result += 1
     error.operations.append(
         kir_typed_operation(
             String("result_err"),
-            next_result + 4,
+            next_result,
             payload_value,
             -1,
             String("Result[I32,I32]"),
@@ -1142,7 +1238,7 @@ def build_cleanup_result_kir(
         )
     )
     error.terminator = String("return")
-    error.return_value = next_result + 4
+    error.return_value = next_result
 
     var function = KirFunction(
         function_name.copy(),
@@ -1155,6 +1251,34 @@ def build_cleanup_result_kir(
     function.blocks.append(error^)
     module.functions.append(function^)
     return module^
+
+
+def build_cleanup_result_kir(
+    source: SourceId,
+    function_name: String,
+    var elements: List[Int],
+    payload: Int,
+    initial_success: Bool,
+    source_span: SourceSpan,
+    success_span: SourceSpan,
+    error_span: SourceSpan,
+) -> KirModule:
+    var action_kinds: List[String] = []
+    var action_expressions: List[String] = []
+    var action_spans: List[SourceSpan] = []
+    return build_cleanup_result_kir_with_actions(
+        source,
+        function_name,
+        elements^,
+        payload,
+        initial_success,
+        action_kinds^,
+        action_expressions^,
+        action_spans^,
+        source_span,
+        success_span,
+        error_span,
+    )
 
 
 def build_result_propagation_kir(
@@ -2413,6 +2537,10 @@ def execute_kir_function(
                     )
                     return result^
                 list_live[handle] = False
+                result.cleanup_events.append(String("drop"))
+                computed = 0
+            elif operation.opcode == "cleanup":
+                result.cleanup_events.append(operation.literal.copy())
                 computed = 0
             elif operation.opcode == "result_ok":
                 computed = values[operation.left]

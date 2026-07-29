@@ -445,6 +445,12 @@ fallback is a failure, not a deferred warning.
     source/runtime/native/conformance gates. Keep nested cleanup, `defer`,
     `errdefer`, arbitrary CFG ownership joins, and generated-stage KIR parity
     outside this gate.
+71. Carry one top-level source cleanup schedule with `defer collection.drop()`
+    and the fixed non-fallible `errdefer rollback()` action through the existing cleanup analyzer,
+    explicit path-local KIR `drop`/`cleanup` operations, seed execution, native
+    MLIR action markers, and both `Ok`/`Err` conformance workloads. Keep
+    arbitrary cleanup calls, nested scopes, cleanup effects, and generated-stage
+    KIR parity outside this bounded gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

@@ -1776,6 +1776,11 @@ def runtime_eval_line(
         return RuntimeStep(runtime_continue(), line.next)
     if keyword == "break":
         return RuntimeStep(runtime_break(), line.next)
+    if keyword == "defer" or keyword == "errdefer":
+        # Cleanup scheduling is validated and lowered through KIR. The seed
+        # runtime keeps this bounded action form effect-neutral until its
+        # resource-call ABI is implemented.
+        return RuntimeStep(runtime_normal(runtime_unit()), line.next)
     if keyword == "assert" or keyword == "debug_assert":
         var expression_index = line.start + 1
         var value = runtime_parse_expression(

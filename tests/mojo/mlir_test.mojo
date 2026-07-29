@@ -588,6 +588,64 @@ def main() raises:
     assert_true(not cleanup_error_execution.success)
     assert_equal(cleanup_error_execution.error, 7)
 
+    var cleanup_action_source = SourceFile(
+        SourceId(2747),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    var values = [1, 2]\n"
+            "    defer values.drop()\n"
+            "    errdefer rollback()\n"
+            "    let value = Ok(40)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var cleanup_action_module = lower_scalar_module(
+        parse_source(cleanup_action_source),
+        tools,
+    )
+    assert_true(cleanup_action_module.is_valid())
+    assert_true(cleanup_action_module.kir.is_valid())
+    assert_true(cleanup_action_module.kir.canonical().find("op=cleanup") >= 0)
+    var cleanup_action_execution = execute_kir(cleanup_action_module.kir)
+    assert_true(cleanup_action_execution.is_valid())
+    assert_true(cleanup_action_execution.success)
+    assert_equal(cleanup_action_execution.value, 40)
+    assert_equal(len(cleanup_action_execution.cleanup_events), 1)
+    assert_equal(cleanup_action_execution.cleanup_events[0], String("drop"))
+    assert_true(cleanup_action_module.text.find("func.call @kero_cleanup_") >= 0)
+
+    var cleanup_action_error_source = SourceFile(
+        SourceId(2748),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    var values = [1, 2]\n"
+            "    defer values.drop()\n"
+            "    errdefer rollback()\n"
+            "    let value = Err(7)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var cleanup_action_error_module = lower_scalar_module(
+        parse_source(cleanup_action_error_source),
+        tools,
+    )
+    assert_true(cleanup_action_error_module.is_valid())
+    var cleanup_action_error_execution = execute_kir(
+        cleanup_action_error_module.kir,
+    )
+    assert_true(cleanup_action_error_execution.is_valid())
+    assert_true(not cleanup_action_error_execution.success)
+    assert_equal(cleanup_action_error_execution.error, 7)
+    assert_equal(len(cleanup_action_error_execution.cleanup_events), 2)
+    assert_equal(
+        cleanup_action_error_execution.cleanup_events[0],
+        String("rollback()"),
+    )
+    assert_equal(
+        cleanup_action_error_execution.cleanup_events[1],
+        String("drop"),
+    )
+
     var duplicate_cleanup = build_cleanup_result_kir(
         SourceId(2746),
         String("main"),
