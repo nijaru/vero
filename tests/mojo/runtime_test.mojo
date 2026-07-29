@@ -94,6 +94,14 @@ def main() raises:
                 "fn int_list() -> Int:\n"
                 "    var values = [40, 2]\n"
                 "    values[0] + values[1]\n"
+                "\n"
+                "fn result_success() -> Int!Int:\n"
+                "    let value = Ok(40)?\n"
+                "    Ok(value)\n"
+                "\n"
+                "fn result_error() -> Int!Int:\n"
+                "    let value = Err(7)?\n"
+                "    Ok(value)\n"
             ),
         )
     )
@@ -144,6 +152,17 @@ def main() raises:
     var int_list = execute_runtime(sources, String("int_list"), [])
     assert_true(int_list.is_valid())
     assert_equal(int_list.value.int_value, 42)
+    var result_success = execute_runtime(sources, String("result_success"), [])
+    assert_true(result_success.is_valid())
+    assert_true(result_success.value.kind == "result")
+    assert_true(result_success.value.result_ok)
+    assert_equal(result_success.value.result_value, 40)
+    var result_error = execute_runtime(sources, String("result_error"), [])
+    assert_true(result_error.is_valid())
+    assert_true(result_error.value.kind == "result")
+    assert_true(not result_error.value.result_ok)
+    assert_equal(result_error.value.result_error, 7)
+
     var discard_pop = execute_runtime(sources, String("discard_pop"), [])
     if not discard_pop.is_valid():
         print(discard_pop.explain())

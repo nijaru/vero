@@ -23,6 +23,8 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_loop.kero` | 42 | 42 |
 | `scalar_loop_accumulator.kero` | 42 | 42 |
 | `scalar_owned_collection.kero` | 42 | 42 |
+| `scalar_result.kero` | 40 (`Ok`) | 40 |
+| `scalar_result_error.kero` | 7 (`Err`) | 7 |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -70,9 +72,12 @@ with direct `return` values in its `then` and `else` suites. The loop slice acce
 positive-step `while` with a non-negative integer bound, and one assignment per
 loop-carried binding. The two-binding form returns its accumulator. The owned
 collection slice accepts one bounded `var` `List[I32]` literal, indexed reads,
-explicit stores and drop in KIR, and a two-read integer sum. General collections,
-mutation, branches, computed conditions, nested loops, and implicit cleanup
-remain outside these slices.
+explicit stores and drop in KIR, and a two-read integer sum. The typed-result
+slice accepts one `Result[I32,I32]` `main` with `Ok(integer)?` or `Err(integer)?`
+propagation followed by `Ok(name)`, lowering the explicit tag/payload branch to
+native MLIR. General collections, mutation, branches, computed conditions,
+nested loops, error conversion, and implicit cleanup remain outside these
+slices.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

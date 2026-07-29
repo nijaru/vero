@@ -122,6 +122,8 @@ sources=(
   examples/scalar_loop.kero
   examples/scalar_loop_accumulator.kero
   examples/scalar_owned_collection.kero
+  examples/scalar_result.kero
+  examples/scalar_result_error.kero
 )
 
 for source_path in "${sources[@]}"; do

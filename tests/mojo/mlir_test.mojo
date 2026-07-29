@@ -11,6 +11,7 @@ from kero.kir import (
     KirModule,
     build_loop_kir,
     build_accumulator_loop_kir,
+    build_result_propagation_kir,
     execute_kir,
     execute_scalar_kir,
     kir_operation,
@@ -485,6 +486,42 @@ def main() raises:
     assert_true(collection_module.text.find("affine.store") >= 0)
     assert_true(collection_module.text.find("affine.load") >= 0)
     assert_true(collection_module.text.find("memref.dealloc") >= 0)
+
+    var result_source = SourceFile(
+        SourceId(2739),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    let value = Ok(40)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var result_module = lower_scalar_module(parse_source(result_source), tools)
+    assert_true(result_module.is_valid())
+    assert_true(result_module.kir.is_valid())
+    assert_true(result_module.kir.canonical().find("result_ok") >= 0)
+    assert_true(result_module.kir.canonical().find("result_tag") >= 0)
+    var result_execution = execute_kir(result_module.kir)
+    assert_true(result_execution.is_valid())
+    assert_true(result_execution.success)
+    assert_equal(result_execution.value, 40)
+    assert_true(result_module.text.find("-> (i32, i1)") >= 0)
+    assert_true(result_module.text.find("cf.cond_br") >= 0)
+    assert_true(result_module.text.find("return %k0, %r4_tag") >= 0)
+
+    var error_source = SourceFile(
+        SourceId(2740),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    let value = Err(7)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var error_module = lower_scalar_module(parse_source(error_source), tools)
+    assert_true(error_module.is_valid())
+    var error_execution = execute_kir(error_module.kir)
+    assert_true(error_execution.is_valid())
+    assert_true(not error_execution.success)
+    assert_equal(error_execution.error, 7)
 
     var negative_span = SourceSpan(SourceId(2731), 0, 0)
     var negative_loop = build_loop_kir(

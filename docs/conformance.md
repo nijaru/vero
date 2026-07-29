@@ -118,9 +118,10 @@ A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
 Those cases inspect expansion, facts, runtime traces, or lowering assertions.
 
-`W-MLIR-001` through `W-MLIR-010` are the initial scalar executable backend
-cases, and `W-KIR-001` through `W-KIR-007` cover the first executable KIR
-control-flow, call, loop, and owned-collection cases. They run the scalar
+`W-MLIR-001` through `W-MLIR-012` are the initial scalar and typed-result
+executable backend cases, and `W-KIR-001` through `W-KIR-009` cover the first
+executable KIR control-flow, call, loop, owned-collection, and typed-failure
+cases. They run the scalar
 arithmetic, precedence, and simple-literal-binding examples
 through the pinned direct-MLIR scalar pipeline, including unary integer
 negation, division, and remainder, and expect the native CPU results recorded
@@ -128,9 +129,10 @@ in the adjacent `.run.txt` artifacts. The cases prove source-located
 arithmetic, binding substitution, one simple `var` reassignment, unary
 negation, division/remainder, explicit return, a literal binding used in a
 branch condition, direct calls, positive-step loops, one bounded owned
-`List[I32]` with explicit allocation/store/load/drop, the tool boundary, and
-source-level facts sidecars, not full ownership/effect lowering or target debug
-metadata.
+`List[I32]` with explicit allocation/store/load/drop, and `Result[I32,I32]`
+`?` propagation on both `Ok` and `Err` paths. They also prove the tool boundary
+and source-level facts sidecars, not full ownership/effect lowering, error
+conversion, or target debug metadata.
 
 The negative `examples/scalar_zero_division.kero` fixture is outside the
 positive W-MLIR workload range. Release and stage-2 probes require the seed

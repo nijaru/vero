@@ -13,6 +13,9 @@ struct RuntimeValue(Movable):
     var items: List[String]
     var int_items: List[Int]
     var item_kind: String
+    var result_ok: Bool
+    var result_value: Int
+    var result_error: Int
 
     def __init__(
         out self,
@@ -23,6 +26,9 @@ struct RuntimeValue(Movable):
         var items: List[String],
         var int_items: List[Int],
         var item_kind: String,
+        result_ok: Bool = True,
+        result_value: Int = 0,
+        result_error: Int = 0,
     ):
         self.kind = kind^
         self.int_value = int_value
@@ -31,6 +37,9 @@ struct RuntimeValue(Movable):
         self.items = items^
         self.int_items = int_items^
         self.item_kind = item_kind^
+        self.result_ok = result_ok
+        self.result_value = result_value
+        self.result_error = result_error
 
     def copy(self) -> RuntimeValue:
         var copied: List[String] = []
@@ -47,11 +56,44 @@ struct RuntimeValue(Movable):
             copied^,
             copied_ints^,
             self.item_kind.copy(),
+            self.result_ok,
+            self.result_value,
+            self.result_error,
         )
 
 
 def runtime_unit() -> RuntimeValue:
     return RuntimeValue(String("unit"), 0, False, String(""), [], [], String(""))
+
+
+def runtime_result_ok(value: Int) -> RuntimeValue:
+    return RuntimeValue(
+        String("result"),
+        0,
+        False,
+        String(""),
+        [],
+        [],
+        String(""),
+        True,
+        value,
+        0,
+    )
+
+
+def runtime_result_error(error: Int) -> RuntimeValue:
+    return RuntimeValue(
+        String("result"),
+        0,
+        False,
+        String(""),
+        [],
+        [],
+        String(""),
+        False,
+        0,
+        error,
+    )
 
 
 def runtime_int(value: Int) -> RuntimeValue:
@@ -190,6 +232,13 @@ struct RuntimeExecutionReport(Movable):
     def explain(self) -> String:
         var result = "entry=" + self.entry + "\n"
         result += "functions=" + String(self.functions) + "\n"
+        result += "result-status="
+        if self.value.kind == "result" and self.value.result_ok:
+            result += "ok\n"
+        elif self.value.kind == "result":
+            result += "error\n"
+        else:
+            result += "value\n"
         result += "result=" + runtime_to_string(self.value) + "\n"
         result += "diagnostics=" + String(len(self.diagnostics.records)) + "\n"
         for index in range(len(self.diagnostics.records)):
@@ -205,6 +254,13 @@ struct RuntimeExecutionReport(Movable):
         result += "entry=" + self.entry + "\n"
         result += "functions=" + String(self.functions) + "\n"
         result += "result-kind=" + self.value.kind + "\n"
+        result += "result-status="
+        if self.value.kind == "result" and self.value.result_ok:
+            result += "ok\n"
+        elif self.value.kind == "result":
+            result += "error\n"
+        else:
+            result += "value\n"
         result += "result=" + runtime_escape(runtime_to_string(self.value)) + "\n"
         for index in range(len(self.diagnostics.records)):
             result += "diagnostic=" + self.diagnostics.records[index].code
@@ -403,6 +459,10 @@ def runtime_frame_set(
     frame.bindings.append(RuntimeBinding(name.copy(), value^))
 
 
+def runtime_is_result(value: RuntimeValue) -> Bool:
+    return value.kind == "result" or value.kind == "propagate"
+
+
 def runtime_list_length(value: RuntimeValue) -> Int:
     if value.item_kind == "int":
         return len(value.int_items)
@@ -414,6 +474,10 @@ def runtime_to_string(value: RuntimeValue) -> String:
         return value.text.copy()
     if value.kind == "int":
         return String(value.int_value)
+    if value.kind == "result":
+        if value.result_ok:
+            return String(value.result_value)
+        return String(value.result_error)
     if value.kind == "bool":
         if value.bool_value:
             return String("true")
@@ -742,6 +806,10 @@ def runtime_builtin_or_call(
     depth: Int,
     mut diagnostics: DiagnosticBag,
 ) -> RuntimeValue:
+    if name == "Ok" and len(args) == 1 and args[0].kind == "int":
+        return runtime_result_ok(args[0].int_value)
+    if name == "Err" and len(args) == 1 and args[0].kind == "int":
+        return runtime_result_error(args[0].int_value)
     if name == "String" and len(args) == 1:
         return runtime_string(runtime_to_string(args[0]))
     if name == "len" and len(args) == 1:
@@ -1032,6 +1100,21 @@ def runtime_parse_primary(
         index = runtime_skip_expression(tokens, index, end)
         if index >= end:
             break
+        if tokens[index].text == "?":
+            index += 1
+            if not runtime_is_result(value):
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    runtime_zero_span(),
+                    String("runtime `?` requires a Result value"),
+                )
+                value = runtime_unit()
+            elif value.result_ok:
+                value = runtime_int(value.result_value)
+            else:
+                value.kind = String("propagate")
+            continue
         if tokens[index].text == "[":
             index += 1
             var position = runtime_parse_expression(
@@ -1726,6 +1809,11 @@ def runtime_eval_line(
                 depth,
                 diagnostics,
             )
+        if value.kind == "propagate":
+            return RuntimeStep(
+                runtime_return(runtime_result_error(value.result_error)),
+                line.next,
+            )
         return RuntimeStep(runtime_return(value^), line.next)
 
     var assignment = runtime_find_assignment(tokens, line.start, line.end + 1)
@@ -1765,6 +1853,11 @@ def runtime_eval_line(
             depth,
             diagnostics,
         )
+        if value.kind == "propagate":
+            return RuntimeStep(
+                runtime_return(runtime_result_error(value.result_error)),
+                line.next,
+            )
         if runtime_assignment_additive(tokens, assignment, statement_start):
             var previous = runtime_frame_get(frame, name.copy())
             value = runtime_add(previous, value)
@@ -1798,6 +1891,11 @@ def runtime_eval_line(
         depth,
         diagnostics,
     )
+    if value.kind == "propagate":
+        return RuntimeStep(
+            runtime_return(runtime_result_error(value.result_error)),
+            line.next,
+        )
     if value.kind == "list" and line.start + 2 <= line.end:
         if tokens[line.start].kind == "WORD" and tokens[line.start + 1].text == ".":
             var method = tokens[line.start + 2].text.copy()

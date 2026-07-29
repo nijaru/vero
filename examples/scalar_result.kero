@@ -1,0 +1,3 @@
+fn main() -> I32!I32:
+    let value = Ok(40)?
+    Ok(value)

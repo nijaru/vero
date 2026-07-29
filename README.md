@@ -43,7 +43,7 @@ language freeze. The Mojo-hosted
 seed compiler is now source-driven: `kero --version` reports the developer
 preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
-seed runtime subset, and `kero build <files>` writes a `kero.seed.v0` JSON
+seed runtime subset, including bounded typed `Result` values, and `kero build <files>` writes a `kero.seed.v0` JSON
 artifact. `kero fmt <file>` prints canonical source or writes it with
 `--out=<file>`. `kero test <files>` executes bare `test "name":` declarations with
 the seed runtime's current assertion and helper-call subset. The run and test
@@ -61,19 +61,20 @@ The default probe preserves runtime/generated parity for the supported source
 and fixture subset. Full `compiler/syntax.kero` parity is an explicit deferred
 gate: set `KERO_FULL_SOURCE_PARITY=1` when testing it; the current restricted
 seed runtime can reach B8114 call-depth exhaustion on that large input.
-`pixi run direct-mlir-suite` also lowers seventeen source-located scalar,
-control-flow, direct-call, loop, and owned-collection workloads, including mixed
+`pixi run direct-mlir-suite` also lowers nineteen source-located scalar,
+control-flow, direct-call, loop, owned-collection, and typed-result workloads, including mixed
 precedence, simple literal and computed integer bindings, unary integer negation,
 integer division/remainder, simple `var` rebinding, explicit `return`,
 true/false integer branches, one literal binding used in a branch condition, one
 bounded `I32` direct call, one positive-step loop-carried binding, one
 positive-step two-value accumulator loop, and one bounded owned `List[I32]`
-with explicit allocation, indexed stores/loads, and drop, through
-MLIR/LLVM/Clang and executes the resulting CPU binaries without invoking the
-Mojo compiler. `pixi run preview-suite` runs the same workloads through both
+with explicit allocation, indexed stores/loads, and drop, plus success and
+error `Result[I32,I32]` propagation with `?`, through MLIR/LLVM/Clang and
+executes the resulting CPU binaries without invoking the Mojo compiler.
+`pixi run preview-suite` runs the same workloads through both
 `kero run` and direct MLIR, derives the native exit expectation from the seed
 result, and fails if the two paths disagree. Run `pixi run conformance` to
-validate the 87-case manifest before the compiler gates.
+validate the 91-case manifest before the compiler gates.
 These prove the Kero-owned frontend and first direct-backend slice, not full
 native language coverage.
 Compiler-private Mojo/MLIR integration remains deferred until the opened

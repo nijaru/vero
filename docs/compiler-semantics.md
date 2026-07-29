@@ -768,8 +768,13 @@ It also covers one- and two-value loop-carried `I32` block arguments with a
 positive-step `while` condition over non-negative integer literals, bounded by
 the interpreter step limit and explicit native backedge arguments. The
 two-value form carries an index and accumulator through the same canonical CFG.
-General local values, overloads, closures, nested loops, computed conditions,
-ownership actions, cleanup, and typed failure remain later KIR slices.
+The first typed-failure form represents `Result[I32,I32]` as an explicit tag and
+payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
+`result_error` operations make `?` propagation a checked branch with a normal
+error return, and native MLIR lowers the pair to `(i32, i1)`. General local
+values, overloads, closures, nested loops, computed conditions, ownership
+cleanup, error conversion, and general `Result`/`Optional` composition remain
+later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

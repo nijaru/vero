@@ -158,6 +158,10 @@ struct KirFunction(Movable):
         return copied^
 
 
+def kir_is_result_type(type_name: String) -> Bool:
+    return type_name == "Result[I32,I32]"
+
+
 def kir_integer_literal_is_valid(text: String) -> Bool:
     if text.byte_length() == 0:
         return False
@@ -383,6 +387,36 @@ struct KirModule(Movable):
                             return False
                         operation_ownership[operation.left] = String("dropped")
                         has_collection = True
+                    elif operation.opcode == "result_ok" or operation.opcode == "result_err":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "Result[I32,I32]"
+                            or operation_types[operation.left] != "I32"
+                        ):
+                            return False
+                    elif operation.opcode == "result_tag":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "Bool"
+                            or operation_types[operation.left] != "Result[I32,I32]"
+                        ):
+                            return False
+                    elif operation.opcode == "result_value" or operation.opcode == "result_error":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "I32"
+                            or operation_types[operation.left] != "Result[I32,I32]"
+                        ):
+                            return False
                     elif operation.opcode == "param":
                         if (
                             function.parameter_count != 1
@@ -416,7 +450,7 @@ struct KirModule(Movable):
                             or operation.left >= operation_count
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
-                            or operation.type_name != "I32"
+                            or operation.type_name != self.functions[target_index].result_type
                         ):
                             return False
                         if operation_types[operation.left] != "I32":
@@ -546,7 +580,7 @@ struct KirModule(Movable):
                 for operation_index in range(len(operation_ownership)):
                     if operation_ownership[operation_index] == "live":
                         return False
-            if function.result_type != "I32":
+            if function.result_type != "I32" and not kir_is_result_type(function.result_type):
                 return False
         return entry_found
 
@@ -597,10 +631,14 @@ struct KirModule(Movable):
 
 struct KirExecutionResult(Movable):
     var value: Int
+    var success: Bool
+    var error: Int
     var diagnostics: DiagnosticBag
 
     def __init__(out self):
         self.value = 0
+        self.success = True
+        self.error = 0
         self.diagnostics = DiagnosticBag()
 
     def is_valid(self) -> Bool:
@@ -855,6 +893,124 @@ def build_owned_collection_kir(
         binding_span.copy(),
     )
     function.blocks.append(block^)
+    module.functions.append(function^)
+    return module^
+
+
+def build_result_propagation_kir(
+    source: SourceId,
+    function_name: String,
+    payload: Int,
+    initial_success: Bool,
+    source_span: SourceSpan,
+    success_span: SourceSpan,
+    error_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    var entry = KirBlock(0, source_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(payload),
+            String(payload),
+            payload == 0,
+            source_span.copy(),
+        )
+    )
+    var initial_opcode = String("result_err")
+    if initial_success:
+        initial_opcode = String("result_ok")
+    entry.operations.append(
+        kir_typed_operation(
+            initial_opcode,
+            1,
+            0,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            source_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_typed_operation(
+            String("result_tag"),
+            2,
+            1,
+            -1,
+            String("Bool"),
+            String(""),
+            source_span.copy(),
+        )
+    )
+    entry.terminator = String("branch")
+    entry.condition = 2
+    entry.true_block = 1
+    entry.false_block = 2
+
+    var success = KirBlock(1, success_span.copy())
+    success.operations.append(
+        kir_typed_operation(
+            String("result_value"),
+            3,
+            1,
+            -1,
+            String("I32"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.operations.append(
+        kir_typed_operation(
+            String("result_ok"),
+            4,
+            3,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.terminator = String("return")
+    success.return_value = 4
+
+    var error = KirBlock(2, error_span.copy())
+    error.operations.append(
+        kir_typed_operation(
+            String("result_error"),
+            5,
+            1,
+            -1,
+            String("I32"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.operations.append(
+        kir_typed_operation(
+            String("result_err"),
+            6,
+            5,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.terminator = String("return")
+    error.return_value = 6
+
+    var function = KirFunction(
+        function_name.copy(),
+        0,
+        String("Result[I32,I32]"),
+        source_span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(success^)
+    function.blocks.append(error^)
     module.functions.append(function^)
     return module^
 
@@ -1752,6 +1908,8 @@ def execute_kir_function(
         )
         return result^
     var values: List[Int] = []
+    var value_result_ok: List[Bool] = []
+    var value_result_error: List[Int] = []
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
     var operation_count = 0
@@ -1759,6 +1917,8 @@ def execute_kir_function(
         operation_count += len(function.blocks[block_index].operations)
     for _ in range(operation_count):
         values.append(0)
+        value_result_ok.append(True)
+        value_result_error.append(0)
 
     var block_index = 0
     var incoming_values: List[Int] = []
@@ -1832,6 +1992,23 @@ def execute_kir_function(
                     return result^
                 list_live[handle] = False
                 computed = 0
+            elif operation.opcode == "result_ok":
+                computed = values[operation.left]
+                value_result_ok[operation.result] = True
+                value_result_error[operation.result] = 0
+            elif operation.opcode == "result_err":
+                computed = 0
+                value_result_ok[operation.result] = False
+                value_result_error[operation.result] = values[operation.left]
+            elif operation.opcode == "result_tag":
+                if value_result_ok[operation.left]:
+                    computed = 1
+                else:
+                    computed = 0
+            elif operation.opcode == "result_value":
+                computed = values[operation.left]
+            elif operation.opcode == "result_error":
+                computed = value_result_error[operation.left]
             elif operation.opcode == "block_arg":
                 var argument_index = kir_parse_integer(operation.literal)
                 if (
@@ -1870,6 +2047,8 @@ def execute_kir_function(
                         )
                     return result^
                 computed = call_result.value
+                value_result_ok[operation.result] = call_result.success
+                value_result_error[operation.result] = call_result.error
             else:
                 var left = values[operation.left]
                 var right = values[operation.right]
@@ -1921,6 +2100,11 @@ def execute_kir_function(
 
         if block.terminator == "return":
             result.value = values[block.return_value]
+            if function.result_type == "Result[I32,I32]":
+                result.success = value_result_ok[block.return_value]
+                result.error = value_result_error[block.return_value]
+                if not result.success:
+                    result.value = 0
             return result^
         if block.terminator == "jump":
             incoming_values = []
