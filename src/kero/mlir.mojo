@@ -936,8 +936,10 @@ def lower_owned_collection_module(
 ) -> MlirModule:
     var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
     var binding_tokens: List[SyntaxToken] = []
+    var mutation_tokens: List[SyntaxToken] = []
     var final_tokens: List[SyntaxToken] = []
     var saw_binding = False
+    var saw_mutation = False
     var saw_final = False
     var body_index = 0
     while body_index < len(body):
@@ -977,11 +979,32 @@ def lower_owned_collection_module(
                     )
                 )
             continue
+        if (
+            saw_binding
+            and not saw_mutation
+            and not saw_final
+            and line_end - line_start == 6
+            and body[line_start].kind == "WORD"
+            and body[line_start + 1].text == "["
+            and body[line_start + 3].text == "]"
+            and body[line_start + 4].text == "="
+            and body[line_start + 5].kind == "WORD"
+        ):
+            saw_mutation = True
+            for index in range(line_start, line_end):
+                mutation_tokens.append(
+                    SyntaxToken(
+                        body[index].kind.copy(),
+                        body[index].text.copy(),
+                        body[index].span.copy(),
+                    )
+                )
+            continue
         if saw_final:
             add_mlir_diagnostic(
                 module.diagnostics,
                 "M9040",
-                "owned collection MLIR v0 supports one final indexed expression",
+                "owned collection MLIR v0 supports one indexed mutation before one final expression",
             )
             return module^
         saw_final = True
@@ -1085,6 +1108,32 @@ def lower_owned_collection_module(
         binding_tokens[0].span.start,
         binding_tokens[len(binding_tokens) - 1].span.end,
     )
+    var mutation_index = -1
+    var mutation_value = 0
+    var mutation_span = binding_span.copy()
+    if saw_mutation:
+        if (
+            len(mutation_tokens) != 6
+            or mutation_tokens[0].text != binding_tokens[1].text
+            or mutation_tokens[1].text != "["
+            or not kir_integer_literal_is_valid(mutation_tokens[2].text)
+            or mutation_tokens[3].text != "]"
+            or mutation_tokens[4].text != "="
+            or not kir_integer_literal_is_valid(mutation_tokens[5].text)
+        ):
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9043",
+                "owned collection MLIR v0 mutation must be `name[index] = integer`",
+            )
+            return module^
+        mutation_index = kir_parse_integer(mutation_tokens[2].text)
+        mutation_value = kir_parse_integer(mutation_tokens[5].text)
+        mutation_span = SourceSpan(
+            mutation_tokens[0].span.source.copy(),
+            mutation_tokens[0].span.start,
+            mutation_tokens[len(mutation_tokens) - 1].span.end,
+        )
     var access_span = SourceSpan(
         final_tokens[0].span.source.copy(),
         final_tokens[0].span.start,
@@ -1098,6 +1147,9 @@ def lower_owned_collection_module(
         second_index,
         binding_span^,
         access_span^,
+        mutation_index,
+        mutation_value,
+        mutation_span^,
     )
     return lower_kir_module(kir^, target)
 

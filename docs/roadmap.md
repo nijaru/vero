@@ -426,11 +426,12 @@ fallback is a failure, not a deferred warning.
     parity, CPU execution, and conformance. Keep nested loops, computed
     conditions, arbitrary mutation, ownership, cleanup, typed failure, and
     generated-stage KIR parity outside this gate.
-68. Carry one bounded owned `List[I32]` literal through explicit KIR
-    allocation, stores, indexed loads, and drop, with seed/interpreter/native
-    MLIR parity, static memref lowering, CPU execution, and conformance. Keep
-    general collections, mutation, implicit cleanup, collection control flow,
-    typed failure, and generated-stage KIR parity outside this gate.
+68. Carry one bounded owned `List[I32]` literal plus one explicit indexed
+    mutation through KIR allocation, stores, indexed loads, and drop, with
+    seed/interpreter/native MLIR parity, static memref lowering, CPU execution,
+    and conformance. Keep general collections, broader mutation, implicit
+    cleanup, collection control flow, error conversion, and generated-stage
+    KIR parity outside this gate.
 69. Carry one bounded `Result[I32,I32]` propagation workload through explicit
     KIR result-tag/payload operations and a three-block `?` branch, covering
     both `Ok` and `Err` normal returns in the interpreter and native MLIR. Keep

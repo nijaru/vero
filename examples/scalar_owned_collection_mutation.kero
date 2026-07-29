@@ -1,0 +1,4 @@
+fn main() -> I32:
+    var values = [40, 1]
+    values[1] = 2
+    values[0] + values[1]

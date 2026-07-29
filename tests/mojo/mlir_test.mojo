@@ -487,6 +487,30 @@ def main() raises:
     assert_true(collection_module.text.find("affine.load") >= 0)
     assert_true(collection_module.text.find("memref.dealloc") >= 0)
 
+    var mutation_collection_source = SourceFile(
+        SourceId(2741),
+        String(
+            "fn main() -> I32:\n"
+            "    var values = [40, 1]\n"
+            "    values[1] = 2\n"
+            "    values[0] + values[1]\n",
+        ),
+    )
+    var mutation_collection_module = lower_scalar_module(
+        parse_source(mutation_collection_source),
+        tools,
+    )
+    assert_true(mutation_collection_module.is_valid())
+    assert_true(mutation_collection_module.kir.is_valid())
+    assert_equal(
+        len(mutation_collection_module.kir.functions[0].blocks[0].operations),
+        11,
+    )
+    var mutation_collection_result = execute_kir(mutation_collection_module.kir)
+    assert_true(mutation_collection_result.is_valid())
+    assert_equal(mutation_collection_result.value, 42)
+    assert_true(mutation_collection_module.text.find("affine.store") >= 0)
+
     var result_source = SourceFile(
         SourceId(2739),
         String(

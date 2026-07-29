@@ -80,6 +80,12 @@ if ! grep -q '^result=42$' <<<"$owned_collection_run_output"; then
   exit 1
 fi
 
+collection_mutation_run_output="$($kero_bin run "$root_dir/examples/scalar_owned_collection_mutation.kero")"
+if ! grep -q '^result=42$' <<<"$collection_mutation_run_output"; then
+  echo "owned collection mutation example did not return 42: $collection_mutation_run_output" >&2
+  exit 1
+fi
+
 result_run_output="$($kero_bin run "$root_dir/examples/scalar_result.kero")"
 if ! grep -q '^result-status=ok$' <<<"$result_run_output" || ! grep -q '^result=40$' <<<"$result_run_output"; then
   echo "typed result success example did not return Ok(40): $result_run_output" >&2
@@ -218,6 +224,17 @@ owned_collection_smoke_mlir="$root_dir/.kero-build/release-owned-collection.mlir
   >/dev/null
 if ! grep -q 'memref.alloc' "$owned_collection_smoke_mlir" || ! grep -q 'affine.load' "$owned_collection_smoke_mlir" || ! grep -q 'memref.dealloc' "$owned_collection_smoke_mlir"; then
   echo "owned collection did not emit explicit KIR storage operations: $owned_collection_smoke_mlir" >&2
+  exit 1
+fi
+
+collection_mutation_smoke_mlir="$root_dir/.kero-build/release-owned-collection-mutation.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$collection_mutation_smoke_mlir" \
+  "$root_dir/examples/scalar_owned_collection_mutation.kero" \
+  >/dev/null
+if ! grep -q 'affine.store' "$collection_mutation_smoke_mlir"; then
+  echo "owned collection mutation did not emit an explicit KIR store: $collection_mutation_smoke_mlir" >&2
   exit 1
 fi
 

@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 91-case conformance manifest and all 145 grammar productions.
+- the 93-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -40,6 +40,7 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_branch_false.kero
 .kero-build/kero run examples/scalar_branch_binding.kero
 .kero-build/kero run examples/scalar_owned_collection.kero
+.kero-build/kero run examples/scalar_owned_collection_mutation.kero
 .kero-build/kero run examples/scalar_result.kero
 .kero-build/kero run examples/scalar_result_error.kero
 .kero-build/kero run examples/scalar_computed_binding.kero
@@ -94,7 +95,8 @@ The preview does not promise:
   literals with one or two loop-carried mutable bindings; the two-binding form
   returns its accumulator. The owned-collection slice accepts one bounded
   `var` `List[I32]` literal, indexed reads, explicit KIR stores/drop, and a
-  two-read integer sum. General collections, mutation, implicit cleanup,
+  two-read integer sum and one explicit indexed mutation. General collections,
+  broader mutation, implicit cleanup,
   nested loops, computed conditions, and general `Result`/`Optional`
   composition are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`

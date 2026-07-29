@@ -774,6 +774,9 @@ def build_owned_collection_kir(
     second_index: Int,
     binding_span: SourceSpan,
     access_span: SourceSpan,
+    mutation_index: Int,
+    mutation_value: Int,
+    mutation_span: SourceSpan,
 ) -> KirModule:
     var module = KirModule(source.copy(), function_name.copy())
     if (
@@ -831,6 +834,42 @@ def build_owned_collection_kir(
                 String("Unit"),
                 String(index),
                 binding_span.copy(),
+            )
+        )
+        next_result += 1
+
+    if mutation_index >= 0:
+        if mutation_index >= len(elements):
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1020"),
+                mutation_span.copy(),
+                String("KIR owned collection mutation index is out of bounds"),
+            )
+            return module^
+        block.operations.append(
+            kir_operation(
+                String("const"),
+                next_result,
+                -1,
+                -1,
+                String(mutation_value),
+                String(mutation_value),
+                mutation_value == 0,
+                mutation_span.copy(),
+            )
+        )
+        var mutation_value_id = next_result
+        next_result += 1
+        block.operations.append(
+            kir_typed_operation(
+                String("store"),
+                next_result,
+                collection_value,
+                mutation_value_id,
+                String("Unit"),
+                String(mutation_index),
+                mutation_span.copy(),
             )
         )
         next_result += 1

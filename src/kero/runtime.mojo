@@ -1858,6 +1858,39 @@ def runtime_eval_line(
                 runtime_return(runtime_result_error(value.result_error)),
                 line.next,
             )
+        var is_indexed_assignment = (
+            assignment - statement_start == 4
+            and tokens[statement_start + 1].text == "["
+            and tokens[statement_start + 3].text == "]"
+        )
+        if is_indexed_assignment:
+            var receiver = runtime_frame_get(frame, name.copy())
+            var position_token = tokens[statement_start + 2].text.copy()
+            if (
+                receiver.kind != "list"
+                or receiver.item_kind != "int"
+                or not runtime_is_decimal(position_token)
+            ):
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    tokens[statement_start].span.copy(),
+                    String("runtime indexed assignment requires an integer list and index"),
+                )
+                return RuntimeStep(runtime_error(), line.next)
+            var position = runtime_parse_decimal(position_token)
+            if position < 0 or position >= len(receiver.int_items) or value.kind != "int":
+                runtime_add_diagnostic(
+                    diagnostics,
+                    String("B8116"),
+                    tokens[statement_start].span.copy(),
+                    String("runtime indexed assignment is out of bounds or not an integer"),
+                )
+                return RuntimeStep(runtime_error(), line.next)
+            var updated = receiver.copy()
+            updated.int_items[position] = value.int_value
+            runtime_frame_set(frame, name^, updated^)
+            return RuntimeStep(runtime_normal(runtime_unit()), line.next)
         if runtime_assignment_additive(tokens, assignment, statement_start):
             var previous = runtime_frame_get(frame, name.copy())
             value = runtime_add(previous, value)

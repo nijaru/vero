@@ -95,6 +95,11 @@ def main() raises:
                 "    var values = [40, 2]\n"
                 "    values[0] + values[1]\n"
                 "\n"
+                "fn int_list_mutation() -> Int:\n"
+                "    var values = [40, 1]\n"
+                "    values[1] = 2\n"
+                "    values[0] + values[1]\n"
+                "\n"
                 "fn result_success() -> Int!Int:\n"
                 "    let value = Ok(40)?\n"
                 "    Ok(value)\n"
@@ -152,6 +157,9 @@ def main() raises:
     var int_list = execute_runtime(sources, String("int_list"), [])
     assert_true(int_list.is_valid())
     assert_equal(int_list.value.int_value, 42)
+    var int_list_mutation = execute_runtime(sources, String("int_list_mutation"), [])
+    assert_true(int_list_mutation.is_valid())
+    assert_equal(int_list_mutation.value.int_value, 42)
     var result_success = execute_runtime(sources, String("result_success"), [])
     assert_true(result_success.is_valid())
     assert_true(result_success.value.kind == "result")
