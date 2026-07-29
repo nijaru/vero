@@ -196,8 +196,8 @@ whose public contract leaves an obligation to the caller has the second fact.
 declaration without `blocking` promises that its checked calls do not
 host-thread-block. A body that reaches a blocking operation must declare the
 effect, and callers inherit it in their public summaries. The summary powers
-diagnostics, API documentation, optimization, and a machine-readable
-`kero api --json` output.
+diagnostics, API documentation, optimization, and versioned compiler interface
+metadata. A separate public API-inspection command is not required for v0.
 Inferred facts such as allocation remain inspectable implementation metadata.
 Unknown foreign calls are conservatively blocking unless an audited foreign
 contract restores a stronger guarantee; an `@assume_no_block` declaration is an

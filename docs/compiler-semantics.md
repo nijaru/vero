@@ -807,20 +807,15 @@ one must produce a backend diagnostic naming the lost invariant.
 
 ## Inspectability
 
-The frontend exposes stable debug views, initially as deterministic JSON or
-canonical text:
+The frontend preserves deterministic token, tree, elaboration, semantic-fact,
+KIR, and lowering views for compiler tests. These are internal test artifacts,
+not promised v0 CLI commands or permanent public serialization formats.
 
-```text
-kero check --tokens
-kero check --tree
-kero check --expand
-kero check --facts=types,ownership,effects
-kero build --explain-lower
-```
-
-These views are test interfaces but not all are permanent public serialization
-formats. Each output declares a schema version. Tooling consumes supported
-machine APIs rather than scraping human diagnostics.
+User-facing tooling consumes stable source-mapped diagnostics through the
+ordinary checker, JSON message output, and LSP. Advanced investigation should
+prefer conventional emitted KIR/MLIR/LLVM IR or assembly and standard backend
+profilers once those emission paths are supported. Human diagnostics are never
+scraped as a machine interface.
 
 ## Mojo integration choices left open
 

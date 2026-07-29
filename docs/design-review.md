@@ -158,13 +158,14 @@ six workloads:
 
 Acceptance is not “it compiles”: common paths need no lifetime annotations;
 disjoint/reborrow cases do not require arbitrary restructuring; rejected cases
-name origin, last use, conflict, and one repair; `--explain-lower` shows no
-hidden clone, allocation, boxing, reference counting, or dispatch on hot paths;
-and allocation/drop behavior remains equal across success, error, cancellation,
-and allocation-failure paths. The corpus also compares Kero and Rust on
-ownership annotations, source restructuring, copies/moves, allocation count,
-generated hot-loop code, and runtime for equivalent safe programs. “Fewer
-checker fights” and “Rust-class performance” are measurements, not slogans.
+name origin, last use, conflict, and one repair; emitted KIR/backend artifacts
+show no hidden clone, allocation, boxing, reference counting, or dispatch on hot
+paths; and allocation/drop behavior remains equal across success, error,
+cancellation, and allocation-failure paths. The corpus also compares Kero and
+Rust on ownership annotations, source restructuring, copies/moves, allocation
+count, generated hot-loop code, and runtime for equivalent safe programs.
+“Fewer checker fights” and “Rust-class performance” are measurements, not
+slogans.
 
 ## Language-design closure method
 
@@ -183,9 +184,10 @@ of attractive features. A committed proposal must contain:
 5. **Composition audit:** interaction with generics, protocols, patterns,
    closures, allocation, regions, async, cancellation, unsafe, FFI, modules,
    and public evolution.
-6. **Canonical elaboration:** the smaller semantic form shown by
-   `kero check --expand`; surface sugar may not conceal a cost or control-flow
-   boundary absent from that form.
+6. **Canonical elaboration:** the smaller semantic form captured by
+   compiler conformance artifacts; surface sugar may not conceal a cost or
+   control-flow boundary absent from that form. This does not require a
+   permanent public expansion command.
 7. **Compiler contract:** parser/name-resolution consequences, IR facts,
    optimization legality, backend requirements, and source-mapped diagnostics.
 8. **Evolution contract:** compatibility classification, migration/fix-it path,
@@ -393,7 +395,7 @@ be proved before it becomes part of the stable core.
 | Declared `blocking` plus lexical `nosuspend` | Semantic core effect contract | Host-thread blocking hidden inside async code and accidental suspension in critical sections | `blocking` is public and propagates; `nosuspend:` rejects suspension only | Retain v0 |
 | Explicit atomics and memory order | Standard-library core | Data races and accidental platform-dependent ordering assumptions | Every atomic operation names an order; MMIO volatility remains separate unsafe I/O | Retain v0 |
 | `assert` plus side-effect-free `debug_assert` | Semantic core | Profile-dependent program behavior disguised as an invariant | `assert` always checks; only explicitly debug assertions are elided | Retain v0 |
-| SIMD, bulk combinators, placement, kernels | Evidence-gated domain | Backend-specific parallel loops and opaque accelerator APIs | Deterministic laws, explicit transfer/placement where relevant, `--explain-lower` | Preserve direction; admit by workload gates |
+| SIMD, bulk combinators, placement, kernels | Evidence-gated domain | Backend-specific parallel loops and opaque accelerator APIs | Deterministic laws, explicit transfer/placement where relevant, inspectable emitted artifacts | Preserve direction; admit by workload gates |
 
 ## Remaining v0 closure gates
 
@@ -452,13 +454,13 @@ The v0 corpus must include:
    loops, and a future bulk-parallel counterpart;
 5. a foreign-wrapper path that validates an unsafe C or backend call and
    preserves allocation/thread contracts;
-6. generated and agent-edited variants of each example, checked with formatter,
-   expansion output, and stable diagnostics.
+6. generated and agent-edited variants of each example, checked with the
+   formatter, compiler elaboration conformance, and stable diagnostics.
 
-For every canonical surface feature, `kero check --expand` must show the
-semantic form used by type checking. This gives humans and agents a direct
-answer to “what does this mean?” without forcing ordinary source to be written
-at the lowest level.
+For every canonical surface feature, compiler conformance artifacts must record
+the semantic form used by type checking. Ordinary users receive source-mapped
+diagnostics and fix-its; compiler developers can inspect deterministic internal
+artifacts without turning each representation into a permanent public command.
 
 ## Language matrix
 
@@ -589,7 +591,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 | General borrowed-return inference | v0 anchor rule blocks common zero-copy libraries | errors become non-local or require visible lifetime syntax |
 | Disconnection/transfer analysis | `Send` cloning materially harms real task pipelines | diagnostics cannot explain alias paths clearly |
 | Bulk parallel library | repeated CPU and GPU workloads benefit from one deterministic API and its schedule/cost contract is inspectable | it becomes a thin, backend-specific loop annotation or the workload benefit is isolated to one example |
-| `Simd[T, N]` | IR preserves lane operations and `--explain-lower` reports them | it merely exposes unstable backend vector types |
+| `Simd[T, N]` | IR preserves lane operations and emitted backend artifacts or reliable optimization remarks expose them | it merely exposes unstable backend vector types |
 | Effect rows/handlers | repeated capability/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
 | Purity/totality promises | optimization, testing, or bulk parallelism needs a source-level guarantee beyond effect summaries | the promise conflates allocation with mutation, foreign behavior, blocking, or termination |
 | Proof-certificate interface | released Bend2 or another primary implementation shows a small trusted checker validating readable contracts against the same semantics Kero executes | certificates become a second semantic authority, require dependent types in ordinary source, or cannot be invalidated by schema/source/target changes |
@@ -616,8 +618,9 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 
 1. Host `async` is for suspension; device asynchronous copy is a separate,
    explicitly waited transfer state.
-2. The optimizer may choose a schedule, but `--explain-lower` must show the
-   selected vector width, tiling, placement, fusion, and fallback reason.
+2. The optimizer may choose a schedule. Conventional emitted backend artifacts
+   and any future opt-in optimization remarks must preserve enough evidence to
+   audit vector width, tiling, placement, fusion, and fallback behavior.
 3. Data placement is explicit only when it changes semantics or cost. A global
    portable view remains the default.
 4. Tuning is versioned input to a build, not hidden mutable compiler state.

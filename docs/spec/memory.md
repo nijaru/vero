@@ -134,10 +134,12 @@ non-reserved parameter or capability name. No user or future library capability
 acquires reserved-slot behavior by analogy; another exception requires a
 language revision with its own source-visibility and provenance argument.
 
-The human-readable `kero api` view and its machine-readable form must show both
+Compiler interface metadata and source-mapped diagnostics must expose both
 whether a function may allocate and whether returned components may remain tied
-to the active provider. The source syntax stays concise by deliberate choice,
-but allocation cost and escape provenance may not be hidden from review tooling.
+to the active provider. Human API documentation may project the same facts once
+documentation tooling is implemented. The source syntax stays concise by
+deliberate choice, but allocation cost and escape provenance may not be hidden
+from compiler validation or review artifacts.
 
 Owning values remember the allocator provenance of storage they contain. A
 public function's effect summary records whether each returned owning component

@@ -70,7 +70,9 @@ Kero-owned typed control-flow representation defined in
 - strings/bytes, collections, sorting/searching, paths, synchronous filesystem
   and console capabilities, diagnostics, and test support
 - `check`, `build`, `run`, `test`, `fmt`, module/package validation, and
-  machine-readable facts/explain-lowering output
+  machine-readable diagnostics; deterministic compiler/KIR/backend artifacts
+  remain internal conformance evidence unless a standard public emission
+  workflow is later justified
 - dogfood the Kero compiler, formatter, diagnostics, source indexer, and
   conformance runner; do not use random showcase applications as a proxy for
   language validation
@@ -94,7 +96,7 @@ contract supports it.
    and expose a deterministic diff.
 3. Collections and algorithms: implement sorting/searching and one mutable
    parser or index over owned values and borrowed views, with no hidden clone or
-   allocation in the explain-lowering report.
+   allocation in canonical KIR and emitted backend evidence.
 4. Typed failure: implement an operation returning `Result` or `Optional`, use
    `?`, exercise explicit discard, and verify cleanup on every normal error
    return.
@@ -306,11 +308,12 @@ fallback is a failure, not a deferred warning.
     optional hardened profile may add instrumentation without changing source
     or ABI semantics. Carry explicit unsafe/raw/foreign obligations through
     lowering and diagnostics.
-45. Add an agent-facing structural inspection projection over the same compiler
-    facts used by `kero check`: canonical symbol/module descriptions with
-    dependencies, references, ownership/effect summaries, origins, and later
-    deterministic trace/replay reports. Keep this tooling-only; do not add
-    dynamic `any`, reflection, or implicit async semantics to the language.
+45. Preserve deterministic compiler facts for conformance and debugging without
+    committing to an agent-specific public command. Use stable diagnostics,
+    machine-readable messages, LSP, and conventional emitted artifacts first;
+    admit another inspection surface only when a demonstrated workflow cannot
+    be served by those standards. Do not add dynamic `any`, reflection, or
+    implicit async semantics to the language.
 46. Compose a lossless-parser input from source-order expression tokens using
     exact expression-root/span joins to balanced groups, precedence nodes, and
     atom context. Require explicit absence values and seed/runtime/stage-2
@@ -482,8 +485,10 @@ claimed until the active design work has a result:
   uses and `?`, and provide explicit consuming/in-place arithmetic APIs (with
   names tested at the library boundary) rather than ownership-overloaded
   operators;
-- allocator visibility: verify that `kero api` and `--explain-lower` expose
-  allocation and returned provider provenance clearly enough for code review;
+- allocator visibility: verify that compiler interface metadata, diagnostics,
+  and emitted KIR/backend artifacts expose allocation and returned provider
+  provenance clearly enough for code review; do not make a bespoke public
+  inspection command a prerequisite;
 - backend safety preservation: exercise initialization, aliasing, provenance,
   atomics, traps, and unwind boundaries through Mojo, direct MLIR, C ABI, and
   the future kernel domain.

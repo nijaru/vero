@@ -50,7 +50,8 @@ operation; floating-point reproducibility choices must be opt-in and visible.
 Ordinary scalar and vector lowering inherits Kero's strict float contract.
 Throughput policies that permit reassociation, contraction, reciprocal
 approximation, or subnormal flushing name each relaxation and appear in
-`--explain-lower`; “fast math” is not one opaque global switch.
+build metadata or conventional optimization remarks when those interfaces are
+supported; “fast math” is not one opaque global switch.
 
 The planned vocabulary is intentionally small:
 
@@ -63,8 +64,8 @@ parallel.for_each_chunk(items, policy, work)
 
 These operations describe the dependency structure, not a particular CPU,
 thread count, or GPU launch. A policy may request deterministic, reproducible,
-or throughput-oriented execution. `kero build --explain-lower` reports the
-chosen schedule and any fallback to sequential execution.
+or throughput-oriented execution. Any future public optimization remarks must
+report the chosen schedule and a fallback to sequential execution.
 
 Bulk closures must be order-independent: no mutable outer capture, no I/O,
 no suspension, no unsafe operation, and no dependency on iteration order. The
@@ -134,6 +135,7 @@ show that it prevents errors without making scalar code carry GPU concepts.
 The frontend preserves source locations, ownership facts, no-alias facts,
 allocation summaries, and explicit SIMD/data-layout operations into its
 intermediate representation. Lowering then uses target-independent vector and
-GPU layers before target-specific code generation. `kero build --explain-lower`
-must show whether a hot loop was scalarized, vectorized, parallelized, or
-offloaded and why.
+GPU layers before target-specific code generation. Conventional emitted IR and
+opt-in optimization remarks, when supported, must distinguish scalarized,
+vectorized, parallelized, and offloaded paths and give missed-optimization
+reasons when the backend can do so reliably.

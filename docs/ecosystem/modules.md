@@ -87,9 +87,9 @@ also fingerprinted. Caller-visible allocator provenance on returned
 values and normalized default arguments are also fingerprinted. The full inferred effect summary remains in API
 metadata for tooling, but implementation-only changes to that summary are not
 source-compatibility changes unless they violate a declared guarantee or add a
-new caller obligation.
-`kero api --compat <previous-api.json>` reports compatibility changes before
-publishing.
+new caller obligation. A compatibility checker may compare versioned compiler
+interface metadata before publishing once package publication becomes an
+active milestone; no dedicated v0 command is required.
 
 Compatibility has two separate reports. Source compatibility covers Kero
 callers and the contracts above. Binary compatibility is promised only for
@@ -138,12 +138,13 @@ explicit public contracts; an edition is not a package ecosystem fork. Those
 interfaces are Kero-owned even when their implementation maps directly into a
 compatible Mojo compiler representation.
 
-`kero upgrade --edition <name>` first runs compatibility checks, then applies
-machine-readable migrations through `kero fix`, formats the result, and leaves
-ambiguous changes as diagnostics. A compiler never silently assigns new
-semantics to a package because the toolchain was upgraded. Backend adapter and
-target-profile versions are separate build inputs and cannot select source
-language meaning.
+When Kero has multiple supported editions and real migration workloads, a
+future syntax-aware migration tool must run compatibility checks, apply only
+unambiguous edits, format the result, and leave ambiguous changes as
+diagnostics. Exact public commands are deliberately deferred. A compiler never
+silently assigns new semantics to a package because the toolchain was upgraded.
+Backend adapter and target-profile versions are separate build inputs and
+cannot select source language meaning.
 
 ## Standard Library Philosophy
 

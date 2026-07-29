@@ -576,8 +576,9 @@ same source semantics as a native build.
 
 Ordinary source cannot silently branch on the host CPU, installed GPU, or
 environment variables. A future compile-time target-query surface may expose
-only the declared build target and must report the selected specialization in
-`kero build --explain-lower`. Target-specific intrinsic modules remain explicit
+only the declared build target. When public optimization remarks or emitted
+backend artifacts become justified, they must identify the selected
+specialization. Target-specific intrinsic modules remain explicit
 unsafe/platform boundaries; portable source receives runtime dispatch only when
 the build configuration asks for it.
 

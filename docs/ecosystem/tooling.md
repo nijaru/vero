@@ -2,32 +2,67 @@
 
 ## Guiding principle
 
-The language must ship as a product, not just a compiler.
+The language must work before its ecosystem can be productized. Tooling work is
+prioritized only when it makes the core language faster to implement, easier to
+validate, or usable in ordinary programs. A speculative command is not progress
+on the language.
 
 ## Integrated CLI
 
-The project should provide one obvious command-line workflow via the `kero` binary:
+The project provides one obvious command-line workflow through the `kero`
+binary. The unstable developer preview implements only the core loop:
 
 ```bash
-kero new
-kero init
-kero add
-kero remove
+kero check
 kero build
 kero run
 kero test
-kero bench
 kero fmt
-kero lint
-kero check
-kero doc
-kero publish
-kero upgrade
-kero fix
-kero repl
-kero doctor
-kero --version
+kero version
 ```
+
+This surface follows the established Go/Cargo pattern: one project driver owns
+the normal workflow, while compiler internals and backend tools remain
+implementation details. `check` is the fast semantic loop; `build` produces an
+artifact; `run` and `test` build only what they need; `fmt` is canonical.
+
+After the core language, canonical KIR, native lowering, and ordinary module
+workflow are useful, the next justified package commands are `init`, `new`,
+`add`, `remove`, and `update`. `doc` follows a stable module and public-API
+model. Publishing, automated fixes, a REPL, dedicated benchmarking, environment
+diagnosis, cache cleaning, and specialized inspection commands remain deferred
+until a concrete workflow demonstrates that each needs first-party support.
+
+There is no separate v0 `lint` command. Correctness checks and a small,
+conservative set of semantic warnings belong to `kero check`; canonical style
+belongs to `kero fmt`. Additional lint groups require measured signal and must
+not make the default check loop noisy.
+
+## Priority order
+
+1. **Core language and compiler correctness**
+   - canonical typed KIR and source origins
+   - parsing, types, ownership, effects, cleanup, and diagnostics
+   - interpreter/native parity on representative language workloads
+2. **Essential developer loop**
+   - fast `check`
+   - reproducible `build`
+   - ordinary `run` and `test`
+   - deterministic `fmt`
+3. **Project workflow**
+   - modules, manifest, lockfile, dependencies, workspaces, and two simple
+     build profiles
+   - basic LSP integration backed by the same semantic engine as `check`
+4. **Ecosystem workflow**
+   - generated/queryable documentation and doc tests
+   - publishing and compatibility tooling only when packages are ready to
+     distribute
+5. **Evidence-gated additions**
+   - benchmarks, profiling integrations, automated migration, REPL/notebook,
+     fuzzing, tracing, visualization, and other specialized tools
+
+Later levels must not displace unfinished work at an earlier level. A tool can
+move earlier only when it directly closes a language/compiler correctness gate.
 
 ## Package manifest and reproducible graph
 
@@ -38,13 +73,18 @@ build graph normalizes workspace-relative module paths, sorts dependencies and
 features, rejects duplicate module keys, and includes every declared input in
 the deterministic `kero.cache.v0` key. Host paths, ambient CPU features, and
 unordered traversal never affect package identity or public-interface hashes.
+Dependency commands update the manifest and lockfile together. Normal
+`check`/`build`/`run`/`test` commands consume that locked graph automatically;
+CI eventually receives conventional locked and offline modes. Kero does not add
+a separate environment-sync workflow unless its package model later requires
+one.
 
-The command model is shared by `version`, `new`, `check`, `build`, `run`,
-`test`, `fmt`, `doc`, `fix`, and `clean`. Parsing produces one request containing the command,
-package, edition, target, profile, message format, and positional arguments;
-planning then selects the pipeline without shelling one command into another.
-Human and JSON output are projections of the same diagnostic records, and
-unknown commands/options use stable `C5001`/`C5002` errors.
+The implemented command model is shared by `version`, `check`, `build`, `run`,
+`test`, and `fmt`. Parsing produces one request containing the command, package,
+edition, target, profile, message format, and positional arguments; planning
+then selects the pipeline without shelling one command into another. Human and
+JSON output are projections of the same diagnostic records, and unknown
+commands/options use stable `C5001`/`C5002` errors.
 
 The current Mojo host implements `version`, `check`, `build`, `run`, `fmt`, and
 a bounded `test` command.
@@ -63,9 +103,9 @@ backend selection is not implemented for tests and returns `C5006`.
 `fmt` accepts one source path, prints canonical source by default, and writes
 canonical source when `--out` is supplied; it is source-only and does not
 perform package-wide or semantic formatting.
-The remaining command names retain their planned pipelines until their
-execution services are wired; invoking one returns
-`C5007` instead of a successful-looking plan.
+An unimplemented command is not part of the public plan merely because the
+parser recognizes its name. It returns `C5007` instead of a successful-looking
+plan and may be removed before release.
 
 The bootstrap development surface also exposes `kero selfhost --stage2`. This
 is a checked seed-built probe: it generates a Mojo source artifact from the
@@ -73,12 +113,13 @@ stable Kero/host overlap, while `pixi run stage2-probe` compiles and executes
 that artifact. It is intentionally separate from the eventual self-hosted
 compiler command and from ordinary user builds.
 
-Test, documentation-example, conformance, and benchmark cases share one
-deterministically sorted runner plan. The preview test command executes the
-supported bare unit cases through the seed runtime; documentation examples,
-conformance cases, and benchmarks still stop at planned results until their
-configured runners are wired. Each case carries its source, declared target,
-and schedule seed, and duplicate case names are rejected before execution.
+Test and conformance cases share one deterministically sorted runner plan. The
+preview test command executes the supported bare unit cases through the seed
+runtime. Documentation examples can join that runner after public modules and
+documentation are stable enough to justify doc tests. Dedicated benchmark and
+snapshot workflows are not v0 requirements. Each supported case carries its
+source, declared target, and schedule seed, and duplicate case names are
+rejected before execution.
 
 The incremental semantic service is revisioned per open document. Open/change/
 close preserve the document identity, and hover, definition, completion,
@@ -86,11 +127,11 @@ rename, formatting, diagnostics, and fixes all check the requested revision
 before publishing. A stale request returns `L6002` instead of partial results;
 batch parsing remains the source of truth for every response.
 
-The source-only workflow gate composes the shared command model, revisioned
-service, deterministic runner, migration checker, and lowering-preservation
-report over one representative package. It records `new`, edit/check, format,
-test, build, run, and upgrade steps and verifies CLI/LSP parity before any
-backend execution is attempted.
+The source-only workflow gate composes the shared command model and
+deterministic runner over one representative package. It records edit/check,
+format, test, build, and run steps. CLI/LSP parity, package creation, and
+migration checks become gates only after those services are on the active
+milestone.
 
 Bootstrap evidence uses the same reproducibility inputs as the build graph. A
 `kero.bootstrap.v0` record archives source/compiler/dependency hashes, the
@@ -108,71 +149,22 @@ explicit, and incomplete responses cannot enter compiler facts.
 
 ## Required first-party tooling
 
-1. Package/build tool
-   - lockfile
-   - workspaces/monorepos
-   - target profiles
-   - reproducible builds
-   - cross-compilation
-2. Formatter
-   - mandatory
-   - first-party
-   - canonical style
-3. Linter
-   - correctness
-   - performance
-   - allocation (reports actual allocations; `@no_alloc` scopes are *guaranteed* allocation-free by the type system)
-   - concurrency
-   - unsafe
-   - style
-   - semantic clarity rules
-4. Language server
-   - jump to definition
-   - rename
-   - hover
-   - fix-its
-   - ownership/effect explanations, including declared host-thread blocking versus suspension
-   - machine-readable API and effect summaries (`kero api --json`)
-5. Documentation generator
-   - API docs
-   - runnable examples
-   - versioned docs
-   - source links
-6. Test runner
-   - unit tests
-   - explicit bare, fallible, and async test headers; no inferred error union
-   - fixture capability providers matched by lexical name
-   - doc tests (runnable examples in doc comments)
-   - snapshot tests — inline style: expected values live next to assertions in source, updated via `kero test --update` (inspired by Jest/`insta`). Prefer inline over file-based snapshots for the common case.
-   - property tests later
-   - fuzz integration later
-7. Benchmark/profiling integration
-   - allocation profiling
-   - region lifetime visualization
-   - flamegraphs
-   - parallel/GPU diagnostics
-   - lowering explanations (`kero build --explain-lower`)
-8. Unsafe checker / memory debugger
-   - move/borrow visualization
-   - aliasing diagnostics
-   - region leak detection
-   - unsafe boundary auditing
-9. Installer / version manager
-   - compiler
-   - stdlib
-   - formatter
-   - linter
-   - language server
-   - optional backend components
-10. Specification-test runner
-   - grammar and desugaring tests
-   - compile-pass and compile-fail semantic examples
-   - golden diagnostics and lowering checks
-11. REPL / notebook mode
+The v0 requirement is deliberately smaller than the eventual ecosystem:
 
-- important for research adoption
-- scratch evaluation
-- exploratory workflow
+1. A package/build driver with deterministic inputs, reproducible artifacts,
+   and `dev`/`release` profiles.
+2. A fast semantic checker used by CLI, tests, and eventually the language
+   server.
+3. A mandatory first-party formatter with one canonical default style.
+4. A deterministic test runner for unit, compile-pass, compile-fail, and
+   conformance cases.
+5. Stable source-mapped diagnostics with machine-readable output and safe
+   fix-it records.
+
+Workspaces, dependency mutation, cross-compilation, documentation, richer LSP
+features, installers, profiling, fuzzing, and compatibility checks are valuable
+later capabilities. They are not prerequisites for making the core language
+execute correctly.
 
 ## Tooling UX principles
 
@@ -180,9 +172,10 @@ explicit, and incomplete responses cannot enter compiler facts.
 - fast feedback loops
 - minimal configuration burden
 - excellent defaults
-- official formatter and linter
+- official formatter and semantic checker
 - stable diagnostics
 - coherent docs
+- no public command without a demonstrated workflow
 
 ## Diagnostics principles
 
@@ -241,13 +234,19 @@ Category namespaces (provisional):
 | `move`   | use-after-move, double-move                  |
 | `must_use` | discarded `Result`, `Optional`, `Task`, or `@must_use` value; explicit `let _ =` fix-it |
 | `blocking` | missing or propagated public blocking effect; unknown foreign blocking contract |
-| `style`  | naming, formatting deviations               |
+| `style`  | high-signal semantic clarity rules; formatting stays in `kero fmt` |
 
-The `kero check` and `kero lint` commands are user-facing names but should route to the same diagnostic engine.
+The same diagnostic engine serves batch checking and editor requests. Errors
+establish correctness; warnings are conservative; hints are explicitly
+non-authoritative and appear only when the compiler can name the evidence and
+an actionable remedy. Optimization remains automatic.
 
 ### Doc comments and doc-tests
 
-`##` denotes a doc comment (see [syntax.md](../spec/syntax.md#doc-comments)). Doc comments support embedded runnable examples using fenced code blocks. The test runner executes them as part of `kero test`.
+`##` denotes a doc comment (see [syntax.md](../spec/syntax.md#doc-comments)).
+Doc comments support embedded runnable examples using fenced code blocks. Once
+doc tests enter the active milestone, the ordinary test runner will execute
+them rather than introducing a second runner.
 
 ````text
 ## Example
@@ -259,9 +258,11 @@ assert x.len == 1
 ```
 ````
 
-### Terminal doc querying
+### Terminal doc querying (later)
 
-`kero doc TypeName` queries method lists and signatures directly in the terminal without a browser. Inspired by `go doc`.
+`kero doc TypeName` can later query method lists and signatures directly in the
+terminal without a browser. This is a proven `go doc` pattern, but it follows
+stable modules and public interfaces rather than preceding them.
 
 ```bash
 kero doc Buffer           # list all methods on Buffer
@@ -269,18 +270,26 @@ kero doc Buffer.push      # show signature and doc comment for push
 kero doc net.http.Server  # qualified path lookup
 ```
 
-### Agent-facing structural inspection (planned)
+### Advanced inspection
 
-The compiler should expose one non-interactive, compiler-backed inspection
-surface for agents and humans who need more than text search. `kero describe`
-will query a module or symbol and report its canonical signature, source
-origins, dependencies, references, ownership/effect summary, and generated
-lowering boundary in human or JSON form. It is an inspection projection of the
-same facts used by `kero check`, not a second parser or a heuristic grep tool.
+Compiler developers retain deterministic internal KIR and backend artifacts for
+conformance tests and debugging. If advanced public inspection is later needed,
+prefer conventional emitted IR/assembly, standard profiler/debugger formats,
+and opt-in compiler optimization remarks. Kero does not commit to separate
+`describe`, `trace`, facts, expansion, or lowering-explanation products without
+a demonstrated workflow that existing compiler and backend tools cannot serve.
 
-`kero trace` will later record deterministic execution/lowering events for
-tests, allocation provenance, task cancellation, and backend selection. Replay
-must preserve the source/build identity and report schedule-dependent outcomes
-as observations rather than silently changing language semantics. These
-surfaces adopt BoundaryML's useful agent-oriented ergonomics while keeping
-Kero's static type, ownership, and effect contracts intact.
+## Prior art
+
+- Go command suite and formatter: https://go.dev/doc/cmd
+- Official Go language server: https://go.dev/gopls/
+- Cargo project model and fast checking:
+  https://doc.rust-lang.org/cargo/guide/why-cargo-exists.html and
+  https://doc.rust-lang.org/cargo/commands/cargo-check.html
+- Cargo profiles and machine integration:
+  https://doc.rust-lang.org/cargo/reference/profiles.html and
+  https://doc.rust-lang.org/cargo/reference/external-tools.html
+- uv project locking/execution: https://docs.astral.sh/uv/guides/projects/ and
+  https://docs.astral.sh/uv/concepts/projects/sync/
+- Ruff checking/formatting and ty checking/LSP:
+  https://docs.astral.sh/ruff/ and https://docs.astral.sh/ty/
