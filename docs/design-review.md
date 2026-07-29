@@ -471,7 +471,7 @@ at the lowest level.
 | Hylo | Ownership-preserving projections and exclusive subobject access | More access-mode vocabulary and unfamiliar syntax | Adopt the useful library consequence: explicit disjoint mutable views such as `split_at_mut`; do not import a larger access-mode system |
 | Austral | Linear capability tokens can express authority and safe resource protocols | Fully linear APIs impose a high ergonomic tax | Keep affine ownership; use explicit owned authority tokens only where authority/revocation is actually needed |
 | Vale | Regions plus reference permissions can preserve safety and optimization facts | Permission vocabulary and region types are too heavy for ordinary Kero | Keep lexical regions and no-alias views; defer richer region permissions |
-| Bend | Backend-selected automatic parallelism over recursive, immutable work | The project documents lower single-core performance and current backend limits; general mutation/irregular work is a different problem | Do not promise automatic parallelism; expose structured tasks and later bulk-parallel intent, while tooling may discover parallel candidates |
+| Bend/Bend2 | Backend-selected parallelism over recursive immutable work; pre-release Bend2 also separates readable specifications from machine-produced proofs | Bend documents lower single-core performance and backend limits; Bend2 source and its claimed formalization are not released, and its non-duplicable-closure calculus solves a different proof-language problem | Keep structured tasks and later bulk-parallel intent; make Kero closure duplicability explicit; defer proof certificates until released source and formal evidence can be audited |
 | Futhark | `map`, `reduce`, `scan`, and uniqueness make bulk parallelism optimizable | Restricted data model; irregular/nested workloads have limits | Adopt deterministic bulk combinators as a future library layer, not as the general concurrency model |
 | Koka | Effect rows and handlers make effects composable and allocation visible | Effects/handlers become part of every function type and need runtime semantics | Keep compiler effect summaries and lexical provision; defer effect rows/handlers until they remove proven v0 friction |
 | Unison | Abilities make effectful computations explicit while preserving a compact immutable functional core | Handlers/continuations and a distributed runtime introduce a different execution and tooling model | Keep abilities as prior art for a future effects gate; do not replace named capabilities or explicit `async`/`await` in v0 |
@@ -510,6 +510,26 @@ This keeps Kero's functional center coherent: pure-style data modeling and
 composition are ordinary, while effectful resource and ownership facts remain
 visible in the existing systems-oriented contracts. It also prevents importing
 Haskell/Koka abstractions merely because they are expressive in isolation.
+
+### Bend2 pre-release delta
+
+The 2026-07 Bend2 posts justify one immediate clarification, not a new language
+subsystem. Concrete Kero closures now have an explicit structural `Copy` rule,
+separate from their `Callable*` mode, while the allocation-owning erased
+`Closure` remains affine. This completes Kero's existing ownership model
+without adopting Bend2's blanket runtime-closure restriction.
+
+Kero does not add dependent types, `Type : Type`, unrestricted stored
+recursion, theorem syntax, or a second proof checker to v0. A future
+proof-certificate boundary is evidence-gated: it must validate Kero-owned
+semantic facts and stable origins, use an auditable trusted core, reject stale
+or mismatched certificates, and preserve the compiler as the sole authority
+for executable semantics. Bend2's released source and formalization are needed
+before that boundary can be designed rather than guessed.
+
+The parallelism and backend decisions do not change. Tooling may later report
+pure KIR regions as parallel candidates, but ordinary Kero does not gain an
+implicit schedule, and a JavaScript target remains outside general-program v0.
 
 The review makes two adjacent omissions explicit. First, v0 channel semantics
 are intentionally MPSC with one receiver; `select` and MPMC are deferred until
@@ -572,6 +592,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 | `Simd[T, N]` | IR preserves lane operations and `--explain-lower` reports them | it merely exposes unstable backend vector types |
 | Effect rows/handlers | repeated capability/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
 | Purity/totality promises | optimization, testing, or bulk parallelism needs a source-level guarantee beyond effect summaries | the promise conflates allocation with mutation, foreign behavior, blocking, or termination |
+| Proof-certificate interface | released Bend2 or another primary implementation shows a small trusted checker validating readable contracts against the same semantics Kero executes | certificates become a second semantic authority, require dependent types in ordinary source, or cannot be invalidated by schema/source/target changes |
 | Borrowing iterators | parser/numerical corpus needs user-defined lazy views over one or more borrowed sources | associated-item/return relations remain non-local or force lifetime syntax |
 | Channel `select` / MPMC | at least one workload cannot be expressed clearly with explicit task coordination and MPSC ownership | fairness, cancellation, receiver ownership, or deterministic arbitration is underspecified |
 | Actors/supervision | a runtime workload needs restart/isolation beyond scoped tasks | it weakens local RAII or transfer guarantees |
@@ -587,7 +608,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 | PTX/CUDA | Address spaces, asynchronous copies, barriers, alignment, and cooperative groups have independent correctness rules | Model device transfer completion separately from host `async`; make address space, alignment, and synchronization available to kernel checking/lowering |
 | Halide | Algorithm/schedule separation makes optimization inspectable and tunable | Separate algorithm, placement, and schedule in the hardware layer; use versioned profiles/artifacts for tuning rather than changing ordinary Kero semantics |
 | Futhark | A small set of bulk combinators provides a compiler-visible parallel dependency graph | Prefer `parallel.map`/`reduce`/`scan` before inventing a general parallel-loop syntax |
-| Bend | Automatic execution can exploit pure divide-and-conquer work across CPU/GPU backends | Offer analysis and schedule selection, but never promise automatic parallelism for mutable/irregular general systems code |
+| Bend/Bend2 | Automatic execution can exploit pure divide-and-conquer work across CPU/GPU backends | Offer analysis and schedule selection, but never promise automatic parallelism for mutable/irregular general systems code; require released workloads before treating Bend2 performance claims as evidence |
 | Chapel | Task parallelism and data parallelism have distinct constructs; data-parallel iteration must be serializable but need not use one task per item | Keep task groups and bulk combinators distinct; require order-independent bulk closures and leave worker count to the runtime |
 | Regent/Legion | Task privileges and coherence describe the data a task may touch | Treat this as a future distributed-memory/kernel inspiration; do not add privilege syntax until Kero has real partitioned data APIs |
 
@@ -612,6 +633,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 - Rust coherence and callable distinctions: https://doc.rust-lang.org/reference/items/implementations.html and https://doc.rust-lang.org/stable/core/ops/function/trait.Fn.html
 - Swift region isolation: https://github.com/swiftlang/swift-evolution/blob/main/proposals/0414-region-based-isolation.md
 - Bend: https://github.com/HigherOrderCO/Bend
+- Bend2 status and proof claims: https://x.com/VictorTaelin/status/2082513245856821518 and https://x.com/VictorTaelin/status/2074190998394052926
 - Futhark: https://futhark-book.readthedocs.io/en/latest/language.html
 - Koka: https://koka-lang.github.io/koka/doc/book.html
 - Unison abilities: https://www.unison-lang.org/docs/fundamentals/abilities/

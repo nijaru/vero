@@ -557,6 +557,17 @@ capability-bearing callables in v0. Heterogeneous stored async handlers and
 router registries are deferred until an owning async-erasure contract specifies
 task storage, cancellation, provider capture, `Send`, and teardown behavior.
 
+Closure call mode and closure-value duplication are separate properties. An
+inferred concrete closure type is affine unless the compiler can derive `Copy`
+for its entire stored environment: every stored capture must be `Copy` and
+`TrivialDrop`, no capture may be mutable, and duplication may not copy nominal
+authority or a resource obligation. A shared-borrow capture retains its
+ordinary source anchor in every duplicate. Whether the closure implements
+`CallableOnce`, `CallableMut`, or `Callable` does not by itself make the closure
+value copyable. The erased, allocation-owning `Closure[Input, Output]` wrapper
+is always affine even when the concrete callback passed to `Closure.new` was
+copyable.
+
 ### Trailing closures
 
 When a function's last parameter is a closure, it can be written outside the parentheses. The `fn` keyword after `)` is the trailing-closure marker.
