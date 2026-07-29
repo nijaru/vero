@@ -438,6 +438,13 @@ fallback is a failure, not a deferred warning.
     including one typed direct call. Keep error conversion, `Optional`, cleanup
     plans, must-use diagnostics, calls returning general results, and
     generated-stage KIR parity outside this gate.
+70. Carry one bounded owned collection through a three-block `Result` branch,
+    with explicit KIR `drop` operations in both normal and error successors.
+    Validate the exactly-once path invariant, execute both outcomes in the
+    interpreter, lower both deallocations through native MLIR, and cover the
+    source/runtime/native/conformance gates. Keep nested cleanup, `defer`,
+    `errdefer`, arbitrary CFG ownership joins, and generated-stage KIR parity
+    outside this gate.
 
 The source-only parser now recognizes the newly closed surface forms and the
 manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/

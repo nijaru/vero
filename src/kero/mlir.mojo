@@ -8,6 +8,7 @@ from kero.kir import (
     build_loop_kir,
     build_accumulator_loop_kir,
     build_owned_collection_kir,
+    build_cleanup_result_kir,
     build_result_propagation_kir,
     build_result_call_propagation_kir,
     build_scalar_kir,
@@ -1180,6 +1181,150 @@ def result_return_type(tree: SyntaxTree, node: SyntaxNode) -> String:
     return result
 
 
+def lower_cleanup_result_module(
+    tree: SyntaxTree,
+    function: SyntaxNode,
+    target: MlirToolchain,
+) -> MlirModule:
+    var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+    if (
+        mlir_function_name(tree, function) != "main"
+        or scalar_parameter_count(tree, function) != 0
+        or result_return_type(tree, function) != "Result[I32,I32]"
+    ):
+        add_mlir_diagnostic(module.diagnostics, "M9060", "cleanup result MLIR v0 requires `main() -> I32!I32`")
+        return module^
+
+    var body = scalar_body_tokens(tree, function)
+    var elements: List[Int] = []
+    var list_name = String("")
+    var binding: List[SyntaxToken] = []
+    var final: List[SyntaxToken] = []
+    var saw_list = False
+    var saw_binding = False
+    var saw_final = False
+    var line: List[SyntaxToken] = []
+    for index in range(len(body) + 1):
+        var at_end = index == len(body)
+        if not at_end and body[index].kind != "NEWLINE":
+            line.append(
+                SyntaxToken(
+                    body[index].kind.copy(),
+                    body[index].text.copy(),
+                    body[index].span.copy(),
+                )
+            )
+            continue
+        if len(line) == 0:
+            continue
+        if line[0].text == "var" and not saw_list:
+            if (
+                len(line) < 6
+                or line[1].kind != "WORD"
+                or line[2].text != "="
+                or line[3].text != "["
+                or line[len(line) - 1].text != "]"
+            ):
+                add_mlir_diagnostic(module.diagnostics, "M9061", "cleanup result MLIR v0 requires `var name = [integer, ...]`")
+                return module^
+            list_name = line[1].text.copy()
+            var cursor = 4
+            var expecting_value = True
+            while cursor < len(line) - 1:
+                if expecting_value:
+                    if not kir_integer_literal_is_valid(line[cursor].text):
+                        add_mlir_diagnostic(module.diagnostics, "M9061", "cleanup result MLIR v0 collection elements must be I32 integer literals")
+                        return module^
+                    elements.append(kir_parse_integer(line[cursor].text))
+                    expecting_value = False
+                else:
+                    if line[cursor].text != ",":
+                        add_mlir_diagnostic(module.diagnostics, "M9061", "cleanup result MLIR v0 collection elements require comma separators")
+                        return module^
+                    expecting_value = True
+                cursor += 1
+            if expecting_value or len(elements) == 0:
+                add_mlir_diagnostic(module.diagnostics, "M9061", "cleanup result MLIR v0 requires at least one collection element")
+                return module^
+            saw_list = True
+        elif line[0].text == "let":
+            var valid_binding = (
+                saw_list
+                and not saw_binding
+                and len(line) == 8
+                and line[1].kind == "WORD"
+                and line[2].text == "="
+                and (line[3].text == "Ok" or line[3].text == "Err")
+                and line[4].text == "("
+                and kir_integer_literal_is_valid(line[5].text)
+                and line[6].text == ")"
+                and line[7].text == "?"
+            )
+            if not valid_binding:
+                add_mlir_diagnostic(module.diagnostics, "M9062", "cleanup result MLIR v0 binding must be `let name = Ok(integer)?` or `Err(integer)?`")
+                return module^
+            for token_index in range(len(line)):
+                binding.append(
+                    SyntaxToken(
+                        line[token_index].kind.copy(),
+                        line[token_index].text.copy(),
+                        line[token_index].span.copy(),
+                    )
+                )
+            saw_binding = True
+        else:
+            if saw_final or not saw_binding:
+                add_mlir_diagnostic(module.diagnostics, "M9062", "cleanup result MLIR v0 requires one collection, one propagated result, and one final `Ok(name)`")
+                return module^
+            for token_index in range(len(line)):
+                final.append(
+                    SyntaxToken(
+                        line[token_index].kind.copy(),
+                        line[token_index].text.copy(),
+                        line[token_index].span.copy(),
+                    )
+                )
+            saw_final = True
+        line = []
+
+    if (
+        not saw_list
+        or list_name.byte_length() == 0
+        or not saw_binding
+        or not saw_final
+        or len(final) != 4
+        or final[0].text != "Ok"
+        or final[1].text != "("
+        or final[2].kind != "WORD"
+        or final[2].text != binding[1].text
+        or final[3].text != ")"
+    ):
+        add_mlir_diagnostic(module.diagnostics, "M9062", "cleanup result MLIR v0 requires final `Ok(name)` after one propagated result")
+        return module^
+
+    var binding_span = SourceSpan(
+        binding[0].span.source.copy(),
+        binding[0].span.start,
+        binding[len(binding) - 1].span.end,
+    )
+    var final_span = SourceSpan(
+        final[0].span.source.copy(),
+        final[0].span.start,
+        final[len(final) - 1].span.end,
+    )
+    var kir = build_cleanup_result_kir(
+        tree.nodes[0].span.source.copy(),
+        mlir_function_name(tree, function),
+        elements^,
+        kir_parse_integer(binding[5].text),
+        binding[3].text == "Ok",
+        binding_span.copy(),
+        final_span.copy(),
+        binding_span.copy(),
+    )
+    return lower_kir_module(kir^, target)
+
+
 def lower_result_module(
     tree: SyntaxTree,
     function: SyntaxNode,
@@ -1747,6 +1892,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 mlir_function_name(tree, candidate) == "main"
                 and result_return_type(tree, candidate) == "Result[I32,I32]"
             ):
+                if has_owned_collection_binding(scalar_body_tokens(tree, candidate)):
+                    return lower_cleanup_result_module(tree, candidate, target)
                 return lower_result_module(tree, candidate, target)
         return lower_call_module(tree, target)
     if top_level_function_count == 1:
@@ -1761,6 +1908,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 tree.nodes[index].last_token,
             )
             if result_return_type(tree, candidate) == "Result[I32,I32]":
+                if has_owned_collection_binding(scalar_body_tokens(tree, candidate)):
+                    return lower_cleanup_result_module(tree, candidate, target)
                 return lower_result_module(tree, candidate, target)
     if tree_has_while_statement(tree):
         return lower_loop_module(tree, target)

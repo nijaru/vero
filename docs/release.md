@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 97-case conformance manifest and all 145 grammar productions.
+- the 101-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -84,8 +84,10 @@ The preview does not promise:
   subset, while the pinned direct-MLIR path currently covers integer scalar
   expressions with simple literal bindings, one literal assignment to a prior
   `var`, explicit `return`, unary integer negation, and integer
-  division/remainder, and bounded `Result[I32,I32]` `?` propagation with
-  explicit `Ok`/`Err` paths, including one typed direct call. Statically known
+  division/remainder, bounded `Result[I32,I32]` `?` propagation with
+  explicit `Ok`/`Err` paths, including one typed direct call, and one bounded
+  owned collection whose KIR cleanup drops on both normal and error paths.
+  Statically known
   zero divisors are rejected;
   zero-divisor expressions outside the narrow constant analysis are not
   supported. The first control-flow slice accepts only a zero-argument
@@ -101,7 +103,8 @@ The preview does not promise:
   two-read integer sum and one explicit indexed mutation. General collections,
   broader mutation, implicit cleanup,
   nested loops, computed conditions, and general `Result`/`Optional`
-  composition are not supported;
+  composition, cleanup actions beyond the bounded two-path KIR form, and
+  implicit cleanup are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;

@@ -119,7 +119,8 @@ the existing literal `var` case, and general expression semantics remain
 outside this checkpoint. The first owned-collection slice additionally lowers
 one bounded `var` `List[I32]` literal through explicit `alloc`, `store`, `load`,
 and `drop` KIR operations to static memrefs and affine indexed accesses. It
-requires linear construction and cleanup; general collections, mutation,
+requires linear construction and explicit `drop`; one bounded mutation and one
+three-block `Result` cleanup form are covered, while general collections,
 implicit cleanup, and collection control flow remain outside the checkpoint.
 Statically known zero divisors are rejected during direct lowering and
 diagnosed by the seed runtime.
@@ -771,10 +772,12 @@ two-value form carries an index and accumulator through the same canonical CFG.
 The first typed-failure form represents `Result[I32,I32]` as an explicit tag and
 payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
 `result_error` operations make `?` propagation a checked branch with a normal
-error return, and native MLIR lowers the pair to `(i32, i1)`. General local
-values, overloads, closures, nested loops, computed conditions, ownership
-cleanup, error conversion, general result calls, and `Optional` composition remain
-later KIR slices.
+error return, and native MLIR lowers the pair to `(i32, i1)`. One bounded owned
+collection may be dropped explicitly in both normal and error successors, with
+path-sensitive exactly-once validation. General local values, overloads,
+closures, nested loops, computed conditions, `defer`/`errdefer` scheduling,
+error conversion, general result calls, and `Optional` composition remain later
+KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

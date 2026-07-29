@@ -12,6 +12,7 @@ from kero.kir import (
     build_loop_kir,
     build_accumulator_loop_kir,
     build_result_propagation_kir,
+    build_cleanup_result_kir,
     execute_kir,
     execute_scalar_kir,
     kir_operation,
@@ -546,6 +547,69 @@ def main() raises:
     assert_true(error_execution.is_valid())
     assert_true(not error_execution.success)
     assert_equal(error_execution.error, 7)
+
+    var cleanup_source = SourceFile(
+        SourceId(2744),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    var values = [1, 2]\n"
+            "    let value = Ok(40)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var cleanup_module = lower_scalar_module(parse_source(cleanup_source), tools)
+    assert_true(cleanup_module.is_valid())
+    assert_true(cleanup_module.kir.is_valid())
+    assert_equal(len(cleanup_module.kir.functions[0].blocks), 3)
+    assert_true(cleanup_module.kir.canonical().find("op=drop") >= 0)
+    var cleanup_execution = execute_kir(cleanup_module.kir)
+    assert_true(cleanup_execution.is_valid())
+    assert_true(cleanup_execution.success)
+    assert_equal(cleanup_execution.value, 40)
+    assert_true(cleanup_module.text.find("memref.dealloc") >= 0)
+    assert_true(cleanup_module.text.find("-> (i32, i1)") >= 0)
+
+    var cleanup_error_source = SourceFile(
+        SourceId(2745),
+        String(
+            "fn main() -> I32!I32:\n"
+            "    var values = [1, 2]\n"
+            "    let value = Err(7)?\n"
+            "    Ok(value)\n",
+        ),
+    )
+    var cleanup_error_module = lower_scalar_module(
+        parse_source(cleanup_error_source),
+        tools,
+    )
+    assert_true(cleanup_error_module.is_valid())
+    var cleanup_error_execution = execute_kir(cleanup_error_module.kir)
+    assert_true(cleanup_error_execution.is_valid())
+    assert_true(not cleanup_error_execution.success)
+    assert_equal(cleanup_error_execution.error, 7)
+
+    var duplicate_cleanup = build_cleanup_result_kir(
+        SourceId(2746),
+        String("main"),
+        [1, 2],
+        40,
+        True,
+        SourceSpan(SourceId(2746), 0, 0),
+        SourceSpan(SourceId(2746), 0, 0),
+        SourceSpan(SourceId(2746), 0, 0),
+    )
+    duplicate_cleanup.functions[0].blocks[2].operations.append(
+        kir_typed_operation(
+            String("drop"),
+            12,
+            0,
+            -1,
+            String("Unit"),
+            String(""),
+            SourceSpan(SourceId(2746), 0, 0),
+        )
+    )
+    assert_true(not duplicate_cleanup.is_valid())
 
     var result_call_source = SourceFile(
         SourceId(2742),

@@ -158,6 +158,52 @@ struct KirFunction(Movable):
         return copied^
 
 
+def kir_validate_cleanup_collection(function: KirFunction) -> Bool:
+    # The first cleanup gate is deliberately bounded to one allocation whose
+    # two branch successors both terminate after exactly one drop.  This makes
+    # the exactly-once invariant path-sensitive without pretending that the
+    # existing scalar validator understands arbitrary CFG ownership joins.
+    if len(function.blocks) != 3:
+        return False
+    var entry = function.blocks[0].copy()
+    if (
+        entry.terminator != "branch"
+        or entry.true_block < 1
+        or entry.true_block > 2
+        or entry.false_block < 1
+        or entry.false_block > 2
+        or entry.true_block == entry.false_block
+    ):
+        return False
+    var allocation = -1
+    var allocation_count = 0
+    for operation_index in range(len(entry.operations)):
+        var operation = entry.operations[operation_index].copy()
+        if operation.opcode == "alloc":
+            allocation = operation.result
+            allocation_count += 1
+        elif operation.opcode == "drop" or operation.opcode == "load":
+            return False
+    if allocation_count != 1:
+        return False
+    for block_index in range(1, 3):
+        var block = function.blocks[block_index].copy()
+        if block.terminator != "return":
+            return False
+        var drops = 0
+        for operation_index in range(len(block.operations)):
+            var operation = block.operations[operation_index].copy()
+            if operation.opcode == "alloc" or operation.opcode == "load":
+                return False
+            if operation.opcode == "drop":
+                drops += 1
+                if operation.left != allocation:
+                    return False
+        if drops != 1:
+            return False
+    return True
+
+
 def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
@@ -319,8 +365,7 @@ struct KirModule(Movable):
                             return False
                     elif operation.opcode == "alloc":
                         if (
-                            len(function.blocks) != 1
-                            or operation.left != -1
+                            operation.left != -1
                             or operation.right != -1
                             or operation.type_name != "List[I32]"
                             or not kir_integer_literal_is_valid(operation.literal)
@@ -354,8 +399,7 @@ struct KirModule(Movable):
                         has_collection = True
                     elif operation.opcode == "store":
                         if (
-                            len(function.blocks) != 1
-                            or operation.left < 0
+                            operation.left < 0
                             or operation.left >= operation_count
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right < 0
@@ -375,8 +419,7 @@ struct KirModule(Movable):
                         has_collection = True
                     elif operation.opcode == "drop":
                         if (
-                            len(function.blocks) != 1
-                            or operation.left < 0
+                            operation.left < 0
                             or operation.left >= operation_count
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
@@ -385,7 +428,8 @@ struct KirModule(Movable):
                             or operation_ownership[operation.left] != "live"
                         ):
                             return False
-                        operation_ownership[operation.left] = String("dropped")
+                        if len(function.blocks) == 1:
+                            operation_ownership[operation.left] = String("dropped")
                         has_collection = True
                     elif operation.opcode == "result_ok" or operation.opcode == "result_err":
                         if (
@@ -577,9 +621,12 @@ struct KirModule(Movable):
                     if incoming_edges == 0:
                         return False
             if has_collection:
-                for operation_index in range(len(operation_ownership)):
-                    if operation_ownership[operation_index] == "live":
-                        return False
+                if len(function.blocks) == 1:
+                    for operation_index in range(len(operation_ownership)):
+                        if operation_ownership[operation_index] == "live":
+                            return False
+                elif not kir_validate_cleanup_collection(function):
+                    return False
             if function.result_type != "I32" and not kir_is_result_type(function.result_type):
                 return False
         return entry_found
@@ -932,6 +979,180 @@ def build_owned_collection_kir(
         binding_span.copy(),
     )
     function.blocks.append(block^)
+    module.functions.append(function^)
+    return module^
+
+
+def build_cleanup_result_kir(
+    source: SourceId,
+    function_name: String,
+    elements: List[Int],
+    payload: Int,
+    initial_success: Bool,
+    source_span: SourceSpan,
+    success_span: SourceSpan,
+    error_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    if len(elements) == 0 or len(elements) > KIR_MAX_COLLECTION_ELEMENTS:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1021"),
+            source_span.copy(),
+            String("KIR cleanup result requires a bounded owned collection"),
+        )
+        return module^
+
+    var entry = KirBlock(0, source_span.copy())
+    var next_result = 0
+    entry.operations.append(
+        kir_typed_operation(
+            String("alloc"),
+            next_result,
+            -1,
+            -1,
+            String("List[I32]"),
+            String(len(elements)),
+            source_span.copy(),
+        )
+    )
+    var collection = next_result
+    next_result += 1
+    for index in range(len(elements)):
+        entry.operations.append(
+            kir_operation(
+                String("const"),
+                next_result,
+                -1,
+                -1,
+                String(elements[index]),
+                String(elements[index]),
+                elements[index] == 0,
+                source_span.copy(),
+            )
+        )
+        var item = next_result
+        next_result += 1
+        entry.operations.append(
+            kir_typed_operation(
+                String("store"),
+                next_result,
+                collection,
+                item,
+                String("Unit"),
+                String(index),
+                source_span.copy(),
+            )
+        )
+        next_result += 1
+
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            next_result,
+            -1,
+            -1,
+            String(payload),
+            String(payload),
+            payload == 0,
+            source_span.copy(),
+        )
+    )
+    var payload_value = next_result
+    next_result += 1
+    var initial_opcode = String("result_err")
+    if initial_success:
+        initial_opcode = String("result_ok")
+    entry.operations.append(
+        kir_typed_operation(
+            initial_opcode,
+            next_result,
+            payload_value,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            source_span.copy(),
+        )
+    )
+    var initial_result = next_result
+    next_result += 1
+    entry.operations.append(
+        kir_typed_operation(
+            String("result_tag"),
+            next_result,
+            initial_result,
+            -1,
+            String("Bool"),
+            String(""),
+            source_span.copy(),
+        )
+    )
+    entry.terminator = String("branch")
+    entry.condition = next_result
+    entry.true_block = 1
+    entry.false_block = 2
+
+    var success = KirBlock(1, success_span.copy())
+    success.operations.append(
+        kir_typed_operation(
+            String("drop"),
+            next_result + 1,
+            collection,
+            -1,
+            String("Unit"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.operations.append(
+        kir_typed_operation(
+            String("result_ok"),
+            next_result + 2,
+            payload_value,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            success_span.copy(),
+        )
+    )
+    success.terminator = String("return")
+    success.return_value = next_result + 2
+
+    var error = KirBlock(2, error_span.copy())
+    error.operations.append(
+        kir_typed_operation(
+            String("drop"),
+            next_result + 3,
+            collection,
+            -1,
+            String("Unit"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.operations.append(
+        kir_typed_operation(
+            String("result_err"),
+            next_result + 4,
+            payload_value,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            error_span.copy(),
+        )
+    )
+    error.terminator = String("return")
+    error.return_value = next_result + 4
+
+    var function = KirFunction(
+        function_name.copy(),
+        0,
+        String("Result[I32,I32]"),
+        source_span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(success^)
+    function.blocks.append(error^)
     module.functions.append(function^)
     return module^
 
