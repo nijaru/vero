@@ -759,12 +759,15 @@ The current executable subset covers scalar constants and arithmetic plus a
 three-block `if integer > integer` control-flow shape with direct integer
 returns. One preceding direct literal `let`/`var` binding may supply a
 condition operand; source resolution lowers that name to the same KIR value
-representation used by the interpreter and native adapter. It also covers a
-bounded two-function direct call: one `I32` parameter, one integer argument,
-and one `I32` result. The function table, `param`, and `call` operations are
-validated before execution or native lowering. It validates block and result
-IDs, branch targets, comparison values, call targets, and bounded execution,
-then lowers the same KIR to MLIR `cf`, `arith`, and `func.call` operations.
+representation used by the interpreter and native adapter. A bounded nested
+shape now carries an outer and inner `if integer > integer` through five KIR
+blocks, preserving each branch origin and native `cf.cond_br` edge. It also
+covers a bounded two-function direct call: one `I32` parameter, one integer
+argument, and one `I32` result. The function table, `param`, and `call`
+operations are validated before execution or native lowering. It validates
+block and result IDs, branch targets, comparison values, call targets, and
+bounded execution, then lowers the same KIR to MLIR `cf`, `arith`, and
+`func.call` operations.
 It also covers one- and two-value loop-carried `I32` block arguments with a
 positive-step `while` condition over non-negative integer literals, bounded by
 the interpreter step limit and explicit native backedge arguments. The

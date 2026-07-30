@@ -146,6 +146,12 @@ if ! grep -q '^result=42$' <<<"$return_run_output"; then
   exit 1
 fi
 
+nested_branch_run_output="$($kero_bin run "$root_dir/examples/scalar_nested_branch.kero")"
+if ! grep -q '^result=41$' <<<"$nested_branch_run_output"; then
+  echo "nested branch example did not return 41: $nested_branch_run_output" >&2
+  exit 1
+fi
+
 if zero_division_run_output="$($kero_bin run "$root_dir/examples/scalar_zero_division.kero" 2>&1)"; then
   echo "zero-division example unexpectedly succeeded: $zero_division_run_output" >&2
   exit 1
@@ -216,6 +222,17 @@ return_smoke_mlir="$root_dir/.kero-build/release-return.mlir"
   >/dev/null
 if ! grep -q 'arith.constant 42' "$return_smoke_mlir"; then
   echo "explicit-return example did not emit scalar MLIR: $return_smoke_mlir" >&2
+  exit 1
+fi
+
+nested_branch_smoke_mlir="$root_dir/.kero-build/release-nested-branch.mlir"
+"$kero_bin" build \
+  --backend=mlir \
+  --out="$nested_branch_smoke_mlir" \
+  "$root_dir/examples/scalar_nested_branch.kero" \
+  >/dev/null
+if [[ "$(grep -c 'cf.cond_br' "$nested_branch_smoke_mlir")" -ne 2 ]]; then
+  echo "nested branch did not emit both canonical KIR conditions: $nested_branch_smoke_mlir" >&2
   exit 1
 fi
 

@@ -6,6 +6,7 @@ from kero.kir import (
     KirModule,
     build_call_kir,
     build_conditional_kir,
+    build_nested_conditional_kir,
     build_loop_kir,
     build_accumulator_loop_kir,
     build_owned_collection_kir,
@@ -394,6 +395,166 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
     text += "}\n"
     module.text = text^
     return module^
+
+
+def lower_nested_conditional_module(
+    tree: SyntaxTree,
+    target: MlirToolchain,
+) -> MlirModule:
+    var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+    var function_index = -1
+    var function_count = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind == "function_decl":
+            function_index = index
+            function_count += 1
+    if function_count != 1:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9017",
+            "nested conditional MLIR v0 requires exactly one function",
+        )
+        return module^
+    var function = SyntaxNode(
+        tree.nodes[function_index].kind.copy(),
+        tree.nodes[function_index].span.copy(),
+        tree.nodes[function_index].parent,
+        tree.nodes[function_index].first_token,
+        tree.nodes[function_index].last_token,
+    )
+    if (
+        mlir_function_name(tree, function) != "main"
+        or scalar_parameter_count(tree, function) != 0
+        or scalar_return_type(tree, function) != "I32"
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9017",
+            "nested conditional MLIR v0 requires `main() -> I32`",
+        )
+        return module^
+
+    var function_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "suite"
+            and tree.nodes[index].parent == function_index
+        ):
+            function_suite = index
+            break
+    var outer_if = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "if_expression"
+            and tree.nodes[index].parent == function_suite
+        ):
+            outer_if = index
+            break
+    if function_suite < 0 or outer_if < 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9017",
+            "nested conditional MLIR v0 requires a top-level if expression",
+        )
+        return module^
+
+    var outer_then_suite = -1
+    var outer_else_clause = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != outer_if:
+            continue
+        if tree.nodes[index].kind == "suite" and outer_then_suite < 0:
+            outer_then_suite = index
+        elif tree.nodes[index].kind == "else_clause":
+            outer_else_clause = index
+    var outer_else_suite = -1
+    if outer_else_clause >= 0:
+        for index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[index].kind == "suite"
+                and tree.nodes[index].parent == outer_else_clause
+            ):
+                outer_else_suite = index
+                break
+    var inner_if = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "if_expression"
+            and tree.nodes[index].parent == outer_then_suite
+        ):
+            inner_if = index
+            break
+    if outer_then_suite < 0 or outer_else_suite < 0 or inner_if < 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9017",
+            "nested conditional MLIR v0 requires an inner if and outer else",
+        )
+        return module^
+
+    var inner_then_suite = -1
+    var inner_else_clause = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != inner_if:
+            continue
+        if tree.nodes[index].kind == "suite" and inner_then_suite < 0:
+            inner_then_suite = index
+        elif tree.nodes[index].kind == "else_clause":
+            inner_else_clause = index
+    var inner_else_suite = -1
+    if inner_else_clause >= 0:
+        for index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[index].kind == "suite"
+                and tree.nodes[index].parent == inner_else_clause
+            ):
+                inner_else_suite = index
+                break
+    if inner_then_suite < 0 or inner_else_suite < 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9017",
+            "nested conditional MLIR v0 requires direct inner then and else returns",
+        )
+        return module^
+
+    var outer_values = nested_conditional_values(tree, outer_if)
+    var inner_values = nested_conditional_values(tree, inner_if)
+    if len(outer_values) != 2 or len(inner_values) != 2:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9018",
+            "nested conditional MLIR v0 supports only integer `>` conditions",
+        )
+        return module^
+    var inner_then_value = conditional_return_value(tree, inner_then_suite)
+    var inner_else_value = conditional_return_value(tree, inner_else_suite)
+    var outer_else_value = conditional_return_value(tree, outer_else_suite)
+    if inner_then_value < 0 or inner_else_value < 0 or outer_else_value < 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9019",
+            "nested conditional MLIR v0 suites require one integer return",
+        )
+        return module^
+
+    var kir = build_nested_conditional_kir(
+        tree.nodes[0].span.source.copy(),
+        mlir_function_name(tree, function),
+        outer_values[0],
+        outer_values[1],
+        inner_values[0],
+        inner_values[1],
+        inner_then_value,
+        inner_else_value,
+        outer_else_value,
+        tree.nodes[outer_if].span.copy(),
+        tree.nodes[inner_if].span.copy(),
+        tree.nodes[inner_then_suite].span.copy(),
+        tree.nodes[inner_else_suite].span.copy(),
+        tree.nodes[outer_else_suite].span.copy(),
+    )
+    return lower_kir_module(kir^, target)
 
 
 def lower_conditional_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
@@ -1974,6 +2135,8 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 return lower_result_module(tree, candidate, target)
     if tree_has_while_statement(tree):
         return lower_loop_module(tree, target)
+    if tree_has_nested_if_expression(tree):
+        return lower_nested_conditional_module(tree, target)
     if tree_has_if_expression(tree):
         return lower_conditional_module(tree, target)
     var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
@@ -2762,6 +2925,47 @@ def kir_mlir_operation(opcode: String) -> String:
     if opcode == "div":
         return String("arith.divsi")
     return String("arith.remsi")
+
+
+def tree_has_nested_if_expression(tree: SyntaxTree) -> Bool:
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].kind != "if_expression":
+            continue
+        var suite = tree.nodes[index].parent
+        if suite < 0 or tree.nodes[suite].kind != "suite":
+            continue
+        var parent = tree.nodes[suite].parent
+        if parent >= 0 and tree.nodes[parent].kind == "if_expression":
+            return True
+    return False
+
+
+def nested_conditional_values(tree: SyntaxTree, if_index: Int) -> List[Int]:
+    var values: List[Int] = []
+    var operator = String("")
+    var colon = -1
+    for index in range(tree.nodes[if_index].first_token, tree.nodes[if_index].last_token + 1):
+        if tree.lexed.tokens[index].text == ":":
+            colon = index
+            break
+    if colon < 0:
+        return values^
+    for index in range(tree.nodes[if_index].first_token + 1, colon):
+        var token = SyntaxToken(
+            tree.lexed.tokens[index].kind.copy(),
+            tree.lexed.tokens[index].text.copy(),
+            tree.lexed.tokens[index].span.copy(),
+        )
+        if token.kind == "WORD" and kir_integer_literal_is_valid(token.text):
+            values.append(kir_parse_integer(token.text))
+        elif token.kind == "PUNCT" and token.text == ">":
+            operator = String(">")
+        elif token.kind != "WHITESPACE" and token.kind != "COMMENT":
+            values = []
+            return values^
+    if operator != ">" or len(values) != 2:
+        values = []
+    return values^
 
 
 def tree_has_if_expression(tree: SyntaxTree) -> Bool:

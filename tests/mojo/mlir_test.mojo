@@ -88,6 +88,54 @@ def main() raises:
     assert_true(false_branch_result.is_valid())
     assert_equal(false_branch_result.value, 38)
 
+    var nested_branch_source = SourceFile(
+        SourceId(2724),
+        String(
+            "fn main() -> I32:\n"
+            "    if 1 > 0:\n"
+            "        if 2 > 1:\n"
+            "            return 42\n"
+            "        else:\n"
+            "            return 41\n"
+            "    else:\n"
+            "        return 38\n"
+        ),
+    )
+    var nested_branch_module = lower_scalar_module(
+        parse_source(nested_branch_source),
+        tools,
+    )
+    assert_true(nested_branch_module.is_valid())
+    assert_true(nested_branch_module.kir.is_valid())
+    assert_equal(len(nested_branch_module.kir.functions[0].blocks), 5)
+    assert_true(nested_branch_module.kir.canonical().find("block=4") >= 0)
+    var nested_branch_result = execute_kir(nested_branch_module.kir)
+    assert_true(nested_branch_result.is_valid())
+    assert_equal(nested_branch_result.value, 42)
+    assert_true(nested_branch_module.text.find("cf.cond_br") >= 0)
+
+    var bad_nested_branch = SourceFile(
+        SourceId(2725),
+        String(
+            "fn main() -> I32:\n"
+            "    if 1 > 0:\n"
+            "        if 0 > 1:\n"
+            "            return 42\n"
+            "        else:\n"
+            "            return 41\n"
+            "    else:\n"
+            "        return 38\n"
+        ),
+    )
+    var bad_nested_branch_module = lower_scalar_module(
+        parse_source(bad_nested_branch),
+        tools,
+    )
+    assert_true(bad_nested_branch_module.is_valid())
+    var bad_nested_branch_result = execute_kir(bad_nested_branch_module.kir)
+    assert_true(bad_nested_branch_result.is_valid())
+    assert_equal(bad_nested_branch_result.value, 41)
+
     var bound_branch_source = SourceFile(
         SourceId(2722),
         String(

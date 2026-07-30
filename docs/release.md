@@ -39,6 +39,7 @@ Useful manual smoke commands are:
 .kero-build/kero run examples/scalar_branch.kero
 .kero-build/kero run examples/scalar_branch_false.kero
 .kero-build/kero run examples/scalar_branch_binding.kero
+.kero-build/kero run examples/scalar_nested_branch.kero
 .kero-build/kero run examples/scalar_owned_collection.kero
 .kero-build/kero run examples/scalar_owned_collection_mutation.kero
 .kero-build/kero run examples/scalar_result.kero

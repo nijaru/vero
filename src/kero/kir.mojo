@@ -2063,6 +2063,168 @@ def build_conditional_kir(
     return module^
 
 
+def build_nested_conditional_kir(
+    source: SourceId,
+    function_name: String,
+    outer_left: Int,
+    outer_right: Int,
+    inner_left: Int,
+    inner_right: Int,
+    inner_then_value: Int,
+    inner_else_value: Int,
+    outer_else_value: Int,
+    outer_span: SourceSpan,
+    inner_span: SourceSpan,
+    inner_then_span: SourceSpan,
+    inner_else_span: SourceSpan,
+    outer_else_span: SourceSpan,
+) -> KirModule:
+    var module = KirModule(source.copy(), function_name.copy())
+    var entry = KirBlock(0, outer_span.copy())
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            0,
+            -1,
+            -1,
+            String(outer_left),
+            String(outer_left),
+            outer_left == 0,
+            outer_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_operation(
+            String("const"),
+            1,
+            -1,
+            -1,
+            String(outer_right),
+            String(outer_right),
+            outer_right == 0,
+            outer_span.copy(),
+        )
+    )
+    entry.operations.append(
+        kir_typed_operation(
+            String("cmp_gt"),
+            2,
+            0,
+            1,
+            String("Bool"),
+            String(""),
+            outer_span.copy(),
+        )
+    )
+    entry.terminator = String("branch")
+    entry.condition = 2
+    entry.true_block = 1
+    entry.false_block = 4
+
+    var inner = KirBlock(1, inner_span.copy())
+    inner.operations.append(
+        kir_operation(
+            String("const"),
+            3,
+            -1,
+            -1,
+            String(inner_left),
+            String(inner_left),
+            inner_left == 0,
+            inner_span.copy(),
+        )
+    )
+    inner.operations.append(
+        kir_operation(
+            String("const"),
+            4,
+            -1,
+            -1,
+            String(inner_right),
+            String(inner_right),
+            inner_right == 0,
+            inner_span.copy(),
+        )
+    )
+    inner.operations.append(
+        kir_typed_operation(
+            String("cmp_gt"),
+            5,
+            3,
+            4,
+            String("Bool"),
+            String(""),
+            inner_span.copy(),
+        )
+    )
+    inner.terminator = String("branch")
+    inner.condition = 5
+    inner.true_block = 2
+    inner.false_block = 3
+
+    var inner_then = KirBlock(2, inner_then_span.copy())
+    inner_then.operations.append(
+        kir_operation(
+            String("const"),
+            6,
+            -1,
+            -1,
+            String(inner_then_value),
+            String(inner_then_value),
+            inner_then_value == 0,
+            inner_then_span.copy(),
+        )
+    )
+    inner_then.terminator = String("return")
+    inner_then.return_value = 6
+
+    var inner_else = KirBlock(3, inner_else_span.copy())
+    inner_else.operations.append(
+        kir_operation(
+            String("const"),
+            7,
+            -1,
+            -1,
+            String(inner_else_value),
+            String(inner_else_value),
+            inner_else_value == 0,
+            inner_else_span.copy(),
+        )
+    )
+    inner_else.terminator = String("return")
+    inner_else.return_value = 7
+
+    var outer_else = KirBlock(4, outer_else_span.copy())
+    outer_else.operations.append(
+        kir_operation(
+            String("const"),
+            8,
+            -1,
+            -1,
+            String(outer_else_value),
+            String(outer_else_value),
+            outer_else_value == 0,
+            outer_else_span.copy(),
+        )
+    )
+    outer_else.terminator = String("return")
+    outer_else.return_value = 8
+
+    var function = KirFunction(
+        module.entry_function.copy(),
+        0,
+        String("I32"),
+        outer_span.copy(),
+    )
+    function.blocks.append(entry^)
+    function.blocks.append(inner^)
+    function.blocks.append(inner_then^)
+    function.blocks.append(inner_else^)
+    function.blocks.append(outer_else^)
+    module.functions.append(function^)
+    return module^
+
+
 def build_loop_kir(
     source: SourceId,
     function_name: String,

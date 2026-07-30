@@ -18,6 +18,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_branch.kero` | 42 | 42 |
 | `scalar_branch_false.kero` | 38 | 38 |
 | `scalar_branch_binding.kero` | 38 | 38 |
+| `scalar_nested_branch.kero` | 41 | 41 |
 | `scalar_computed_binding.kero` | 42 | 42 |
 | `scalar_call.kero` | 42 | 42 |
 | `scalar_loop.kero` | 42 | 42 |
@@ -75,7 +76,8 @@ ownership remain unsupported. A statically known zero divisor
 is rejected by direct lowering; zero-divisor expressions whose value cannot be
 proven by this narrow constant analysis remain outside the direct contract. The
 first control-flow slice also accepts a zero-argument `if integer > integer`
-with direct `return` values in its `then` and `else` suites. The loop slice accepts one or two mutable non-negative integer bindings, one
+with direct `return` values in its `then` and `else` suites; the nested branch fixture adds one inner `if` with
+its own direct return suites and lowers to five KIR blocks. The loop slice accepts one or two mutable non-negative integer bindings, one
 positive-step `while` with a non-negative integer bound, and one assignment per
 loop-carried binding. The two-binding form returns its accumulator. The owned
 collection slice accepts one bounded `var` `List[I32]` literal, indexed reads,
