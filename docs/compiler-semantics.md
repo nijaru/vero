@@ -776,15 +776,17 @@ The first typed-failure form represents `Result[I32,I32]` as an explicit tag and
 payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
 `result_error` operations make `?` propagation a checked branch with a normal
 error return, and native MLIR lowers the pair to `(i32, i1)`. One bounded owned
-collection may be dropped explicitly in both normal and error successors, with
-path-sensitive exactly-once validation. A bounded top-level source schedule
+collection may be accessed, mutated, and dropped on both sides of an acyclic
+integer branch; path-sensitive validation proves exactly one drop on every
+reachable return path. The same ownership proof covers the existing Result
+success/error successors. A bounded top-level source schedule
 with one `defer collection.drop()` and the fixed non-fallible
 `errdefer rollback()` action now
 lowers to path-local `drop`/`cleanup` operations, with LIFO ordering preserved
 in the interpreter and native call markers for the action. General local
-values, overloads, closures, nested loops, computed conditions, arbitrary
-cleanup calls or scopes, error conversion, general result calls, and `Optional`
-composition remain later KIR slices.
+values, overloads, closures, collection loops or joins, multiple allocations,
+computed conditions, arbitrary cleanup calls or scopes, error conversion,
+general result calls, and `Optional` composition remain later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 

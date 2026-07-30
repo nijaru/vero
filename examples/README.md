@@ -25,6 +25,7 @@ the currently supported zero-argument `main` subset and have adjacent
 | `scalar_loop_accumulator.kero` | 42 | 42 |
 | `scalar_owned_collection.kero` | 42 | 42 |
 | `scalar_owned_collection_mutation.kero` | 42 | 42 |
+| `scalar_owned_collection_branch.kero` | 42 | 42 |
 | `scalar_result.kero` | 40 (`Ok`) | 40 |
 | `scalar_result_error.kero` | 7 (`Err`) | 7 |
 | `scalar_result_call.kero` | 40 (`Ok`) | 40 |
@@ -83,7 +84,9 @@ loop-carried binding. The two-binding form returns its accumulator. The owned
 collection slice accepts one bounded `var` `List[I32]` literal, indexed reads,
 explicit stores and drop in KIR, and a two-read integer sum. The collection
 mutation slice adds one indexed `name[index] = integer` store before the reads.
-The typed-result
+The collection-branch slice carries one bounded list through an integer branch,
+performs one mutation and two indexed reads on each path, and emits one
+path-local `drop` per exit. The typed-result
 slice accepts one `Result[I32,I32]` `main` with `Ok(integer)?` or `Err(integer)?`
 propagation followed by `Ok(name)`, lowering the explicit tag/payload branch to
 native MLIR. The typed-result call slice allows one `I32` argument to one
@@ -93,9 +96,10 @@ the native adapter lowers both paths to `memref.dealloc`. The cleanup-action
 slice adds one top-level `defer collection.drop()` plus one fixed
 `errdefer rollback()` action;
 KIR preserves LIFO error-path scheduling and the native adapter emits the
-path-local action call marker. General cleanup calls, collections, mutation,
-branches, computed conditions, nested loops, error conversion, and implicit
-cleanup remain outside these slices.
+path-local action call marker. General cleanup calls, collections, mutation, computed conditions, nested loops,
+error conversion, and implicit cleanup remain outside these slices. Collection
+control flow remains bounded to this explicit branch shape; collection loops,
+joins, and multiple allocations remain deferred.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

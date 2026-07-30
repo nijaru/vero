@@ -710,6 +710,22 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "var_stmt", "list_expression", "bracket_suffix", "integer_literal", "additive_expression"]
 
 [[case]]
+id = "W-KIR-018"
+source = "../../examples/scalar_owned_collection_branch.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression", "assignment", "bracket_suffix", "integer_literal", "additive_expression"]
+
+[[case]]
+id = "W-MLIR-021"
+source = "../../examples/scalar_owned_collection_branch.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression", "assignment", "bracket_suffix", "integer_literal", "additive_expression"]
+
+[[case]]
 id = "W-MLIR-014"
 source = "../../examples/scalar_result_call.kero"
 phase = "lower"

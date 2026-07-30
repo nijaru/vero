@@ -124,6 +124,7 @@ sources=(
   examples/scalar_loop_accumulator.kero
   examples/scalar_owned_collection.kero
   examples/scalar_owned_collection_mutation.kero
+  examples/scalar_owned_collection_branch.kero
   examples/scalar_result.kero
   examples/scalar_result_error.kero
   examples/scalar_result_call.kero

@@ -11,6 +11,7 @@ from kero.kir import (
     KirModule,
     build_loop_kir,
     build_accumulator_loop_kir,
+    build_owned_collection_branch_kir,
     build_result_propagation_kir,
     build_cleanup_result_kir,
     execute_kir,
@@ -559,6 +560,100 @@ def main() raises:
     assert_true(mutation_collection_result.is_valid())
     assert_equal(mutation_collection_result.value, 42)
     assert_true(mutation_collection_module.text.find("affine.store") >= 0)
+
+    var branch_collection_source = SourceFile(
+        SourceId(2750),
+        String(
+            "fn main() -> I32:\n"
+            "    var values = [20, 22]\n"
+            "    if 1 > 0:\n"
+            "        values[0] = 20\n"
+            "        return values[0] + values[1]\n"
+            "    else:\n"
+            "        values[0] = 18\n"
+            "        return values[0] + values[1]\n"
+        ),
+    )
+    var branch_collection_module = lower_scalar_module(
+        parse_source(branch_collection_source),
+        tools,
+    )
+    assert_true(branch_collection_module.is_valid())
+    assert_true(branch_collection_module.kir.is_valid())
+    assert_equal(len(branch_collection_module.kir.functions[0].blocks), 3)
+    var branch_collection_result = execute_kir(branch_collection_module.kir)
+    assert_true(branch_collection_result.is_valid())
+    assert_equal(branch_collection_result.value, 42)
+    assert_true(branch_collection_module.text.find("affine.load") >= 0)
+    assert_true(branch_collection_module.text.find("memref.dealloc") >= 0)
+
+    var false_branch_collection_source = SourceFile(
+        SourceId(2751),
+        String(
+            "fn main() -> I32:\n"
+            "    var values = [20, 22]\n"
+            "    if 0 > 1:\n"
+            "        values[0] = 20\n"
+            "        return values[0] + values[1]\n"
+            "    else:\n"
+            "        values[0] = 18\n"
+            "        return values[0] + values[1]\n"
+        ),
+    )
+    var false_branch_collection_module = lower_scalar_module(
+        parse_source(false_branch_collection_source),
+        tools,
+    )
+    assert_true(false_branch_collection_module.is_valid())
+    var false_branch_collection_result = execute_kir(
+        false_branch_collection_module.kir,
+    )
+    assert_true(false_branch_collection_result.is_valid())
+    assert_equal(false_branch_collection_result.value, 40)
+
+    var branch_collection_span = SourceSpan(SourceId(2752), 0, 0)
+    var branch_collection_kir = build_owned_collection_branch_kir(
+        SourceId(2752),
+        String("main"),
+        [20, 22],
+        1,
+        0,
+        0,
+        20,
+        0,
+        18,
+        0,
+        1,
+        0,
+        1,
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+    )
+    assert_true(branch_collection_kir.is_valid())
+    var missing_branch_drop = build_owned_collection_branch_kir(
+        SourceId(2753),
+        String("main"),
+        [20, 22],
+        1,
+        0,
+        0,
+        20,
+        0,
+        18,
+        0,
+        1,
+        0,
+        1,
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+        branch_collection_span.copy(),
+    )
+    missing_branch_drop.functions[0].blocks[2].operations[4].opcode = String("cleanup")
+    missing_branch_drop.functions[0].blocks[2].operations[4].literal = String("missing-drop")
+    assert_true(not missing_branch_drop.is_valid())
 
     var result_source = SourceFile(
         SourceId(2739),

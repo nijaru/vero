@@ -10,6 +10,7 @@ from kero.kir import (
     build_loop_kir,
     build_accumulator_loop_kir,
     build_owned_collection_kir,
+    build_owned_collection_branch_kir,
     build_cleanup_result_kir,
     build_cleanup_result_kir_with_actions,
     build_result_propagation_kir,
@@ -1109,6 +1110,255 @@ def build_scalar_kir_from_postfixes(
     )
 
 
+def lower_owned_collection_branch_module(
+    tree: SyntaxTree,
+    function: SyntaxNode,
+    target: MlirToolchain,
+) -> MlirModule:
+    var module = MlirModule(target.target.copy(), tree.nodes[0].span.source.copy())
+    if (
+        mlir_function_name(tree, function) != "main"
+        or scalar_parameter_count(tree, function) != 0
+        or scalar_return_type(tree, function) != "I32"
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9044",
+            "owned collection branch MLIR v0 requires `main() -> I32`",
+        )
+        return module^
+
+    var function_index = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].span.start == function.span.start and tree.nodes[index].kind == "function_decl":
+            function_index = index
+            break
+    var function_suite = -1
+    for index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[index].kind == "suite"
+            and tree.nodes[index].parent == function_index
+        ):
+            function_suite = index
+            break
+    var binding_index = -1
+    var if_index = -1
+    var direct_children = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != function_suite:
+            continue
+        direct_children += 1
+        if tree.nodes[index].kind == "var_stmt" and binding_index < 0:
+            binding_index = index
+        elif tree.nodes[index].kind == "if_expression" and if_index < 0:
+            if_index = index
+    if function_suite < 0 or binding_index < 0 or if_index < 0 or direct_children != 2:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9044",
+            "owned collection branch MLIR v0 requires one list binding and one if",
+        )
+        return module^
+
+    var binding_tokens = scalar_node_tokens(tree, binding_index)
+    if (
+        len(binding_tokens) < 6
+        or binding_tokens[0].text != "var"
+        or binding_tokens[1].kind != "WORD"
+        or binding_tokens[2].text != "="
+        or binding_tokens[3].text != "["
+        or binding_tokens[len(binding_tokens) - 1].text != "]"
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9045",
+            "owned collection branch MLIR v0 binding must be `var name = [integer, ...]`",
+        )
+        return module^
+    var elements: List[Int] = []
+    var cursor = 4
+    var binding_last = len(binding_tokens) - 1
+    var expecting_value = True
+    while cursor < binding_last:
+        if expecting_value:
+            if not kir_integer_literal_is_valid(binding_tokens[cursor].text):
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9045",
+                    "owned collection branch MLIR v0 elements must be I32 integer literals",
+                )
+                return module^
+            elements.append(kir_parse_integer(binding_tokens[cursor].text))
+            expecting_value = False
+        else:
+            if binding_tokens[cursor].text != ",":
+                add_mlir_diagnostic(
+                    module.diagnostics,
+                    "M9045",
+                    "owned collection branch MLIR v0 list elements require comma separators",
+                )
+                return module^
+            expecting_value = True
+        cursor += 1
+    if expecting_value or len(elements) == 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9045",
+            "owned collection branch MLIR v0 requires at least one list element",
+        )
+        return module^
+
+    var outer_then_suite = -1
+    var outer_else_clause = -1
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != if_index:
+            continue
+        if tree.nodes[index].kind == "suite" and outer_then_suite < 0:
+            outer_then_suite = index
+        elif tree.nodes[index].kind == "else_clause":
+            outer_else_clause = index
+    var outer_else_suite = -1
+    if outer_else_clause >= 0:
+        for index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[index].kind == "suite"
+                and tree.nodes[index].parent == outer_else_clause
+            ):
+                outer_else_suite = index
+                break
+    if outer_then_suite < 0 or outer_else_suite < 0:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9046",
+            "owned collection branch MLIR v0 requires then and else suites",
+        )
+        return module^
+
+    var true_assignment = -1
+    var true_return = -1
+    var true_children = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != outer_then_suite:
+            continue
+        true_children += 1
+        if tree.nodes[index].kind == "assignment" and true_assignment < 0:
+            true_assignment = index
+        elif tree.nodes[index].kind == "return_stmt" and true_return < 0:
+            true_return = index
+    var false_assignment = -1
+    var false_return = -1
+    var false_children = 0
+    for index in range(1, len(tree.nodes)):
+        if tree.nodes[index].parent != outer_else_suite:
+            continue
+        false_children += 1
+        if tree.nodes[index].kind == "assignment" and false_assignment < 0:
+            false_assignment = index
+        elif tree.nodes[index].kind == "return_stmt" and false_return < 0:
+            false_return = index
+    if (
+        true_children != 2
+        or false_children != 2
+        or true_assignment < 0
+        or true_return < 0
+        or false_assignment < 0
+        or false_return < 0
+    ):
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9046",
+            "owned collection branch MLIR v0 requires one mutation and one return per path",
+        )
+        return module^
+
+    var mutation_names: List[String] = [String(""), String("")]
+    var mutation_indices: List[Int] = [-1, -1]
+    var mutation_values: List[Int] = [-1, -1]
+    var mutation_nodes: List[Int] = [true_assignment, false_assignment]
+    for path in range(2):
+        var tokens = scalar_node_tokens(tree, mutation_nodes[path])
+        if (
+            len(tokens) != 6
+            or tokens[0].kind != "WORD"
+            or tokens[1].text != "["
+            or not kir_integer_literal_is_valid(tokens[2].text)
+            or tokens[3].text != "]"
+            or tokens[4].text != "="
+            or not kir_integer_literal_is_valid(tokens[5].text)
+        ):
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9047",
+                "owned collection branch MLIR v0 mutation must be `name[index] = integer`",
+            )
+            return module^
+        mutation_names[path] = tokens[0].text.copy()
+        mutation_indices[path] = kir_parse_integer(tokens[2].text)
+        mutation_values[path] = kir_parse_integer(tokens[5].text)
+        if mutation_names[path] != binding_tokens[1].text:
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9047",
+                "owned collection branch MLIR v0 mutation must target the bound list",
+            )
+            return module^
+
+    var access_indices: List[Int] = [-1, -1, -1, -1]
+    var return_nodes: List[Int] = [true_return, false_return]
+    for path in range(2):
+        var tokens = scalar_node_tokens(tree, return_nodes[path])
+        if (
+            len(tokens) != 10
+            or tokens[0].text != "return"
+            or tokens[1].text != binding_tokens[1].text
+            or tokens[2].text != "["
+            or not kir_integer_literal_is_valid(tokens[3].text)
+            or tokens[4].text != "]"
+            or tokens[5].text != "+"
+            or tokens[6].text != binding_tokens[1].text
+            or tokens[7].text != "["
+            or not kir_integer_literal_is_valid(tokens[8].text)
+            or tokens[9].text != "]"
+        ):
+            add_mlir_diagnostic(
+                module.diagnostics,
+                "M9048",
+                "owned collection branch MLIR v0 return must be `return name[index] + name[index]`",
+            )
+            return module^
+        access_indices[path * 2] = kir_parse_integer(tokens[3].text)
+        access_indices[path * 2 + 1] = kir_parse_integer(tokens[8].text)
+    var condition_values = nested_conditional_values(tree, if_index)
+    if len(condition_values) != 2:
+        add_mlir_diagnostic(
+            module.diagnostics,
+            "M9049",
+            "owned collection branch MLIR v0 supports only an integer `>` condition",
+        )
+        return module^
+
+    var kir = build_owned_collection_branch_kir(
+        tree.nodes[0].span.source.copy(),
+        mlir_function_name(tree, function),
+        elements^,
+        condition_values[0],
+        condition_values[1],
+        mutation_indices[0],
+        mutation_values[0],
+        mutation_indices[1],
+        mutation_values[1],
+        access_indices[0],
+        access_indices[1],
+        access_indices[2],
+        access_indices[3],
+        tree.nodes[binding_index].span.copy(),
+        tree.nodes[if_index].span.copy(),
+        tree.nodes[outer_then_suite].span.copy(),
+        tree.nodes[outer_else_suite].span.copy(),
+    )
+    return lower_kir_module(kir^, target)
+
+
 def lower_owned_collection_module(
     tree: SyntaxTree,
     function: SyntaxNode,
@@ -2133,6 +2383,18 @@ def lower_scalar_module(tree: SyntaxTree, target: MlirToolchain) -> MlirModule:
                 if has_owned_collection_binding(scalar_body_tokens(tree, candidate)):
                     return lower_cleanup_result_module(tree, candidate, target)
                 return lower_result_module(tree, candidate, target)
+    if tree_has_owned_collection_branch(tree):
+        for index in range(1, len(tree.nodes)):
+            if tree.nodes[index].kind != "function_decl":
+                continue
+            var candidate = SyntaxNode(
+                tree.nodes[index].kind.copy(),
+                tree.nodes[index].span.copy(),
+                tree.nodes[index].parent,
+                tree.nodes[index].first_token,
+                tree.nodes[index].last_token,
+            )
+            return lower_owned_collection_branch_module(tree, candidate, target)
     if tree_has_while_statement(tree):
         return lower_loop_module(tree, target)
     if tree_has_nested_if_expression(tree):
@@ -2925,6 +3187,34 @@ def kir_mlir_operation(opcode: String) -> String:
     if opcode == "div":
         return String("arith.divsi")
     return String("arith.remsi")
+
+
+def tree_has_owned_collection_branch(tree: SyntaxTree) -> Bool:
+    for function_index in range(1, len(tree.nodes)):
+        if tree.nodes[function_index].kind != "function_decl":
+            continue
+        var function_suite = -1
+        for index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[index].kind == "suite"
+                and tree.nodes[index].parent == function_index
+            ):
+                function_suite = index
+                break
+        var has_binding = False
+        var has_if = False
+        for index in range(1, len(tree.nodes)):
+            if tree.nodes[index].parent != function_suite:
+                continue
+            if tree.nodes[index].kind == "var_stmt":
+                var tokens = scalar_node_tokens(tree, index)
+                if len(tokens) > 3 and tokens[0].text == "var" and tokens[3].text == "[":
+                    has_binding = True
+            elif tree.nodes[index].kind == "if_expression":
+                has_if = True
+        if has_binding and has_if:
+            return True
+    return False
 
 
 def tree_has_nested_if_expression(tree: SyntaxTree) -> Bool:
