@@ -166,6 +166,10 @@ fn build_ast(source: Str):
   complexity into v0.
 - **Go:** direct tooling and cancellation trees. Kero keeps typed errors,
   ownership, and lexical capability names instead of untyped context values.
+- **Lisette:** a practical Rust-shaped language targeting Go; useful near-neighbor
+  lessons for HM/ADTs, typed `Option`/`Result`, diagnostics, formatter/LSP, and
+  generated interop. Kero does not adopt its GC/runtime assumptions or ownership
+  model.
 - **Gleam:** small coherent surface and explicit `Result` composition. Kero adds
   systems-level ownership and avoids a general runtime effect system.
 - **Elixir/Erlang:** supervision is valuable above a runtime boundary. It is a
