@@ -128,3 +128,11 @@ The preview does not promise:
 
 These are release gates for later milestones, not hidden requirements of the
 current `0.0.1` snapshot.
+
+The eventual stable release is intentionally scoped rather than defined as the
+whole language vision. It may remain Mojo-hosted and use Mojo-backed standard-
+library providers, provided Kero users can build ordinary projects through the
+Kero toolchain and the Kero-facing language, API, diagnostic, ownership,
+failure, and compatibility contracts are stable. Self-hosting and
+Mojo-independent compilation are later implementation-independence goals, not
+stable-core prerequisites.

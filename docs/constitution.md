@@ -100,10 +100,19 @@ hide an ambiguous public contract behind inference.
 
 ### Backend independence
 
-Kero owns its syntax, static semantics, diagnostics, and source maps. A
-Mojo/MLIR backend is a useful first route to CPU SIMD and accelerators, not the
-definition of the language. Hardware-specific features are layered only when
-their source contract can remain portable and inspectable.
+Kero owns its syntax, static semantics, diagnostics, source maps, user-facing
+APIs, and compatibility contracts. A Mojo/MLIR backend is a useful first route
+to CPU SIMD and accelerators, not the definition of the language. Hardware-
+specific features are layered only when their source contract can remain
+portable and inspectable.
+
+Kero is standalone as a user-facing language, not necessarily as an
+implementation stack. Ordinary Kero users should be able to build projects
+through the Kero toolchain without learning Mojo. Mojo, C, MLIR/LLVM, and
+platform libraries may provide the implementation behind versioned Kero
+adapters. Direct Mojo interop is explicit; it is not the portable Kero API.
+Self-hosting and a Mojo-independent backend are later independence goals, not
+requirements for a stable Kero core.
 
 ## Design posture
 

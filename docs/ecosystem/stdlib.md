@@ -42,6 +42,37 @@ eventual-library work. A provider may implement an early experiment, but it
 does not become part of the v0 language or stdlib contract until ownership,
 capability, blocking, portability, and KIR lowering rules are executable.
 
+### Provider-backed implementation policy
+
+Kero's standard library is first-party at the API and semantic-contract level,
+not necessarily at the implementation level. The initial implementation may
+use Mojo, C, MLIR/LLVM, operating-system facilities, and mature platform
+libraries behind Kero-owned adapters. Ordinary Kero source should import Kero
+modules and use Kero types; it should not need to know which provider supplies
+the implementation.
+
+A provider adapter must make the following behavior explicit before exposing a
+facility as portable Kero library surface:
+
+- ownership, copying, borrowing, views, and destruction;
+- allocation and active-provider/region provenance;
+- typed failure and trap behavior;
+- blocking, suspension, capabilities, and unsafe/foreign obligations;
+- thread/task transfer and synchronization requirements; and
+- observable layout or ABI guarantees.
+
+Direct Mojo APIs remain available through explicit provider or foreign modules
+for code that accepts their contracts. Such imports are not automatically
+portable Kero APIs and do not silently inherit Kero's safety or effect
+contracts. This permits useful ecosystem participation without making Mojo
+semantics the definition of Kero.
+
+A Kero-native implementation is justified by semantic requirements, measured
+performance, bootstrapping, distribution, or provider maintenance—not by a
+rule that every standard-library module must be rewritten before a stable core
+release. Self-hosting and a Mojo-independent backend are likewise not
+prerequisites for a provider-backed stable standard library.
+
 ## Layers
 
 ### Prelude and compiler foundation
@@ -123,11 +154,12 @@ layers:
    behavior, source diagnostics, and ABI descriptors. Provider types do not
    leak through portable Kero APIs. A Mojo-backed implementation must wrap or
    translate provider values at this edge.
-3. **Native Kero implementations.** After the frontend self-hosting and
-   direct-MLIR gates, semantic cores and measured hot paths can move into Kero
-   while mature MLIR/LLVM, operating-system, linker, and hardware facilities
-   remain providers. Mojo then becomes optional for ordinary portable builds,
-   not a dependency that Kero must replace wholesale.
+3. **Native Kero implementations.** When semantic requirements, measured hot
+   paths, bootstrapping, distribution, or provider maintenance justify it,
+   semantic cores and selected performance-sensitive modules can move into Kero.
+   Mature MLIR/LLVM, operating-system, linker, and hardware facilities remain
+   providers. This work may begin before full self-hosting or direct-MLIR
+   independence; neither is a prerequisite for a stable provider-backed core.
 
 ### Reuse and porting policy
 
@@ -211,10 +243,11 @@ source compatibility are checked independently from native layout, Mojo
 compiler versions, and optional platform implementations.
 
 The library is Kero-owned at the API and semantic-contract level. Its initial
-implementation may use Mojo, C, MLIR, or platform libraries behind adapters;
-self-hosting and direct MLIR should remove the need for Mojo in ordinary
-portable builds without requiring Kero to reimplement operating systems,
-linkers, LLVM, or mature hardware libraries.
+implementation may use Mojo, C, MLIR, or platform libraries behind adapters.
+Self-hosting and direct MLIR may later reduce the Mojo dependency for ordinary
+portable builds, but they are not prerequisites for a stable provider-backed
+library. Kero should continue to rely on mature operating-system, linker, LLVM,
+and hardware libraries rather than reimplementing them without evidence.
 
 ## Open design gates
 

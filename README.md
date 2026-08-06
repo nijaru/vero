@@ -1,10 +1,20 @@
 # kero
 
-A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, typed errors, and structured concurrency. Kero begins as a semantic frontend for Mojo/MLIR, then gains a self-hosted frontend and optional direct MLIR lowering.
+A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, typed errors, and structured concurrency. Kero is intended to become a complete, stable user-facing language while initially using Mojo, C, MLIR/LLVM, and platform libraries behind explicit Kero-owned adapters. It begins as a semantic frontend for Mojo/MLIR, then may gain a self-hosted frontend and optional direct MLIR lowering.
 
 ## Design thesis
 
 Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` / `T!E` + `?` for recoverable errors, first-class regions for bulk memory management, allocation as a tracked capability, and structured concurrency. The borrow-checker tax that would normally make strict ownership painful is reduced by strong diagnostics and agent-assisted development.
+
+Kero is standalone at the user-facing language and toolchain boundary, not
+necessarily at the implementation boundary. Ordinary Kero projects should not
+require users to write Mojo. Early Kero APIs and standard-library facilities
+may be implemented by Mojo, C, MLIR/LLVM, or platform providers behind
+versioned adapters that preserve Kero's ownership, failure, allocation, effect,
+and compatibility contracts. The first stable product is intentionally a
+narrow CPU-oriented core for command-line, parser, data-processing,
+compiler/tooling, and systems programs; self-hosting, Mojo-independent
+compilation, and broad platform/ecosystem features are later milestones.
 
 ## Start here
 

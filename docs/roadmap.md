@@ -82,6 +82,57 @@ future generated/self-hosted frontend and direct MLIR backend must still
 produce and consume the same KIR. The broader concurrency, FFI, hardware, and
 self-hosting contracts below remain eventual-language work, not v0 blockers.
 
+## Product strategy and stable-release boundary
+
+Kero's goal is a complete, stable, user-facing standalone language, not an
+independent implementation of every compiler, runtime, and library component.
+For users, standalone means that ordinary projects use the Kero command,
+modules, standard-library APIs, diagnostics, and package contracts without
+requiring Mojo source knowledge. Internally, the compiler and standard library
+may use Mojo, C, MLIR/LLVM, and platform libraries behind explicit,
+versioned Kero adapters.
+
+This is an ecosystem relationship rather than a promise to clone Mojo's
+implementation. Kero owns source meaning, ownership, failure, effects,
+allocation contracts, diagnostics, KIR, and compatibility. Providers supply
+implementations. Direct Mojo interop is explicit and should not leak provider
+semantics into portable Kero APIs. An adapter must preserve ownership,
+borrowing, allocation, failure, blocking/suspension, destruction, transfer,
+and layout contracts before a provider facility is exposed as ordinary Kero
+library surface.
+
+The realistic first stable product is a deliberately narrow CPU-oriented core:
+
+- functions, structs, enums, patterns, generics, static protocols, strings,
+  bytes, collections, typed errors, ownership, regions, and deterministic
+  cleanup;
+- multi-file modules, local/path dependencies, deterministic builds, tests,
+  formatting, and source-mapped diagnostics; and
+- Mojo-backed or platform-backed implementations for paths, files, processes,
+  console, and other bootstrap library facilities.
+
+It does not require self-hosting, a Mojo-independent compiler, a package
+registry, async networking, GPU language features, cross-target breadth, or a
+stable native ABI. Those are later platform and independence milestones. The
+first stable release must be complete within its declared boundary, with its
+language, provider contracts, diagnostics, KIR, backend behavior, and real
+program corpus stabilized together; it does not need to include the entire
+eventual Kero design.
+
+The roadmap therefore has four product layers:
+
+1. **Hosted core:** source-driven Mojo-hosted compiler, KIR, interpreter/native
+   parity, and provider adapters.
+2. **Personal-use beta:** ordinary Kero projects build without users writing
+   Mojo; modules, standard-library adapters, tests, formatting, and diagnostics
+   work on the declared target.
+3. **Stable core:** freeze the deliberately narrow source/API boundary, support
+   a small declared target set, version the provider/toolchain contracts, and
+   maintain reproducible builds and compatibility evidence.
+4. **Platform and independence expansion:** add async/networking, richer FFI,
+   additional targets, GPU facilities, self-hosting, direct MLIR independence,
+   and package publication only when real workloads justify them.
+
 ## General-program v0 validation gates
 
 The v0 gate is a vertical language/tooling corpus, not a collection of

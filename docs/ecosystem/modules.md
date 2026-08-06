@@ -34,6 +34,22 @@ import net.http
 from net.http import Server, request
 ```
 
+## Hosted provider ecosystem
+
+Kero packages are user-facing Kero projects even when their implementation
+uses the Mojo ecosystem. Portable packages should depend on Kero-facing
+standard-library and provider APIs, not on unreviewed Mojo implementation
+objects. A provider package may expose explicit Mojo, C, platform, numerical,
+or accelerator facilities for callers that opt into those contracts.
+
+The compiler and standard library may use provider implementations internally
+without making Mojo a source-level prerequisite for ordinary Kero programs.
+Provider boundaries are versioned build inputs, while Kero source meaning and
+public API contracts remain Kero-owned. This permits Kero to participate in the
+Mojo ecosystem in the way an independent language can participate in a host
+runtime ecosystem, without making Mojo's semantics or package layout the Kero
+language contract.
+
 ## Visibility
 
 By default, all items are **private** to their module. Use `pub` to expose publicly.

@@ -4,6 +4,41 @@
 
 The language may target a Mojo/MLIR-style backend, but the backend strategy should remain separate from the language identity.
 
+## Hosted-platform product strategy
+
+Kero's product goal is a complete, stable, user-facing language that can
+participate in a broader Mojo ecosystem without making Mojo knowledge a
+requirement for ordinary Kero programs. This is similar to how an independent
+language can use an established host ecosystem while preserving its own source
+semantics and APIs; it is not a claim that Mojo currently supplies a complete
+application platform comparable to BEAM/OTP.
+
+Kero is therefore standalone at the language and toolchain boundary, while its
+early implementation may be hosted on Mojo and backed by Mojo, C, MLIR/LLVM,
+and platform libraries. A Kero user should normally see Kero modules,
+contracts, diagnostics, and package commands. Direct Mojo use belongs behind
+an explicit interop/provider boundary. The boundary is:
+
+```text
+Kero-owned API and semantic contract
+        -> versioned Kero adapter/provider
+        -> Mojo, C, MLIR/LLVM, or platform implementation
+```
+
+Reuse of an implementation does not automatically reuse its semantics. An
+adapter must define ownership, copying, borrowing, allocation, failure,
+blocking/suspension, destruction, thread transfer, and layout behavior before a
+provider type becomes part of a Kero-facing API. Provider implementation can
+change without changing Kero source meaning when the adapter contract remains
+compatible.
+
+The first stable product is intentionally narrower than the eventual language:
+a CPU-oriented Kero core for ordinary command-line, parser, data-processing,
+compiler/tooling, and systems programs. It does not require self-hosting,
+Mojo-independent compilation, a package registry, async networking, GPU
+language features, or a stable native ABI. Those are later platform or
+independence milestones.
+
 This document covers:
 
 - frontend/runtime boundaries
@@ -464,23 +499,31 @@ frontend self-hosting.
 
 ### Bootstrap and independence
 
-Independence is incremental:
+Implementation independence is incremental and is not the same as product
+readiness:
 
-1. **Mojo-hosted frontend:** the first Kero compiler is written in Mojo and
-   lowers through the Mojo compiler.
-2. **Self-hosted frontend:** Kero compiler source is rewritten in Kero. The
+1. **Hosted core:** the first Kero compiler is written in Mojo, uses stable
+   Mojo language/runtime facilities, and lowers through Mojo or direct MLIR
+   adapters. Kero owns the source semantics and KIR.
+2. **User-facing standalone language:** ordinary Kero projects build through
+   `kero` and Kero-facing standard-library/provider APIs. Users do not need to
+   write Mojo. The compiler may still be Mojo-hosted and the standard library
+   may still be provider-backed.
+3. **Self-hosted frontend:** Kero compiler source is rewritten in Kero. The
    archived Mojo-built compiler is the bootstrap seed; stage 2 and stage 3
    compiler outputs must be reproducible under the declared policy.
-3. **Direct MLIR backend:** Kero emits standard/custom MLIR through a stable C
+4. **Direct MLIR backend:** Kero emits standard/custom MLIR through a stable C
    API, supported library boundary, or deterministic external tool protocol.
-   Ordinary Kero builds no longer require the Mojo compiler.
-4. **Optional Mojo backend:** Mojo remains available for superior accelerator
+   Ordinary Kero builds may then no longer require the Mojo compiler.
+5. **Optional Mojo backend:** Mojo remains available for superior accelerator
    support, MAX integration, packages, kernels, and hardware facilities not yet
    matched by direct lowering.
 
-Self-hosting and backend independence are separate gates. A compiler written in
-Kero may still use Mojo, just as a self-hosted compiler may use LLVM. The goal
-is replaceable dependency, not a mandatory rewrite of useful infrastructure.
+Self-hosting and backend independence are separate gates, and neither is a
+prerequisite for a stable user-facing core. A compiler written in Kero may
+still use Mojo, just as a self-hosted compiler may use LLVM. The goal is a
+replaceable implementation dependency, not a mandatory rewrite of useful
+infrastructure.
 
 The bootstrap seed is frozen as a `kero.bootstrap.v0` manifest. It records the
 source archive and SHA-256, archived compiler binary and SHA-256, pinned Mojo
