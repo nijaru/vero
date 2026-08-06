@@ -58,9 +58,12 @@ This document covers:
 - **Delegated layer:** Reuse Mojo elaboration and compiler IR where contracts
   align, then reuse MLIR/LLVM layout, specialization, optimization, target, GPU,
   object, linker, and debug infrastructure.
-- **Independence path:** The frontend eventually self-hosts in Kero. A direct
-  MLIR adapter later makes Mojo optional without forcing Kero to replace MLIR,
-  LLVM, platform linkers, or useful Mojo libraries.
+- **Provider-backed product path:** Ordinary Kero projects eventually build
+  through Kero APIs without requiring users to write Mojo; the compiler and
+  standard library may remain Mojo-backed behind versioned adapters.
+- **Independence path:** The frontend may later self-host in Kero. A direct
+  MLIR adapter can make Mojo optional for ordinary builds without forcing Kero
+  to replace MLIR, LLVM, platform linkers, or useful Mojo libraries.
 
 Kero owns the facts that define its language and the target-independent KIR
 that connects elaboration to interpretation and native lowering. KIR is not a
@@ -776,8 +779,10 @@ Do not start with:
 1. ~~How visible should allocation be?~~ → Resolved: lexical `Alloc` and
    verified `@no_alloc`; foreign assumptions are unsafe.
 2. ~~How tightly coupled is Kero to Mojo/MLIR?~~ → Resolved: Kero begins as a
-   Mojo/MLIR semantic frontend, owns its language facts, then self-hosts and
-   adds direct MLIR lowering while retaining Mojo as an optional backend.
+   Mojo/MLIR semantic frontend and may remain provider-backed for a stable
+   user-facing release. It owns its language facts and Kero-facing contracts;
+   self-hosting and direct MLIR lowering are later independence options while
+   Mojo remains supported.
 3. What is the v0 concurrency boundary? → General-program v0 is
    single-threaded; scoped tasks, cooperative cancellation, `Send`/`Sync`, and
    channels remain an eventual-language design and implementation gate.
