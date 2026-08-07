@@ -21,7 +21,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 105-case conformance manifest and all 145 grammar productions.
+- the 109-case conformance manifest and all 145 grammar productions.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -133,6 +133,8 @@ The eventual stable release is intentionally scoped rather than defined as the
 whole language vision. It may remain Mojo-hosted and use Mojo-backed standard-
 library providers, provided Kero users can build ordinary projects through the
 Kero toolchain and the Kero-facing language, API, diagnostic, ownership,
-failure, and compatibility contracts are stable. Self-hosting and
-Mojo-independent compilation are later implementation-independence goals, not
-stable-core prerequisites.
+failure, provider, and compatibility contracts are stable. The product path is
+closer to an independent language participating in the Mojo ecosystem than to a
+Mojo syntax wrapper: Kero owns source meaning while providers supply
+implementation. Self-hosting and Mojo-independent compilation are later
+implementation-independence goals, not stable-core prerequisites.

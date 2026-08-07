@@ -205,11 +205,13 @@ inspect partial programs through formatter/checker feedback.
 
 The current v0 text is an implementation baseline, not a design closure. A
 feature may have a provisional rule and executable proof gate while the
-cross-feature design is still being pressure-tested. We do not call the
-language design closed until the active review lanes below have either been
-resolved or deliberately rejected with evidence. This is stricter than
-implementation readiness: a green prototype test cannot turn an unresolved
-source-level tradeoff into a permanent language rule.
+cross-feature design is still being pressure-tested. We do not call the stable
+core closed until the active review lanes below have either been resolved or
+deliberately rejected with evidence. This is stricter than implementation
+readiness: a green prototype test cannot turn an unresolved source-level
+tradeoff into a permanent language rule. Self-hosting and direct-MLIR
+independence are separate implementation goals and do not define language
+stability.
 
 ## 2026-07-26 general-program v0 closure review
 
@@ -237,7 +239,7 @@ the Kero-owned typed KIR defined in
 | Modules and packages | Directory modules, explicit imports, public/module-private visibility, acyclic deterministic graphs | Multi-module compiler/tooling fixture proves resolution, duplicate checking, and reproducible artifacts |
 | Stdlib | Prelude, strings/bytes, collections, paths, synchronous console/filesystem, diagnostics, and tests | The compiler/tooling dogfood set can be implemented behind Kero-owned contracts without requiring async or networking |
 | Concurrency and dynamic features | Async, tasks, channels, atomics, `Send`/`Sync`, `Shared`/`Weak`, and `dyn` are post-v0 | Do not make them prerequisites; reopen only when a v0 workload demonstrates a blocking gap |
-| FFI and hardware | Public C/Mojo FFI, GPU/SIMD, networking/TLS, and cross-target support are post-v0 | Keep adapter contracts explicit; no language freeze claim from scalar MLIR evidence |
+| FFI and hardware | Public C/Mojo FFI, GPU/SIMD, networking/TLS, and cross-target support are post-v0 | Keep provider/adapter contracts explicit; no stable-core claim from scalar MLIR evidence |
 
 The review corpus is intentionally concrete:
 
@@ -256,7 +258,13 @@ cannot be implemented in Kero without adding an unreviewed language feature.
 These are implementation and ergonomics gates, not reasons to add a random
 showcase application.
 
-### Active design lanes before a permanent freeze
+### Active design lanes before a stable-core freeze
+
+The stable-core boundary is user-facing and provider-backed. It does not wait for
+self-hosting or direct-MLIR independence, but it does require Kero-facing
+provider contracts, reproducible builds, and evidence that the supported Mojo
+path preserves Kero meaning.
+
 
 1. **Borrow-carrying values and iterators.** The v0 callback-style combinator
    escape hatch is safe and implementable, but it does not settle fluent,

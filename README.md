@@ -1,6 +1,6 @@
 # kero
 
-A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, typed errors, and structured concurrency. Kero is intended to become a complete, stable user-facing language while initially using Mojo, C, MLIR/LLVM, and platform libraries behind explicit Kero-owned adapters. It begins as a semantic frontend for Mojo/MLIR, then may gain a self-hosted frontend and optional direct MLIR lowering.
+A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, and typed errors, with structured concurrency as a later language layer. Kero is intended to become a complete, stable user-facing language while initially using Mojo, C, MLIR/LLVM, and platform libraries behind explicit Kero-owned adapters. It begins as a semantic frontend for Mojo/MLIR, then may gain a self-hosted frontend and optional direct MLIR lowering.
 
 ## Design thesis
 
@@ -46,10 +46,9 @@ compilation, and broad platform/ecosystem features are later milestones.
 The current reference design is a coherent implementation baseline, not a
 design freeze. The project version is `0.0.1`, an unstable developer preview
 with no compatibility promise. The v0 grammar and conformance manifest cover
-all 145
-productions, while ownership/borrow composition, allocator visibility, and
-zero-copy iterator design remain active review lanes before a permanent
-language freeze. The Mojo-hosted
+all 145 productions, while ownership/borrow composition, allocator visibility,
+and zero-copy iterator design remain active review lanes before a stable-core
+freeze. The Mojo-hosted
 seed compiler is now source-driven: `kero --version` reports the developer
 preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
@@ -87,8 +86,8 @@ Mojo compiler.
 `pixi run preview-suite` runs the same workloads through both
 `kero run` and direct MLIR, derives the native exit expectation from the seed
 result, and fails if the two paths disagree. Run `pixi run conformance` to
-validate the 105-case manifest before the compiler gates.
+validate the 109-case manifest before the compiler gates.
 These prove the Kero-owned frontend and first direct-backend slice, not full
-native language coverage.
-Compiler-private Mojo/MLIR integration remains deferred until the opened
-compiler surface; self-hosting and direct MLIR are separate execution gates.
+native language coverage. The next product path is general-program v0 and a
+provider-backed beta; self-hosting and direct MLIR remain separate
+implementation-independence gates.

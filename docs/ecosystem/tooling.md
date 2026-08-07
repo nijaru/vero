@@ -40,6 +40,10 @@ not make the default check loop noisy.
 
 ## Priority order
 
+The tooling roadmap follows the provider-backed product gates. Self-hosting and
+direct-MLIR independence are not allowed to displace the ordinary project
+workflow.
+
 1. **Core language and compiler correctness**
    - canonical typed KIR and source origins
    - parsing, types, ownership, effects, cleanup, and diagnostics
@@ -49,15 +53,23 @@ not make the default check loop noisy.
    - reproducible `build`
    - ordinary `run` and `test`
    - deterministic `fmt`
-3. **Project workflow**
-   - modules, manifest, lockfile, dependencies, workspaces, and two simple
-     build profiles
+3. **Ordinary project workflow**
+   - directory modules and imports
+   - manifest, lockfile, local/path dependencies, provider/toolchain inputs
+   - deterministic dependency resolution and `dev`/`release` profiles
+   - provider-backed standard-library APIs usable without writing Mojo
+4. **Stable-core workflow**
+   - clean-checkout builds and offline/locked automation
+   - source/API compatibility reports
    - basic LSP integration backed by the same semantic engine as `check`
-4. **Ecosystem workflow**
-   - generated/queryable documentation and doc tests
-   - publishing and compatibility tooling only when packages are ready to
-     distribute
-5. **Evidence-gated additions**
+   - generated/queryable documentation and doc tests once public APIs stabilize
+5. **Platform and ecosystem expansion**
+   - async/networking workflow, richer FFI, additional targets, publishing,
+     debugger integration, and hardware-specific tooling when workloads justify
+     them
+6. **Implementation-independence evidence**
+   - stage-2/stage-3 bootstrap, direct MLIR, and backend replacement checks
+7. **Evidence-gated additions**
    - benchmarks, profiling integrations, automated migration, REPL/notebook,
      fuzzing, tracing, visualization, and other specialized tools
 
@@ -71,13 +83,14 @@ manifest. It declares the Kero edition, package version, target triple, backend
 adapter, pinned toolchain, profile, dependencies, and enabled features. The
 build graph normalizes workspace-relative module paths, sorts dependencies and
 features, rejects duplicate module keys, and includes every declared input in
-the deterministic `kero.cache.v0` key. Host paths, ambient CPU features, and
-unordered traversal never affect package identity or public-interface hashes.
-Dependency commands update the manifest and lockfile together. Normal
-`check`/`build`/`run`/`test` commands consume that locked graph automatically;
-CI eventually receives conventional locked and offline modes. Kero does not add
-a separate environment-sync workflow unless its package model later requires
-one.
+the deterministic `kero.cache.v0` key. Provider and backend adapter versions
+are also build inputs, but cannot select new Kero source semantics. Host paths,
+ambient CPU features, and unordered traversal never affect package identity or
+public-interface hashes. Dependency commands update the manifest and lockfile
+together. Normal `check`/`build`/`run`/`test` commands consume that locked graph
+automatically; CI eventually receives conventional locked and offline modes.
+Kero does not add a separate environment-sync workflow unless its package model
+later requires one.
 
 The implemented command model is shared by `version`, `check`, `build`, `run`,
 `test`, and `fmt`. Parsing produces one request containing the command, package,

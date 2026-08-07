@@ -179,11 +179,15 @@ fn build_ast(source: Str):
   lessons for HM/ADTs, typed `Option`/`Result`, diagnostics, formatter/LSP, and
   generated interop. Kero does not adopt its GC/runtime assumptions or ownership
   model.
-- **Gleam:** small coherent surface and explicit `Result` composition. Kero adds
-  systems-level ownership and avoids a general runtime effect system.
-- **Elixir/Erlang:** supervision is valuable above a runtime boundary. It is a
-  future library/runtime layer, not a replacement for deterministic local
-  resource management.
+- **Gleam:** small coherent surface, explicit `Result` composition, and a
+  focused language that benefits from a larger host ecosystem. Kero adopts the
+  product lesson—Kero source and contracts should stand on their own while
+  participating in Mojo's provider ecosystem—and adds systems-level ownership.
+- **Elixir/Erlang:** supervision is valuable above a runtime boundary. Kero may
+  eventually participate in a Mojo-based application/runtime ecosystem, but
+  Mojo is not assumed to provide BEAM/OTP semantics; supervision is a later
+  runtime/library layer, not a replacement for deterministic local resource
+  management.
 - **MLIR and GPU research:** progressive lowering and explicit hardware
   contracts. Kero defers kernel concepts until they improve real programs.
 

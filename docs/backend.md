@@ -2,7 +2,7 @@
 
 ## Backend and interop stance
 
-The language may target a Mojo/MLIR-style backend, but the backend strategy should remain separate from the language identity.
+The language may target a Mojo/MLIR-style backend, but the backend strategy should remain separate from the language identity. Kero's product relationship to Mojo is closer to an independent language participating in a host ecosystem than to a syntax wrapper: Kero owns source meaning and user-facing contracts, while Mojo and its libraries can provide implementation and platform leverage.
 
 ## Hosted-platform product strategy
 
@@ -810,104 +810,102 @@ All tracks completed. See `ai/research/` for full analysis.
 ### Track E: diagnostics ✅
 - Decision: Elm/Rust model, stable diagnostic codes, fix-its
 
-## Suggested implementation phases
+## Product-oriented implementation phases
 
-### Phase 1: design foundation
+The implementation order follows user value, not implementation prestige. A
+Mojo-hosted compiler and Mojo-backed standard library can support a stable
+Kero release. Self-hosting and direct MLIR are later independence work.
 
-Deliver:
+### Phase 1: design foundation — complete baseline
 
-- language constitution
-- syntax draft
-- memory model draft
-- tooling manifest
-- backend draft
-- 10-20 core example programs
+Maintain the constitution, grammar, memory/effect contracts, conformance
+corpus, KIR boundary, provider policy, and a small representative workload
+set. Treat the current preview as an implementation baseline, not a stable
+language promise.
 
-### Phase 2: Mojo integration gate and prototype frontend
+### Phase 2: hosted semantic core — current critical path
 
-Deliver:
+Deliver the general compiler path through Kero-owned KIR:
 
-- opened-compiler API inventory and one source-mapped lowering probe
-- recorded parser/elaborator/IR/MLIR/package boundary decisions
-- lexer/parser
-- AST
-- formatter
-- pretty-printer
-- basic error reporting
-- project CLI skeleton
-- source-driven Mojo-hosted seed compiler and deterministic `kero.seed.v0`
-  artifact (verified before compiler-private integration)
+- lossless parser, AST, name resolution, and type checking;
+- structs, enums, patterns, generics, and static protocols;
+- `Result`/`Optional`, defaults, must-use, and evaluation order;
+- ownership, borrows, regions, allocation effects, and cleanup;
+- source-mapped diagnostics and interpreter/native parity; and
+- a supported Mojo-backed native path that consumes KIR rather than scanning
+  source.
 
-### Phase 3: semantic core
+The seed compiler may remain Mojo-hosted. Direct MLIR scalar evidence remains
+useful, but it is not a reason to divert the general semantic path.
 
-Deliver:
+### Phase 3: general-program v0 — first useful language
 
-- name resolution
-- type checker
-- enums/ADTs
-- pattern matching + exhaustiveness
-- `Result` / `Optional`
-- trait/protocol basics
+Deliver a complete single-threaded CPU-oriented language on one declared
+platform:
 
-### Phase 4: memory and safety
+- `String`/`Str`/`Rune`/`Byte`, bytes, lists, maps, sets, sorting, and views;
+- multiple allocations and ownership across general control-flow joins;
+- general `Result`/`Optional` propagation and cleanup;
+- directory modules, imports, visibility, duplicate/cycle checks, and local
+  package graph resolution;
+- Kero-facing synchronous console, paths, filesystem, environment, and
+  process APIs; and
+- `check`, `build`, `run`, `test`, `fmt`, deterministic artifacts, and one
+  compiler/tooling component dogfooded in Kero.
 
-Deliver:
+The demo is a real multi-module command-line or compiler/tooling program,
+not another isolated scalar fixture.
 
-- ownership model prototype
-- borrow checking or equivalent analysis
-- destruction/drop semantics
-- region block prototype
-- unsafe boundary syntax and checks
+### Phase 4: provider-backed beta — first ordinary-user milestone
 
-### Phase 5: runtime/tooling loop
+Deliver a clean-checkout workflow in which users write Kero, use Kero APIs, and
+build native projects without writing Mojo. Provider adapters must pin their
+implementation/toolchain inputs and preserve Kero ownership, allocation,
+failure, effect, destruction, transfer, source, and layout contracts.
 
-Deliver:
+The first provider slice should be concrete and small: paths/files,
+strings/bytes, or process execution. Do not create a generic provider framework
+before a real adapter demonstrates the need.
 
-- package/build/test/fmt/check/lint commands
-- basic language server
-- doc generation
-- test runner
-- benchmark support
+### Phase 5: stable CPU core
 
-### Phase 6: backend and interop
+Freeze only the surface that the previous phases actually exercise. Stabilize
+Kero source compatibility, Kero-facing standard-library APIs, diagnostic
+codes, provider/toolchain compatibility, reproducible builds, and the declared
+CPU target set. Stable core does not require self-hosting, a registry, async,
+networking, GPU language features, broad cross-target support, or stable native
+ABI.
 
-Deliver:
+### Phase 6: platform and ecosystem expansion
 
-- one Mojo/MLIR lowering implementation using the selected integration boundary
-- lowering regions, ownership, capabilities, and protocol dictionaries
-- mapping C/Mojo foreign contracts at explicit wrappers
-- preserving no-alias, effect summaries, and hardware operations
-- source-mapped stack traces: panic and error backtraces must map to `.kero`
-  source lines, not generated Mojo or compiler IR. MLIR operations carry source
-  locations and target debug metadata; the selected integration must preserve
-  both. This is a design requirement, not a retrofit.
+Add features from real Kero workloads: async I/O, structured concurrency,
+channels, richer C/Mojo interop, networking/TLS, more targets, LSP/debugger
+integration, and SIMD/GPU provider APIs. Each feature gets its own ownership,
+effect, portability, and backend evidence gate.
 
-### Phase 7: self-hosting and direct MLIR
+### Phase 7: implementation independence — later strategic track
 
-Deliver:
+See [Sprint 07](../ai/sprints/07-implementation-independence.md). Deliver,
+when justified:
 
-- Kero compiler source written in Kero and built by the Mojo-hosted seed
-- stage-2/stage-3 reproducibility checks
-- one direct MLIR CPU path that does not invoke the Mojo compiler (the scalar
-  slice is now the initial implementation)
-- backend conformance tests shared by direct-MLIR and Mojo lowering
-- archived, reproducible seed compiler and toolchain manifest
+- Kero compiler source built by the archived Mojo-hosted seed;
+- stage-2/stage-3 reproducibility;
+- a direct MLIR CPU path from canonical KIR without invoking the Mojo compiler;
+- shared backend conformance between Mojo and direct-MLIR adapters; and
+- a maintained optional Mojo backend for hardware and ecosystem facilities.
 
-### Phase 8: usability validation
+None of these is a prerequisite for the stable user-facing core.
 
-Deliver:
+## Immediate planning actions
 
-- human DX tests
-- agent-secondary tests
-- maintenance/refactor benchmarks
-- diagnostics iteration
-
-## Immediate next actions
-
-1. Write grammar/desugaring and compile-fail spec tests for the committed core.
-2. Design the minimal semantic-fact/effect boundary without duplicating Mojo IR.
-3. Run the opened-compiler integration gate and validate source-map fidelity.
-4. Add real examples before relaxing borrowed-return or concurrency rules.
+1. Make the general-program v0 KIR and semantic path the critical
+   implementation sequence.
+2. Define one concrete Kero-facing provider adapter and its contract tests.
+3. Build the multi-module, locked-project workflow around that provider.
+4. Select real compiler/tooling workloads for the v0 and beta gates.
+5. Keep concurrency, publication, broad targets, GPU language features,
+   self-hosting, and direct-MLIR independence outside the critical path until
+   a workload or stability milestone justifies them.
 
 ## Most important design bets so far
 

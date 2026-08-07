@@ -36,11 +36,14 @@ filesystem adapters, source-aware diagnostics, and test support. These APIs
 must be usable by the Kero compiler, formatter, source indexer, and conformance
 runner.
 
-Async executors, tasks, channels, synchronization, networking/TLS, child
-processes, GPU/SIMD, and large serialization or framework surfaces remain
-eventual-library work. A provider may implement an early experiment, but it
-does not become part of the v0 language or stdlib contract until ownership,
-capability, blocking, portability, and KIR lowering rules are executable.
+Async executors, tasks, channels, synchronization, networking/TLS, and GPU/SIMD
+remain post-v0 platform work. Child-process execution belongs to the
+provider-backed synchronous v0 kernel with explicit arguments, environment,
+working directory, streams, exit status, and typed failure. Large
+serialization or framework surfaces remain later library work. A provider may
+implement an early experiment, but it does not become part of the Kero language
+or stable stdlib contract until ownership, capability, blocking, portability,
+and KIR lowering rules are executable.
 
 ### Provider-backed implementation policy
 

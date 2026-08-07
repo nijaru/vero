@@ -60,9 +60,11 @@ Kero-owned typed control-flow representation defined in
 ### Single-threaded runtime boundary
 
 - synchronous execution, explicit `main`, console/filesystem/path operations,
-  process-free compiler/tooling workflows, and typed failures
+  process execution through an explicit provider boundary, and typed failures
 - no `async`, tasks, channels, atomics, `Send`/`Sync`, networking/TLS, GPU, or
   cross-target contract is required for this milestone
+- structured concurrency remains a planned later language/platform layer; its
+  current design and fixtures do not block general-program v0
 
 ### Stdlib and tooling
 
@@ -84,54 +86,62 @@ self-hosting contracts below remain eventual-language work, not v0 blockers.
 
 ## Product strategy and stable-release boundary
 
-Kero's goal is a complete, stable, user-facing standalone language, not an
-independent implementation of every compiler, runtime, and library component.
+Kero's goal is a complete, stable, user-facing language that participates in
+the Mojo ecosystem without being defined by Mojo. The useful relationship
+analogy is closer to Gleam and the BEAM/Elixir ecosystem than to a compiler
+wrapper: Kero owns its source language and user-facing contracts, while Mojo
+and its libraries provide a substantial host and implementation ecosystem.
+This is only an ecosystem analogy. Mojo is not assumed to provide BEAM/OTP's
+application runtime, scheduler, supervision model, or deployment ecosystem.
+
 For users, standalone means that ordinary projects use the Kero command,
 modules, standard-library APIs, diagnostics, and package contracts without
-requiring Mojo source knowledge. Internally, the compiler and standard library
-may use Mojo, C, MLIR/LLVM, and platform libraries behind explicit,
-versioned Kero adapters.
+requiring Mojo source knowledge. Internally, the compiler, runtime, and
+standard library may use Mojo, C, MLIR/LLVM, and platform libraries behind
+explicit, versioned Kero adapters.
 
-This is an ecosystem relationship rather than a promise to clone Mojo's
-implementation. Kero owns source meaning, ownership, failure, effects,
-allocation contracts, diagnostics, KIR, and compatibility. Providers supply
-implementations. Direct Mojo interop is explicit and should not leak provider
-semantics into portable Kero APIs. An adapter must preserve ownership,
-borrowing, allocation, failure, blocking/suspension, destruction, transfer,
-and layout contracts before a provider facility is exposed as ordinary Kero
-library surface.
+Kero owns source meaning, ownership, failure, effects, allocation contracts,
+diagnostics, KIR, and compatibility. Providers supply implementations. Direct
+Mojo interop is explicit and should not leak provider semantics into portable
+Kero APIs. An adapter must preserve ownership, borrowing, allocation, failure,
+blocking/suspension, destruction, transfer, and layout contracts before a
+provider facility becomes ordinary Kero library surface.
 
-The realistic first stable product is a deliberately narrow CPU-oriented core:
+### Product gates
 
-- functions, structs, enums, patterns, generics, static protocols, strings,
-  bytes, collections, typed errors, ownership, regions, and deterministic
-  cleanup;
-- multi-file modules, local/path dependencies, deterministic builds, tests,
-  formatting, and source-mapped diagnostics; and
-- Mojo-backed or platform-backed implementations for paths, files, processes,
-  console, and other bootstrap library facilities.
+| Gate | User-visible outcome | Mojo allowed? | Required evidence |
+|---|---|:---:|---|
+| Hosted preview | Kero-owned source facts and a bounded KIR execute through the seed and native adapter | Yes | Source, KIR, interpreter, native, and diagnostic tests |
+| General-program v0 | Real single-threaded CPU programs compile through modules, ownership, typed errors, and the Kero stdlib kernel | Yes | General parser/type/ownership gates, KIR parity, provider contracts, and whole-program workloads |
+| Provider-backed beta | Users build ordinary Kero projects with Kero APIs and do not need to write Mojo | Yes | Clean-checkout builds, locked providers, real programs, stable diagnostics, and package workflow |
+| Stable core | A narrow CPU-oriented Kero language/toolchain has frozen source and API contracts | Yes | Compatibility, reproducibility, target/provider support, release, and regression gates |
+| Platform expansion | Async, networking, richer FFI, more targets, and hardware providers are useful additions | Yes | Feature-specific workload, ownership/effect, portability, and backend evidence |
+| Implementation independence | Self-hosting and/or direct MLIR reduce implementation dependence on Mojo | Optional | Seed/stage reproducibility and shared backend conformance |
 
-It does not require self-hosting, a Mojo-independent compiler, a package
-registry, async networking, GPU language features, cross-target breadth, or a
-stable native ABI. Those are later platform and independence milestones. The
-first stable release must be complete within its declared boundary, with its
-language, provider contracts, diagnostics, KIR, backend behavior, and real
-program corpus stabilized together; it does not need to include the entire
-eventual Kero design.
+The first stable product is deliberately narrow but complete within its
+boundary. It includes functions, structs, enums, patterns, generics, static
+protocols, strings, bytes, collections, typed errors, ownership, regions,
+deterministic cleanup, multi-file modules, local/path dependencies,
+deterministic builds, tests, formatting, source-mapped diagnostics, and
+provider-backed paths, files, processes, console, and related CPU facilities.
+It initially targets one declared CPU platform and may remain Mojo-hosted.
 
-The roadmap therefore has four product layers:
+Stable core does not require self-hosting, a Mojo-independent compiler, a
+package registry, async networking, GPU language features, broad cross-target
+support, or a stable native ABI. Those are later platform or implementation-
+independence milestones. Stable means the declared language, provider
+contracts, diagnostics, KIR, backend behavior, and real-program corpus are
+coherent and maintained; it does not mean the eventual Kero design is finished.
 
-1. **Hosted core:** source-driven Mojo-hosted compiler, KIR, interpreter/native
-   parity, and provider adapters.
-2. **Personal-use beta:** ordinary Kero projects build without users writing
-   Mojo; modules, standard-library adapters, tests, formatting, and diagnostics
-   work on the declared target.
-3. **Stable core:** freeze the deliberately narrow source/API boundary, support
-   a small declared target set, version the provider/toolchain contracts, and
-   maintain reproducible builds and compatibility evidence.
-4. **Platform and independence expansion:** add async/networking, richer FFI,
-   additional targets, GPU facilities, self-hosting, direct MLIR independence,
-   and package publication only when real workloads justify them.
+The critical path is therefore:
+
+```text
+hosted core
+  -> general-program v0
+  -> provider-backed beta
+  -> stable CPU core
+  -> platform/ecosystem expansion and optional implementation independence
+```
 
 ## General-program v0 validation gates
 

@@ -164,6 +164,30 @@ inspectable candidate nodes with their origin kind until name, type, and
 ownership facts are available; an expansion view must never guess a move,
 allocation, or dispatch target.
 
+## Product-gate evidence
+
+Conformance evidence is grouped by the product gate it supports:
+
+- **Hosted preview:** syntax, seed facts, bounded KIR, interpreter execution,
+  and current native adapter evidence.
+- **General-program v0:** general semantic checking, ownership/cleanup,
+  interpreter/native KIR parity, module graphs, provider-backed synchronous
+  stdlib contracts, and real compiler/tooling workloads.
+- **Provider-backed beta:** clean-checkout project builds, locked provider and
+  toolchain inputs, Kero-facing adapter behavior, reproducible native output,
+  and projects that do not require users to write Mojo.
+- **Stable core:** frozen source/API contracts, compatibility diagnostics,
+  declared CPU-target support, release artifacts, and maintained regression
+  workloads.
+- **Implementation independence:** stage-2/stage-3 bootstrap, generated-stage
+  parity, direct MLIR, and backend replacement evidence. These remain valuable
+  but are not prerequisites for the provider-backed stable core.
+
+A claim must name its gate. Passing a direct-MLIR scalar fixture does not prove
+stable Kero package support; passing a generated stage-2 probe does not prove
+self-hosting; passing a provider-backed release does not prove Mojo-independent
+compilation.
+
 ## Determinism and schedules
 
 All compiler artifacts are byte-for-byte deterministic for fixed source,
@@ -176,10 +200,12 @@ points. A case passes only when every required schedule preserves ownership,
 causal-error precedence, cancellation provenance, and cleanup order. A random
 stress run may supplement but never replace the deterministic schedule set.
 
-## Backend conformance
+## Stable-core and provider conformance
 
-Kero semantic cases run before backend selection. A backend adapter then runs a
-shared lowering suite proving preservation of:
+Kero semantic cases run before backend selection. The stable user-facing core
+requires at least one supported provider/backend path—initially Mojo-backed—
+that preserves the Kero contracts below. A backend adapter then runs a shared
+lowering suite proving preservation of:
 
 - source-origin chains;
 - ownership and destruction order;
@@ -192,8 +218,11 @@ shared lowering suite proving preservation of:
 - explicit hardware operations and fallback explanations;
 - kernel unchecked-access obligations and launch/bounds proof outcomes.
 
-The Mojo adapter and later direct-MLIR adapter must pass the same shared cases.
-A backend-specific extension may add cases but cannot weaken the common suite.
+The supported Mojo/provider adapter must pass the stable-core shared cases.
+A later direct-MLIR adapter should pass the same cases when it claims the same
+capability, but its absence does not block general-program v0 or a provider-
+backed stable core. A backend-specific extension may add cases but cannot
+weaken the common suite.
 
 Safety-profile cases must compare debug, optimized, CPU, and accelerator
 variants for identical safe-language meaning. A backend may report a proven
@@ -207,10 +236,12 @@ or sanitizer result cannot be mistaken for a static safety proof.
 
 Compatibility fixtures compile a producer and consumer under specified
 editions/toolchains and compare typed public interfaces, migration diagnostics,
-and C ABI reports separately. A backend version may alter lowering but cannot
-alter Kero source meaning.
+provider/toolchain inputs, and C ABI reports separately. A backend or provider
+version may alter lowering or implementation, but cannot alter Kero source
+meaning or silently change a Kero-facing contract.
 
-Self-hosting fixtures retain the seed toolchain manifest and verify:
+Self-hosting and direct-MLIR fixtures are later implementation-independence
+work, not stable-core prerequisites. When enabled, they verify:
 
 1. the archived seed builds the stage-2 Kero compiler;
 2. stage 2 builds stage 3;
@@ -218,6 +249,13 @@ Self-hosting fixtures retain the seed toolchain manifest and verify:
    reproducibility policy;
 4. both compilers pass the same conformance manifest;
 5. the direct-MLIR path can build a minimal program without invoking Mojo.
+
+A provider-backed stable release may continue to use Mojo for compilation and
+standard-library implementation. Its release evidence instead requires pinned
+provider inputs, clean-checkout builds, Kero-facing adapter contract tests,
+reproducible artifacts, and real multi-module workloads. The direct-MLIR and
+stage-2/stage-3 checks remain valuable independent tracks and must not be
+reported as completed merely because a provider-backed release passes.
 
 The seed manifest is `kero.bootstrap.v0`. It must include the source archive
 and SHA-256, seed compiler provenance and SHA-256, dependency-lock hash,
