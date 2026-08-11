@@ -32,6 +32,8 @@ Kero-owned typed control-flow representation defined in
   named-argument order
 - non-capturing `fn` pointers and inferred captured closures where the KIR
   ownership contract is executable
+- every `[a, b]` literal is fixed `[T; N]`; growable storage uses
+  `List.from(array)` or `List[T].new()`
 
 ### Ownership and memory
 
@@ -41,19 +43,21 @@ Kero-owned typed control-flow representation defined in
   diagnostics for ambiguous or escaping borrows
 - `String` / `Str` / `Rune` / `Byte`, `Span[T]`, `List[T]`, `Box[T]`, maps,
   sets, and fixed arrays
-- default heap allocation plus a bounded lexical region contract; allocation,
-  borrow, move, copy, and drop facts are explicit in KIR
-- one reserved lexical `alloc` provider, explicit allocation effects, and
-  verified `@no_alloc`
+- one runtime-backed allocation policy; allocation, borrow, move, copy, and
+  drop facts are explicit in KIR
+- explicit owning constructors, allocation summaries, and verified `@no_alloc`;
+  no source allocator replacement or lexical allocation regions
 - explicit unsafe and foreign-contract boundaries, without making public FFI a
   v0 prerequisite
 
 ### Errors, APIs, and modules
 
 - typed `Result`/`Optional`; `?` with same-error or explicit `From` conversion
-- `defer` and normal-error-only `errdefer`, lowered to explicit cleanup paths
-- narrow named lexical capabilities for console, filesystem, and process
-  boundaries; no generalized effect calculus
+- `Drop` and unconditional `defer`, lowered to one explicit normal-exit cleanup
+  schedule
+- ordinary typed parameters for filesystem, console, clocks, logging, test
+  doubles, and authority; no implicit capability lookup or generalized effect
+  calculus
 - directory-based modules, imports, public/module-private visibility, acyclic
   package graphs, deterministic builds, and compatibility-checked APIs
 - static protocol dispatch only in v0; public `dyn`, C/Mojo FFI, and package
@@ -72,7 +76,7 @@ Kero-owned typed control-flow representation defined in
 
 - prelude types and `Result`/`Optional`
 - strings/bytes, collections, sorting/searching, paths, synchronous filesystem
-  and console capabilities, diagnostics, and test support
+  and console APIs with explicit dependencies, diagnostics, and test support
 - `check`, `build`, `run`, `test`, `fmt`, module/package validation, and
   machine-readable diagnostics; deterministic compiler/KIR/backend artifacts
   remain internal conformance evidence unless a standard public emission
@@ -122,8 +126,8 @@ provider facility becomes ordinary Kero library surface.
 
 The first stable product is deliberately narrow but complete within its
 boundary. It includes functions, structs, enums, patterns, generics, static
-protocols, strings, bytes, collections, typed errors, ownership, regions,
-deterministic cleanup, multi-file modules, local/path dependencies,
+protocols, strings, bytes, collections, typed errors, ownership, deterministic
+cleanup, multi-file modules, local/path dependencies,
 deterministic builds, tests, formatting, source-mapped diagnostics, and
 provider-backed paths, files, processes, console, and related CPU facilities.
 It initially targets one declared CPU platform and may remain Mojo-hosted.
@@ -168,9 +172,9 @@ contract supports it.
    resolution.
 6. Runtime/native parity: compare interpreter and native KIR results,
    diagnostics, exit status, source origins, and canonical KIR digest.
-7. Capability boundary: compile console/filesystem operations only when the
-   required lexical capability is present; `@no_alloc` and unsupported effects
-   must fail with actionable diagnostics.
+7. Dependency/provider boundary: compile console/filesystem operations through
+   explicit typed dependencies and Kero-facing provider contracts; `@no_alloc`
+   and unsupported provider obligations must fail with actionable diagnostics.
 8. Kero dogfood: at least one compiler/tooling component must be authored in
    Kero and execute through the same KIR path used by ordinary programs.
 
@@ -179,7 +183,31 @@ diagnostics and the implementation does not bypass KIR. A missing KIR digest,
 source-scanning backend, hidden ownership operation, or unbounded runtime
 fallback is a failure, not a deferred warning.
 
-## Eventual-language validation gates
+### Implementation preparation sequence
+
+Language alignment precedes new execution features:
+
+1. add explicit `[package].profile = "general-v0"` to projects and `profile`
+   to conformance cases; classify current fixtures as general-v0 or
+   prototype-superset;
+2. reject unavailable productions—including associated-type branches—before
+   name/type checking and migrate source
+   to fixed array literals, `List.from`, owning stored fields, explicit
+   dependency parameters, and unconditional cleanup;
+3. lower every test body to an ordinary zero-argument KIR function and keep
+   only discovery/filter/reporting in the runner;
+4. make checking emit one canonical validated `kero.kir.v0` artifact with
+   source/profile digests;
+5. make run, test, interpreter, and native compilation consume that exact
+   artifact; delete source-reparse and source-shape dispatch paths; and
+6. require interpreter/native results, diagnostics, origins, exit status, and
+   KIR digest parity before widening the semantic core.
+
+Each step needs positive, negative, migration, and diagnostic fixtures. The
+current prototype catalog and 145-production coverage are implementation
+inventory, not general-v0 conformance.
+
+## Later-profile validation gates
 
 1. A normative grammar and desugaring tests for every committed syntax form.
 2. Compile/pass-fail examples for moves, borrowed returns, regions, callbacks,
@@ -187,8 +215,9 @@ fallback is a failure, not a deferred warning.
 3. Golden diagnostics for each safety boundary.
 4. Lowering tests proving that `@no_alloc`, no-alias spans, and source locations
    survive backend translation.
-5. Compile/pass-fail tests for `await TaskGroup.join`, `async let` awaits, pattern
-   ownership, `errdefer` on `None`, float comparison laws, and map iteration.
+5. Compile/pass-fail tests for `await TaskGroup.join`, `async let` awaits,
+   pattern ownership, float comparison laws, and map iteration. Cleanup tests
+   use `Drop` and unconditional `defer`; `errdefer` remains migration-only.
 6. ABI tests for C imports and exports, plus allocation-failure and
    Unicode-scalar/grapheme behavior tests, including `@align`, `@c_layout`, and
    packed-record rejection, UTF-8 slice-boundary checks, and unsafe reconstruction.
@@ -227,8 +256,9 @@ fallback is a failure, not a deferred warning.
 17. Grammar and semantic tests for `let-else`, `async let`, `async with`,
     `nosuspend`, `blocking`, explicit capture modes, final-call capability
     overrides, conditional `Copy` for `Result`/`Optional`, the closed `as`
-    cast relation, statement-only assignment, `Box[]` access, and rejection of
-    stored user `borrow`/`mut` fields.
+    cast relation, statement-only assignment, `Box[]` access, and general-v0
+    rejection of `borrow`, `mut`, and redundant `owned` on both struct fields
+    and enum payloads.
 18. ABI-qualified `extern "C" fn(...)` callback fixtures proving C-layout
     restrictions, unsafe invocation, and effect propagation.
 19. Edition-selection, mixed-edition dependency, and automated migration tests
@@ -492,8 +522,9 @@ fallback is a failure, not a deferred warning.
     parity, CPU execution, and conformance. Keep nested loops, computed
     conditions, arbitrary mutation, ownership, cleanup, typed failure, and
     generated-stage KIR parity outside this gate.
-68. Carry one bounded owned `List[I32]` literal plus one explicit indexed
-    mutation through KIR allocation, stores, indexed loads, and drop, with
+68. Migrate the bounded legacy owned `List[I32]` literal to
+    `List.from([…])`, then carry one explicit indexed mutation through KIR
+    allocation, stores, indexed loads, and drop, with
     seed/interpreter/native MLIR parity, static memref lowering, CPU execution,
     and conformance. Keep general collections, broader mutation, implicit
     cleanup, collection control flow, error conversion, and generated-stage
@@ -508,23 +539,20 @@ fallback is a failure, not a deferred warning.
     with explicit KIR `drop` operations in both normal and error successors.
     Validate the exactly-once path invariant, execute both outcomes in the
     interpreter, lower both deallocations through native MLIR, and cover the
-    source/runtime/native/conformance gates. Keep nested cleanup, `defer`,
-    `errdefer`, arbitrary CFG ownership joins, and generated-stage KIR parity
-    outside this gate.
-71. Carry one top-level source cleanup schedule with `defer collection.drop()`
-    and the fixed non-fallible `errdefer rollback()` action through the existing cleanup analyzer,
-    explicit path-local KIR `drop`/`cleanup` operations, seed execution, native
-    MLIR action markers, and both `Ok`/`Err` conformance workloads. Keep
-    arbitrary cleanup calls, nested scopes, cleanup effects, and generated-stage
-    KIR parity outside this bounded gate.
+    source/runtime/native/conformance gates. Keep nested cleanup, arbitrary CFG
+    ownership joins, and generated-stage KIR parity outside this gate.
+71. Migrate the prototype cleanup fixture from `errdefer rollback()` to an
+    unconditional `defer`, a Drop guard, or explicit branching, then carry the
+    resulting normal-exit schedule through the cleanup analyzer, explicit KIR
+    `drop`/`cleanup` operations, seed execution, native action markers, and both
+    `Ok`/`Err` workloads. Keep arbitrary cleanup calls, nested scopes, and
+    generated-stage KIR parity outside this bounded gate.
 
-The source-only parser now recognizes the newly closed surface forms and the
-manifest has accepted/rejected coverage for `region`, `let-else`, `async let`/
-`async with`, `blocking`/`nosuspend`, `as` casts, `consume`/deref postfixes,
-final-call capability overrides, prefix ownership, and ABI-qualified C callback
-pointers. The parser remains source-model level: semantic legality and backend
-lowering are checked by downstream passes, and compiler-private Mojo/MLIR
-integration remains a separate gate.
+The source-only parser currently recognizes both general-v0 forms and a
+prototype-superset catalog. Coverage for `region`, `async let`/`async with`,
+`blocking`/`nosuspend`, capability overrides, and ABI-qualified callback
+pointers is migration coverage only. Profile checking must reject them before
+semantic lowering. Parser acceptance is never language conformance.
 
 ## Active design work and deferred features
 
@@ -534,23 +562,22 @@ claimed until the active design work has a result:
 
 - local borrow/access model and multi-source borrowed views: implement the
   normative last-use, call-reborrow, field/tuple disjointness, checked dynamic
-  splitting, closure/task capture, and region-exit rules first; then compare
-  callback-style zero-copy, compiler-known cursors, and a general
-  hidden-provenance relation using zip/map/filter/collect, mutable disjoint
-  views, early exit, error propagation, and task-capture examples. No lifetime
-  syntax is in v0; adding it requires the corpus and ratchet in
-  `docs/design-review.md`;
-- capability capture and async storage: lexical providers are ordinary
-  captures, with injected `Cancellation` as the sole exception; heterogeneous
-  stored async handlers remain deferred until task ownership, cancellation,
-  `Send`, and teardown are fully specified;
+  splitting, closure storage, and lexical-owner bounds first; then compare
+  callback-style zero-copy, compiler-known cursors, and a general hidden-
+  provenance relation using zip/map/filter/collect, mutable disjoint views,
+  early exit, and error propagation. No lifetime syntax is in v0; adding it
+  requires the corpus and ratchet in `docs/design-review.md`;
+- later concurrency dependency capture and async storage: ordinary dependency
+  values follow the same capture and transfer rules as any typed value;
+  heterogeneous stored async handlers remain deferred until task ownership,
+  cancellation, `Send`, and teardown are fully specified;
 - Copy/consume and operator cost: prove conditional Copy semantics for owned
   uses and `?`, and provide explicit consuming/in-place arithmetic APIs (with
   names tested at the library boundary) rather than ownership-overloaded
   operators;
-- allocator visibility: verify that compiler interface metadata, diagnostics,
-  and emitted KIR/backend artifacts expose allocation and returned provider
-  provenance clearly enough for code review; do not make a bespoke public
+- allocation visibility: verify that compiler interface metadata, diagnostics,
+  and emitted KIR/backend artifacts expose allocation clearly enough for code
+  review; do not add source allocator selection or make a bespoke public
   inspection command a prerequisite;
 - backend safety preservation: exercise initialization, aliasing, provenance,
   atomics, traps, and unwind boundaries through Mojo, direct MLIR, C ABI, and

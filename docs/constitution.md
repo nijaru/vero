@@ -23,14 +23,17 @@ explain semantics but must not be the only place they are visible.
 ### Milestone terminology
 
 The current `0.0.1` build is an unstable development snapshot, not a released
-v0 language contract. The roadmap's **general-program v0** is the first usable
-product milestone: single-threaded, one supported target, and initially
-seed-compiler based. Until that milestone is explicitly released, incompatible
-semantic changes are expected when they remove accidental complexity or close
-a real workload gap. The `v0` wording in the semantic constitution and the
-eventual concurrency, hardware, and FFI specifications describes the broader
-language core that Kero may grow into; those features are not prerequisites for
-general-program v0.
+language contract. The roadmap's **general-program v0** is the first portable
+source profile and usable product milestone: single-threaded, one supported CPU
+target, and initially seed-compiler based. Its language surface is the
+normative default in `docs/grammar.md` and `docs/spec/`.
+
+Concurrency, dynamic dispatch, user-selectable allocation regions, source
+capability injection, public FFI, hardware domains, and provider implementation
+syntax are later design catalogs. Their documents do not add forms to the
+general-program-v0 profile. Before the v0 release, incompatible changes are
+expected when they remove accidental complexity or close a demonstrated
+workload gap.
 
 ## The core bargain
 
@@ -39,12 +42,12 @@ Kero gives programmers:
 - ownership safety without tracing GC or implicit reference counting;
 - indentation-first, expression-oriented source with one canonical formatter;
 - typed ordinary failures instead of exceptions;
-- scoped concurrency with deterministic teardown;
-- explicit resource, unsafe, foreign, and hardware boundaries.
+- deterministic destruction and explicit allocation boundaries; and
+- narrow unsafe and provider boundaries.
 
-In return, programs make ownership transfer, mutation, suspension, and
-capability requirements visible. Kero will infer local facts, but it will not
-hide an ambiguous public contract behind inference.
+In return, programs make ownership transfer, mutation, allocation, and failure
+visible. Kero infers local facts, but it does not hide an ambiguous public
+contract or material cost behind inference.
 
 ## Stable principles
 
@@ -53,8 +56,8 @@ hide an ambiguous public contract behind inference.
 - Colon plus indentation is the only block form; braces assemble data.
 - A function's final expression is its normal result; `return` exits early.
 - One source line contains one statement. The formatter owns layout.
-- `fn`, `async`, `mut`, `owned`, `unsafe`, `using`, and `with` carry real
-  semantic meaning and remain visible in plain source.
+- `fn`, `mut`, `owned`, `consume`, and `unsafe` carry real semantic meaning
+  and remain visible in plain source.
 - Fields are private by default. Protocol conformance is coherent across
   packages, so imports never silently change method resolution.
 
@@ -67,15 +70,13 @@ hide an ambiguous public contract behind inference.
   relations require an evidence-gated design revision.
 - Local borrows end at last use on each control-flow path, with two-phase
   mutable-call activation, proven field/tuple disjointness, checked dynamic
-  splitting, and lexical-region/task boundaries as hard bounds.
-- Regions are lexical allocation scopes. They run destructors, then release
-  storage in bulk.
+  splitting, and lexical scope as the hard bound.
 - Allocation is summarized by the compiler. `@no_alloc` is verified for checked
   code, not inferred from a superficial source scan.
-- The active `alloc` provider is the one closed compiler-reserved implicit slot:
-  its provenance flows through owning values and is visible in human-readable
-  and machine-readable API/effect facts; other capabilities never become
-  implicit by precedent.
+- General-program v0 has one runtime allocation policy and no implicit source
+  allocator or lexical allocation-region syntax. Owning constructors such as
+  `List.from` make allocation visible; APIs that later need allocator identity
+  must take an ordinary explicit value.
 - `unsafe` and foreign contracts are narrow, named boundaries.
 - Safe-language guarantees cover checked Kero code plus audited unsafe/foreign
   adapters; imported code does not become safe merely because its caller is
@@ -86,31 +87,24 @@ hide an ambiguous public contract behind inference.
   or representation promise explicit. Neither form disables ordinary
   checking.
 
-### Failure and concurrency
+### Failure, cleanup, and dependencies
 
 - `Result`/`Optional` describe recoverable outcomes. `?` is explicit ordinary
   control flow, and conversions require a declared `From` relationship.
-- `Result`, `Optional`, `Task`, and fixed `@must_use` values cannot be silently
+- `Result`, `Optional`, and fixed `@must_use` values cannot be silently
   discarded; `let _ =` is the explicit acknowledgement.
-- Traps signal bugs and may abort without cleanup. Normal error returns run
-  `defer`, `errdefer`, and `Drop`.
-- `async` denotes possible suspension, not a guarantee of parallel CPU work.
-- `blocking` is a declared host-thread cost; `nosuspend:` is a local assertion
-  that rejects suspension without claiming nonblocking execution.
-- Generic `Callable*` callbacks are synchronous, nonblocking, and capability-free
-  in v0; structured child starts use an explicit async callable family and keep
-  a child's `blocking` effect visible on the enclosing callable.
-- Lexical providers used by closures are explicit captures for ownership and
-  source visibility. The compiler-injected `Cancellation` provider is the sole
-  v0 exception.
-- `Drop`, `defer`, and `errdefer` are synchronous and nonblocking; a blocking
-  close is explicit ordinary control flow, never hidden in scope teardown.
-- All safe child tasks are scoped. Cancellation is cooperative; a parent joins
-  children before its scope exits.
-- Cross-executor transfer is governed by `Send` and shared use by `Sync`.
-  Channels transfer ownership; they do not smuggle borrows across scopes.
-- Named capabilities are lexical dependencies, not implicit security authority;
-  exclusive authority remains an explicit owned token.
+- Traps signal bugs and may abort without cleanup. Normal returns and typed
+  errors run `defer` and `Drop`; general-program v0 has no exception or
+  error-only cleanup mechanism.
+- `Drop` and `defer` are synchronous, non-fallible operations. Cleanup that can
+  fail or block is explicit ordinary control flow before scope exit.
+- Filesystems, clocks, loggers, test doubles, and authority tokens are ordinary
+  typed values. A function receives a dependency through an explicit parameter
+  or calls a Kero standard-library API backed by the selected provider; there
+  is no implicit `using`/`with` lookup in general-program v0.
+- Provider shims translate host exceptions, panics, ABI status, and platform
+  details before portable Kero code observes them. Portable Kero source has no
+  `try`/`catch`, direct provider annotation, or backend optimization hint.
 
 ### Backend independence
 
@@ -132,22 +126,22 @@ requirements for a stable Kero core.
 
 Kero prefers a small set of concepts that compose:
 
-| Need | Kero mechanism |
+| Need | General-program-v0 mechanism |
 |---|---|
 | Value lifetime | ownership, borrowing, `Drop` |
-| Fast temporary allocation | lexical region |
-| No allocation proof | verified `@no_alloc` |
+| Mutation | `var` and explicit `mut` access |
+| No-allocation proof | verified `@no_alloc` |
+| Growable storage | explicit owning constructors such as `List.from` |
 | Recoverable failure | `T!E` and `?` |
-| Resource provision | named lexical capability |
-| I/O suspension | `async` / `await` |
-| Child work | `TaskGroup[E]` |
-| Cross-task transfer | `owned` + `Send` channel value |
-| CPU vectors | later explicit `Simd[T, N]` |
-| GPU work | later restricted kernel domain |
+| Cleanup | `Drop` and unconditional `defer` |
+| Replaceable dependency | ordinary typed parameter |
+| Runtime service | Kero API behind a versioned provider adapter |
+| Unsafe operation | narrow `unsafe:` obligation |
 
-The language does not add a second mechanism when one of these already covers
-the case. For example, capabilities do not replace ownership, task groups do
-not pretend to be GPU kernels, and regions do not suppress resource cleanup.
+Later concurrency, allocation, dynamic-dispatch, FFI, and hardware profiles
+must reuse these concepts rather than replace their meaning. They enter the
+portable language only after a workload, static contract, KIR representation,
+diagnostic plan, and implementation-independent provider boundary agree.
 
 ## Tour
 
@@ -156,39 +150,37 @@ struct Config:
     pub host: Str
     pub port: I32 = 8080
 
-fn load_config(path: Str) blocking -> Config!ConfigError using fs: FileSystem:
+fn load_config(fs: FileSystem, path: Str) -> Config!ConfigError:
     let text = fs.read(path)?
     Ok(json.parse(text)?)
 
-fn serve(listener: Listener) async -> ()!ServerError using cancel: Cancellation:
-    async with TaskGroup[ServerError]() as group:
-        while true:
-            cancel.check()?
-            let connection = await listener.accept()?
-            group.spawn(fn[owned connection, borrow cancel]() async -> ()!ServerError:
-                await handle_connection(consume(connection))
-            )
+fn find_target(items: Span[Item]) -> I32?:
+    for index in 0..items.len:
+        if items[index].is_target:
+            return Some(index)
+    None
 
-fn build_ast(source: Str):
-    region scratch:
-        let ast = parse(source)
-        let ir = lower(ast)
-        optimize(ir)
-    # values drop; scratch storage is released
+fn collect_names(records: Span[Record]) -> List[String]:
+    var names = List[String].new()
+    defer names.finish_build()
+    for record in records:
+        names.push(String.from(record.name))
+    names
 ```
 
 ## Influences, taken selectively
 
 - **Rust:** affine ownership, explicit transfer, trait coherence, `Send`/`Sync`,
   and tooling discipline. Kero rejects lifetime syntax and unscoped async work.
-- **Zig:** visible cost, explicit allocators, `defer`/`errdefer`, and a compact
-  toolchain. Kero retains stronger ownership checking and a named lexical
-  allocator capability.
+- **Zig:** visible cost, explicit allocators, cleanup, and a compact toolchain.
+  Kero retains stronger ownership checking, unconditional `defer`, and a
+  smaller first-release allocation model.
 - **Swift:** move-only values, structured concurrency, and future
   disconnection analysis. Kero does not import actor isolation or its inference
   complexity into v0.
 - **Go:** direct tooling and cancellation trees. Kero keeps typed errors,
-  ownership, and lexical capability names instead of untyped context values.
+  ownership, and explicit typed dependency parameters instead of untyped
+  context values.
 - **Lisette:** a practical Rust-shaped language targeting Go; useful near-neighbor
   lessons for HM/ADTs, typed `Option`/`Result`, diagnostics, formatter/LSP, and
   generated interop. Kero does not adopt its GC/runtime assumptions or ownership
@@ -205,16 +197,19 @@ fn build_ast(source: Str):
 - **MLIR and GPU research:** progressive lowering and explicit hardware
   contracts. Kero defers kernel concepts until they improve real programs.
 
-## Non-goals for v0
+## Non-goals for general-program v0
 
-- tracing GC, implicit reference-counting fallback, or hidden copying;
-- user-written lifetimes or origins in v0, arbitrary implicit capability lookup,
-  or ambiguous borrowed returns;
-- detached safe tasks, actor runtimes, automatic parallelization, or a general
-  effect-handler runtime;
+- tracing GC, implicit reference-counting fallback, hidden copying, or
+  contextual allocation from an array literal;
+- user-written lifetimes or origins, implicit dependency/capability lookup,
+  source allocator replacement, or ambiguous borrowed returns;
+- `try`/`catch`, error-only cleanup, UFCS, `nobreak`, source `comptime` suites,
+  user-visible allocation regions, or backend hints in portable source;
+- async/tasks/channels, shared ownership, dynamic protocol values, public FFI,
+  networking, SIMD/GPU kernels, or broad target profiles;
 - macros that make source semantics unavailable to the formatter and tools;
 - a public promise that any current backend feature defines Kero itself.
 
 The full rules live in [Syntax](spec/syntax.md), [Memory](spec/memory.md),
-[Errors and capabilities](spec/errors-and-effects.md),
+[Errors, cleanup, and dependencies](spec/errors-and-effects.md),
 [Concurrency](spec/concurrency.md), and [Hardware](spec/hardware.md).

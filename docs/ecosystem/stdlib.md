@@ -22,7 +22,7 @@ requiring a large dependency graph:
   domains become executable.
 
 The standard library should have one obvious portable API for common tasks,
-with explicit platform modules when the semantics or capability really differ.
+with explicit platform modules when the semantics or facility really differs.
 It should feel closer to Go's cohesive everyday coverage than to a collection
 of unrelated framework packages, while retaining Kero's ownership and effect
 contracts.
@@ -42,8 +42,9 @@ provider-backed synchronous v0 kernel with explicit arguments, environment,
 working directory, streams, exit status, and typed failure. Large
 serialization or framework surfaces remain later library work. A provider may
 implement an early experiment, but it does not become part of the Kero language
-or stable stdlib contract until ownership, capability, blocking, portability,
-and KIR lowering rules are executable.
+or stable stdlib contract until ownership, dependency/provider, portability,
+and KIR lowering rules are executable. Later concurrency APIs additionally need
+blocking and suspension contracts.
 
 ### Provider-backed implementation policy
 
@@ -58,14 +59,18 @@ A provider adapter must make the following behavior explicit before exposing a
 facility as portable Kero library surface:
 
 - ownership, copying, borrowing, views, and destruction;
-- allocation and active-provider/region provenance;
-- typed failure and trap behavior;
-- blocking, suspension, capabilities, and unsafe/foreign obligations;
-- thread/task transfer and synchronization requirements; and
-- observable layout or ABI guarantees.
+- runtime allocation and verified `@no_alloc` behavior;
+- typed failure, trap behavior, and host-exception/status translation;
+- explicit dependency and unsafe/provider obligations; and
+- observable layout guarantees.
 
-Direct Mojo APIs remain available through explicit provider or foreign modules
-for code that accepts their contracts. Such imports are not automatically
+Later concurrency, custom-allocation, public-FFI, and hardware profiles add
+their own blocking, suspension, transfer, synchronization, provenance, and ABI
+requirements.
+
+A later public-interop profile may expose direct Mojo APIs through explicit
+provider/foreign modules for code that accepts their contracts. General-v0
+uses only Kero-facing adapters. Later interop imports are not automatically
 portable Kero APIs and do not silently inherit Kero's safety or effect
 contracts. This permits useful ecosystem participation without making Mojo
 semantics the definition of Kero.
@@ -80,10 +85,11 @@ prerequisites for a provider-backed stable standard library.
 
 ### Prelude and compiler foundation
 
-The prelude stays small and stable. It contains primitive types, `Option`/
+The prelude stays small and stable. It contains primitive types, `Optional`/
 `Result`, `Never`, core protocols, ranges, `String`/`Str`/`Rune`/`Byte`,
-`Span`, `List`, fixed arrays, ownership indirections, and the basic allocation
-and destruction contracts.
+`Span`, `List`, fixed arrays, `Box`, and the basic runtime-allocation and
+destruction contracts. Array literals are always fixed; lists use explicit
+constructors.
 
 The compiler-support subset is larger than the prelude but narrower than the
 full standard library. It must provide deterministic strings/bytes, indexed
@@ -115,7 +121,7 @@ inventory: static generic handlers, explicit task functions, and explicit
 state-machine or enum dispatch are supported first. Heterogeneous stored async
 handlers, router registries, and callback-erasure across task boundaries remain
 evidence-gated until Kero specifies an owning async-callable wrapper with
-explicit task storage, cancellation, provider capture, `Send`, and teardown
+explicit task storage, cancellation, dependency capture, `Send`, and teardown
 semantics. This keeps HTTP and socket primitives viable without promising a
 framework registry that the language's v0 callable model cannot check.
 
@@ -136,8 +142,9 @@ available.
 
 Mojo/MAX, MLIR, CUDA, Metal, ROCm, and vendor libraries are implementation or
 interop providers, not the definition of the portable standard-library API.
-Where a provider is optional, `std` exposes a checked adapter or capability
-interface and keeps the provider-specific module separate.
+Where a provider is optional, `std` exposes a checked Kero-facing adapter or
+an ordinary typed dependency interface and keeps the provider-specific module
+separate.
 
 ## Implementation strategy
 
@@ -152,9 +159,10 @@ layers:
    and target support. Mojo/MLIR is also the preferred early path for compiler
    and accelerator work.
 2. **Kero-owned adapters and contracts.** Kero defines the public names,
-   layouts where observable, ownership and view provenance, `Result`/`Option`,
-   allocation, blocking/async, capability, unsafe/foreign effects, error
-   behavior, source diagnostics, and ABI descriptors. Provider types do not
+   layouts where observable, ownership and view provenance,
+   `Result`/`Optional`, runtime allocation and `@no_alloc`, explicit dependency
+   types, unsafe/provider effects, error behavior, and source diagnostics.
+   Later profiles add blocking/async and public ABI descriptors. Provider types do not
    leak through portable Kero APIs. A Mojo-backed implementation must wrap or
    translate provider values at this edge.
 3. **Native Kero implementations.** When semantic requirements, measured hot
@@ -200,8 +208,9 @@ feedback identify work that actually benefits from them.
 Every standard-library API follows the language contracts:
 
 - ownership transfer, borrowing, view provenance, and destruction are explicit;
-- `async`, `blocking`, capabilities, allocation, and unsafe/foreign behavior
-  are declared or appear in compiler summaries;
+- allocation and unsafe/provider behavior are declared or appear in compiler
+  summaries; dependencies are ordinary parameters; later profiles add their
+  own async/blocking facts;
 - ordinary failures use typed `Result`/`Optional` values;
 - traps are reserved for violated programmer or backend invariants;
 - no API silently introduces GC, hidden reference counting, hidden allocation,
@@ -213,8 +222,9 @@ Every standard-library API follows the language contracts:
   providers rather than new cryptographic inventions in Kero.
 
 The standard library may use audited unsafe internals, but each safe wrapper
-must restore Kero's initialization, alias, ownership, region, thread-safety,
-and failure invariants. The wrapper boundary remains visible in source and
+must restore Kero's initialization, alias, ownership, allocation, and failure
+invariants. Later profiles add thread-safety, custom-allocation, or ABI
+invariants. The wrapper boundary remains visible in source and
 machine-readable API metadata.
 
 ## Delivery order

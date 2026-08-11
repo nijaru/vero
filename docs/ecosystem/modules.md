@@ -39,8 +39,9 @@ from net.http import Server, request
 Kero packages are user-facing Kero projects even when their implementation
 uses the Mojo ecosystem. Portable packages should depend on Kero-facing
 standard-library and provider APIs, not on unreviewed Mojo implementation
-objects. A provider package may expose explicit Mojo, C, platform, numerical,
-or accelerator facilities for callers that opt into those contracts.
+objects. General-v0 provider packages expose Kero-facing APIs. Later interop
+or hardware profiles may expose explicit Mojo, C, numerical, or accelerator
+facilities for callers that opt into those contracts.
 
 The compiler and standard library may use provider implementations internally
 without making Mojo a source-level prerequisite for ordinary Kero programs.
@@ -96,11 +97,11 @@ To guarantee fast compilation and enforce clean architectural layers, Kero stric
 ## Public API evolution
 
 Kero treats public signatures as contracts, not merely names. A package's API
-fingerprint includes public item names, types, protocol bounds, ownership
-conventions, `async`, `blocking`, declared errors, named capabilities, and
-declared effect guarantees such as `@no_alloc`. Must-use result obligations are
-also fingerprinted. Caller-visible allocator provenance on returned
-values and normalized default arguments are also fingerprinted. The full inferred effect summary remains in API
+fingerprint includes the language profile, public item names, types, protocol
+bounds, ownership conventions, declared errors, explicit dependency parameter
+types, and guarantees such as `@no_alloc`. Must-use result obligations and
+normalized default arguments are also fingerprinted. Later profiles extend the
+fingerprint with their own concurrency, allocator, or FFI caller obligations. The full inferred effect summary remains in API
 metadata for tooling, but implementation-only changes to that summary are not
 source-compatibility changes unless they violate a declared guarantee or add a
 new caller obligation. A compatibility checker may compare versioned compiler
@@ -108,9 +109,9 @@ interface metadata before publishing once package publication becomes an
 active milestone; no dedicated v0 command is required.
 
 Compatibility has two separate reports. Source compatibility covers Kero
-callers and the contracts above. Binary compatibility is promised only for
-explicit `export "C"` symbols and public `@c_layout` types under the same target
-ABI. Kero's native calling convention, generic instantiations, vtables, task
+callers and the contracts above. A later public-FFI profile may promise binary
+compatibility for explicit exports and public C-layout types under one target
+ABI; general-program v0 makes no such promise. Kero's native calling convention, generic instantiations, vtables, task
 frames, and ordinary type layouts are toolchain-versioned implementation
 details; packages rebuild from source or compatible IR. The tool must not label
 a native-layout change as breaking a stable ABI Kero never promised.
@@ -137,12 +138,12 @@ foreign layout: adding a variant or field necessarily changes that ABI unless
 the foreign representation is an explicitly versioned opaque handle.
 
 Adding a required protocol method, narrowing a public ownership/effect
-contract, or changing a public `@c_layout` type is breaking. Inherent
-extensions are coherent only in the package that owns the nominal type. Because
-UFCS considers methods and free functions together, adding a viable extension
-method can introduce an ambiguity and is therefore a potentially source-
-breaking API change; compatibility reports classify it explicitly. Widening an
-internal implementation remains non-breaking.
+contract, or changing a later-profile public C-layout type is breaking.
+Inherent extensions are coherent only in the package that owns the nominal
+type. Methods and free functions remain distinct, so adding an extension method
+cannot change free-function resolution. Adding a method can still conflict with
+another method candidate and compatibility reports classify that change.
+Widening an internal implementation remains non-breaking.
 
 ## Language evolution
 
@@ -166,7 +167,9 @@ cannot select source language meaning.
 
 Keep the core language small and let the official toolchain + stdlib carry more of the UX.
 
-**Strong in:** collections, strings/unicode, files/io, processes, async/channels, serialization, math/statistics basics, testing utilities, docs/examples support.
+**Strong in:** collections, strings/unicode, files/io, processes,
+serialization, math/statistics basics, testing utilities, and docs/examples
+support. Async/channels are a later platform layer.
 
 **Avoid bloating v1 with:** web frameworks, ORM-heavy design, giant ML framework surface, distributed magic by default.
 

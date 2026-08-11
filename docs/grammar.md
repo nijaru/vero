@@ -1,9 +1,12 @@
 # Kero lexical grammar and concrete syntax
 
-Status: normative for the frontend prototype. Static and dynamic semantics live
-in `docs/spec/`; this document decides tokenization and parsing. If prose and a
-production disagree, the mismatch is a specification defect rather than parser
-license to guess.
+Status: normative for general-program-v0 tokenization, parsing, and recovery.
+Static and dynamic semantics live in `docs/spec/`. This document also retains a
+clearly marked **prototype-superset catalog** for syntax being removed or
+deferred; those productions are migration input, not valid general-program-v0
+source. Parser acceptance alone never promotes a catalog form into the language.
+If prose, profile availability, and a production disagree, the mismatch is a
+specification defect rather than parser license to guess.
 
 The notation is EBNF: quoted text is literal, `A B` is sequence, `A | B` is a
 choice, `[A]` is optional, `{A}` repeats zero or more times, and `(A)` groups.
@@ -36,19 +39,53 @@ doc_comment   = "##", comment_text ;
 not consume `NEWLINE`. A comment-only or blank physical line never changes the
 indentation stack. Nested block comments do not exist in v0.
 
-The reserved words are:
+The general-program-v0 reserved words are:
 
 ```text
-as assert async await blocking break catch comptime const consume continue
-debug_assert borrow defer dyn else enum errdefer export extend extern false fn
-for from if import in is let match mut nobreak nosuspend owned protocol pub
-region return Self self static struct test true try type unsafe using var where
-while with
+as assert borrow break const consume continue debug_assert defer else enum
+extend false fn for from if import in is let match mut owned protocol pub
+return Self self static struct test true type unsafe var where while
+```
+
+The current prototype also recognizes the following deferred spellings. They
+are not general-program-v0 keywords or portable syntax; the implementation must
+migrate them to feature-unavailable diagnostics and eventually permit them as
+identifiers unless a later language profile reserves them:
+
+```text
+async await blocking catch comptime dyn errdefer export extern nobreak
+nosuspend region try using with
 ```
 
 `Ok`, `Err`, and `Some` are ordinary prelude variant names, not keywords.
 `copy` is a context keyword only inside a closure capture list; elsewhere it
 remains available as an identifier (for example, in a method named `copy`).
+
+### Production availability
+
+The EBNF below preserves the current parser catalog while the implementation is
+migrated. General-program-v0 checking must reject every production in the
+following table before name or type checking. These forms have no portable
+semantics and may change or disappear without migration:
+
+| Catalog form | Status |
+|---|---|
+| `async_let_stmt`, `await_expression`, async callable/test modifiers, `async_with_stmt` | later concurrency profile |
+| callable/test `blocking`, `nosuspend_stmt` | later concurrency profile |
+| `capability_clause`, call overrides, `with_stmt`, reserved source `alloc` provider | deferred; dependencies are ordinary parameters in v0 |
+| `region_stmt` | deferred allocation domain; compiler-internal borrow scopes remain |
+| `errdefer` branch of `defer_stmt` | removed from v0; use `defer`, `Drop`, or explicit control flow |
+| `nobreak` loop clauses | removed from v0; use ordinary control flow |
+| `comptime_stmt` | deferred; const expressions and const generics remain |
+| associated `type` branches of `protocol_member` and `extension_member` | deferred static-abstraction extension; use protocol type parameters in v0 |
+| `dyn_type` | later dynamic-dispatch profile |
+| `foreign_decl`, `export_decl` | provider/FFI profile, not portable v0 source |
+| `try_expression` | provider implementation concern; never portable Kero source |
+
+All other reachable productions form the general-program-v0 syntax unless a
+normative specification narrows them further. The conformance manifest must
+record a case's language profile so prototype-superset coverage cannot be
+reported as general-program-v0 coverage.
 
 ### Literals
 
@@ -212,11 +249,13 @@ test_decl     = "test", STRING_LITERAL, [ "async" ], [ "blocking" ],
                 [ capability_clause ], ":", suite ;
 ```
 
-Header elements have exactly the order shown. A multiline header continues
-only under the logical-line rules. Parameter ownership is written once inside
-the type after `:` (`value: owned T`); the type production already owns that
-marker. Closure parameters have a separate grammar because their types may be
-omitted when contextual typing can supply them.
+Header elements have exactly the order shown in the prototype catalog. A
+multiline header continues only under the logical-line rules. General-program
+v0 permits the parameter/result/constraint parts but rejects the catalog's
+`async`, `blocking`, and capability suffixes. Parameter ownership is written
+once inside the type after `:` (`value: owned T`); the type production already
+owns that marker. Closure parameters have a separate grammar because their
+types may be omitted when contextual typing can supply them.
 An ownership marker may appear before an inferred parameter (`mut item`) or
 inside a typed parameter (`item: owned T`), but not both; an unmarked
 parameter is borrowed by default. `copy` is a capture mode, not a parameter
@@ -282,11 +321,14 @@ Protocol members without a suite are requirements. A protocol may omit its
 suite when it is a marker or inherits all of its requirements. An extension
 may likewise omit its suite for a conformance with no new members; semantic
 checking still requires either a protocol list or a method suite, and rejects
-a bare `extend Type`. Extension suites accept functions, associated type
-bindings, and compiler-recognized attributes. An `unsafe extend` declaration
+a bare `extend Type`. The prototype catalog accepts associated type
+requirements/bindings, but general-program v0 rejects those branches and uses
+ordinary protocol type parameters instead. Extension suites otherwise accept
+functions and compiler-recognized attributes. An `unsafe extend` declaration
 marks an explicit unsafe protocol-conformance promise when structural
-derivation is unavailable; compiler-derived safe conformances (including the
-standard structural `Send`/`Sync` cases) do not need the modifier. Other
+derivation is unavailable; a compiler-derived conformance does not need the
+modifier when the protocol defines such a derivation rule. `Send`/`Sync`
+derivation belongs to the later concurrency profile. Other
 declaration shapes receive a local syntax diagnostic.
 
 The adjacent optional colon clauses in `protocol_decl` and `extension_decl`
@@ -294,9 +336,11 @@ use deterministic one-token lookahead: after `protocol`/`extend` headers, a
 colon followed by `NEWLINE` begins the declaration suite; a colon followed by
 an identifier begins an inheritance or conformance list, which may then be
 followed by a second colon and suite. The parser must not choose by
-backtracking or name lookup.
+backtracking or name lookup. Stored struct fields and enum payloads are owning
+by default; semantic checking rejects `borrow`, `mut`, and redundant `owned`
+qualifiers at those positions.
 
-## Foreign declarations and exports
+## Deferred foreign declarations and exports
 
 ```ebnf
 foreign_decl  = "extern", STRING_LITERAL, "fn", identifier,
@@ -307,9 +351,9 @@ export_decl   = "export", STRING_LITERAL, "fn", identifier,
                 parameter_clause, [ "->", type ], ":", suite ;
 ```
 
-The grammar permits a shared function-header shape so semantic diagnostics can
-explain forbidden generic, async, capability, or ABI types at the declaration.
-Canonical C exports omit all forbidden forms.
+These are prototype-superset productions for a later provider/FFI profile.
+General-program-v0 source rejects both declarations. Provider shims may use
+Mojo, C, or generated adapter input, but their syntax is not portable Kero.
 
 ## Types
 
@@ -343,7 +387,9 @@ dyn_type      = "dyn", type_path ;
 parenthesized for readability. Postfix `?` applies to the complete ownership-
 modified type to its left. Fixed arrays always use `[T; N]`; borrowed views and
 owned dynamic buffers use the named `Span[T]` and `List[T]` types instead of a
-bare bracket type.
+bare bracket type. `dyn_type`, async/blocking function effects, capability
+clauses, and foreign function types are prototype-superset forms unavailable in
+general-program v0.
 
 ## Statements and control flow
 
@@ -386,6 +432,8 @@ comptime_stmt = "comptime", ( if_expression | for_stmt | assert_stmt ) ;
 
 The parser accepts a general postfix expression as an assignment place; the
 place checker rejects calls, optionals, temporaries, and other non-places.
+General-program v0 also rejects the catalog-only `async_let`, `errdefer`,
+`region`, `with`, `async with`, `nosuspend`, `nobreak`, and `comptime` forms.
 `nobreak` aligns with its loop and is consumed by the loop production rather
 than parsed as an independent statement. `let_else_stmt` is a refutable
 binding form; semantic checking requires its `else` suite to diverge and
@@ -488,10 +536,9 @@ be followed by ordinary member/call suffixes, as in
 `consume(node).into_inner()`. The place checker still rejects temporaries,
 calls, and other non-places inside the parentheses.
 
-`await` has its own operand production so propagation binds after the await:
-`await task?` means `(await task)?`. To propagate before awaiting, the source
-must write `await (task?)`. Optional-member access (`await task?.value?`) stays
-inside the awaited operand until the final propagation suffix.
+`await` has its own catalog production so a later concurrency profile can
+preserve propagation order: `await task?` would mean `(await task)?`. It is not
+a general-program-v0 expression.
 
 ### Bracket application
 
@@ -539,12 +586,15 @@ try_expression
                 ":", suite ;
 ```
 
-`try/catch` is syntactically reserved for explicit foreign-boundary code; the
-effect checker rejects it elsewhere. A struct update `..base` must be the first
-entry and may occur once. A non-empty array literal defaults to a fixed inline
-array whose length is known from the literal; contextual typing may select an
-owning `List[T]` instead. Array literals at primary-expression position cannot
-be confused with postfix indexing.
+`try_expression` is retained only as a prototype migration production. It is
+not portable Kero syntax, including at foreign boundaries; a provider shim must
+translate host exceptions before entering Kero. A struct update `..base` must
+be the first entry and may occur once. Every array literal has a fixed inline
+array type `[T; N]`; contextual typing never changes it into `List[T]`.
+Growable construction uses `List.from(array)`, while an empty list uses
+`List[T].new()`. Array literals at primary-expression position cannot be
+confused with postfix indexing. The legacy production name `list_expression`
+will be renamed when grammar fixture IDs migrate.
 
 ## Patterns
 
@@ -601,10 +651,12 @@ remain stable.
 ## Canonical syntax-fixture map
 
 The initial corpus must provide at least one accepted and one rejected case for
-each suite below. The listed productions are the manifest rule IDs that suite
-must cover; one case may cover several productions. During the source-only
-surface migration, `tests/conformance/manifest.toml` records an explicit
-`pending_rules` allowlist; no production may be silently absent.
+each suite below. The listed productions are parser-catalog rule IDs; each
+manifest case must additionally declare `general-v0` or
+`prototype-superset`. A deferred production counts only toward prototype
+parser coverage. During a staged surface migration,
+`tests/conformance/manifest.toml` records an explicit `pending_rules` allowlist;
+no production may be silently absent.
 
 | Suite | Productions | Required boundaries |
 | :-- | :-- | :-- |
@@ -635,10 +687,10 @@ surface migration, `tests/conformance/manifest.toml` records an explicit
 | `G-PATTERN-001` | `pattern`, `or_pattern`, `as_pattern`, `atomic_pattern`, `variant_pattern`, `pattern_field` | binding/variant ambiguity retained, or/as precedence, nested variants |
 | `G-PATTERN-002` | `tuple_pattern`, `struct_pattern`, `struct_pattern_entry`, `range_pattern`, `irrefutable_pattern` | one tuple, rest marker, range bounds, refutability deferred to semantics |
 | `G-RECOVERY-001` | all declaration and statement starters | top-level, suite, delimiter, match-arm, missing-colon synchronization |
-| `G-WHOLE-001` | `source_file` and all reachable productions | every `examples/*.kero`, shuffled declarations, formatter round trips |
+| `G-WHOLE-001` | `source_file` and all profile-reachable productions | general-v0 examples, shuffled declarations, formatter round trips; deferred examples are separate catalog cases |
 
 The corpus structure and manifest are specified in `docs/conformance.md`.
 Diagnostic numbers become normative when their first failing fixtures are
-reviewed. This catalog is the acceptance contract for `kero-nhpv`; the
-dependent corpus task creates the files and binds each manifest rule to the
-productions above.
+reviewed. The current 145-production result is prototype parser-catalog
+coverage, not general-program-v0 language conformance. The profile migration
+must publish separate reachable-production totals before v0 can freeze.

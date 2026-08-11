@@ -1,10 +1,15 @@
 # Compiler semantic boundary
 
 This document specifies the Kero-owned information that must survive regardless
-of how the opened Mojo compiler is integrated. For the general-program v0 it
-also defines `kero.kir.v0`: a typed, target-independent, control-flow-explicit
+of how the opened Mojo compiler is integrated. For general-program v0 it also
+defines `kero.kir.v0`: a typed, target-independent, control-flow-explicit
 semantic representation shared by the interpreter, native backend, and future
 generated frontend.
+
+Sections that describe the current seed compiler or prototype-superset
+checkpoints are implementation inventory, not additions to the portable source
+profile. General-program-v0 requirements are stated explicitly; deferred parser
+catalog facts must not enter validated v0 KIR.
 
 KIR is not a target optimizer IR, a public ABI, or a replacement for MLIR/LLVM.
 It deliberately leaves target layout, register/SSA policy, scheduling,
@@ -22,7 +27,7 @@ Source bytes
   -> lowered Kero AST
   -> modules, scopes, and definitions
   -> Kero types and protocol selections
-  -> ownership, initialization, region, and effect facts
+  -> ownership, initialization, borrow, and effect facts
   -> canonical elaboration
   -> Kero KIR (`kero.kir.v0`)
      -> seed interpreter
@@ -54,7 +59,7 @@ raw pointers:
 | `TypeId` | one interned Kero semantic type | compilation-graph-local |
 | `ProtocolImplId` | one selected conformance | stable from defining declarations |
 | `PlaceId` | one ownership-analysis place/projection | pass-local but inspectable |
-| `RegionId` | one inferred storage/borrow region | pass-local but inspectable |
+| `LoanId` | one inferred local borrow and its lexical bounds | pass-local but inspectable |
 | `EffectId` | one interned effect summary | compilation-graph-local |
 | `OriginId` | one source-to-expansion/lowering chain | stable through backend handoff |
 
@@ -87,8 +92,8 @@ The minimum record shapes are:
 | `Scope` | parent scope, ordered declarations, lookup policy, origin |
 | `Type` | canonical type form, generic arguments, layout/trait conclusions, origin |
 | `Place` | base definition, projection list, initialization and access state, origin |
-| `Region` | lexical owner, parent region, allocation/borrow bounds, escape result |
-| `Effect` | sorted requirements, allocation/suspension/unsafe summaries, origin |
+| `Loan` | borrowed place/projection, access mode, origin, last use, lexical bound, escape result |
+| `Effect` | allocation, unsafe/provider obligations, guarantees, origin |
 | `ProtocolImpl` | protocol/type keys, witness members, safe/unsafe proof class, coherence proof, origin |
 
 The records are deliberately semantic. A backend may store equivalent data in
@@ -116,9 +121,10 @@ computed integer bindings are lowered as KIR operations and preserve source
 locations; unary `+`, zero-divisor expressions whose value is not proven by the
 narrow constant analysis, typed bindings, non-integer values, assignments beyond
 the existing literal `var` case, and general expression semantics remain
-outside this checkpoint. The first owned-collection slice additionally lowers
-one bounded `var` `List[I32]` literal through explicit `alloc`, `store`, `load`,
-and `drop` KIR operations to static memrefs and affine indexed accesses. It
+outside this checkpoint. The first owned-collection slice additionally lowers one bounded legacy
+`var List[I32]` literal through explicit `alloc`, `store`, `load`, and `drop`
+KIR operations to static memrefs and affine indexed accesses. That source form
+is prototype-only and must migrate to `List.from([…])`. It
 requires linear construction and explicit `drop`; one bounded mutation and one
 three-block `Result` cleanup form are covered, while general collections,
 implicit cleanup, and collection control flow remain outside the checkpoint.
@@ -376,26 +382,26 @@ keeps comments and blank-line order, leaves multiline string payloads byte
 exact, and guarantees a format-parse-format fixed point for the accepted corpus.
 The source-only expansion view builds on the same boundary with bounded
 `OriginId` records. It expands unambiguous literal indexing and postfix error
-propagation into canonical Kero text; UFCS, optional chaining/coalescing,
-trailing closures, defaults, test headers, and struct updates retain explicit
-candidate origin kinds until name/type/ownership resolution can select the
-meaning. No ownership-sensitive move or hidden allocation is applied by this
-view.
+propagation into canonical Kero text. Optional chaining/coalescing, trailing
+closures, defaults, test headers, and struct updates retain explicit candidate
+origin kinds until name/type/ownership resolution can select the meaning. No
+ownership-sensitive move or hidden allocation is applied by this view.
 The semantic expansion view consumes an explicit Kero `ExpansionFacts` input
 from the name/type/protocol/contract passes. It materializes optional and
-coalescing matches, unique UFCS calls, single-expression trailing closures,
-const-default call arguments, optional types, and bare test return headers while
-preserving the source span on every generated line. Missing facts produce stable
-`X2001` diagnostics and ambiguity produces `X2002`; struct updates remain
-unresolved candidates until ownership proves whether the base is copied or
-moved.
-Clause nodes for `else`, `nobreak`, and `catch` attach to the preceding control
-item in the same suite. This preserves the surface relationship while leaving
-branch typing, exhaustiveness, and valid-clause checks to later passes.
-Match-arm nodes are recognized only beneath a `match_expression` suite, so
-closure arrows and ordinary `=>` expressions remain neutral outside that
-context. Pattern binding, guards, and exhaustiveness remain later semantic
-responsibilities.
+coalescing matches, single-expression trailing closures, const-default call
+arguments, optional types, and bare test return headers while preserving the
+source span on every generated line. Missing facts produce stable `X2001`
+diagnostics and ambiguity produces `X2002`; struct updates remain unresolved
+candidates until ownership proves whether the base is copied or moved.
+Prototype-superset facts may still record UFCS, `nobreak`, or `catch` while
+fixtures migrate, but general-program-v0 profile checking rejects those forms
+before expansion. They have no portable elaboration.
+Clause nodes for portable `else` and `elif` attach to the preceding control item
+in the same suite. Match-arm nodes are recognized only beneath a
+`match_expression` suite, so closure arrows and ordinary `=>` expressions
+remain neutral outside that context. Pattern binding, guards, and exhaustiveness
+remain later semantic responsibilities.
+
 The source-only parser corpus test runs every positive syntax fixture and
 checked-in example, and asserts the committed diagnostic code for every
 negative syntax fixture. This is an executable recovery boundary; exact
@@ -408,11 +414,11 @@ order, and duplicate/unknown/private/unknown-derive conditions produce stable
 import; imported aliases retain their target `DefId`. Expression-wide binding
 and overload/type selection remain later semantic passes.
 The type checkpoint adds a Kero-owned interner for primitive/nominal, tuple,
-view/fixed-array, function, ownership, optional, result, never, and dynamic
-protocol forms. Unification is structural with explicit `Never` coercion and
-source spans; finite-layout checks reject direct `dyn` values while allowing
-the specified ownership indirections. These records are canonical Kero facts,
-not guesses about Mojo compiler type objects.
+view/fixed-array, function, ownership, optional, result, raw-pointer, and never
+forms. Unification is structural with explicit `Never` coercion and source
+spans. These records are canonical Kero facts, not guesses about Mojo compiler
+type objects. The prototype catalog may retain dynamic-protocol records for
+migration fixtures, but they are unavailable in the general-v0 profile.
 The expression/control-flow checkpoint records source-ordered `FlowFact`s for
 bindings, assignments, branches, matches, loops, cleanup, and early exits.
 Branch composition uses structural type unification and explicit `Never`
@@ -430,60 +436,58 @@ lowering cannot lose a destructor obligation.
 The borrow checkpoint consumes these places and records explicit anchor,
 projection, exclusivity, and return facts. Function parameters default to
 shared borrows; `mut` is exclusive and `owned` leaves the borrow graph. Shared
-views created by recognized view-producing calls are tied to their local
-owner, while `split_at_mut` is the only source-only disjoint projection
-whitelist in this checkpoint. View provenance propagates as a finite anchor
-set through tuples, enums, containers, boxes, shared owners, and user-defined
-aggregates; a returned value with more than one external anchor is an
-ambiguous borrowed return rather than an owning-wrapper escape. Conflicting
-shared/exclusive access produces `O4101`, local-view escape is `O4102`,
-ambiguous borrowed-return anchors are `O4103`, and exclusive access through an
-immutable place is `O4104`. Local borrow liveness is last-use per control-flow
-path, with implicit call-duration reborrows, two-phase mutable-call activation,
-field/tuple disjointness, checked dynamic-index splitting, closure storage
-boundaries, async await/join boundaries, and lexical-region exit as hard bounds.
-Diagnostics expose the origin, last use, conflict, and one local repair. The
-pass remains conservative about arbitrary user-defined disjointness,
-multi-source hidden provenance, and backend lifetime objects; those remain
-explicit inputs to later region/effects and Mojo/MLIR adapter passes.
+views created by recognized view-producing calls are tied to their local owner,
+while `split_at_mut` is the only source-only disjoint projection whitelist in
+this checkpoint. View provenance propagates as a finite anchor set through
+tuples, enums, containers, boxes, and user-defined aggregates; a returned value
+with more than one external anchor is an ambiguous borrowed return rather than
+an owning-wrapper escape. Conflicting shared/exclusive access produces `O4101`,
+local-view escape is `O4102`, ambiguous borrowed-return anchors are `O4103`, and
+exclusive access through an immutable place is `O4104`. Local borrow liveness
+is last-use per control-flow path, with implicit call-duration reborrows,
+two-phase mutable-call activation, field/tuple disjointness, checked dynamic-
+index splitting, closure storage boundaries, and lexical owner scope as the
+hard bound. Diagnostics expose the origin, last use, conflict, and one local
+repair. The pass remains conservative about arbitrary user-defined
+disjointness, multi-source hidden provenance, and backend lifetime objects.
+
 The effects checkpoint computes closed source-level summaries for allocation,
-verified `@no_alloc`, declared `blocking`, suspension, unsafe/foreign
-obligations, named capabilities, fallible allocator calls, and active allocator
-provenance. Calls
+verified `@no_alloc`, unsafe containment, and provider obligations. Calls
 propagate known summaries to a fixed point; unknown calls remain conservative
-inside `@no_alloc` (`E1105`) instead of being inferred pure. Region statements
-create explicit region facts, bindings retain `binding@region` provenance, and
-returns are checked after propagation so a region value cannot escape even
-when allocation is hidden behind a checked callee (`E1104`). Direct or
-transitive allocation in `@no_alloc` is `E1101`, missing named capabilities are
-`E1103`, and calls to an `@assume_no_alloc` boundary require an unsafe context
-(`E1106`). These are Kero summaries and diagnostics; they do not duplicate
-backend effect IR or claim foreign behavior is verified.
+inside `@no_alloc` (`E1105`) instead of being inferred allocation-free. Direct
+or transitive allocation in `@no_alloc` is `E1101`. These are Kero summaries
+and diagnostics; they do not duplicate backend effect IR or claim unknown
+provider behavior is verified.
+
 The closure checkpoint records callable arity, explicit and implicit capture
-facts, inferred `CallableOnce`/`CallableMut`/`Callable` refinement, the
-compiler-supplied `AsyncCallableOnce` family, callable effect restrictions, and
-non-escaping versus erased storage. Copy values may be captured implicitly;
-mutable or affine captures require an explicit mode. Generic calls retain the
-closure environment inline, while `Closure.new` is the only source-level
-erasure/storage boundary and is rejected for async callables in v0. Ordinary
-`Callable*` bounds accept only synchronous, nonblocking, capability-free
-callables; blocking/capability-bearing callbacks need an explicit concrete API
-contract. Arity, mutable-binding, repeated once-call, invalid capture,
-effect-incompatible callback, async-storage, and borrowed-capture escape
-failures use `C1001`–`C1007`. This pass records the callable facts without
-inventing a runtime closure ABI; the later Mojo/MLIR adapter owns
-representation and task-frame lowering.
+facts, inferred `CallableOnce`/`CallableMut`/`Callable` refinement, and non-
+escaping versus erased storage. Copy values may be captured implicitly; mutable
+or affine captures require an explicit mode. Generic calls retain the closure
+environment inline, while `Closure.new` is the explicit source-level erasure and
+storage boundary. Arity, mutable-binding, repeated once-call, invalid capture,
+effect-incompatible callback, and borrowed-capture escape failures use
+`C1001`–`C1007`. This pass records callable facts without inventing a runtime
+closure ABI; the later adapter owns representation.
+
 The cleanup checkpoint elaborates each function's lexical actions and places
-into inspectable normal, error, and (when applicable) trap exit plans. `defer`
-and `errdefer` actions are validated as synchronous/nonblocking/non-fallible, ordered in
-LIFO order, and kept separate from reverse-initialization `Drop` events.
-`MaybeUninit.write` and `assume_init` update the place state so only initialized
-owning values receive drops; moved values are omitted. Error plans include
-`errdefer`, normal plans do not, and trap plans carry no cleanup guarantee.
-Moved/uninitialized action captures are `C2002`, while suspension/failure in a
-cleanup action is `C2001`. These plans are the source-owned schedule consumed
-by later async epilogue and Mojo/MLIR lowering; they do not assume backend
-unwind behavior.
+into inspectable normal-return and trap plans. `defer` actions are validated as
+synchronous and non-fallible, ordered in LIFO order, and kept separate from
+reverse-initialization `Drop` events. The same normal cleanup plan applies to
+success, `Err`, and `None` returns. `MaybeUninit.write` and `assume_init` update
+place state so only initialized owning values receive drops; moved values are
+omitted. Trap plans carry no cleanup guarantee. Moved or uninitialized action
+captures are `C2002`, while failure in a cleanup action is `C2001`. These plans
+are the source-owned schedule consumed by KIR and later lowering; they do not
+assume backend unwind behavior.
+### Unsafe and later-profile checkpoint inventory
+
+The raw-pointer/unsafe part of the next checkpoint belongs to general-program
+v0. Its foreign-declaration records and the task, synchronization, channel, and
+dynamic-dispatch records preserve experiments and migration fixtures for later
+profiles. Their existence is implementation evidence, not a portable source or
+KIR commitment. Profile checking must reject deferred source forms before those
+facts can affect a general-v0 artifact.
+
 The unsafe/FFI checkpoint records foreign declarations, their ABI class,
 no-unwind promise, and C-ABI-stability result, then records raw and foreign
 operations with the enclosing unsafe context. Raw operations outside `unsafe:`
@@ -539,13 +543,15 @@ preserve one emits `B4001` and is rejected; it may not silently erase the fact
 or substitute an approximation. This is the source-side gate for a future
 Mojo/MLIR adapter, not compiler-private integration.
 The protocol checkpoint materializes package-independent protocol records,
-conformance pairs, associated-member/object-safety facts, and deterministic
-dispatch candidate sets. It enforces orphan and overlap rules, fixed operator
-protocol mapping, and explicit non-null `dyn` constraints without creating a
-backend vtable or relying on import order.
+conformance pairs, and deterministic static-dispatch candidate sets. Prototype
+associated-member facts are excluded from general-v0 artifacts. It enforces orphan and overlap rules and fixed operator
+protocol mapping without relying on import order. Prototype-only object-safety
+and `dyn` records are excluded from the general-v0 artifact.
 The contract checkpoint records declared function/test obligations, normalized
-const defaults, fallible/async/blocking headers, must-use results, capability requirements, and a
-deterministic `kero.api.v0` text summary. Its separate
+const defaults, fallible headers, must-use results, explicit parameter types,
+and a deterministic `kero.api.v0` text summary. Prototype records may retain
+async, blocking, or capability spellings solely to diagnose unavailable
+features. Its separate
 `kero.api.fingerprint.v0` view contains only public function headers, so private
 implementation declarations and tests cannot create source-compatibility
 changes. Postfix `?` is accepted only under a declared fallible boundary;
@@ -570,17 +576,16 @@ type, attribute, operation, or MLIR construct.
 - deterministic scopes, definitions, overload candidates, and selected calls;
 - orphan/overlap protocol coherence, selected conformance, and explicit unsafe
   conformance obligations;
-- typed public interface, declared caller obligations (including `blocking` and
-  type-level must-use results), guarantees, normalized defaults, non-exhaustive status,
-  and C ABI fingerprint.
+- typed public interface, declared caller obligations, type-level must-use
+  results, guarantees, normalized defaults, and non-exhaustive status.
 
 ### Types and values
 
 - Kero nominal identity and generic arguments;
 - primitive, tuple, fixed-array, function, closure, optional/result, owner,
-  borrow, dynamic-protocol, raw-pointer, and never types;
+  borrow, raw-pointer, and never types;
 - finite-layout requirement and explicit indirection points;
-- `Copy`, `TrivialDrop`, custom `Drop`, `Send`, and `Sync` conclusions;
+- `Copy`, `TrivialDrop`, and custom `Drop` conclusions;
 - const value evaluated under declared target semantics.
 
 ### Ownership and storage
@@ -589,30 +594,20 @@ type, attribute, operation, or MLIR construct.
 - borrow kind and anchor, exclusivity, and escape relation;
 - explicit and implicit moves, including call-boundary `consume` requirements;
 - destruction schedule and field initialization/drop order;
-- active allocator provenance for owning storage and returned components;
-- must-use category and conditional `Copy` facts for `Result`/`Optional`/`Task`
-  values, including fixed `@must_use` type declarations;
-- lexical region containment, promotion, and escape conclusions;
-- no-alias/read/write/no-capture facts for safe views and FFI spans.
-- foreign declaration ABI and no-unwind class, C-ABI validity, and unsafe
-  operation provenance.
+- must-use category and conditional `Copy` facts for `Result`/`Optional` values,
+  including fixed `@must_use` type declarations;
+- local loan bounds and borrowed-view escape conclusions;
+- no-alias/read/write facts for safe views; and
+- unsafe-operation and provider-contract provenance.
 
 ### Effects and control
 
-- allocation (including implicit cleanup), suspension, host blocking, unsafe containment, caller-unsafe
-  requirement, and named capability requirements;
+- allocation, verified `@no_alloc`, unsafe containment, and provider
+  obligations;
 - must-use diagnostics and explicit discard sites;
-- explicit `Result`/`Optional` propagation and causal exit reason;
-- closure call mode, capture mode, and escape/storage classification;
-- cold task, `async let`, spawn/join, capture-domain, and structured-completion
-  facts;
-- scoped mutex access, `Send`/`Sync` conclusions, atomic operation order, and
-  compare-exchange order relations;
-- linked cancellation tokens, causal observations, channel capacity and
-  shutdown, and send/receive ownership commit points;
-- task domain, cancellation token relation, `Send`/`Sync` transfer, channel
-  commit points, and structured teardown ordering;
-- strict numerical requirements and explicit relaxed/hardware operations.
+- explicit `Result`/`Optional` propagation and normal-exit reason;
+- closure call mode, capture mode, and escape/storage classification; and
+- strict scalar numerical requirements.
 
 ## Pass contracts
 
@@ -625,7 +620,7 @@ type, attribute, operation, or MLIR construct.
 | Module/name | AST, package graph | scopes, definitions, candidates | use file/import order as priority |
 | Type/protocol | names, AST | types, selected conformances/calls, const values | infer public boundary types or hidden conversions |
 | Ownership/init | typed AST | place graph, moves, borrows, drops | depend on backend scheduling |
-| Effects/regions | typed ownership facts | summaries, allocator provenance, region/task constraints | trust unknown foreign behavior |
+| Effects | typed ownership facts | allocation, unsafe, and provider summaries | trust unknown provider behavior |
 | Elaboration | all checked facts | canonical inspectable Kero form | erase source origins or cost boundaries |
 | Mojo handoff | elaboration and selected integration API | compatible Mojo/compiler facts plus minimal Kero extensions | weaken a Kero guarantee silently |
 | Backend verify | lowered program | preservation report and explanations | accept unsupported semantics by approximation |
@@ -644,7 +639,7 @@ Pass boundaries obey these additional invariants:
 | AST → names | definition and scope keys are deterministic; lookup never depends on file traversal order |
 | Names → types | public signatures have no unresolved or inferred-only boundary types; protocol selection is coherent |
 | Types → ownership | places are typed and initialization state is explicit; no move or borrow is invented by recovery |
-| Ownership → effects | destruction, region escape, allocator provenance, and task transfer are explicit before summaries are emitted |
+| Ownership → effects | destruction, borrow escape, allocation, and provider obligations are explicit before summaries are emitted |
 | Effects → elaboration | canonical form preserves all source-visible cost, error, ownership, and origin facts |
 | Elaboration → backend | the adapter either preserves each required fact or rejects the target; it may not silently weaken a guarantee |
 
@@ -675,17 +670,25 @@ as exact strings when needed, paths are workspace-relative, and hashes are
 lower-case hexadecimal. Timestamps, addresses, thread IDs, host features,
 unordered map iteration, and environment values are forbidden.
 
+Canonical bytes use compact JSON with no insignificant whitespace or trailing
+newline. Object keys sort by their raw UTF-8 byte sequence. Strings emit valid
+non-ASCII UTF-8 directly; `"`, `\\`, and the standard short control escapes are
+used where applicable, remaining U+0000–U+001F scalars use lower-case
+`\u00xx`, and `/` is not escaped. These rules prevent two byte encodings of the
+same artifact from producing different digests.
+
 Every facts or lowering artifact starts with an envelope equivalent to:
 
 ```json
 {
-  "schema": "kero.facts.v0",
-  "edition": "0",
-  "target": "declared-target-triple",
-  "toolchain": "pinned-toolchain-key",
   "adapter": "backend-adapter-version",
+  "edition": "0",
+  "facts": [],
+  "profile": "general-v0",
+  "schema": "kero.facts.v0",
   "sources": [{"key": "package/module", "sha256": "..."}],
-  "facts": []
+  "target": "declared-target-triple",
+  "toolchain": "pinned-toolchain-key"
 }
 ```
 
@@ -697,7 +700,47 @@ migration.
 
 ## General-program v0 KIR
 
-The general-program v0 semantic convergence artifact is `kero.kir.v0`. It is a
+The general-program v0 semantic convergence artifact is `kero.kir.v0`. Its
+serialized envelope is:
+
+```json
+{
+  "artifact": {
+    "edition": "0",
+    "modules": [],
+    "package": "workspace-relative-package-key",
+    "profile": "general-v0",
+    "sources": [{"key": "package/module", "sha256": "..."}],
+    "target": "declared-target-triple",
+    "tests": [{"function": "package/module::test-key", "name": "name", "origin": "origin-key"}],
+    "toolchain": "pinned-toolchain-key",
+    "validation": "validated"
+  },
+  "digest": {
+    "algorithm": "sha256",
+    "value": "lower-case-hex"
+  },
+  "schema": "kero.kir.v0"
+}
+```
+
+The object-key and array-order rules from deterministic serialization apply.
+The digest input is the ASCII domain separator `kero.kir.v0`, one NUL byte,
+and the exact canonical UTF-8 serialization of the `artifact` object—without
+the outer `schema` or `digest` members and without a trailing newline. Source
+records and modules are sorted by stable key; tests are sorted by function key.
+All IDs inside `modules` use their declared deterministic order. SHA-256 is the
+only v0 digest algorithm.
+
+`validation = "validated"` records which artifact form is legal to hand off; it
+is not a trust bypass. A serialized consumer verifies the schema, recomputes the
+digest, checks profile/edition/target/toolchain/source digests against its
+request, and reruns KIR structural validation before execution or lowering. An
+in-process consumer may share the already validated immutable artifact, but it
+must report the same computed digest. A failed or recovered compilation never
+emits a validated KIR envelope.
+
+The artifact is a
 typed control-flow graph with explicit values, places, ownership actions,
 cleanup edges, effects, and source origins. It is deliberately not SSA: mutable
 locals and borrow facts remain inspectable, and an MLIR adapter may lower the
@@ -712,7 +755,7 @@ The v0 record families are:
 
 | Record | Required content |
 | :-- | :-- |
-| `KModule` | stable module key, imports, visible definitions, capability declarations, origin |
+| `KModule` | stable module key, imports, visible definitions, source profile, origin |
 | `KFunction` | `DefId`, typed parameters/result, locals, entry block, block table, effect summary, origin |
 | `KBlock` | deterministic block ID, typed block parameters, ordered operations, one terminator, origin |
 | `KValue` / `KPlace` | type, storage/ownership state, defining operation or local, origin |
@@ -724,36 +767,65 @@ The initial opcode family is intentionally small:
 - values and data: `const`, `copy`, `move`, aggregate construction, field and
   index read/write, and checked bounds operations;
 - calls and dependencies: resolved direct calls, monomorphized static-protocol
-  calls, and explicit capability requirements;
-- ownership and storage: `borrow_shared`, `borrow_mut`, `end_borrow`,
-  `region_enter`, `region_exit`, `alloc`, and `drop`;
+  calls, and ordinary typed dependency arguments;
+- ownership and storage: `borrow_shared`, `borrow_mut`, `end_borrow`, `alloc`,
+  and `drop`;
 - control: `jump`, `branch`, `switch`, `return`, and `trap`.
 
 `match` lowers to `switch` or a sequence of typed branches. `?` lowers to an
 explicit discriminant test and an early `return` of `Err` or `None`; it is not
-an exception edge. `break` and `continue` lower to ordinary jumps. `defer`,
-`errdefer`, and deterministic destruction lower to explicit cleanup blocks and
-`drop` operations on each applicable normal-return or error-return path. A
-backend may not invent a clone, allocation, borrow, or destructor edge that is
-absent from KIR. Traps preserve the language's trap contract and do not acquire
-an implicit cleanup guarantee.
+an exception edge. `break` and `continue` lower to ordinary jumps. `defer` and
+deterministic destruction lower to explicit cleanup blocks and `drop`
+operations on every applicable normal-return path, including `Err` and `None`.
+A backend may not invent a clone, allocation, borrow, or destructor edge that
+is absent from KIR. Traps preserve the language's trap contract and do not
+acquire an implicit cleanup guarantee.
 
 KIR validation rejects:
 
 1. undefined values, places, blocks, definitions, or protocol witnesses;
 2. type or ownership mismatches at an operation, block argument, or return;
 3. a missing or multiple block terminator;
-4. an implicit move, copy, allocation, capability, or cleanup edge;
-5. a borrowed value whose permitted anchor or region is absent or ambiguous;
-6. a capability requirement not represented in the function effect summary; or
+4. an implicit move, copy, allocation, dependency, or cleanup edge;
+5. a borrowed value whose permitted anchor or lexical bound is absent or
+   ambiguous;
+6. an allocation, unsafe, or provider obligation absent from the function
+   effect summary; or
 7. a missing source origin for a user-observable operation or diagnostic.
 
 The seed frontend and future generated frontend must emit byte-equivalent
 canonical KIR for equivalent source and compilation inputs, after only the
 documented metadata normalization. The interpreter and native adapter consume
-that KIR; parity compares values, diagnostics, exit status, origin mapping,
-and the canonical KIR digest. A KIR artifact is a versioned compiler artifact,
-not a stable package ABI.
+that KIR; parity compares values, diagnostics, exit status, origin mapping, and
+the canonical KIR digest. A KIR artifact is a versioned compiler artifact, not
+a stable package ABI.
+
+### Implementation entry contract
+
+For one normalized compilation input, `kero check` performs parsing,
+elaboration, semantic validation, and canonical KIR emission exactly once.
+`kero run`, `kero test`, and native compilation consume that validated artifact
+or its byte-identical serialized form. They may not reparse source, rerun a
+source-shape scanner, or construct a backend-specific semantic graph.
+
+A `test` declaration lowers its body to an ordinary zero-argument `KFunction`
+with its declared result contract. Test name, source origin, discovery,
+filtering, scheduling, capture, and reporting remain test-tool metadata. The
+runner invokes the same callable KIR that an ordinary call path would invoke;
+it does not rewrite test source into a synthetic function after checking.
+
+Every executable command records the input KIR digest and refuses an artifact
+whose schema, profile, edition, target, toolchain, source digests, recomputed
+digest, or validation result does not match the compilation request. Interpreter/native parity compares the same digest, not
+merely two results produced independently from the same source.
+
+### Current preview migration inventory
+
+The current executable subset predates the implementation entry contract above.
+It is evidence about individual KIR operations, not evidence that commands
+currently share one canonical artifact. The implementation must remove its
+runtime, test-runner, and native source-reparse paths before claiming general-
+program-v0 conformance.
 
 The current executable subset covers scalar constants and arithmetic plus a
 three-block `if integer > integer` control-flow shape with direct integer
@@ -778,15 +850,15 @@ payload pair: `result_ok`/`result_err`, `result_tag`, `result_value`, and
 error return, and native MLIR lowers the pair to `(i32, i1)`. One bounded owned
 collection may be accessed, mutated, and dropped on both sides of an acyclic
 integer branch; path-sensitive validation proves exactly one drop on every
-reachable return path. The same ownership proof covers the existing Result
-success/error successors. A bounded top-level source schedule
-with one `defer collection.drop()` and the fixed non-fallible
-`errdefer rollback()` action now
-lowers to path-local `drop`/`cleanup` operations, with LIFO ordering preserved
-in the interpreter and native call markers for the action. General local
-values, overloads, closures, collection loops or joins, multiple allocations,
-computed conditions, arbitrary cleanup calls or scopes, error conversion,
-general result calls, and `Optional` composition remain later KIR slices.
+reachable return path. The same ownership proof covers the existing Result success/error successors.
+The preview also contains a bounded bare-`List[I32]` literal and an `errdefer`
+cleanup fixture. Both source forms are superseded migration evidence: the list
+fixture must use `List.from([…])`, and the cleanup fixture must become an
+unconditional `defer`, a Drop guard, or explicit branching before it can count
+for the general-v0 profile. General local values, overloads, closures,
+collection loops or joins, multiple allocations, computed conditions,
+arbitrary cleanup calls or scopes, error conversion, general result calls, and
+`Optional` composition remain later KIR slices.
 
 ## Minimal Kero backend-preservation boundary
 
@@ -799,16 +871,15 @@ the interface.
 | Operation | Meaning | Required preservation |
 | :-- | :-- | :-- |
 | `origin.anchor` | attach a Kero origin chain to a generated operation/value | diagnostics and debug locations resolve to Kero spans |
-| `region.enter` / `region.exit` | establish and close lexical storage/borrow scope | nesting, escape result, allocator provenance, and cleanup order |
-| `drop` | perform a specific deterministic destruction edge | exactly-once execution on every normal and error exit |
-| `effect.require` | record a caller obligation such as allocation, suspension, or unsafe use | summaries and `@no_alloc`/capability checks cannot be weakened |
-| `task.transfer` / `task.join` | transfer affine captures and join a structured task | `Send`/`Sync`, cancellation provenance, and join-before-scope-exit |
-| `channel.commit` | mark the ownership handoff point of a channel send/receive | pre-commit cancellation returns ownership; post-commit cancellation does not |
-| `foreign.call` | invoke an opaque ABI boundary with its declared contract | layout, access/no-capture promises, no-unwind behavior, and origin |
+| `drop` | perform a specific deterministic destruction edge | exactly-once execution on every normal return, including `Err` and `None` |
+| `effect.require` | record allocation, verified `@no_alloc`, or caller-unsafe obligations | source and API guarantees cannot be weakened |
+| `provider.call` | call a Kero-facing runtime/standard-library adapter with a checked contract | ownership, initialization, failure translation, allocation, and origin are preserved |
 
 These operations are assertions and semantic boundaries, not permission to
 smuggle unsupported behavior through a backend. A target that cannot preserve
-one must produce a backend diagnostic naming the lost invariant.
+one must produce a backend diagnostic naming the lost invariant. Later
+concurrency, allocator, public-FFI, and hardware profiles may add preservation
+operations only with their own KIR schema and profile contract.
 
 ## Inspectability
 

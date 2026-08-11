@@ -41,6 +41,7 @@ artifacts:
 | `.expand.kero` | source-mapped canonical elaboration |
 | `.diag.json` | ordered diagnostics and fix-its |
 | `.facts.json` | Kero semantic facts at a named pass boundary |
+| `.kir.json` | canonical validated KIR plus profile/source digest envelope |
 | `.lower.json` | backend-independent lowering assertions |
 | `.run.txt` | deterministic stdout/stderr/exit result |
 
@@ -56,24 +57,36 @@ snapshotted wholesale.
 [[case]]
 id = "G-EXPR-001"
 source = "syntax/pass/expression-precedence.kero"
+profile = "general-v0"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree", "format"]
 rules = ["expression", "additive_expression", "multiplicative_expression"]
 ```
 
-Required fields are stable case ID, source, earliest phase under test, expected
-outcome, reviewed artifacts, and normative grammar/spec rules. Optional fields
-name target requirements, backend adapters, runtime schedule seeds, related
-cases, and a reason for intentional nondeterminism.
+Required fields are stable case ID, source, language profile, earliest phase
+under test, expected outcome, reviewed artifacts, and normative grammar/spec
+rules. `profile` is `general-v0` for portable language evidence or
+`prototype-superset` for migration/catalog coverage. Optional fields name
+target requirements, backend adapters, runtime schedule seeds, related cases,
+and a reason for intentional nondeterminism.
 
-Once the source-only parser migration is complete, every normative grammar
-production must appear in at least one manifest `rules` entry. During a staged
+Until the manifest migration is complete, a missing `profile` is interpreted as
+`prototype-superset`. Such a case may preserve parser and diagnostic coverage,
+but it cannot count toward general-program-v0 grammar, semantics, or product
+gates. The validator must reject an unknown profile and any general-v0 case that
+uses a production marked unavailable by `docs/grammar.md`.
+
+Once the source-only parser migration is complete, every normative general-v0
+grammar production must appear in at least one `general-v0` manifest `rules`
+entry. During a staged
 surface change, `pending_rules` in the manifest is an explicit allowlist for
 productions whose fixtures are not yet migrated; the validator rejects any
 unlisted gap, unknown rule, duplicate ID, missing artifact, or orphan fixture.
 Every semantic-composition row in `docs/design-review.md` maps to at least one
 passing and one failing case before that row is promoted to a compiler gate.
+The current count of 145 productions measures the prototype parser catalog;
+only profile-filtered coverage may be reported as general-v0 coverage.
 
 Manifest `source` paths are relative to `tests/conformance/`. Checked-in
 examples use `../../examples/…`; this keeps the manifest portable when the
@@ -116,10 +129,20 @@ source file, primary byte offset, diagnostic severity, then diagnostic code.
 
 A passing case must also state what it proves. Compilation success alone is not
 evidence for evaluation order, ownership transfer, allocation, or lowering.
-Those cases inspect expansion, facts, runtime traces, or lowering assertions.
+Those cases inspect expansion, facts, canonical KIR, runtime traces, or lowering
+assertions.
 
-`W-MLIR-001` through `W-MLIR-019` are the initial scalar, owned-data, typed-result,
-and cleanup executable backend cases, and `W-KIR-001` through `W-KIR-016` cover
+Executable general-v0 cases record one canonical KIR digest computed from the
+`kero.kir.v0` envelope and procedure in `docs/compiler-semantics.md`. The interpreter,
+test runner, and native adapter must report that exact digest together with
+result, diagnostics, exit status, and origins. Independently reparsing source or
+constructing a command-specific KIR is a conformance failure even when results
+happen to match. A `test` case's body appears as an ordinary zero-argument KIR
+function; only discovery/filter/report metadata remains runner-specific.
+
+`W-MLIR-001` through `W-MLIR-019` are the initial scalar, owned-data,
+typed-result, and cleanup executable backend cases, and `W-KIR-001` through
+`W-KIR-016` cover
 the first executable KIR control-flow, call, loop, owned-collection,
 typed-failure, and cleanup cases. They run the scalar
 arithmetic, precedence, and simple-literal-binding examples
@@ -128,14 +151,15 @@ negation, division, and remainder, and expect the native CPU results recorded
 in the adjacent `.run.txt` artifacts. The cases prove source-located
 arithmetic, binding substitution, one simple `var` reassignment, unary
 negation, division/remainder, explicit return, a literal binding used in a
-branch condition, direct calls, positive-step loops, one bounded owned
-`List[I32]` with explicit allocation/store/load/drop plus one indexed mutation,
+branch condition, direct calls, positive-step loops, one bounded legacy owned `List[I32]` literal with explicit
+allocation/store/load/drop plus one indexed mutation,
 and `Result[I32,I32]`
 `?` propagation on both `Ok` and `Err` paths, including one typed direct call,
 plus one bounded owned collection with a path-sensitive `drop` in each normal
-and error successor, and one source `defer`/`errdefer` schedule whose KIR
-operations preserve normal/error path selection and LIFO ordering. They also
-prove the tool boundary
+and error successor. The current bare-list and `errdefer` fixtures are
+prototype-superset migration evidence; they must become `List.from([…])` and an
+unconditional `defer`, Drop guard, or explicit branch before counting for
+general-v0. These cases also prove the tool boundary
 and source-level facts sidecars, not full ownership/effect lowering, error
 conversion, or target debug metadata.
 
@@ -204,25 +228,27 @@ stress run may supplement but never replace the deterministic schedule set.
 
 Kero semantic cases run before backend selection. The stable user-facing core
 requires at least one supported provider/backend path—initially Mojo-backed—
-that preserves the Kero contracts below. A backend adapter then runs a shared
-lowering suite proving preservation of:
+that preserves the Kero contracts below. For general-v0 the shared lowering
+suite proves preservation of:
 
 - source-origin chains;
 - ownership and destruction order;
 - no-alias and access facts for spans, including aggregate view-provenance
   anchors and rejection of multi-anchor returns;
 - allocation/effect summaries and `@no_alloc` guarantees;
-- strict scalar numerical semantics;
-- task transfer and synchronization facts;
-- C layout and calling conventions;
-- explicit hardware operations and fallback explanations;
-- kernel unchecked-access obligations and launch/bounds proof outcomes.
+- strict scalar numerical semantics; and
+- Kero-facing provider contracts, including failure translation and initialized
+  outputs.
 
-The supported Mojo/provider adapter must pass the stable-core shared cases.
-A later direct-MLIR adapter should pass the same cases when it claims the same
-capability, but its absence does not block general-program v0 or a provider-
-backed stable core. A backend-specific extension may add cases but cannot
-weaken the common suite.
+A later-profile suite adds its own task/synchronization, C ABI, hardware, or
+kernel proof requirements only when an adapter claims that profile. Those cases
+are not stable-core prerequisites.
+
+The supported Mojo/provider adapter must pass the stable-core shared cases for
+every profile it claims. A later direct-MLIR adapter should pass the same cases
+when it claims the same profile, but its absence does not block general-program
+v0 or a provider-backed stable core. A backend-specific extension may add cases
+but cannot weaken the common suite.
 
 Safety-profile cases must compare debug, optimized, CPU, and accelerator
 variants for identical safe-language meaning. A backend may report a proven

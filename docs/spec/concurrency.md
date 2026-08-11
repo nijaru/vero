@@ -5,7 +5,10 @@
 This document specifies the eventual Kero concurrency surface. It is not a
 general-program v0 prerequisite: the first usable milestone is single-threaded
 and may defer all suspension, task, channel, and parallel-execution runtime
-work until a real workload requires it.
+work until a real workload requires it. Every construct in this document is a
+later-profile proposal unless a future profile specification promotes it;
+prototype references below to “v0” mean the first concurrency design, not the
+general-program-v0 language profile.
 
 Kero separates suspension, concurrency, and parallel execution.
 
@@ -20,8 +23,8 @@ data parallelism are related, but they are not the same abstraction.
 
 Calling an `async` function creates a cold affine `Task[T, E]`: it has not
 started work merely because it was constructed. `await` drives that task on the
-current executor. `async let` and `TaskGroup.spawn` are the only v0 forms that
-start a concurrent child immediately. This makes sequential suspension and
+current executor. `async let` and `TaskGroup.spawn` are the proposed profile's
+only forms that start a concurrent child immediately. This makes sequential suspension and
 concurrent execution distinguishable in source.
 
 ```text
@@ -46,8 +49,9 @@ contract and is not exposed as a general user-visible `Pin` type.
 may suspend; use `await` or let its structured owner perform the cancellation
 epilogue instead.
 
-The v0 runtime supplies the current executor, timers, and I/O integration, but
-user-defined executors and scheduler selection are not language semantics.
+The proposed concurrency runtime supplies the current executor, timers, and I/O
+integration, but user-defined executors and scheduler selection are not
+language semantics.
 `await` and `async let` remain in the current executor domain. Their task frames
 need not be `Send` unless a later operation explicitly transfers them.
 `TaskGroup.spawn`, by contrast, creates work that the runtime may move to
@@ -56,9 +60,10 @@ requirements independently of the chosen executor implementation.
 
 ## Task groups
 
-`TaskGroup[E]` is the only v0 multi-child nursery. Together with single-child
-`async let`, it covers safe child creation. Every child completes before its
-lexical scope exits; Kero has no unscoped `spawn` in safe v0.
+`TaskGroup[E]` is the proposed profile's only multi-child nursery. Together
+with single-child `async let`, it covers safe child creation. Every child
+completes before its lexical scope exits; the proposal has no unscoped safe
+`spawn`.
 
 The nursery scope uses a dedicated statement:
 `async with TaskGroup[E]() as group:`. The expression must construct a
@@ -80,7 +85,7 @@ exit.
 fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
     async with TaskGroup[ProcessError]() as group:
         for item in items:
-            group.spawn(fn[borrow item]() async -> ()!ProcessError:
+            group.spawn(fn[borrow item](_cancel: Cancellation) async -> ()!ProcessError:
                 process(item)?
                 Ok(())
             )
@@ -101,16 +106,16 @@ the child on another worker.
 
 `AsyncCallableOnce[Input, Output, E]` is a compiler-supplied callable family;
 source cannot implement it by declaring an ordinary protocol. Conceptually its
-call operation is `fn call_once(self: owned, input: Input) -> Task[Output, E]`.
-The runtime supplies the child's `Cancellation` provider. Other providers must
-be captured explicitly and satisfy the same ownership and `Send`/`Sync` rules
-as any other task-frame input.
+call operation is `fn call_once(self: owned, cancel: Cancellation, input: Input)
+-> Task[Output, E]`. The group passes the child token as an ordinary explicit
+argument. Other dependencies are ordinary parameters or captures and satisfy
+the same ownership and `Send`/`Sync` rules as any other task-frame input.
 
-`spawn` may allocate child storage through the active allocator and aborts on
+`spawn` may allocate child storage through the runtime allocator and aborts on
 exhaustion like other ordinary allocating operations. `try_spawn(work)` is the
 recoverable form; allocation failure returns the unstarted owned callable in
 `TrySpawnError[F]`, so retry or synchronous fallback remains possible. Neither
-form is allowed in `@no_alloc` v0 code.
+form is allowed in `@no_alloc` code in the proposed concurrency profile.
 
 The group error type is explicit. Every child task must produce `()!E` for the
 group's `E`. If any child returns a non-cancellation error, the group retains
@@ -134,10 +139,10 @@ site the visible `await group.join()?`, rather than an implicit error at block e
 `join` closes the group; subsequent `spawn` or `join` calls are compile errors.
 
 This implicit error-path join is a structured async scope epilogue, not a
-`defer`, `errdefer`, or `Drop` action. Scope exit first requests cancellation
+`defer` or `Drop` action. Scope exit first requests cancellation
 and asynchronously joins child tasks, then runs ordinary synchronous cleanup
 and destruction for the enclosing scope. Children therefore finish before any
-captured parent or region value is dropped. If the process traps, no teardown
+captured parent value is dropped. If the process traps, no teardown
 phase is guaranteed.
 
 `TaskGroup` is neither `Send` nor `Sync` and may not be captured by a child.
@@ -149,8 +154,7 @@ general shared task registry.
 
 A task-group closure may capture:
 
-- an immutable borrow of `T: Sync`, including a borrow into a parent region,
-  for the group lifetime;
+- an immutable borrow of `T: Sync` for the group lifetime;
 - an `owned` value of `T: Send`, transferring it into the child;
 - `Copy` values.
 
@@ -158,13 +162,12 @@ It may not capture a mutable borrow, a value with non-thread-safe interior
 mutation, or a borrow that the child can store, return, or send. The parent
 cannot use an immutable capture in a conflicting way until the group joins.
 
-Lexically resolved capabilities used by a child are ordinary closure captures
-for source visibility and ownership checking. A borrowed provider used by
-`TaskGroup.spawn` must be named in the capture list and be `Sync`; an owned
-provider transferred into a child must be named and be `Send`. The group's
-injected `Cancellation` provider is the sole v0 exception: it is a structured
-task-frame input rather than a lexical capture. An executor-local `async let`
-needs only the ordinary local borrow rules.
+Dependencies used by a child are ordinary closure captures or callable
+parameters. A borrowed dependency captured by `TaskGroup.spawn` must be named
+and be `Sync`; an owned dependency transferred into a child must be named and
+be `Send`. The group passes `Cancellation` as an explicit child-call argument;
+there is no `using`/`with` provider lookup. An executor-local `async let` needs
+only the ordinary local borrow rules.
 
 `Send` means an owned value can move to another executor. `Sync` means a
 shared borrow may be used concurrently. Safe structural types receive these
@@ -202,11 +205,11 @@ async code must use a non-blocking design or a later `AsyncMutex`; that type is
 deferred until a real cancellation, fairness, and lock-order contract is
 specified.
 
-`CallableOnce` is the ordinary effect-safe callback family: it is synchronous,
-nonblocking, and capability-free in v0. Therefore the callback itself cannot
+In this proposal, `CallableOnce` is the ordinary synchronous, nonblocking
+callback family and carries no implicit provider lookup. Therefore the callback itself cannot
 call a `blocking` operation, even though `with_lock` may block while acquiring
-the mutex and consequently has a `blocking` effect on its caller. This is the
-v0 critical-section rule; a separate `noblocking:` lexical assertion is not
+the mutex and consequently has a `blocking` effect on its caller. This is the proposed critical-section rule; a separate `noblocking:` lexical
+assertion is not
 needed for this API. If a future synchronization primitive accepts an
 arbitrary suite rather than an effect-safe callable, that design must revisit
 the local assertion before it is admitted.
@@ -261,21 +264,19 @@ suspension remain separate effects.
 ## Cancellation
 
 Cancellation is cooperative. Safe Kero never asynchronously kills a stack or
-skips destructors. Every running task owns a cancellation token. An async
-function declares `using cancel: Cancellation` only when it observes that token;
-the requirement remains visible in its signature.
+skips destructors. Every running task owns a cancellation token. An async function that observes
+cancellation receives `cancel: Cancellation` as an ordinary explicit parameter.
 
 Starting a cold task installs the token for that execution: ordinary `await`
-uses the current task's token, `async let` derives a child token linked to the
-current task, and `TaskGroup.spawn` derives a token linked to both the parent and
-group. The runtime installs that token as the child's lexical `cancel` provider;
-an explicit call-site override may supply a narrower linked token with the same
-lifetime and transfer guarantees. Cancellation-aware operations and
+receives the token passed by its caller, `async let` receives an explicitly
+created linked child token, and `TaskGroup.spawn` creates a token linked to both
+the parent and group and passes it to the child callable. A caller may pass a
+narrower linked token with the same lifetime and transfer guarantees. Cancellation-aware operations and
 `cancel.check()` return a typed `Cancelled` error that callers may convert with
 `From`.
 
 ```text
-fn copy_stream() async -> ()!CopyError using cancel: Cancellation:
+fn copy_stream(cancel: Cancellation) async -> ()!CopyError:
     # CopyError implements From[Cancelled].
     while true:
         let next = await source.read()?
@@ -333,13 +334,13 @@ to declare `blocking`; starting a child is not an effect-erasing escape hatch.
 
 Channels transfer ownership between concurrent domains. `Channel[T].new()`
 creates an MPSC `Sender[T]` and a single `Receiver[T]`; `T` must implement
-`Send`. Sending moves the value. A channel never carries borrows, region-owned
-storage, or a mutable alias.
+`Send`. Sending moves the value. A channel never carries borrows, storage tied
+to a narrower allocator scope, or a mutable alias.
 
-Channel construction allocates its queue through the active allocator.
+Channel construction allocates its queue through the runtime allocator.
 `Channel.new` aborts on exhaustion; `Channel.try_new` returns
-`(Sender[T], Receiver[T])!AllocError`. Both endpoints carry the queue's hidden
-allocator provenance and cannot outlive a region-backed queue.
+`(Sender[T], Receiver[T])!AllocError`. A later custom-allocation profile must
+state any additional endpoint provenance explicitly.
 
 ```text
 fn producer(tx: owned Sender[String]) async -> ()!ChannelError:
@@ -356,10 +357,10 @@ fn consumer(rx: owned Receiver[String]) async -> ()!ChannelError:
 fn main() async -> ()!ChannelError:
     let (tx, rx) = Channel[String].new()
     async with TaskGroup[ChannelError]() as group:
-        group.spawn(fn[owned tx]() async -> ()!ChannelError:
+        group.spawn(fn[owned tx](_cancel: Cancellation) async -> ()!ChannelError:
             await producer(consume(tx))
         )
-        group.spawn(fn[owned rx]() async -> ()!ChannelError:
+        group.spawn(fn[owned rx](_cancel: Cancellation) async -> ()!ChannelError:
             await consumer(consume(rx))
         )
         await group.join()?
@@ -408,11 +409,13 @@ run inside kernels.
 Actors, supervision trees, detached tasks, distributed tasks, automatic
 parallelization, and a general blocking offload pool (`spawn_blocking` /
 `block_in_place`) are deferred. The `blocking` effect remains caller-visible
-and propagates through task boundaries; v0 does not pretend that a task group
+and propagates through task boundaries; the proposal does not pretend that a
+task group
 isolates host-thread blocking from an executor. Offload admission needs a
 runtime capacity, shutdown, cancellation, and ownership contract.
 
-Channels are deliberately MPSC with one receiver in v0. There is no implicit
+Channels are deliberately MPSC with one receiver in the proposed concurrency
+profile. There is no implicit
 `select` or MPMC endpoint: `select` needs a deterministic winner, cancellation
 commit points, and a starvation/fairness contract, while MPMC needs explicit
 receiver ownership and wake-up semantics. A future channel design may add

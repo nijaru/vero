@@ -1,4 +1,10 @@
-# Errors and capabilities
+# Errors, cleanup, and dependencies
+
+This document is normative for the single-threaded **general-program-v0**
+source profile. Portable Kero uses typed returns for recoverable failure,
+ordinary parameters for dependencies, and one synchronous cleanup model.
+Exceptions, source capability injection, blocking/suspension effects, and public
+foreign declarations belong to later profiles or provider implementation code.
 
 ## Recoverable failure
 
@@ -43,12 +49,10 @@ affine. Must-use and copyability are independent.
 - `Optional[T]?` may appear only in a function returning an `Optional`;
 - Kero never implicitly converts between `Optional` and `Result`.
 
-`?.` maps exactly one optional layer and never flattens nested optionals.
-`??` is right-associative and evaluates one short-circuiting match: its right
-side is evaluated only for `None`, and a named affine optional must be
-consumed (`consume(maybe) ?? fallback`) before its payload can move. `await`
-also consumes the task operand; `await task?` means `(await task)?`, while
-parentheses are required to propagate before awaiting.
+`?.` maps exactly one optional layer and never flattens nested optionals. `??`
+is right-associative and evaluates one short-circuiting match: its right side is
+evaluated only for `None`, and a named affine optional must be consumed
+(`consume(maybe) ?? fallback`) before its payload can move.
 
 ```text
 protocol From[T]:
@@ -62,196 +66,142 @@ extend ConfigError: From[IoError]:
     fn from(error: owned IoError) -> ConfigError:
         ConfigError.Io(error)
 
-fn process(path: Str) blocking -> Config!ConfigError using fs: FileSystem:
+fn process(fs: FileSystem, path: Str) -> Config!ConfigError:
     let data = fs.read(path)?
     Ok(json.parse(data)?)
 ```
 
 `From` replaces an unconstrained, target-ambiguous error conversion protocol.
 `?` consumes the source error when invoking `From`; conversion never stores a
-borrow of a temporary error.
-Library APIs should keep error enums small and domain-specific; applications
-may use `Box[dyn Error]` at an explicit boundary when that tradeoff is
-worthwhile.
-
-`Error` is a small dyn-compatible standard protocol for presentation at that
-boundary. It does not replace typed error enums in library APIs:
-
-```text
-protocol Error:
-    fn message(self) -> Str
-```
+borrow of a temporary error. Library APIs should keep error enums small and
+domain-specific. Applications may define their own owning presentation type at
+an explicit boundary; dynamic protocol erasure is not part of general-program
+v0.
 
 ## Traps and cleanup
 
-Traps signal bugs: failed `assert`, checked bounds failure, integer overflow, and
-failed `.cast()`. They abort and make no cleanup guarantee.
+Traps signal bugs: failed `assert`, checked bounds failure, integer overflow,
+and failed `.cast()`. They abort and make no cleanup guarantee.
 
-Errors, `None` propagation, and cooperative cancellation are normal returns.
-They run `defer`, `errdefer`, and `Drop`. `errdefer` runs only for this normal
-non-success return path—including `Err`, `None` propagated by `?`, and an
-explicit `return None`—and it does not run on a trap.
+Errors and `None` propagation are normal returns. They run the same lexical
+cleanup as successful normal returns:
 
-`Drop.drop` and the actions registered by `defer`/`errdefer` are synchronous,
-nonblocking, and non-fallible: they return `()`, may not use `await`, `?`, or a
-`blocking` call, and may not start a task. A cleanup action that traps still
-aborts, but cleanup cannot silently suspend, host-block, or replace the
-in-flight error with another recoverable error. Code that needs a potentially
-blocking close must call it explicitly before scope exit and declare
-`blocking`; implicit destruction never adds a hidden caller effect.
-Allocation, unsafe operations, and named capability requirements in cleanup
-are still ordinary effects: they are included in the enclosing summary and
-are checked by `@no_alloc`, `unsafe`, and capability resolution. Scope exit
-cannot bypass those contracts merely because the call is implicit.
-This makes region teardown, cancellation, and error unwinding locally
-reasoned about.
+1. actions registered by `defer` run in last-in, first-out order;
+2. live owned values run `Drop` in reverse initialization order.
 
-Structured async scopes have a distinct compiler-generated epilogue that may
-suspend while cancelling and joining children. That epilogue completes before
-the synchronous `defer`/`errdefer`/`Drop` phase begins; user cleanup actions do
-not gain suspension merely because the surrounding function is async.
+Kero v0 has no error-only cleanup construct. A resource acquired before a
+fallible operation should be represented by an owning guard whose `Drop`
+restores the invariant, or handled by an explicit `match` when success and
+failure require different actions. This gives every normal exit one cleanup
+schedule instead of separate `defer` and error-only stacks.
 
-## Capabilities
-
-Kero uses named lexical capabilities instead of a generalized effect runtime.
-A function lists required capabilities in a trailing `using` clause. A caller
-installs providers with `with`; an individual call may override named
-capabilities. Resolution is by the nearest lexical binding with the requested
-name. The compiler never searches for an arbitrary value of matching type.
+`Drop.drop` and actions registered by `defer` are synchronous and non-fallible:
+they return `()` and may not use `?`. They may allocate unless the enclosing
+function is `@no_alloc`, but cleanup that can fail or wait on an external
+operation must be explicit ordinary control flow before scope exit. A cleanup
+action that traps still aborts.
 
 ```text
-fn write(path: Str, data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem:
-    fs.write(path, data)?
-    Ok(())
+fn replace_file(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
+    let temporary = fs.create_temporary(path)?
+    var rollback = TemporaryFileGuard.new(temporary)
+    defer rollback.remove_if_present()
 
-fn sync(data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem, log: Logger:
-    write("/tmp/a", data)?
+    rollback.file.write_all(data)?
+    rollback.commit(path)?
+    Ok(())
+```
+
+## Dependencies and authority
+
+Filesystems, clocks, loggers, randomness sources, test doubles, and similar
+dependencies are ordinary typed values. A function receives them as explicit
+parameters, stores them in an owning value when needed, or calls a standard-
+library handle whose implementation is selected by the toolchain. There is no
+implicit `using`/`with` lookup and no type-directed search for a provider in
+general-program v0.
+
+```text
+fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
+    fs.write(path, data)
+
+fn sync(fs: FileSystem, log: Logger, data: Span[Byte]) -> ()!IoError:
+    write(fs, "/tmp/a", data)?
     log.write("done")
     Ok(())
 
-with fs = FileSystem.system(), log = Logger.stdout():
-    sync(data)?
-
-sync(data, using fs = test_fs, log = test_log)?
+sync(test_fs, test_log, data)?
 ```
 
-Capabilities are ordinary, statically passed values after lowering. They are
-visible in API signatures, have no dynamic lookup, and can be supplied by
-tests. They are appropriate for filesystems, clocks, randomness, logging,
-cancellation, and device contexts. The reserved active `alloc` provider is the
-one signature-level exception: allocation appears in the effect summary rather
-than as repeated parameter text, and lexical `with alloc` or `region` selects
-its provider. Capabilities are not a substitute for
-ownership or for the `Send`/`Sync` rules.
+A dependency parameter is not an unforgeable security authority. An exclusive
+or revocable right—such as a transaction, device queue, or privileged permit—is
+an affine value passed as `owned`. It is returned, consumed, or dropped
+explicitly. This keeps dependency injection and authority in the ordinary type
+and ownership system.
 
-### Dependency versus authority
-
-Named `using` values are dependencies, not unforgeable security authority. A
-filesystem used for testing may be replaced lexically; the active allocator may
-serve many calls. Do not infer that a function has exclusive permission
-merely because it receives a capability.
-
-An exclusive or revocable right—such as a transaction, a device command queue,
-or a privileged permit—is an affine value passed as `owned`. It is returned,
-consumed, or dropped explicitly and is never supplied by implicit capability
-resolution. This keeps dependency injection convenient without weakening the
-meaning of authority.
-
-`region scratch:` creates a lexical region and installs its allocator in
-the reserved active `alloc` slot for the block; it does not participate in
-type-directed capability search.
+Runtime-backed allocation is the one built-in service that source does not
+thread through every allocating signature. Its use appears in the compiler's
+allocation summary, owning constructors make the allocation boundary visible,
+and `@no_alloc` forbids it. General-program v0 has no source allocator
+replacement or lexical allocation region.
 
 ## Effect summary
 
-`blocking` appears in the callable header when an operation may block the host
-thread. It is independent of `async` and propagates through function and
-closure types:
+The compiler computes a closed summary for every checked function. The
+portable v0 summary records:
+
+- may allocate or verified `@no_alloc`;
+- contains an audited `unsafe` operation;
+- calls a provider boundary with a compiler-known contract; and
+- must-use, ownership, and cleanup obligations needed by callers or lowering.
+
+The first two facts are distinct. A safe wrapper may contain a locally audited
+unsafe operation without making every caller unsafe. A public operation that
+leaves a proof obligation to the caller must expose that obligation in its API
+rather than hide it in inferred metadata.
+
+Synchronous Kero calls may wait on the operating system. In the single-threaded
+profile there is no scheduler whose progress a `blocking` type effect could
+protect, so `blocking`, `nosuspend`, and suspension summaries are not portable
+v0 source concepts. APIs should still document latency and cancellation
+behavior. Those properties become checked callable effects only if a later
+concurrency profile demonstrates the need and specifies their composition.
+
+The summary powers diagnostics, API metadata, `@no_alloc` checking, and KIR
+validation. It never authorizes a backend to infer behavior by scanning source
+or to weaken an unknown provider contract.
+
+## Provider boundaries
+
+Portable Kero source has no `try`/`catch`, foreign declaration, or provider
+annotation. Mojo/C/platform shims live below the source-language boundary. A
+shim catches or contains host exceptions and panics, validates ABI and ownership
+contracts, and returns an explicit status plus initialized output or opaque
+handle. The Kero-facing adapter translates that result into a typed `Result`
+before portable code observes it.
 
 ```text
-fn read_blocking(path: Str) blocking -> Bytes!IoError using fs: FileSystem:
-    fs.read(path)?
-
-fn fetch(path: Str) async -> Bytes!IoError using fs: FileSystem:
-    # `await` may suspend, but this wrapper must not call read_blocking unless
-    # it also declares `blocking`.
-    await fs.read_async(path)?
+# Portable Kero declaration supplied by the standard library.
+fn parse_document(data: Span[Byte]) -> Document!ParseError
 ```
 
-The compiler computes a closed summary for checked Kero functions:
+The provider implementation of `parse_document` may use Mojo exceptions or C
+status codes, but neither becomes Kero control flow. No foreign exception,
+panic, `longjmp`, or backend unwind may cross a Kero frame. A provider that
+cannot contain such behavior does not satisfy the adapter contract.
 
-- may allocate / verified `@no_alloc`;
-- result components that may carry active-allocator provenance;
-- may suspend (`async`);
-- declared `blocking` effect (may block a host thread);
-- contains audited unsafe/foreign operations;
-- requires the caller to enter `unsafe` (raw foreign imports and any future
-  explicitly unsafe callable declarations only);
-- named capabilities;
-- `Send` and `Sync` requirements for callable values.
-
-The two unsafe facts are distinct: a safe wrapper may contain a locally audited
-unsafe operation without imposing `unsafe` on its callers. Only a callable
-whose public contract leaves an obligation to the caller has the second fact.
-`blocking` is a public compatibility fact, separate from `async`: a checked Kero
-declaration without `blocking` promises that its checked calls do not
-host-thread-block. A body that reaches a blocking operation must declare the
-effect, and callers inherit it in their public summaries. The summary powers
-diagnostics, API documentation, optimization, and versioned compiler interface
-metadata. A separate public API-inspection command is not required for v0.
-Inferred facts such as allocation remain inspectable implementation metadata.
-Unknown foreign calls are conservatively blocking unless an audited foreign
-contract restores a stronger guarantee; an `@assume_no_block` declaration is an
-explicit unsafe promise. `nosuspend:` checks suspension locally but does not
-imply nonblocking.
-
-There is intentionally no separate `noblocking:` lexical assertion in v0.
-Checked Kero callables are nonblocking unless they declare `blocking`, and the
-ordinary `CallableOnce`/`CallableMut`/`Callable` families enforce that default
-at callback boundaries. This is sufficient for the v0 lock and cleanup APIs;
-future APIs that accept arbitrary suites or provide blocking offload must
-revisit whether a local assertion is worth adding.
-
-This conservative rule applies to a direct foreign declaration, not to an
-already-typed function pointer. An unannotated `extern` declaration cannot be
-coerced to an unmarked `extern "C" fn` pointer; the declaration must carry
-`@assume_no_block` (or the pointer must retain `blocking`). Pointer calls remain
-`unsafe:` operations, and coercion never erases a declared blocking effect.
-
-## Foreign boundaries
-
-Kero code uses `Result` and `?`. `try/catch` exists only inside an explicit
-Mojo boundary wrapper because Mojo exceptions are foreign behavior.
-
-```text
-extern "mojo" fn parse_raw(data: Span[Byte]) -> RawTree
-
-fn parse(data: Span[Byte]) blocking -> Tree!MojoError:
-    try:
-        unsafe:
-            Ok(lower(parse_raw(data)))
-    catch err:
-        return Err(MojoError.from_exception(err))
-```
-
-Foreign imports may not satisfy Kero's allocation, cancellation, ownership, or
-thread-safety contracts. Safe wrappers restore those guarantees at the boundary.
-An import used from `@no_alloc`, a task transfer, or an unsafe-sensitive API
-must state a verified compiler-known contract or be rejected.
-
-No foreign exception, panic, `longjmp`, or backend unwind may cross a Kero
-frame unless the specific foreign boundary has an explicit catch-and-translate
-construct such as the Mojo wrapper above. Plain `extern "C"` declarations are
-an unsafe no-unwind promise. A violation aborts; it is never converted into a
-Kero `Result` implicitly. Likewise, a Kero trap reached through a foreign
-callback aborts before unwinding into foreign frames.
+Provider imports may not silently satisfy Kero's allocation, ownership,
+thread-safety, or `@no_alloc` guarantees. The adapter either supplies a checked
+contract preserved in KIR or the frontend rejects use under that guarantee.
 
 ## Deferred effects
 
-Algebraic effect handlers remain deferred. Capability passing covers resource
-provision without continuations or hidden control flow; `async`, `unsafe`, and
-foreign calls remain explicit language markers. Kero also has no `pure` or
-`total` source annotation in v0: `@no_alloc`, nonblocking execution, absence of
-capabilities, mutation, foreign behavior, and termination are independent
-properties. A future purity/totality contract must define each property and its
-optimizer and diagnostic obligations instead of treating one effect bit as a
-functional proof.
+Concurrency may later add `async`, `await`, structured tasks, cancellation,
+`blocking`, and local no-suspension checks. A provider/FFI profile may add
+audited foreign declarations. Neither domain changes v0's `Result` semantics,
+ordinary dependency parameters, or normal-exit cleanup order.
+
+Algebraic effect handlers, effect rows, `pure`, and `total` annotations remain
+deferred. Allocation, mutation, waiting, unsafe behavior, foreign behavior, and
+termination are independent properties; a future contract must define and
+justify each one rather than treating one effect bit as a functional proof.

@@ -101,8 +101,20 @@ move earlier only when it directly closes a language/compiler correctness gate.
 ## Package manifest and reproducible graph
 
 Each package has a `kero.toml` manifest separate from the Mojo environment
-manifest. It declares the Kero edition, package version, target triple, backend
-adapter, pinned toolchain, profile, dependencies, and enabled features. The
+manifest. The package section declares the Kero edition, package version, and
+language profile; the build section separately declares target, adapter,
+toolchain, and optimization profile:
+
+```toml
+[package]
+edition = "0"
+profile = "general-v0"
+
+[build]
+profile = "debug"
+```
+
+Dependencies and enabled features complete the graph. The
 build graph normalizes workspace-relative module paths, sorts dependencies and
 features, rejects duplicate module keys, and includes every declared input in
 the deterministic `kero.cache.v0` key. Provider and backend adapter versions
@@ -131,10 +143,12 @@ rejected explicitly because direct MLIR execution still uses the audited
 `tools/direct_mlir.sh` path. The practical native parity workflow is
 `tools/preview.sh verify SOURCE [OUTPUT]`: it runs the seed result, derives the
 expected exit status, and checks it against direct MLIR. `test` executes bare
-`test "name":` declarations
-through the seed runtime, including `assert` and the current runtime subset.
-Async, fallible, and capability-bearing test headers are rejected with `T7002`;
-backend selection is not implemented for tests and returns `C5006`.
+`test "name":` declarations through the seed runtime, including `assert` and
+the current runtime subset. The preview runner currently reparses and rewrites
+test source; it must instead invoke an ordinary zero-argument KIR function from
+the frontend-produced artifact. Async, fallible, and prototype capability-
+bearing test headers are rejected with `T7002`; backend selection is not
+implemented for tests and returns `C5006`.
 `fmt` accepts one source path, prints canonical source by default, and writes
 canonical source when `--out` is supplied; it is source-only and does not
 perform package-wide or semantic formatting.
@@ -148,10 +162,12 @@ stable Kero/host overlap, while `pixi run stage2-probe` compiles and executes
 that artifact. It is intentionally separate from the eventual self-hosted
 compiler command and from ordinary user builds.
 
-Test and conformance cases share one deterministically sorted runner plan. The
-preview test command executes the supported bare unit cases through the seed
-runtime. Documentation examples can join that runner after public modules and
-documentation are stable enough to justify doc tests. Dedicated benchmark and
+Test and conformance cases share one deterministically sorted runner plan. Each
+case records its language profile and canonical KIR digest. The preview test
+command executes the supported bare unit cases through the seed runtime; the
+general-v0 runner must invoke their ordinary zero-argument KIR functions without
+rewriting source. Documentation examples can join that runner after public
+modules and documentation are stable enough to justify doc tests. Dedicated benchmark and
 snapshot workflows are not v0 requirements. Each supported case carries its
 source, declared target, and schedule seed, and duplicate case names are
 rejected before execution.
@@ -263,12 +279,12 @@ Category namespaces (provisional):
 
 | Category | Examples                                    |
 | -------- | ------------------------------------------- |
-| `alloc`  | unexpected allocation, verified/assumed contract violation, region escape |
+| `alloc`  | unexpected allocation or verified provider-contract violation |
 | `unsafe` | unsafe boundary violations, raw pointer use |
-| `async`  | unawaited task, invalid scoped capture, cancellation boundary, suspension misuse |
 | `move`   | use-after-move, double-move                  |
-| `must_use` | discarded `Result`, `Optional`, `Task`, or `@must_use` value; explicit `let _ =` fix-it |
-| `blocking` | missing or propagated public blocking effect; unknown foreign blocking contract |
+| `must_use` | discarded `Result`, `Optional`, or `@must_use` value; explicit `let _ =` fix-it |
+| `profile` | syntax or semantic feature unavailable in the selected language profile |
+| `async` / `blocking` | later-profile task, suspension, or scheduler-effect violations |
 | `style`  | high-signal semantic clarity rules; formatting stays in `kero fmt` |
 
 The same diagnostic engine serves batch checking and editor requests. Errors

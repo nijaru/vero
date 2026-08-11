@@ -1,8 +1,11 @@
 # Examples
 
-The scalar examples are the runnable developer-preview fixtures. They exercise
-the currently supported zero-argument `main` subset and have adjacent
-`.run.txt` result contracts:
+The scalar examples are runnable **prototype-superset** developer-preview
+fixtures. They preserve current implementation evidence; they are not all
+valid general-program-v0 source. In particular, bare growable-list literals and
+`errdefer` fixtures are awaiting migration. The examples exercise the currently
+supported zero-argument `main` subset and have adjacent `.run.txt` result
+contracts:
 
 | Source | Seed result | Direct MLIR result |
 | --- | ---: | ---: |
@@ -52,10 +55,12 @@ pixi run direct-mlir-suite
 pixi run preview-suite
 ```
 
-The test command executes the bare `test "name":` form through the same seed
+The test command executes the bare `test "name":` form through the seed
 runtime used by `kero run`. Its preview subset supports `assert` and the
-runtime's current scalar, control-flow, list, string, and helper-call forms.
-Async, fallible, capability-bearing, and other effectful test headers remain
+runtime's current scalar, control-flow, list, string, and helper-call forms. It
+currently rewrites/reparses test source; the general-v0 target lowers the body
+to an ordinary zero-argument KIR function and invokes the same artifact digest
+as other execution paths. Async and other later-profile test headers remain
 unsupported and are reported as such.
 
 The formatter command accepts one source file in this preview. Without
@@ -81,8 +86,9 @@ with direct `return` values in its `then` and `else` suites; the nested branch f
 its own direct return suites and lowers to five KIR blocks. The loop slice accepts one or two mutable non-negative integer bindings, one
 positive-step `while` with a non-negative integer bound, and one assignment per
 loop-carried binding. The two-binding form returns its accumulator. The owned
-collection slice accepts one bounded `var` `List[I32]` literal, indexed reads,
-explicit stores and drop in KIR, and a two-read integer sum. The collection
+collection slice accepts one bounded legacy `var List[I32]` literal, indexed
+reads, explicit stores and drop in KIR, and a two-read integer sum. This source
+must migrate to `List.from([…])` before the case counts as general-v0. The collection
 mutation slice adds one indexed `name[index] = integer` store before the reads.
 The collection-branch slice carries one bounded list through an integer branch,
 performs one mutation and two indexed reads on each path, and emits one
@@ -93,10 +99,11 @@ native MLIR. The typed-result call slice allows one `I32` argument to one
 `I32!I32` helper and propagates its `Ok` or `Err` result. The cleanup slice combines one bounded owned `List[I32]` allocation with a typed
 `Result` branch; KIR emits one explicit `drop` in each normal/error successor and
 the native adapter lowers both paths to `memref.dealloc`. The cleanup-action
-slice adds one top-level `defer collection.drop()` plus one fixed
-`errdefer rollback()` action;
-KIR preserves LIFO error-path scheduling and the native adapter emits the
-path-local action call marker. General cleanup calls, collections, mutation, computed conditions, nested loops,
+slice adds one top-level `defer collection.drop()` plus one fixed legacy
+`errdefer rollback()` action. This is migration evidence, not general-v0
+cleanup; it must become an unconditional `defer`, a Drop guard, or explicit
+branching. The current KIR preserves LIFO error-path scheduling and the native
+adapter emits the path-local action call marker. General cleanup calls, collections, mutation, computed conditions, nested loops,
 error conversion, and implicit cleanup remain outside these slices. Collection
 control flow remains bounded to this explicit branch shape; collection loops,
 joins, and multiple allocations remain deferred.

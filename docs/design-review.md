@@ -22,7 +22,39 @@ It must either establish a foundational invariant, replace recurring incidental
 complexity with one inspectable rule, or open a required performance/interop
 domain—without materially damaging the other criteria.
 
-## 2026-07-20 practical-language closure pass
+## 2026-08-11 language-first resolution
+
+This resolution supersedes earlier rows in this document that called a broader
+prototype feature “v0.” General-program v0 is one portable, single-threaded CPU
+source profile. Prototype-superset parser fixtures remain migration evidence,
+not language commitments.
+
+| Area | General-program-v0 decision | Main simplification |
+|---|---|---|
+| Values and control | Expression-oriented blocks/functions, ADTs and exhaustive `match`, ordinary loops and labels | One value rule and ordinary CFG; no `nobreak` |
+| Ownership | Affine values, shared-borrow parameters by default, `mut`, ownership-taking parameters, `consume`, constrained borrowed returns | No user lifetime syntax; stored fields own without `borrow`, `mut`, or redundant `owned` qualifiers |
+| Cleanup | `Drop` plus unconditional `defer` | One normal-exit cleanup schedule; no `errdefer` |
+| Failure | `Result`/`Optional`, explicit `Ok`/`Some`, must-use, `?`, and `From` | No exceptions or portable `try`/`catch` |
+| Collections | Every `[a, b]` is fixed `[T; N]`; `List.from(array)` and `List[T].new()` allocate growable storage | Expected type never hides allocation |
+| Allocation | Runtime-backed default allocation plus verified `@no_alloc` | No source allocator replacement or lexical allocation region |
+| Dependencies | Ordinary typed parameters or standard-library handles backed by versioned providers | No implicit `using`/`with` capability lookup |
+| Abstraction | Generics, monomorphized static protocols, methods, and free functions | No UFCS or dynamic `dyn` values |
+| Const work | Bounded const expressions, const generics, `size_of`, and `align_of` | No source `comptime if`/`for`/`assert` suites |
+| Tests | A test body lowers to an ordinary zero-argument KIR function; discovery/filtering/reporting remain tooling | No runner source rewrite or separate execution semantics |
+| Execution | Frontend emits one validated canonical KIR artifact; run, test, interpreter, and native paths consume its digest | No runtime/backend source scanners |
+| Later profiles | Concurrency, `blocking`, shared ownership, public FFI, custom allocators/regions, networking, SIMD/kernels, broad targets | Deferred domains cannot enlarge portable v0 by parser acceptance |
+
+Mojo/C provider code may catch host exceptions, use foreign declarations, or
+apply backend hints below the Kero source boundary. The shim must return an
+explicit status and initialized output/handle before portable Kero observes the
+operation.
+
+The remainder of this document records both current decisions and historical
+analysis. Where an older statement conflicts with the table above or the
+normative grammar/specification, it is superseded rather than an alternative
+profile.
+
+## 2026-07-20 practical-language closure pass (historical)
 
 A fresh Sol review compared the current design against the relevant families of
 systems, functional, concurrent, and newer languages, including Go, Rust, Swift,
@@ -72,7 +104,7 @@ parser tests; synchronization analysis consumes the nested callback suite so
 rejects the deliberately non-portable `I128`/`U128` C boundary and has a
 regression fixture for both widths.
 
-## 2026-07-21 memory-safety and agent-ergonomics review
+## 2026-07-21 memory-safety and agent-ergonomics review (historical)
 
 A current comparison of Rust, Zig, Fil-C, Mojo, and BoundaryML confirms the
 existing Kero direction with two clarifications. Rust's static safe subset is
@@ -94,7 +126,7 @@ agent-oriented principles—one canonical way, local edits, structural
 inspection, and deterministic traces—belong in compiler tooling, not in a
 dynamic `any`, reflection, or implicit-green-thread language feature.
 
-## 2026-07-21 broader ownership and effects comparison
+## 2026-07-21 broader ownership and effects comparison (historical)
 
 A second pass widened the comparison beyond the languages in the earlier
 review. The useful lessons are deliberately separated from the mechanisms that
@@ -216,7 +248,7 @@ unresolved source-level tradeoff into a permanent language rule. Self-hosting
 and direct-MLIR independence are separate implementation goals and do not
 define language stability.
 
-## 2026-07-26 general-program v0 closure review
+## 2026-07-26 general-program v0 closure review (superseded baseline)
 
 The earlier Sol review closed most surface-level syntax collisions and found a
 coherent nucleus: value-oriented programming, affine ownership when resources
@@ -312,7 +344,9 @@ workflow.
 | Provider boundary | Mojo/C/MLIR adapters, foreign exception translation, target layouts, device launch details | the provider can change without changing ordinary Kero source meaning |
 
 This classification identifies two current pressure points. `test` is useful
-first-party workflow syntax, but its execution model should stay outside KIR.
+first-party workflow syntax: its body lowers to an ordinary callable KIR
+function, while discovery, filtering, scheduling, and reporting stay outside
+KIR.
 `try/catch` is a provider-boundary adapter for Mojo exceptions, not portable
 Kero failure semantics; it should not become a second general error model.
 Likewise, `@inline` is a backend hint rather than a Kero semantic contract and
@@ -325,13 +359,13 @@ The following is the active disposition, not a permanent freeze list.
 
 | Disposition | Concepts | Reason |
 |---|---|---|
-| Earn their place in the semantic core | `let`, `var`, `fn`, expression blocks, ADTs/match, `Result`/`Optional`/`?`, `mut`/`owned`/`consume`, `Drop`/`defer`, modules/imports, checked numeric/text rules | These remove recurring ambiguity or enforce safety, failure, ownership, cleanup, or source-meaning invariants that libraries cannot reliably supply |
-| Earn their place, but require composition proof | `errdefer`, `region`, reserved `alloc`, `using`/`with`, `blocking`, `nosuspend`, `UFCS`, `comptime` | Each is understandable in isolation; the audit must show that it removes more boilerplate than it adds when combined with ownership, errors, callbacks, and diagnostics |
-| Candidate for deferral or removal | `nobreak` | It is a small control-flow convenience, but it introduces a rare keyword and a second way to express “no early exit”; compare it with an explicit flag, helper, or early-return structure on real search/parser workloads |
-| Keep as later semantic domains | `async`, task groups, channels, `Send`/`Sync`, `Shared`/`Weak`, `dyn`, SIMD, kernels, broad FFI | They have real systems value but should not raise the everyday vocabulary or constrain v0 before a representative workload needs them |
-| Language/tooling bridge | `test` declarations and doc tests | The declaration must have enough source semantics to type-check and expose capabilities; discovery, execution, reporting, filtering, and snapshots belong to the test tool |
+| General-v0 semantic core | `let`, `var`, `fn`, expression blocks, ADTs/match, `Result`/`Optional`/`?`, `mut`/ownership-taking parameters/`consume`, `Drop`/`defer`, modules/imports, checked numeric/text rules, static protocols, verified `@no_alloc` | These remove recurring ambiguity or enforce safety, failure, ownership, cleanup, cost, or source-meaning invariants that libraries cannot reliably supply |
+| General-v0 canonical library surface | `List.from`, `List[T].new`, `Box.new`, `Span`, `Map`, explicit dependency parameters | Allocation and dependency flow remain ordinary, searchable, and reviewable without extra language lookup rules |
+| Removed from portable v0 | `errdefer`, `nobreak`, UFCS, source `using`/`with`, source allocator selection, `region`, `comptime` suites | Each duplicates ordinary control flow, calls, parameters, or const evaluation and raises composition/diagnostic cost before a workload proves the need |
+| Later semantic profiles | `async`, `await`, `blocking`, `nosuspend`, task groups, channels, `Send`/`Sync`, `Shared`/`Weak`, `dyn`, public FFI, SIMD, kernels, broad targets | They have real systems value but should not raise everyday vocabulary or constrain v0 before a representative workload needs them |
+| Language/tooling bridge | `test` declarations and doc tests | The body is an ordinary zero-argument KIR function; discovery, execution policy, reporting, filtering, and snapshots belong to the test tool |
 | Tooling and compatibility metadata | migration aliases, API stability markers | They report or migrate public contracts; they must not create a second source meaning or be required to understand ordinary execution |
-| Provider-only, not portable Kero semantics | Mojo `try/catch`, `@inline` | They integrate a provider or backend, but should not be taught as general Kero execution or safety rules |
+| Provider-only, not portable Kero semantics | Mojo `try/catch`, foreign declarations, `@inline` | They integrate a provider or backend below the Kero-facing adapter and must not be taught as portable execution or safety rules |
 | Do not add without new evidence | effect rows/handlers, dependent types, implicit parallelism, general reflection/macros, user-visible lifetimes, hidden reference counting | They add a second semantic mechanism or non-local proof burden without a demonstrated gap in the current model |
 
 The next audit should count concepts per task, not keywords per grammar. A
@@ -341,16 +375,11 @@ same workload should be written by humans and agents, with failures classified
 as language-rule confusion, missing library capability, diagnostic failure, or
 tooling failure.
 
-Two cleanup issues remain explicit. The development grammar currently reserves
-`try/catch` for Mojo-boundary wrappers, but portable Kero code has no general
-exception semantics. Before a stable-core review, either remove it from the
-portable grammar and generate or isolate the provider wrapper, or specify a
-provider-extension boundary that cannot appear in ordinary Kero modules. It
-must not remain a keyword that users learn without a portable meaning.
-Likewise, `@inline` may remain an implementation annotation in a provider
-source layer, but it should leave the portable attribute set unless Kero adds a
-source-level guarantee that survives backends. A non-portable disposition is
-not permission to leave a contradictory portable rule in place.
+The language-first resolution closes two earlier cleanup issues. `try`/`catch`
+is absent from portable Kero and may occur only in provider implementation code;
+the shim translates host failure before entering KIR. `@inline` is likewise not
+a portable attribute. The prototype parser may retain either spelling only to
+produce a feature-unavailable migration diagnostic.
 
 ### Mojo 1.0 lessons for Kero
 
@@ -361,7 +390,7 @@ rules. Kero should take the principles, not copy Mojo's syntax:
 | Mojo lesson | Kero consequence |
 |---|---|
 | Interior origins reject references that outlive container storage changes | Kero's compiler-known `Str`, `Span`, and collection views need an explicit interior-provenance/invalidation rule in KIR, with negative tests across append, reallocation, removal, and mutation |
-| List literals default to fixed `Array` values to avoid silent heap allocation | Kero should default a context-free `[a, b, c]` literal to `[T; 3]`; an owning `List[T]` should require context or an explicit constructor |
+| List literals default to fixed `Array` values to avoid silent heap allocation | Every Kero `[a, b, c]` literal is `[T; 3]`; growable storage is explicit with `List.from([a, b, c])` or `List[T].new()` |
 | Unsafe pointers are unified while unsafe operations are individually named | Kero should keep safe values and unsafe obligations separate, and diagnostics/API facts should identify the exact unsafe operation rather than treating an unsafe type as a blanket exemption |
 | One name and one type per concept reduces migration and search ambiguity | Kero should resist aliases such as multiple ownership markers, duplicate view types, or parallel error mechanisms; migrations should be mechanical while pre-v0 changes remain allowed |
 | Correct-by-default collection slices, ranges, text iteration, and device widths | Kero should keep invalid safe slices explicit/fallible or trapping by operation, distinguish bytes/runes/graphemes, and keep platform-sized indices separate from future fixed-width device values |
@@ -383,7 +412,7 @@ must beat a simpler baseline on a stated measure.
 |---|---|---|---|
 | Receiver-anchored borrowed iterators/views | Language semantics plus KIR provenance | Removes the current compiler-known-only restriction from zero-copy parser and data pipelines without exposing lifetime syntax | Highest-priority semantic research lane |
 | Structured pre/postconditions | Tooling first, semantics only if statically enforced | Could make unsafe adapters, indexing, and API contracts more discoverable; ordinary `assert` may be enough for the first workloads | Do not add syntax until diagnostics and unsafe-wrapper workloads show a gap |
-| Effect-polymorphic generic summaries | Language semantics | Could remove boilerplate from generic libraries that preserve allocation, suspension, or blocking facts | Defer; named capabilities and closed summaries are simpler until real generic code repeats the problem |
+| Effect-polymorphic generic summaries | Language semantics | Could remove boilerplate from generic libraries that preserve allocation, suspension, or blocking facts | Defer; explicit dependencies and closed summaries are simpler until real generic code repeats the problem |
 | Deterministic bulk `map`/`reduce`/`scan` | Library plus compiler/backend contract | Gives CPU/GPU data parallelism a higher-level, auditable model without changing ordinary `for` semantics | Investigate after scalar collection workloads; never infer a schedule in general code |
 | Distinct `Index`/`Size` or device-width types | Type/stdlib boundary | Could prevent host-width values from crossing a future device boundary and make negative indexing impossible by construction | Measure conversion friction first; explicit fixed-width kernel signatures may be sufficient |
 | Semantic artifacts for agent repair | Tooling/compiler architecture | Stable facts, ownership graphs, constraint explanations, and fix-its can reduce agent retry loops without adding source keywords | Add only to the shared checker/LSP/JSON boundary, not as a second language |
@@ -441,25 +470,28 @@ path preserves Kero meaning.
    compare callback protocols, compiler-known borrowed cursors, and a general
    hidden-provenance view relation against the same corpus before choosing a
    permanent user-facing model.
-2. **Allocator visibility.** The reserved `alloc` slot remains a deliberate
-   exception to named capability syntax. Before freezing it, human-readable
-   API output must make allocation and returned provider-bound storage visible,
-   and the language must retain a hard rule that no other capability receives
-   an implicit slot without a new design review.
-3. **Safety preservation at backend and foreign boundaries.** Kero's safe
+2. **Allocation visibility.** General-program v0 uses one runtime-backed
+   allocation policy and explicit owning constructors. Compiler summaries,
+   diagnostics, KIR, and `@no_alloc` checks must expose allocation without
+   adding source allocator selection or hidden expected-type allocation.
+3. **Safety preservation at backend and provider boundaries.** Kero's safe
    guarantee is conditional on checked Kero code and audited unsafe/foreign
    wrappers. The direct-MLIR, Mojo, GPU, and C-ABI designs still need
    adversarial preservation tests for initialization, aliasing, provenance,
    atomics, traps, and unwinding before the guarantee is implementation-proven.
 
-The `blocking` concern from the earlier review is adjudicated rather than
-open: effect-safe `Callable*` callbacks are nonblocking, so `Mutex.with_lock`
-cannot accept a blocking callback; a general blocking offload pool remains a
-separate design task.
+The `blocking` concern from the earlier review is deferred with concurrency.
+The synchronous v0 has no scheduler-progress invariant for a source `blocking`
+effect to protect. APIs still document waiting behavior; a later concurrency
+profile must define callable composition before reserving the syntax.
 
 ### Semantic composition matrix
 
-| Interaction | Single v0 rule | Remaining proof |
+This matrix covers the current core and later design domains. A row does not
+promote its syntax into general-program v0; the profile is determined by the
+language-first resolution and normative grammar.
+
+| Interaction | Rule under review | Remaining proof or profile |
 |---|---|---|
 | Expression bodies × `Result`/`Optional` | The tail expression has exactly the declared return type; success uses explicit `Ok`/`Some` | Type and diagnostic goldens |
 | Assignment × expression grammar | Assignment is statement-only; chained forms such as `a = b = c` are rejected rather than given a hidden value | Parse ambiguity and statement/value diagnostics |
@@ -477,17 +509,17 @@ separate design task.
 | Owning indirection × bracket syntax | Non-empty `[...]` remains neutral generic/index syntax; empty `[]` is a compiler-known dereference and cannot be overloaded | Dereference, indexing, and empty-list parse tests |
 | Patterns × ownership × guards | Named places borrow; `consume` transfers the whole scrutinee; guards borrow before the selected arm moves | Exhaustiveness and partial-move compile tests |
 | Refutable bindings × scope × ownership | `let pattern = expr else:` binds successful names in the outer scope; the `else` suite must diverge and destructive forms follow `consume` rules | Let-else expansion, divergence, and destructive-failure tests |
-| Closures × callable arity × storage × effects | Zero/one/many inputs map to unit/direct/tuple `Input`; ordinary generic callbacks are synchronous/nonblocking/capability-free; structured async callbacks use `AsyncCallableOnce`; generic calls stay inline; `Closure.new` is explicit allocation and rejects async callables | Monomorphization, capture, effect-incompatibility, and task-boundary diagnostics |
+| Closures × callable arity × storage | Zero/one/many inputs map to unit/direct/tuple `Input`; generic calls stay inline; `Closure.new` is explicit allocation | General-v0 monomorphization, capture, and borrowed-escape diagnostics; async callable families are later |
 | Closure parameters × capture modes | Inferred parameters have independent ownership markers; explicit captures require `copy`, `borrow`, `mut`, or `owned` | Contextual typing, capture-mode, and duplicate-marker diagnostics |
-| Allocation × capabilities × regions | One reserved lexical `alloc` provider; returned owning storage carries hidden provider provenance; regions override it and cannot escape | Provenance and `@no_alloc` lowering tests |
+| Allocation × ownership | One runtime-backed allocation policy; fixed arrays never allocate by expected type; owning constructors and KIR expose allocation; `@no_alloc` is transitive | General-v0 constructor, effect, and lowering tests; custom allocators/regions are later |
 | Async syntax × task ownership | `async let` starts one scoped child; `async with TaskGroup[...]() as group` owns a nursery; cold calls remain unstarted until `await` or structured start | Grammar, start/drop, and structured-epilogue tests |
 | Async frames × allocation | Statically known task frames are opaque inline values; started frames are stable; dynamic task-group storage may allocate | Frame layout and allocation instrumentation |
 | Async scopes × cleanup × regions | Structured cancel/join epilogue runs first; synchronous `defer`/`Drop` follows; region storage releases last | Exit-path state-machine tests |
-| Capabilities × task transfer | Lowered providers are task-frame inputs and satisfy the same `Send`/`Sync` rules as explicit captures | Cross-executor compile tests |
+| Dependencies × task transfer | Explicit dependency parameters/captures satisfy the same `Send`/`Sync` rules as other task-frame inputs | Cross-executor compile tests |
 | Cancellation × tasks × errors | Every task has a token; await inherits it; `async let` and groups derive linked child tokens; causal errors outrank teardown | Adversarial cancellation schedules |
 | Channels × ownership × shutdown | Sender cloning is explicit; last-sender drop closes production; receiver close rejects sends; commit points preserve affine values | Backpressure, drain, and shutdown schedules |
 | Shared mutation × suspension × blocking | Atomics name order; `Mutex.with_lock` is `blocking`, cannot suspend, and cannot leak its `mut` view | Borrow/effect tests and memory-model litmus tests |
-| Public effects × local assertions | `blocking` is a declared caller-visible effect; `nosuspend:` rejects suspension but does not imply nonblocking | Effect propagation, FFI-contract, and no-suspend tests |
+| Public effects × local assertions | General v0 checks allocation and unsafe/provider obligations; `blocking`, suspension, and `nosuspend` belong to a later concurrency profile | General-v0 effect tests; later concurrency composition tests |
 | Defaults × effects × evolution | Defaults are const, callee-boundary values fingerprinted as behavioral API; runtime defaults use constructors | Default-change compatibility tests |
 | Borrowed views × FFI × optimization | Shared spans are read-only/non-capturing; mutable spans are exclusive/non-capturing; retaining APIs use raw handles; aggregate view provenance is preserved | ABI, alias-metadata, multi-anchor-return, and backend-preservation tests |
 | Unsafe × ownership × diagnostics | Unsafe enables enumerated operations, never disables ordinary checking; `unsafe extend` records protocol invariants the compiler cannot derive; obligations are tracked through safe-wrapper boundaries | Raw-pointer/provenance, unsafe-conformance, and wrapper audits |
@@ -499,7 +531,7 @@ separate design task.
 | Multi-file modules × initialization | File/declaration order has no semantic effect; top-level execution is forbidden; duplicate names are deterministic errors | Shuffled-file build tests |
 | Backend neutrality × ABI evolution | Kero source compatibility is distinct from stable C exports/layouts; native ABI is toolchain-versioned | Cross-version source/C-ABI reports |
 | Language evolution × tooling | Packages select an edition; migrations are formatter/checker-aware; backend versions cannot change source meaning | Mixed-edition and upgrade fixtures |
-| Tests × errors × capabilities | Test headers declare async, error, and capability boundaries; no inferred error union exists | Runner elaboration and fixture-provider tests |
+| Tests × errors × dependencies | A test body lowers to an ordinary zero-argument KIR function with an explicit result contract; the body constructs test values and passes them to ordinary helpers, while tooling supplies no hidden dependency | General-v0 KIR digest, runner invocation, and explicit test-double cases; async tests are later |
 | Hardware × ordinary semantics | Scalar meaning never changes by target; SIMD/bulk/kernel domains preserve explicit placement and lowering facts | Representative CPU/GPU workloads |
 
 ## Complexity discipline
@@ -539,65 +571,65 @@ be proved before it becomes part of the stable core.
 | Borrow-by-default patterns and explicit `consume` matches | Semantic core | Surprise destructive inspection and partial-move diagnostics | Named places are inspected through borrows; moving a payload is spelled `consume` | Retain v0 |
 | `T?`, `T!E`, `?`, `if let`, `?.`, `??`, `is` | Canonical surface over ADTs | Repeated unwrap/error branches while retaining explicit failure types | Each form expands to `match`; `is` narrows but never binds | Retain v0; require expansion tests |
 | `let-else` | Canonical surface over `match` | Temporary bindings and repeated refutable-match boilerplate | Scrutinee once; successful names escape to the enclosing scope; `else` must diverge | Retain v0; require expansion and divergence tests |
-| Category-sensitive must-use | Semantic core diagnostic | Dropped failure, absence, task, and authority results | Built-in `Result`/`Optional`/`Task` plus fixed `@must_use`; `let _ =` is explicit discard | Retain v0; hard diagnostics |
-| `defer` and normal-non-success-only `errdefer` | Semantic core | Fragile cleanup ladders and partial-initialization error paths | Lexical LIFO execution; traps, `Err`, and propagated `None` are distinguished | Retain v0 |
+| Category-sensitive must-use | Semantic core diagnostic | Dropped failure, absence, and authority results | Built-in `Result`/`Optional` plus fixed `@must_use`; `let _ =` is explicit discard | Retain v0; later task types may adopt the same rule |
+| Unconditional `defer` plus `Drop` | Semantic core | Fragile cleanup ladders and duplicated exit cleanup | One LIFO schedule for every normal return; traps make no cleanup guarantee | Retain v0; remove `errdefer` |
 | `consume(place)` as a primary expression | Canonical ownership surface | Prefix/postfix ambiguity around owned transfers | Operand is a checked place; postfixes may follow the transfer | Retain v0; require parse and ownership tests |
 | Named/default arguments; field defaults and `..base` updates | Canonical surface | Configuration constructors, positional-argument mistakes, and copy-and-edit boilerplate | Declaration-order calls; updates move or copy the base explicitly | Retain v0; test API evolution and moves |
 | `@derive` for a fixed standard set | Canonical surface | Repeated structural equality, hashing, debug, clone, and default code | Fixed compiler-recognized derives with inspectable generated implementation | Retain v0 |
-| UFCS | Canonical surface | Artificial method/free-function split and opaque pipeline adapters | One candidate set; multiple viable methods/functions are an ambiguity error | Retain v0; require resolution diagnostics |
+| Distinct methods and free functions | Semantic simplification | Ambiguous cross-namespace candidate sets and invisible call rewriting | `value.method()` resolves methods; `function(value)` resolves free functions | Retain v0; UFCS removed |
 | Trailing closures and explicit non-copy/mutable captures | Canonical surface plus ownership rule | Callback nesting and invisible capture/alias behavior | `fn` marks the closure; capture mode is visible when it affects ownership | Retain v0 |
 | Inferred closure parameters with explicit ownership | Canonical surface plus ownership rule | Type-annotation noise without hiding mutability or transfer | Context supplies types; `mut`/`owned` markers remain visible; `copy` is capture-only | Retain v0 |
-| `nobreak` and loop labels | Canonical surface | Sentinel flags and deeply nested loop escape plumbing | Labels target lexical loops only; `nobreak` remains a candidate until it beats an explicit flag/helper/early-return baseline on search and parser workloads | Loop labels retain v0; `nobreak` evidence-gated |
+| Loop labels | Canonical control surface | Deeply nested loop escape plumbing | Labels target lexical loops only; no special no-break clause | Retain v0; `nobreak` removed |
 | Fixed operator protocol set | Semantic core | Unreadable named arithmetic/indexing APIs in numeric and container code | No user-defined tokens; fixed precedence and coherent protocols | Retain v0 |
 | Checked integer arithmetic with explicit wrapping | Semantic core | Build-profile-dependent arithmetic and accidental overflow contracts | Safe `+`/`-`/`*` always trap; wrapping, saturating, and fallible forms state intent | Retain v0 |
 | IEEE floats with partial comparison | Semantic core | `NaN` violating equality/hash/order contracts | `F32`/`F64` are `PartialEq`/`PartialOrd`, while total order remains explicit | Retain v0 |
 | Keyed maps and explicit ordered collections | Standard-library core | Hash-flooding exposure and accidental reliance on hash iteration order | `Map` is keyed and unordered; `OrderedMap` is the stable-order choice | Retain v0 |
 | Formatted and structured templates | Canonical surface | Concatenation and unsafe ad-hoc query/log/markup interpolation | Formatting is eager; structured templates retain segments and values for a typed consumer | Retain direction; specify consumer contracts before stabilizing `t` |
 | Callable modes and non-escaping closure values | Semantic core plus canonical surface | Hidden closure allocation and unclear one-shot versus reusable callback behavior | Generic bounds declare once/mutable/reusable calls; only erased stored callbacks allocate | Retain v0 |
-| `comptime if` / `for` / reflection | Evidence-gated domain | Duplicate specialization code and unrolled hardware kernels | Total, bounded evaluation; deterministic expansion; no arbitrary build-time I/O | Prototype gate, not a removal candidate |
-| Regions, `Span`, and `split_at_mut` | Semantic core | Allocator plumbing, manual frees, and unsafe disjointness assertions | Lexical escape checking and library-created disjoint views | Retain v0 |
-| `Box[T]` | Semantic core library type | Recursive data and explicit single-owner indirection | Uses active `Alloc`; borrow versus consume is explicit | Retain v0 |
-| `Shared[T]` and `Weak[T]` | Standard-library core | Forced deep clones or unsafe global lifetime sharing | Atomic reference counting is opt-in, cloning is explicit, and weak upgrade is fallible | Retain v0 on atomic-pointer targets |
+| Bounded const expressions, const generics, `size_of`, `align_of` | Semantic core | Repeated target-shape constants and unsafe layout guesses | Deterministic target-aware evaluation with no I/O | Retain v0; source `comptime` suites deferred |
+| `Span` and `split_at_mut` | Semantic core | Unsafe view arithmetic and disjointness assertions | Lexical borrow bounds and library-created disjoint views | Retain v0; allocation regions deferred |
+| `Box[T]` | Semantic core library type | Recursive data and explicit single-owner indirection | Uses runtime-backed allocation; borrow versus consume is explicit | Retain v0 |
+| `Shared[T]` and `Weak[T]` | Later concurrency/library domain | Forced deep clones or unsafe global lifetime sharing | Atomic reference counting must remain opt-in and explicit | Deferred beyond v0 |
 | Checked built-in indexing and explicit `get` | Semantic core | Ad-hoc bounds conventions and unsafe sentinel values | `[]` lowers through distinct `index` hooks and traps at the caller; `get` is unambiguously fallible; negative indexing has no special meaning | Retain v0 |
-| Explicit `dyn` protocol values | Semantic core | Ad-hoc callback registries and hidden virtual dispatch | `dyn` marks erasure; `Box`/`Shared` makes ownership visible; only compatible protocols may erase | Retain v0 |
-| `const`, immutable `static`, and no hidden module initialization | Semantic core | Ambient initialization order and mutable-global races | Static initialization is const-only, `Sync`, and compiler-proven trivial-drop; mutation is behind explicit synchronization | Retain v0 |
+| Explicit `dyn` protocol values | Later dynamic-dispatch domain | Ad-hoc callback registries and hidden virtual dispatch | Erasure, ownership, and dispatch cost must be explicit | Deferred beyond v0 |
+| `const`, immutable `static`, and no hidden module initialization | Semantic core | Ambient initialization order and mutable-global state | Static initialization is const-only, immutable, and compiler-proven trivial-drop | Retain v0; shared mutation/synchronization are later |
 | Infallible and fallible allocation forms | Semantic core | Unannounced OOM paths or null-based allocation failures | Ordinary allocation aborts; `try_*` exposes `AllocError`; `@no_alloc` proves neither | Retain v0 |
 | `Rune`, scalar iteration, and explicit grapheme iteration | Standard-library core | Treating UTF-8 bytes as user-visible characters | Bytes, Unicode scalars, and grapheme clusters remain distinct operations | Retain v0 |
-| Scoped task groups and `async let` | Semantic core | Unstructured spawn/join/cancellation conventions and scheduler-dependent safety | Executor-local `async let`; `Send`/`Sync` task-group captures; join-before-exit | Retain v0 |
-| `async with` nursery syntax | Semantic core surface | Async cleanup hidden behind a generic context protocol | `async with TaskGroup[E]() as group` has a dedicated parser and epilogue | Retain v0 |
-| Explicit `await TaskGroup.join()?` and `async let` awaits | Semantic core | Child failures disappearing at normal scope exit | Every normal child result has one visible propagation site | Retain v0 |
-| Cooperative cancellation through `From[Cancelled]` | Semantic core | Hidden cancellation exceptions, lost affine values, or teardown masking the causal error | Explicit observation and commit points; provenance survives conversion for group arbitration | Retain v0 |
-| Suspending ownership channels | Standard-library core | Executor-blocking backpressure and values lost on failed/cancelled sends | Bounded `send` suspends; `try_send` is immediate; pre-commit failure returns ownership | Retain v0 |
-| Scoped `Mutex.with_lock` | Standard-library core | Racy shared mutation and locks accidentally held across suspension | A temporary `mut` view cannot escape and has a non-suspending effect summary | Retain v0 |
-| Declared `blocking` plus lexical `nosuspend` | Semantic core effect contract | Host-thread blocking hidden inside async code and accidental suspension in critical sections | `blocking` is public and propagates; `nosuspend:` rejects suspension only | Retain v0 |
-| Explicit atomics and memory order | Standard-library core | Data races and accidental platform-dependent ordering assumptions | Every atomic operation names an order; MMIO volatility remains separate unsafe I/O | Retain v0 |
+| Scoped task groups, `async let`, `async with`, and `await` | Later concurrency domain | Unstructured spawn/join/cancellation conventions and scheduler-dependent safety | Start, transfer, join, cancellation, and frame allocation must compose before syntax is admitted | Deferred beyond v0 |
+| Cooperative cancellation and ownership channels | Later concurrency/library domain | Hidden cancellation, lost affine values, and ambiguous handoff | Explicit observation and commit points | Deferred beyond v0 |
+| `Mutex`, atomics, `blocking`, and `nosuspend` | Later concurrency/effect domain | Data races, scheduler stalls, and accidental suspension in critical sections | Memory ordering and callable effects require one concurrency profile | Deferred beyond v0 |
 | `assert` plus side-effect-free `debug_assert` | Semantic core | Profile-dependent program behavior disguised as an invariant | `assert` always checks; only explicitly debug assertions are elided | Retain v0 |
 | SIMD, bulk combinators, placement, kernels | Evidence-gated domain | Backend-specific parallel loops and opaque accelerator APIs | Deterministic laws, explicit transfer/placement where relevant, inspectable emitted artifacts | Preserve direction; admit by workload gates |
 
-## Remaining v0 closure gates
+## Remaining profile closure gates
 
-The language shape is now broad enough for prototype work. Before freezing the
-grammar, the implementation must prove the following cross-cutting contracts:
+General-program v0 must prove globals, public evolution, modules, patterns,
+iteration, text, numeric/collection behavior, allocation, and provider safety.
+The async, dynamic-dispatch, shared-ownership, public-FFI, cross-target, and
+broader comptime rows below are later-profile gates; they do not block v0 or
+reserve portable syntax.
 
 | Area | Required proof | Do not paper over it with |
 |---|---|---|
 | Async runtime | Cold task creation, async-callable `spawn`, start points, cancellation, frame allocation, and task-drop diagnostics have executable tests | Backend-specific scheduler behavior or sync/async overload guessing |
 | Dynamic dispatch | Object compatibility diagnostics, vtable lowering, and no accidental C ABI exposure | Implicit protocol erasure |
 | Shared ownership | `Shared`/`Weak` atomic-target gating, cycle behavior, and `Send`/`Sync` derivation tests | An implicit reference-counting fallback |
-| Globals | Const-only initialization, no `static mut`, and synchronization diagnostics | Module initialization order conventions |
+| Globals | Const-only initialization, no `static mut`, trivial drop, and deterministic rejection diagnostics | Module initialization order or hidden synchronization |
 | Public evolution | API fingerprint and `@non_exhaustive` downstream compile tests | SemVer prose without a checker |
 | Build targets | Declared target/profile inputs, reproducible cross-builds, and lower-report tests | Host-machine probes or ambient compiler configuration |
 | Patterns and iteration | Borrow versus consume matches, `for` ownership, guard exhaustiveness, and custom iterator tests | Rust-style implicit binding-mode inference or implicit collection copies; multi-source borrowed iterators remain an active design lane |
 | Numeric and collections | IEEE float edge cases, `PartialEq`/`Eq` derivation failures, keyed-map collision tests, and ordered-map determinism | Raw `U64` hashes or iteration-order assumptions |
-| Allocation and FFI | Infallible versus `try_*` allocation tests, C import/export ABI tests, and no-cross-boundary-unwind tests | Null allocation results or implicit foreign failure conversion |
+| Allocation and provider boundary | General-v0 infallible versus `try_*` allocation and provider status/initialization tests; public C import/export and no-unwind tests only in a later FFI profile | Null allocation results or implicit foreign failure conversion |
 | Text | UTF-8 validation, scalar/grapheme iteration, and toolchain-pinned Unicode data tests | Treating bytes, scalars, and graphemes as interchangeable |
-| Comptime | Target-only inputs, effect rejection, resource-limit, and expansion-size diagnostics | Ambient host state or an unrestricted build-script escape hatch |
+| Const evaluation / later comptime | General-v0 target-aware bounded const evaluation; expansion-size and statement-comptime tests only in a later profile | Ambient host state or an unrestricted build-script escape hatch |
 
-The async proof includes executor-independent `Send`/`Sync` capture checking,
-address-stable frames after start, causal-error preservation during sibling
-cancellation, and channel cancellation commit points. The FFI proof includes
-shared/read-only versus mutable/exclusive spans and rejection of borrowed-view
-imports that may retain their pointer.
+A later async proof includes executor-independent `Send`/`Sync` capture
+checking, address-stable frames after start, causal-error preservation during
+sibling cancellation, and channel cancellation commit points. A later public-
+FFI proof includes shared/read-only versus mutable/exclusive spans and rejection
+of borrowed-view imports that may retain their pointer. The v0 provider adapter
+must already prove equivalent ownership and initialization preservation without
+exposing foreign declarations in Kero source.
 
 ## Pitfall-driven language rules
 
@@ -609,39 +641,49 @@ make the cost visible from the start.
 |---|---|---|
 | Go | Pre-1.22 loop variables reused one binding, so closures and goroutines routinely captured the wrong iteration | Every iteration creates fresh bindings; capture and borrow checking operate on that iteration's place |
 | Go | An interface can contain a concrete typed nil while the interface itself compares non-nil | `dyn` values are non-null; absence is always an explicit `Optional` |
-| Odin | One implicit runtime context reduces plumbing but can hide allocation, logging, and other dependencies | Capabilities resolve by lexical name, public requirements stay in signatures, and tooling reports the active provider |
+| Odin | One implicit runtime context reduces plumbing but can hide allocation, logging, and other dependencies | Dependencies are ordinary typed parameters; runtime allocation remains compiler-reported without a source context object |
 | Odin | Map lookup returns the value type's zero value when a key is absent unless the caller uses the separate `ok` result | Kero's non-trapping lookup returns `Optional`; absence never masquerades as a stored zero value |
 | Rust | Async frame self-references require `Pin`, whose projection and drop rules can leak into advanced user code | Started task frames are runtime-stable; ordinary Kero source never manipulates task-frame pinning |
 | Rust | Dropping a future is cancellation, making partial-progress and ownership behavior an API-by-API concern | Cancellation-aware operations declare commit points and may not lose affine values |
 | Zig | Async was removed from a release path while implementation and semantic problems remained unresolved | Kero freezes async only after frame, cancellation, source-map, and executor-portability tests pass |
-| Zig | Explicit allocators and error unions expose costs, but manual lifetime/free discipline remains pervasive | Kero keeps typed errors and allocator control while ownership, RAII, and regions discharge routine cleanup |
+| Zig | Explicit allocators and error unions expose costs, but manual lifetime/free discipline remains pervasive | Kero keeps typed errors and visible allocation while ownership, RAII, and runtime-backed storage discharge routine cleanup; custom allocators/regions are later |
 | Mojo | Hardware lowering is mature enough to reuse while compiler extension and native ABI contracts are still emerging | Kero begins as a Mojo/MLIR semantic frontend, pins the toolchain, owns Kero-specific facts, and preserves a later direct-MLIR path |
 
 ### Required scenario corpus
 
 A feature is evaluated against small programs, not aesthetic preference alone.
-The v0 corpus must include:
+The general-v0 corpus must include:
 
 1. a CLI/configuration path with defaults, named settings, updates, and typed
    errors;
-2. a parser/compiler path with ADTs, borrowed spans, regions, and early exits;
-3. a service path with request callbacks, cancellation, owned messages, and
-   deterministic cleanup;
+2. a parser/compiler path with ADTs, borrowed spans, explicit dependency
+   parameters, and early exits;
+3. an owned-data path with fixed arrays, `List.from`, mutation, typed failure,
+   and deterministic cleanup;
 4. a numerical/image path with fixed arrays, disjoint slices, vector-friendly
-   loops, and a future bulk-parallel counterpart;
-5. a foreign-wrapper path that validates an unsafe C or backend call and
-   preserves allocation/thread contracts;
+   scalar loops, and verified `@no_alloc`;
+5. a provider-backed file/process path that proves status translation,
+   initialized outputs, ownership, and allocation contracts without public FFI
+   source; and
 6. generated and agent-edited variants of each example, checked with the
    formatter, compiler elaboration conformance, and stable diagnostics.
+
+Service cancellation, public foreign wrappers, custom regions, and parallel
+counterparts belong to later-profile corpora.
 
 For every canonical surface feature, compiler conformance artifacts must record
 the semantic form used by type checking. Ordinary users receive source-mapped
 diagnostics and fix-its; compiler developers can inspect deterministic internal
 artifacts without turning each representation into a permanent public command.
 
-## Language matrix
+## Historical language matrix
 
-| Source | Strong idea | Cost or failure mode | Kero decision |
+This matrix records prior-art pressure and contains older mechanism choices.
+The 2026-08-11 resolution at the top of this document supersedes any row that
+mentions lexical capabilities/allocators, regions, scoped tasks in v0, or
+portable async/FFI.
+
+| Source | Strong idea | Cost or failure mode | Historical Kero response |
 |---|---|---|---|
 | Rust | Affine ownership, explicit transfer, `Send`/`Sync`, orphan coherence | Visible lifetimes and difficult cross-boundary diagnostics | Adopt ownership, transfer, thread-safety markers, and coherence; keep lifetimes internal and constrain v0 borrow APIs |
 | Zig | Explicit control, `defer`/`errdefer`, compact toolchain | Manual lifetime/resource discipline and allocator plumbing everywhere | Adopt normal-error cleanup and cost visibility; use checked ownership, regions, and lexical allocators |
@@ -660,7 +702,7 @@ artifacts without turning each representation into a permanent public command.
 | MoonBit | Fast integrated toolchain, snapshots, explicit top-level API boundaries | IDE-only effect/suspension visibility and GC-based memory model | Adopt unified tooling, snapshots, and API summaries; keep `await` and effects visible in source |
 | Mojo/MLIR | Hardware lowering, layout-aware code generation, progressive vector/GPU layers | Mojo 1.0.0 is stable, but the opened compiler boundary and full library stability surface are not yet known | Use it as Kero's first compiler substrate; own only Kero-specific semantic facts, then add self-hosting and direct MLIR lowering |
 
-## Functional-programming follow-up (2026-07)
+## Functional-programming follow-up (2026-07, historical)
 
 The follow-up review does not justify adding another FP abstraction to v0.
 Kero already adopts the FP mechanisms that improve local reasoning without
@@ -677,7 +719,7 @@ unexamined omissions:
 | Idea | v0 disposition | Reason and evidence gate |
 |---|---|---|
 | Purity / `pure` annotation | Defer | `@no_alloc` does not imply purity: mutation, blocking, foreign calls, global state, traps, and termination are separate facts. Admit only if optimization, deterministic testing, or bulk-parallel workloads need a source-level promise with a complete contract. |
-| Effect rows and algebraic handlers | Defer | Named capabilities plus explicit `async`/`await` and typed errors cover v0 resource provision and suspension without continuation/runtime semantics. Revisit only when a corpus shows repeated capability/result/task boilerplate that libraries cannot remove. |
+| Effect rows and algebraic handlers | Defer | Explicit dependency parameters, typed errors, and a later explicit task API cover resource provision and suspension without continuation/runtime semantics. Revisit only when a corpus shows repeated dependency/result/task boilerplate that libraries cannot remove. |
 | HKTs / `Functor` / `Monad` / generic `do` | Defer | Associated types, protocols, UFCS, and built-in collection combinators cover the systems use cases; higher-kinded inference would add type and diagnostic complexity before a demonstrated workload needs container-polymorphic code. |
 | Lazy evaluation and lazy streams | Defer as a language feature | Ordinary expressions are eager and cost-visible. A future `Lazy`/stream library must specify allocation, cancellation, borrow retention, and scheduler behavior; implicit laziness is rejected. |
 | Applicative/error accumulation | Library-level | `Result` and `?` intentionally preserve causal fail-fast control flow. A validation ADT can accumulate errors without changing the core typing or propagation rules. |
@@ -722,18 +764,14 @@ blocking offload pool is a runtime contract, not an unmarked task escape hatch.
 
 ### Dependency is not authority
 
-`using fs: FileSystem` is lexical dependency provisioning. It is intentionally
-duplicable and testable; it is not a security claim. Allocation uses one closed,
-compiler-reserved lexical `alloc` provider because built-in owning allocation
-needs one provenance-tracked storage source and repeating allocator plumbing on
-every allocating signature would obscure APIs. Its use remains visible in
-effect summaries and can be prohibited with `@no_alloc`; `region` and `with
-alloc` keep provider selection visible in source. No other capability inherits
-this reserved-slot treatment without a language revision. An unforgeable
-right—such as exclusive device control, a transaction, or a revocable
-permit—is an affine value passed as `owned` and returned or consumed
-explicitly. This avoids pretending that dependency injection is capability
-security.
+A `FileSystem`, clock, or logger parameter is an ordinary typed dependency. It
+is intentionally testable and is not a security claim. General-program v0 has
+no implicit dependency lookup and one runtime-backed allocation policy;
+allocation remains visible through owning constructors, effect summaries, and
+verified `@no_alloc`. An unforgeable right—such as exclusive device control, a
+transaction, or a revocable permit—is an affine value passed as `owned` and
+returned or consumed explicitly. This avoids pretending that dependency
+injection is capability security.
 
 ### Disjointness is the bridge from safety to performance
 
@@ -769,7 +807,7 @@ shows repeated boilerplate that cannot be solved by named lexical provisioning.
 | Disconnection/transfer analysis | `Send` cloning materially harms real task pipelines | diagnostics cannot explain alias paths clearly |
 | Bulk parallel library | repeated CPU and GPU workloads benefit from one deterministic API and its schedule/cost contract is inspectable | it becomes a thin, backend-specific loop annotation or the workload benefit is isolated to one example |
 | `Simd[T, N]` | IR preserves lane operations and emitted backend artifacts or reliable optimization remarks expose them | it merely exposes unstable backend vector types |
-| Effect rows/handlers | repeated capability/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
+| Effect rows/handlers | repeated dependency/result/task boilerplate survives library improvements | handlers require hidden allocation, unclear control flow, or backend-specific runtime behavior |
 | Purity/totality promises | optimization, testing, or bulk parallelism needs a source-level guarantee beyond effect summaries | the promise conflates allocation with mutation, foreign behavior, blocking, or termination |
 | Proof-certificate interface | released Bend2 or another primary implementation shows a small trusted checker validating readable contracts against the same semantics Kero executes | certificates become a second semantic authority, require dependent types in ordinary source, or cannot be invalidated by schema/source/target changes |
 | Borrowing iterators | parser/numerical corpus needs user-defined lazy views over one or more borrowed sources | associated-item/return relations remain non-local or force lifetime syntax |

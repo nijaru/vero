@@ -1,10 +1,21 @@
 # kero
 
-A systems language targeting Rust/C-level performance with Python-like readability. Strict ownership with no GC fallback, first-class regions for bulk memory management, and typed errors, with structured concurrency as a later language layer. Kero is intended to become a complete, stable user-facing language while initially using Mojo, C, MLIR/LLVM, and platform libraries behind explicit Kero-owned adapters. It begins as a semantic frontend for Mojo/MLIR, then may gain a self-hosted frontend and optional direct MLIR lowering.
+A readable systems language with affine ownership, typed errors, deterministic
+cleanup, and explicit cost. General-program v0 is a portable single-threaded
+CPU profile: fixed array literals, explicit growable collections, ordinary
+typed dependencies, runtime-backed allocation, and verified `@no_alloc`. Kero
+initially uses Mojo, C, MLIR/LLVM, and platform libraries behind Kero-owned
+adapters; self-hosting and optional direct MLIR lowering are later
+implementation goals.
 
 ## Design thesis
 
-Kero's core bets are strict ownership with no GC fallback, typed `Result[T, E]` / `T!E` + `?` for recoverable errors, first-class regions for bulk memory management, allocation as a tracked capability, and structured concurrency. The borrow-checker tax that would normally make strict ownership painful is reduced by strong diagnostics and agent-assisted development.
+Kero's core bets are ownership without GC or implicit reference-counting
+fallback, typed `Result[T, E]` / `T!E` plus `?`, `Drop` and unconditional
+`defer`, fixed `[T; N]` array literals, explicit `List.from` allocation, and one
+canonical typed KIR as the sole executable contract. Strong diagnostics and
+one canonical formatter should make the rules repairable for humans and agents
+without creating separate language dialects.
 
 Kero is standalone at the user-facing language and toolchain boundary, not
 necessarily at the implementation boundary. Ordinary Kero projects should not
@@ -22,9 +33,9 @@ compilation, and broad platform/ecosystem features are later milestones.
 - [Constitution](docs/constitution.md) — identity, principles, bets, tour, influence map
 - [Syntax](docs/spec/syntax.md) — bindings, functions, closures, types
 - [Grammar](docs/grammar.md) — normative tokens, layout, productions, and recovery
-- [Memory](docs/spec/memory.md) — ownership, borrows, regions, safety defaults
-- [Errors & Effects](docs/spec/errors-and-effects.md) — Result, ?, capability passing
-- [Concurrency](docs/spec/concurrency.md) — scoped TaskGroups, cancellation, channels
+- [Memory](docs/spec/memory.md) — ownership, borrows, allocation, safety defaults
+- [Errors, cleanup, and dependencies](docs/spec/errors-and-effects.md) — `Result`, `?`, `defer`, explicit parameters
+- [Concurrency](docs/spec/concurrency.md) — later-profile TaskGroups, cancellation, channels
 - [Hardware](docs/spec/hardware.md) — SIMD, data parallelism, device-kernel boundary
 - [Roadmap](docs/roadmap.md) — committed surface and future candidates
 - [Design review matrix](docs/design-review.md) — cross-language and hardware decisions
@@ -43,13 +54,16 @@ compilation, and broad platform/ecosystem features are later milestones.
 
 ## Current state
 
-The current reference design is a coherent implementation baseline, not a
-design freeze. The project version is `0.0.1`, an unstable developer preview
-with no compatibility promise. The v0 grammar and conformance manifest cover
-all 145 productions, while ownership/borrow composition, allocator visibility,
-and zero-copy iterator design remain active review lanes before a stable-core
-freeze. The Mojo-hosted
-seed compiler is now source-driven: `kero --version` reports the developer
+The project version is `0.0.1`, an unstable developer preview with no
+compatibility promise. The language-first general-v0 profile is now narrower
+than the implementation: the parser's 145 productions and 109 conformance cases
+cover a prototype superset, not the portable profile. Fixtures still need
+profile labels and source migration. The current run, test, and native paths
+also re-enter source-specific implementations instead of consuming one
+frontend-produced KIR digest; their parity is useful preview evidence, not v0
+conformance.
+
+The Mojo-hosted seed compiler is source-driven: `kero --version` reports the developer
 preview version, `kero check <files>` runs the deterministic
 frontend passes, `kero run <files>` executes a zero-argument `main` through the
 seed runtime subset, including bounded typed `Result` values, and `kero build <files>` writes a `kero.seed.v0` JSON
@@ -70,14 +84,14 @@ The default probe preserves runtime/generated parity for the supported source
 and fixture subset. Full `compiler/syntax.kero` parity is an explicit deferred
 gate: set `KERO_FULL_SOURCE_PARITY=1` when testing it; the current restricted
 seed runtime can reach B8114 call-depth exhaustion on that large input.
-`pixi run direct-mlir-suite` also lowers twenty-six source-located scalar,
+`pixi run direct-mlir-suite` also lowers twenty-eight source-located scalar,
 control-flow, direct-call, loop, owned-collection, typed-result, and cleanup-action workloads, including mixed
 precedence, simple literal and computed integer bindings, unary integer negation,
 integer division/remainder, simple `var` rebinding, explicit `return`,
 true/false integer branches, one literal binding used in a branch condition, one
 bounded `I32` direct call, one positive-step loop-carried binding, one
-positive-step two-value accumulator loop, and one bounded owned `List[I32]`
-with explicit allocation, indexed stores/loads, drop, and one explicit
+positive-step two-value accumulator loop, and one bounded legacy owned `List[I32]` literal (to be migrated to
+`List.from([…])`) with explicit allocation, indexed stores/loads, drop, and one explicit
 indexed mutation, plus success and error `Result[I32,I32]` propagation with
 `?`, including propagation across one typed direct call and explicit owned
 collection drops on both normal and error paths, through

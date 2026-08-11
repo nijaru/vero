@@ -3,7 +3,9 @@
 Kero is currently an unstable `0.0.1` developer preview. This is a
 reproducible development snapshot, not a compatibility-bearing release.
 Language, compiler, runtime, package, and backend contracts may change without
-a migration path.
+a migration path. The preview validates a prototype superset; it does not yet
+implement the narrower general-program-v0 profile or its single canonical KIR
+execution contract.
 
 ## Verification gate
 
@@ -21,7 +23,8 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 109-case conformance manifest and all 145 grammar productions.
+- the 109-case conformance manifest and all 145 prototype-catalog grammar
+  productions. These counts are not profile-filtered general-v0 coverage.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -88,8 +91,9 @@ The preview does not promise:
   division/remainder, bounded `Result[I32,I32]` `?` propagation with
   explicit `Ok`/`Err` paths, including one typed direct call, and one bounded
   owned collection whose KIR cleanup drops on both normal and error paths,
-  plus one bounded source `defer`/`errdefer` action schedule lowered through
-  path-local KIR cleanup operations.
+  plus one bounded legacy `defer`/`errdefer` action schedule lowered through
+  path-local KIR cleanup operations. The `errdefer` fixture is migration
+  evidence and not general-v0 cleanup.
   Statically known
   zero divisors are rejected;
   zero-divisor expressions outside the narrow constant analysis are not
@@ -102,21 +106,24 @@ The preview does not promise:
   loop slice accepts one positive-step `while` over non-negative integer
   literals with one or two loop-carried mutable bindings; the two-binding form
   returns its accumulator. The owned-collection slice accepts one bounded
-  `var` `List[I32]` literal, indexed reads, explicit KIR stores/drop, and a
-  two-read integer sum and one explicit indexed mutation. General collections,
+  legacy `var List[I32]` literal, indexed reads, explicit KIR stores/drop, and
+  a two-read integer sum and one explicit indexed mutation. The source must
+  migrate to `List.from([…])` before counting as general-v0. General collections,
   broader mutation, implicit cleanup,
   nested loops, computed conditions, and general `Result`/`Optional`
   composition are not supported. Cleanup actions are limited to one
-  top-level `defer collection.drop()` plus the fixed non-fallible
-  `errdefer rollback()` action marker; arbitrary cleanup calls, nested scopes, and general CFG
-  cleanup are not supported;
+  top-level `defer collection.drop()` plus the fixed legacy
+  `errdefer rollback()` action marker; this must migrate to unconditional
+  `defer`, a Drop guard, or explicit branching. Arbitrary cleanup calls, nested
+  scopes, and general CFG cleanup are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
   diagnostic `B8114` call-depth exhaustion;
 - stage-2/stage-3 self-hosting or a Mojo-independent general compiler;
-- async, fallible, capability-bearing, and other test headers outside the
-  bare `test "name":` preview subset; those return `T7002` while the current
-  runtime test subset executes through the seed runtime;
+- async, fallible, prototype capability-bearing, and other test headers outside
+  the bare `test "name":` preview subset; those return `T7002` while the current
+  runtime test subset executes through a source-rewriting seed path rather than
+  an ordinary KIR function;
 - `kero test --backend=mlir`; test execution is seed-runtime-only and returns
   `C5006`, while direct MLIR remains the separate `tools/direct_mlir.sh` path;
 - package creation, documentation generation, or other planned CLI commands;

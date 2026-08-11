@@ -53,8 +53,9 @@ This document covers:
   against pinned Mojo language facilities. Its compiler-private integration
   with the opened Mojo compiler and MLIR pipeline is a separate gate. There is
   no disposable Rust frontend by default.
-- **Kero-owned layer:** Layout parsing, Kero types, ownership, regions, effects,
-  diagnostics, source compatibility, and the general-program v0 KIR.
+- **Kero-owned layer:** Layout parsing, Kero types, ownership, local borrows,
+  allocation/unsafe/provider effects, diagnostics, source compatibility, and
+  the general-program-v0 KIR.
 - **Delegated layer:** Reuse Mojo elaboration and compiler IR where contracts
   align, then reuse MLIR/LLVM layout, specialization, optimization, target, GPU,
   object, linker, and debug infrastructure.
@@ -79,8 +80,8 @@ strengthens Mojo as Kero's first high-performance backend and interop target,
 but it does not make Mojo the definition of Kero semantics. Mojo 1.0 is scoped
 primarily around CPU/GPU compute; capabilities such as a robust async model,
 dynamic traits, ADTs/pattern matching, and private members remain later
-roadmap work. Kero therefore still owns its frontend, structured-concurrency,
-region, effect, and visibility contracts.
+roadmap work. Kero therefore still owns its frontend, ownership, failure, effect, visibility,
+and any later-profile concurrency/allocation contracts.
 
 Kero pins a tested Mojo compiler/runtime version in its build manifest and
 treats source, package, and lowering mappings as versioned adapter code. Do not
@@ -98,7 +99,7 @@ Kero source
     -> Kero syntax and semantic elaboration
        - layout and lossless source tree
        - Kero types and protocol coherence
-       - ownership, regions, effects, and diagnostics
+       - ownership, local borrows, effects, and diagnostics
     -> typed Kero KIR (`kero.kir.v0`)
        - seed interpreter and `explain-lower`
        - native MLIR adapter
@@ -109,7 +110,10 @@ Kero source
 The Kero boundary is the semantic facts plus KIR, not a duplicate target
 optimizer. Kero defines stable source IDs, syntax nodes, symbols, types,
 ownership/effect facts, diagnostics, and the small typed control-flow operation
-set required for one interpreter/native semantic contract. It reuses Mojo and
+set required for one interpreter/native semantic contract. Checking emits one
+canonical validated artifact; run, test, interpreter, and native compilation
+must consume that exact artifact and report its digest. No executable adapter
+may reparse source or dispatch on source shape. It reuses Mojo and
 MLIR control-flow, generic, layout, and hardware representations only after
 KIR validation. The detailed pass boundary is specified in
 [Compiler semantic boundary](compiler-semantics.md).
@@ -144,7 +148,10 @@ distinction keeps the working Mojo host useful without implying that the
 frontend is already a complete compiler.
 `kero run` now checks its source set and executes a zero-argument `main` through
 the seed runtime subset, returning the runtime result and diagnostics. It is a
-real host execution path for the supported subset, not native CPU execution;
+real host execution path for the supported subset, not native CPU execution.
+The current runtime and test runner still re-enter source-specific logic, so
+this path must be replaced by consumption of the frontend-produced KIR before
+it can claim general-v0 conformance;
 direct MLIR execution remains the explicit `tools/direct_mlir.sh` workflow.
 For an end-to-end parity check, `tools/preview.sh verify SOURCE [OUTPUT]`
 derives the expected process exit status from `kero run` and checks the same
@@ -223,7 +230,8 @@ emits a `kero.selfhost.check.v0` artifact plus seed-facts sidecar. It is
 deliberately a pre-stage-2 source gate. The seed now executes the committed
 Kero functions through an executable runtime subset (indentation blocks,
 branching, `for`/`while` loops, `break`/`continue`, calls, string methods,
-string-valued list literals, list indexing, append/pop mutation, and the
+legacy prototype string-valued list literals, list indexing, append/pop
+mutation, and the
 operators used by the compiler sources), recording `result=26` for `stage` in a
 `kero.selfhost.execution.v0` section. The same runtime can execute
 `compile_source` directly:
@@ -300,8 +308,8 @@ stage-2/stage-3 bootstrap claim is made.
 
 The `kero.syntax.tree.v0` pass turns the same logical sequence into a bounded
 statement tree: nested suite bodies point to their introducing suite, and
-`else`/`elif`/`nobreak`/`catch` clauses point to compatible preceding control
-statements while retaining the enclosing scope. The default compiler source
+portable `else`/`elif` plus prototype-catalog `nobreak`/`catch` clauses point to
+compatible preceding control statements while retaining the enclosing scope. The default compiler source
 reports 429 tree statements, 148 suites, and 23 attached clauses with zero
 orphan clauses. This is still not expression parsing, malformed-input recovery,
 or the lossless AST; those remain seed-owned until their Kero implementations
@@ -556,8 +564,8 @@ and review artifact; it is not evidence that a compiler has already been
 self-hosted. The compiler-support subset is deliberately narrower than the
 full standard library; see [standard-library scope](ecosystem/stdlib.md).
 
-The direct-MLIR v0 boundary is executable for the pinned scalar/control-flow
-suite. The
+The direct-MLIR preview boundary is executable for the pinned scalar/control-
+flow suite. The
 scalar subset emits textual `func`/`arith` operations with
 `loc("kero:...")` source locations. A plan runs only declared `mlir-opt`, MLIR
 translation, and linker commands in an explicit working directory and target;
@@ -580,12 +588,14 @@ native-port policy is defined in [standard-library scope](ecosystem/stdlib.md).
 
 ### Mojo library and ABI boundary
 
-Mojo already documents C-ABI functions, exported symbols, C FFI, and native
-shared/object emission. Those are the v0 cross-language foundation. A Kero
-`extern "mojo"` import generates or consumes a checked shim until Mojo publishes
-a stronger native compatibility contract. Managed strings, ownership, errors,
-tasks, and device buffers cross as generated handles or descriptors whose Kero
-wrapper restores invariants.
+Mojo documents C-ABI functions, exported symbols, C FFI, and native
+shared/object emission. Provider implementation may use those facilities behind
+a generated checked shim. General-program-v0 Kero source has no `extern
+"mojo"` declaration; the Kero-facing function receives only initialized values
+or an explicit status/handle translated to `Result`. Managed strings,
+ownership, errors, tasks, and device buffers cross later-profile provider
+boundaries as generated handles or descriptors whose adapter restores Kero
+invariants.
 
 ### Work before the integration gate
 
@@ -600,7 +610,7 @@ wrapper restores invariants.
 Fixture organization, diagnostic stability, backend preservation, and
 bootstrap evidence are specified in [Conformance corpus](conformance.md).
 
-## Backend capability boundary
+## Backend feature boundary
 
 A backend may provide C ABI calls, layout controls, vector operations, GPU
 dispatch, reflection, and compile-time specialization. Kero exposes a feature
@@ -609,7 +619,8 @@ only after its source contract is stable across the backends Kero supports.
 Backend adapters are responsible for:
 
 - C ABI layout and calling-convention lowering;
-- mapping Kero ownership and region teardown to backend storage;
+- mapping Kero ownership, borrows, and deterministic destruction to backend
+  storage;
 - retaining source locations and effect summaries;
 - lowering explicit `Simd`, layout, and device operations when those language
   features ship;
@@ -635,16 +646,15 @@ the build configuration asks for it.
 
 These are language-level semantics Kero must define and enforce before lowering to the backend:
 
-| Feature | Mojo | Kero |
-|---------|------|------|
-| Ownership | Borrowed by default; `owned`/`inout` explicit | Borrow-by-default, `mut`/`owned` explicit, invisible lifetimes |
-| Regions | None | First-class lexical regions; drop then bulk release |
-| Allocation | Implicit | Named lexical `Alloc`; verified `@no_alloc` summaries |
-| Pattern matching | Basic `match` | Exhaustive, ADT destructuring, guards |
-| Error handling | Exceptions | `Result[T, E]` / `T!E` + `?` (also on `Optional`) |
-| Concurrency | `Task` + `await` | Scoped `TaskGroup`, `Send`/`Sync`, channels |
-| Source maps | MLIR source locations and target debug metadata | Must preserve Kero spans through every lowering pass |
-| FFI | `external_call` + `abi("C")` | `extern "C"` keyword + type mapping table |
+| Feature | Mojo | General-program-v0 Kero |
+|---------|------|-------------------------|
+| Ownership | Borrowed by default; `owned`/`inout` explicit | Borrow-by-default parameters, explicit `mut`/ownership-taking parameters/`consume`, invisible lifetimes |
+| Allocation | Implementation-defined | Explicit owning constructors, runtime-backed policy, verified `@no_alloc` summaries |
+| Pattern matching | Basic `match` | Exhaustive ADT destructuring and guards |
+| Error handling | Exceptions | `Result[T, E]` / `T!E` plus `?`; provider shims translate exceptions before KIR |
+| Dependencies | Host/library values | Ordinary typed parameters or Kero stdlib handles |
+| Source maps | MLIR source locations and target debug metadata | Kero spans and origins preserved through every lowering pass |
+| Later profiles | Tasks, FFI, device facilities | Separate concurrency, public-FFI, allocator, and hardware profile contracts |
 
 ### Backend safety invariant
 
@@ -655,49 +665,40 @@ types are useful implementation tools; `UnsafePointer`, untracked origins,
 Python pointers, and opaque foreign calls remain adapter-level unsafe
 operations. A future hardened profile may add instrumentation, but no backend
 may claim that runtime instrumentation substitutes for Kero's static ownership,
-initialization, alias, and region proofs.
+initialization, alias, and borrow-scope proofs.
 
 This remains a design and conformance gate, not an implementation assumption:
-the shared backend suite must preserve aggregate view-provenance anchors,
-allocator escape facts, atomic ordering, trap/unwind boundaries, and any future
-kernel launch/bounds proofs across Mojo, direct MLIR, C ABI, and accelerator
-adapters.
+the general-v0 backend suite must preserve aggregate view-provenance anchors,
+allocation summaries, cleanup, provider failure translation, and trap
+boundaries. Later profile suites add atomic ordering, public ABI, custom
+allocator, or kernel launch/bounds proofs only when claimed.
 
-## Mojo interop stance
+## Mojo provider stance
 
-Kero should be able to call Mojo code without requiring Mojo libraries to satisfy every Kero guarantee. Mojo interop is an explicit boundary between languages with different semantics.
+General-program-v0 source calls Kero APIs, not Mojo declarations. A versioned
+provider shim may call ordinary Mojo code that allocates, raises, retains
+references, mutates global state, or follows semantics Kero does not model. The
+shim contains those behaviors, validates initialized outputs and ownership, and
+returns an explicit status or handle to the Kero adapter. Only then does the
+frontend/runtime expose an ordinary typed Kero result.
 
-Kero guarantees apply to:
+Kero guarantees apply to checked Kero code, generated code emitted from
+validated KIR, and provider operations whose adapter contracts the compiler and
+backend preserve. An unknown provider operation cannot satisfy `@no_alloc`.
+There is no general-v0 source `@assume_no_alloc`, `@assume_no_block`, `extern
+"mojo"`, or `blocking` effect.
 
-- Kero code
-- generated Mojo emitted from checked Kero code
-- foreign functions whose contracts are declared or checked
+A later public-interop profile may expose audited Mojo declarations and
+assumption annotations. That profile must keep the boundary visible and may not
+turn foreign-source analysis into a prerequisite for ordinary portable code.
+The same model applies to a later C ABI profile.
 
-Ordinary imported Mojo code may allocate, raise, retain references, mutate
-global state, or rely on semantics Kero does not model. That should be
-acceptable and should not make normal imports unusable. Tooling makes the
-boundary visible rather than pretending the imported code has Kero semantics.
+## Later-profile C ABI boundary
 
-For stricter use cases, Kero can support optional contracts on Mojo imports:
-
-```text
-@assume_no_alloc
-extern "mojo" fn dot(a: Span[F32], b: Span[F32]) -> F32
-
-@assume_no_block
-extern "mojo" fn clock_read() -> I64
-```
-
-`@assume_no_alloc` is an unsafe promise. It cannot satisfy a verified
-`@no_alloc` caller. `@assume_no_block` is the analogous unsafe promise for the
-public `blocking` effect. The base language preserves practical Mojo ecosystem
-access, while safe wrappers restore Kero contracts at the edge. Later tooling
-may verify contracts from backend metadata, but general foreign source analysis
-is not a core language requirement.
-
-The same boundary model applies to C ABI and other foreign code: imports are opaque unless annotated, annotations are contracts, and safe Kero wrappers restore Kero semantics at the API edge.
-
-## C ABI boundary
+Public foreign declarations are not general-program-v0 source. This section is
+a later-profile design catalog; provider shims may use these rules internally
+only after translating status, ownership, and initialized outputs at the Kero
+adapter boundary.
 
 An `extern "C"` declaration uses only explicitly ABI-stable types. `Int`,
 `UInt`, `String`, `List`, `Box`, `Shared`, `Weak`, regions, tasks, protocols,
@@ -746,8 +747,9 @@ translate.
 
 Kero-to-C exports use `export "C" fn`. They are synchronous, nonblocking by
 contract, and use only the
-same table of ABI-stable types. An export cannot be generic, `async`, capability
-dependent, dynamically dispatched, or return `Result`, a general `Optional`,
+same table of ABI-stable types. An export cannot be generic, `async`, dependent
+on non-ABI Kero values or hidden runtime context, dynamically dispatched, or
+return `Result`, a general `Optional`,
 or borrowed values. Nullable `RawPtr[T]?` keeps its defined C pointer
 representation. Other recoverable failure crosses the boundary through a
 status code and explicit out-parameter or C-layout result structure. A Kero trap or unwind may
@@ -764,8 +766,9 @@ Start with:
 - lexer, layout tokenizer, parser, formatter, and AST;
 - grammar/desugaring and compile-fail specification tests;
 - name resolution, ADTs, pattern matching, `Result` / `Optional`;
-- ownership, constrained borrowed returns, regions, and effect summaries;
-- source-mapped diagnostics for allocation, moves, regions, and task transfer;
+- ownership, constrained borrowed returns, allocation, and effect summaries;
+- source-mapped diagnostics for allocation, moves, borrow conflicts, and
+  provider obligations;
 - the Kero-owned typed KIR plus one Mojo/MLIR lowering slice;
 - basic CLI build/run/test/fmt/check.
 
@@ -779,8 +782,9 @@ Do not start with:
 
 ## Open questions to resolve early
 
-1. ~~How visible should allocation be?~~ → Resolved: lexical `Alloc` and
-   verified `@no_alloc`; foreign assumptions are unsafe.
+1. ~~How visible should allocation be?~~ → Resolved for general v0: explicit
+   owning constructors, compiler/KIR summaries, one runtime-backed policy, and
+   verified `@no_alloc`; source allocator replacement is deferred.
 2. ~~How tightly coupled is Kero to Mojo/MLIR?~~ → Resolved: Kero begins as a
    Mojo/MLIR semantic frontend and may remain provider-backed for a stable
    user-facing release. It owns its language facts and Kero-facing contracts;
@@ -794,9 +798,11 @@ Do not start with:
 5. ~~How much type inference?~~ → Resolved: local inference plus explicit API
    contracts; no visible lifetimes.
 
-## Targeted research plan
+## Historical targeted research plan
 
-All tracks completed. See `ai/research/` for full analysis.
+These tracks supplied prototype input. Their old “completed” labels do not
+override the 2026-08-11 language-first resolution or promote later-profile
+syntax. See `ai/research/` for the underlying analysis.
 
 ### Track A: ownership ergonomics ✅
 - Decision: borrow-by-default, Morphic-inspired local inference
@@ -804,8 +810,9 @@ All tracks completed. See `ai/research/` for full analysis.
 ### Track B: concurrency ✅
 - Decision: scoped task groups, explicit await, cancellation, `Send`/`Sync`, channels
 
-### Track C: effects ✅
-- Decision: capability-passing for v0, effect handlers deferred to v1+
+### Track C: effects (superseded v0 conclusion)
+- Current decision: explicit dependency parameters and allocation/unsafe/provider
+  summaries in v0; capability syntax and effect handlers are deferred.
 
 ### Track D: toolchain UX ✅
 - Decision: Go-style CLI, MoonBit-inspired testing, Elm-style diagnostics
@@ -833,7 +840,8 @@ Deliver the general compiler path through Kero-owned KIR:
 - lossless parser, AST, name resolution, and type checking;
 - structs, enums, patterns, generics, and static protocols;
 - `Result`/`Optional`, defaults, must-use, and evaluation order;
-- ownership, borrows, regions, allocation effects, and cleanup;
+- ownership, local borrows, runtime-backed allocation effects, and one
+  `Drop`/`defer` cleanup schedule;
 - source-mapped diagnostics and interpreter/native parity; and
 - a supported Mojo-backed native path that consumes KIR rather than scanning
   source.
@@ -901,12 +909,16 @@ None of these is a prerequisite for the stable user-facing core.
 
 ## Immediate planning actions
 
-1. Make the general-program v0 KIR and semantic path the critical
-   implementation sequence.
-2. Define one concrete Kero-facing provider adapter and its contract tests.
-3. Build the multi-module, locked-project workflow around that provider.
-4. Select real compiler/tooling workloads for the v0 and beta gates.
-5. Keep concurrency, publication, broad targets, GPU language features,
+1. Add general-v0 profile metadata and reject prototype-only forms before
+   semantic checking.
+2. Migrate source to fixed arrays/`List.from`, owning stored fields, explicit
+   dependency parameters, and unconditional cleanup.
+3. Lower tests to ordinary KIR functions and make run/test/native consume the
+   frontend-produced artifact and digest.
+4. Define one concrete Kero-facing provider adapter and its contract tests.
+5. Build the multi-module, locked-project workflow and real compiler/tooling
+   corpus around that provider.
+6. Keep concurrency, publication, broad targets, GPU language features,
    self-hosting, and direct-MLIR independence outside the critical path until
    a workload or stability milestone justifies them.
 

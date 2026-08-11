@@ -1,5 +1,12 @@
 # Syntax
 
+This document is normative for the single-threaded **general-program-v0**
+source profile. The parser may temporarily recognize deferred forms listed in
+`docs/grammar.md`, but those forms are not valid source and carry no portable
+semantics. Concurrency, dynamic dispatch, public FFI, user-selected allocation
+regions, source capability injection, and hardware syntax remain later design
+domains.
+
 ## Syntax goals
 
 - colon + indentation blocks as the single canonical block style
@@ -130,20 +137,17 @@ fn find(items: List[I32], target: I32) -> I32?:
     None                             # trailing value
 
 # Void functions: the trailing expression is a side-effecting call (no value)
-fn log(msg: Str) blocking using log: Logger:
-    log.write(msg)
+fn log(logger: Logger, msg: Str):
+    logger.write(msg)
 ```
 
 The same rule governs blocks, closures, and match arms. A statement whose
 value is unused (for example, a function call returning `()`) is fine. Bare
-discard of `Result[T, E]`, `Optional[T]`, `Task[T, E]`, or a type marked with
-the fixed `@must_use` attribute is a compile error; these values carry control,
-progress, or authority information that must not disappear silently. Other
-unused non-`()` values remain warning-level. `let _ = expression` is the
-explicit general discard form and acknowledges the intentional drop. An
-unfinished `Task` remains illegal even under `let _ =`: a cold task may use the
-standalone `consume(task)` task-discard form, while a started task must be
-awaited or owned by a structured task group. `consume` of any other must-use
+discard of `Result[T, E]`, `Optional[T]`, or a type marked with the fixed
+`@must_use` attribute is a compile error; these values carry control or
+authority information that must not disappear silently. Other unused non-`() `
+values remain warning-level. `let _ = expression` is the explicit general
+discard form and acknowledges the intentional drop. `consume` of a must-use
 value is still value-producing and must be bound or wrapped in `let _ =`.
 
 An empty block has type `()`. Bindings, assignment statements, `defer`, and loops that
@@ -163,15 +167,17 @@ Observable expression evaluation follows source order. A call evaluates its
 callee/receiver first, then explicit arguments left-to-right; named arguments
 already appear in declaration order. Operators evaluate left operand before
 right. Struct fields evaluate top-to-bottom, match/if-let scrutinees evaluate
-once before testing, and assignment evaluates the destination place before the
-right-hand value. Capability overrides evaluate in their written declaration
-order before the call starts; const defaults require no runtime evaluation.
-Backends may reorder only when the effect and alias analyses prove the change
-unobservable under these semantics.
+once before testing, and assignment evaluates the destination place before the right-hand value. Const
+defaults require no runtime evaluation. Backends may reorder only when the
+allocation, failure, unsafe, and alias analyses prove the change unobservable
+under these semantics.
 
 ## The `Never` type
 
-`Never` (aliased as `!`) is the bottom type. Expressions that do not return normally have type `Never`: `return`, `break`, `continue`, `abort()`, infinite loops, and calls to `extern` / `noreturn` functions.
+`Never` (aliased as `!`) is the bottom type. Expressions that do not return
+normally have type `Never`: `return`, `break`, `continue`, `abort()`, and
+infinite loops. Later provider profiles may add explicitly non-returning adapter
+calls without changing this rule.
 
 `Never` coerces to any type, so diverging branches never break expression typing:
 
@@ -236,19 +242,14 @@ const DEFAULT_PORT: I32 = 8080
 const HEADER_LEN: Int = size_of[Header]
 
 static EMPTY_UUID: [Byte; 16] = [0; 16]
-static REQUESTS: Mutex[U64] = Mutex.new(0)
 ```
 
-A `static` initializer must be a const expression, its type must be `Sync`,
-and its value must have compiler-proven trivial drop; static destructors never run. There is no
-`static mut`. Mutable process-wide state is explicit data behind `Mutex` or an
-atomic type with named memory order, while the `static` binding itself remains immutable. Fallible or
-runtime initialization belongs in `main` or an explicit one-time library cell,
-never in hidden module initialization.
-
-Standard atomic zero/default constructors and `Mutex.new(const_value)` are
-const-capable when their contained value is const and trivial-drop; acquiring or
-using the synchronization object remains a runtime operation.
+A `static` initializer must be a const expression and its value must have
+compiler-proven trivial drop; static destructors never run. There is no
+`static mut`. Fallible or runtime initialization belongs in `main` or an
+explicit standard-library one-time cell, never in hidden module initialization.
+Shared mutable globals, atomics, and synchronization belong to the later
+concurrency profile.
 
 ## Layout rule (multi-line expressions)
 
@@ -321,14 +322,9 @@ position:
 - `r"…"`, `'…'`, `b'…'`, and `f"…"` are distinct literal prefixes recognized
   before identifier tokenization; whitespace separates an identifier from a
   following literal.
-- `using` in a function/test header introduces requirements, `region` starts
-  the dedicated allocator statement, and `using` inside call parentheses
-  introduces named capability overrides. These positions do not overlap.
-- `async let` starts a scoped child task; `async with TaskGroup[...]() as group:`
-  starts a structured nursery. Neither form is a generic expression prefix.
-- `blocking` is a declaration-level public effect, while `nosuspend:` is a
-  lexical assertion block. They are independent: a call may block without
-  suspending, and an async call may suspend without blocking the host thread.
+- Prototype-superset `using`, `region`, async, `blocking`, and `nosuspend`
+  productions are rejected by the general-program-v0 profile before semantic
+  analysis; they do not participate in portable disambiguation.
 - `@name` immediately before `for` or `while` is a loop label; an `@name`
   attached to a declaration is an attribute. No other label or attribute
   position is accepted.
@@ -350,11 +346,10 @@ make a tail call observably non-tail; an optimizer may eliminate a call only
 when the cleanup and ownership semantics remain unchanged. Programs that need
 bounded stack use write an iterative loop or an explicit work stack.
 
-The body is an expression (see [Expression orientation](#expression-orientation)). Markers that change control flow or capability appear in the header in this order:
+The body is an expression (see [Expression orientation](#expression-orientation)).
+The general-program-v0 header is:
 
-`fn name(params) [async] [blocking] [-> RetType] [using caps] :` + indented body.
-Line wrapping may occur before `using`, but does not introduce a second header
-form.
+`fn name(params) [-> RetType] [where constraints]:` + indented body.
 
 If a function has no return value, the `-> ()` (or `-> Void`) may be omitted. `fn foo():` is equivalent to `fn foo() -> ()`.
 
@@ -366,16 +361,10 @@ fn dot(a: List[F32], b: List[F32]) -> F32:
         sum += a[i] * b[i]
     sum
 
-fn log(msg: Str) blocking:              # -> () omitted
-    print(msg)
+fn log(console: Console, msg: Str):      # -> () omitted
+    console.write(msg)
 
-# Async marker goes AFTER the parameter list, BEFORE the arrow (Swift-style)
-fn fetch(url: Str) async -> Str!NetError:
-    let response = await http.get(url)?
-    await response.text()
-
-# Capability requirements go in a trailing `using` clause (see Errors & Effects)
-fn write(path: Str, data: Span[Byte]) blocking -> ()!IoError using fs: FileSystem:
+fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
     fs.write(path, data)?
     Ok(())
 ```
@@ -394,24 +383,11 @@ let mapped = numbers.map(fn(x):
     temp + 1
 )
 
-# Async closures use the same marker position as named functions; `blocking`
-# may follow `async` when the callable can block a host thread.
-let fetch_one = fn(url: Str) async -> Response!NetError:
-    await http.get(url)
 ```
 
-Calling an async closure creates a cold `Task[T, E]`, exactly like calling a
-named async function. Async closures may be passed to non-escaping structured
-APIs such as `TaskGroup.spawn` through the compiler-supplied
-`AsyncCallableOnce` bound; they do not satisfy ordinary effect-safe generic
-`Callable*` bounds. Converting one to the stored `Closure` wrapper is deferred
-because storage needs an explicit cancellation and task-lifetime contract.
-
-`await` drives its operand before propagation is applied. Thus
-`await source.read()?` means `(await source.read())?`; propagation before the
-await requires explicit parentheses such as `await (task?)`. This precedence
-keeps task construction, suspension, and error propagation distinct in both
-source and expanded diagnostics.
+Async closures and `await` belong to the later concurrency profile. Ordinary
+closures use the same synchronous evaluation, ownership, and failure rules as
+named general-program-v0 functions.
 
 ### Capture lists
 
@@ -446,11 +422,9 @@ This keeps aliasing intent visible to both humans and generated edits. `copy`
 is contextual inside capture brackets and remains available as an ordinary
 identifier elsewhere.
 
-Lexical providers used by a closure are ordinary captures for source visibility
-and ownership checking. A non-`Copy`, `mut`, or `owned` provider must therefore
-appear in the explicit capture list with its mode. The compiler-injected
-`Cancellation` provider is the sole v0 exception; it is a structured-task
-input, not an ambient capture available to arbitrary closures.
+Service handles and other dependencies are ordinary values. When a closure
+captures one, the same `copy`, `borrow`, `mut`, or `owned` rules apply; there is
+no ambient provider capture exception.
 
 ### Function pointers and callable values
 
@@ -476,53 +450,22 @@ fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
 type Comparator = fn(I32, I32) -> Ordering  # code pointer only
 ```
 
-The v0 `CallableOnce`, `CallableMut`, and `Callable` protocols are deliberately
-the effect-safe callback family. A conforming value is synchronous, does not
-declare `blocking`, has no `using` requirements, and leaves no caller-unsafe
-obligation. Its body may still allocate or contain locally audited unsafe code;
-those facts remain implementation metadata or are contained by the callable's
-own safe wrapper. This keeps a generic callback such as `map` from silently
-introducing a host-thread block or an ambient dependency into its caller.
-
-Async callables use the compiler-supplied `AsyncCallableOnce[Input, Output, E]`
-family instead. Its call operation constructs a `Task[Output, E]`; the compiler
-recognizes an `async` function or closure as that family rather than as an
-ordinary `CallableOnce`. Structured APIs such as `TaskGroup.spawn` use this
-bound explicitly. A blocking or capability-bearing callback must be passed to
-an API whose concrete signature declares that contract; v0 has no general
-effect-polymorphic generic callback bound. Providers needed by a generic
-callback must be captured as values with explicit ownership and transfer facts.
+The general-program-v0 `CallableOnce`, `CallableMut`, and `Callable` protocols
+are synchronous. Their bodies may allocate or contain locally audited unsafe
+code; `@no_alloc` and caller-unsafe obligations are checked independently.
+Dependencies captured by a callback remain ordinary values with explicit
+ownership.
 
 Ownership qualifiers in a function type are part of the pointer signature:
 `fn(T)` means a shared borrow, while `fn(mut T)` and `fn(owned T)` require the
 corresponding call contract. A function or non-capturing closure coerces to a
-thin pointer only when parameter ownership, `async`/`blocking` effects,
-capabilities, and result types all match; no ownership or effect is erased at
-the coercion boundary. Capturing but effect-safe callables remain generic over
-the matching `Callable*` protocol. Async callables use `AsyncCallableOnce`,
-while blocking or capability-bearing callbacks require a concrete
-effect-bearing API; v0 has no generic effect-polymorphic callback bound.
+thin pointer only when parameter ownership and result types match; no ownership
+or failure contract is erased.
 
-An ABI-qualified pointer is written `extern "C" fn(...)`. It is the only
-function-pointer form accepted across an `export "C"` boundary and must use
-the same C-layout parameter/result restrictions as the export itself: no
-generic parameters, `async`, capabilities, arbitrary borrowed or dynamic
-values, Kero `Result`/`Optional`, or captures. Compiler-known `Str`, shared or
-mutable `Span`, and raw-pointer descriptors remain permitted C ABI views. The
-optional `blocking` marker is part of the Kero pointer contract: an unmarked
-pointer is an unsafe no-block promise, while a marked pointer propagates
-`blocking` to its callers. Calling through any `extern "C"` pointer requires
-an `unsafe:` block because the foreign target may violate no-unwind, aliasing,
-or the declared effect contract. Other ABI strings are rejected for function
-types in v0; ordinary `fn(...)` remains a Kero calling-convention pointer.
-
-Direct foreign declarations and foreign pointer values have different default
-evidence. An unannotated `extern` declaration is opaque and therefore
-conservatively `blocking`; it may not be coerced to an unmarked no-block pointer.
-Such a coercion requires an audited `@assume_no_block` declaration (or an
-equivalent Kero export) and remains an unsafe contract. A declaration marked
-`blocking` coerces only to a `blocking` pointer. No conversion erases or invents
-the effect marker.
+ABI-qualified function pointers, foreign declarations, exports, host-thread
+blocking effects, and async callable families belong to later provider or
+concurrency profiles. Their eventual contracts must preserve this ownership
+rule rather than broadening general-program-v0 function types.
 
 Callable protocols have one logical `Input` type. A one-parameter closure uses
 that parameter type directly; a zero-parameter closure uses `()`; and a closure
@@ -538,24 +481,20 @@ consuming adapters required by these protocol refinements. A direct call uses
 the least-consuming available mode: an immutable binding can call a
 `Callable`, a `var` may call a `CallableMut`, and consuming a closure uses
 `CallableOnce`. Generic APIs state which behavior they need instead of guessing
-from a closure's spelling. An `async` closure instead implements the
-compiler-supplied `AsyncCallableOnce` family; a closure with a `blocking` marker
-or a named capability requirement is rejected by the ordinary `Callable*`
-bounds rather than having that obligation erased.
+from a closure's spelling. Later callable profiles may add suspension or other
+public effects, but those effects cannot be erased into these synchronous
+protocols.
 
 Passing a closure to a generic `F: Callable...` parameter keeps its compiler-
 generated environment inline and does not allocate. An API that must store a
 reusable effect-safe callback accepts `F: Callable[Input, Output]` and calls
 `Closure.new(callback)` to produce the standard-library owning wrapper
 `Closure[Input, Output]`. This explicit conversion erases a `Callable` and
-allocates its owned environment through the active allocator; there is no
+allocates its owned environment through the runtime allocator; there is no
 implicit closure-to-`Closure` coercion. One-shot callback APIs remain generic
 over `CallableOnce` in v0; an erased one-shot callback wrapper is deferred.
-`Closure` implements `Send` or `Sync` only when its captured environment
-satisfies the corresponding bound. `Closure.new` rejects async, blocking, and
-capability-bearing callables in v0. Heterogeneous stored async handlers and
-router registries are deferred until an owning async-erasure contract specifies
-task storage, cancellation, provider capture, `Send`, and teardown behavior.
+Concurrency-specific transfer and stored async-handler contracts are later
+profiles.
 
 Closure call mode and closure-value duplication are separate properties. An
 inferred concrete closure type is affine unless the compiler can derive `Copy`
@@ -598,8 +537,8 @@ in declaration order. Positional arguments must precede named arguments. The
 formatter preserves declaration order so generated edits remain stable.
 
 In v0, parameter and stored-field defaults are const expressions. They may
-reference earlier const parameters but may not allocate, suspend, use a
-capability, inspect runtime state, or move a caller value. The compiler embeds
+reference earlier const parameters but may not allocate, perform a provider
+operation, inspect runtime state, or move a caller value. The compiler embeds
 the normalized default in the public API fingerprint and supplies it at the
 callee boundary, so changing a published default is reported as a behavioral
 API change rather than silently changing already-built callers. Runtime or
@@ -620,70 +559,43 @@ connect("localhost", port: 9090)
 connect("localhost", port: 9090, retries: 1)
 ```
 
-## `defer` and `errdefer`
+## `defer`
 
-`defer` schedules an expression to run when the current lexical block exits, in LIFO order, regardless of how the block exits.
-
-`errdefer` schedules cleanup that runs **only on the normal error-return path**
-— when the block exits via `?` propagation or an early `return Err(...)`. It
-also runs for `None` propagated by `?` or an explicit `return None`; it does
-not run on success or on a trap. This is the key tool for "own on success,
-clean up on failure" resource handling that plain `defer` cannot express.
+`defer` schedules an expression to run when the current lexical block exits, in
+LIFO order, on every normal success or typed-error return. Traps may abort
+without cleanup.
 
 ```text
-fn load(path: Str, arena: mut Region) blocking -> Tree!IoError using fs: FileSystem:
-    let raw = arena.alloc(4096)
-    errdefer arena.reclaim(raw)        # only runs if we error out below
-
-    let n = fs.read(path, raw)?        # if this errors, errdefer fires
-    Ok(parse(raw, n, arena))           # success: errdefer skipped
+fn update(index: mut Index, source: Str) -> ()!UpdateError:
+    let transaction = index.begin_update()?
+    defer transaction.rollback_unless_committed()
+    transaction.read(source)?
+    transaction.commit()?
+    Ok(())
 ```
 
-`defer` and `errdefer` are primarily for resource cleanup — closing files, releasing locks, freeing handles, undoing partial work. They execute in the scope of the block, so all bindings they reference must still be alive. They cannot capture `owned` values that have already been moved.
+The action executes in the scope of the block, so every referenced binding must
+still be alive and no captured owned value may already have moved. The action
+must be synchronous, non-fallible, and return `()`. Allocation and unsafe
+operations remain subject to the enclosing `@no_alloc` and `unsafe` rules.
+Cleanup that can fail or perform externally visible work is ordinary control
+flow before scope exit.
 
-Their action must be synchronous, nonblocking, and return `()`: `await`, `?`,
-`blocking` calls, task creation, and a fallible cleanup result are rejected.
-Cleanup that itself can fail or block must be performed as ordinary control
-flow before leaving the scope, with the enclosing callable declaring
-`blocking` when required. Allocation, unsafe operations, and named capability
-requirements in a cleanup action remain part of the enclosing effect summary;
-`@no_alloc` and unsafe checks do not stop at the implicit boundary.
+General-program v0 has no `errdefer`. Error-only rollback is represented by an
+owning guard whose `Drop` observes whether it was committed, or by an explicit
+`match`/early-return path. This keeps one cleanup schedule and one KIR lowering
+rule.
 
-## Uniform Function Call Syntax (UFCS)
+## Calls and method lookup
 
-Any free function `f(a, b, c)` can be called as `a.f(b, c)`. The two spellings are interchangeable. This eliminates the method-vs-function distinction at the call site and lets you write fluent chains without baking every helper into the type.
+A member call resolves only to a method declared for the receiver's static type.
+A free function remains a free call: `process(data, scratch)` cannot be rewritten
+as `data.process(scratch)`. This preserves a stable distinction between imported
+names and type-owned methods and prevents a later import from making a member
+call ambiguous.
 
-```text
-# These are identical
-process(data, scratch)
-data.process(scratch)
-
-# Fluent chains over free functions
-let result = source
-    .trim()
-    .parse[Config]()
-    .validate()
-    .render()
-```
-
-Lookup is deliberately not priority-based. For `a.f(args)`, the compiler
-forms one candidate set from visible free `f(a, args)` functions and methods
-available for the static type of `a`. Exactly one candidate must type-check;
-zero candidates is an unknown-call error and more than one is an ambiguity
-error. The diagnostic lists the competing fully qualified declarations and
-shows how to disambiguate. This avoids a hidden “methods win” or “imports win”
-rule that would make refactors change meaning.
-
-## Deferred: pipe operator `|>`
-
-The pipe operator is deferred to v1+. UFCS covers the common pipeline case while preserving one primary chaining style in v0:
-
-```text
-data
-    .parse[Config]()
-    .validate()
-    .render()
-```
+UFCS and the pipe operator are deferred. Fluent APIs use actual methods; data
+that should remain independent of a type uses explicit free functions.
 
 ## Data types and instantiation
 
@@ -695,15 +607,15 @@ Kero strictly separates data layout (`struct`) from function execution.
   stored field.
 - **Default values:** fields may have defaults; omitted fields use them at construction.
 
-Every stored type must have a finite statically known layout unless it is an
-explicit dynamically sized `dyn` value behind an owner/borrow. Direct recursive
-struct or enum fields are rejected. `Box[T]`, `Shared[T]`, `List[T]`, or another
-explicit indirection breaks recursion; the compiler never inserts hidden boxing
-or allocation. User-defined stored fields cannot use `borrow` or `mut` ownership
-qualifiers in v0; stored fields are owning by default (an explicit `owned`
-marker is accepted only as redundant documentation). The standard-library
-`Str` and `Span[T]` view types are compiler-known exceptions with fixed hidden
-borrow relationships; user-defined borrowed-field types remain deferred.
+Every stored type must have a finite statically known layout. Direct recursive
+struct or enum fields are rejected. `Box[T]`, `List[T]`, or another explicit
+indirection breaks recursion; the compiler never inserts hidden boxing or
+allocation. User-defined stored fields are owning by default and reject every
+ownership qualifier, including redundant `owned`; `borrow` and `mut` are also
+invalid at a stored-field position. The standard-library `Str` and `Span[T]`
+view types are compiler-known exceptions with fixed hidden borrow relationships;
+user-defined borrowed-field types remain deferred. Dynamic protocol values and
+shared ownership are later domains.
 
 ```text
 struct Buffer:
@@ -1157,25 +1069,28 @@ safe text value.
 
 ## Array literals and fixed-size arrays
 
-An array literal has a known element count, so its default inferred type is a
-fixed inline array. Without an expected type, `[1, 2, 3]` has type `[Int; 3]`
-and performs no heap allocation. When the expected type is `List[T]`, the same
-literal may initialize an owning growable list through the active `alloc`
-capability; an explicit `List.from(...)` constructor is available when the
-allocation boundary should be obvious in source. When the expected type is
-`[T; N]`, a literal with exactly `N` elements initializes that fixed array.
-This makes the cost-free representation the default while keeping ordinary
-list construction concise in typed APIs.
+Every array literal has a fixed inline type `[T; N]`. `[1, 2, 3]` has type
+`[Int; 3]` and performs no owning allocation. Expected type information may
+select `T`, but it never changes the representation to `List[T]`.
+
+Growable storage is explicit: `List.from(array)` allocates and moves or copies
+the array elements according to their ownership. `List[T].new()` is the
+canonical empty-list constructor. An empty array literal is valid only when an
+expected fixed-array type supplies its element type, such as
+`let empty: [Byte; 0] = []`.
 
 ```text
-let numbers = [1, 2, 3]       # type: [Int; 3]
-let names: List[Str] = ["a", "b", "c"]
-let values = List.from([1, 2, 3])
-
-let magic: [Byte; 4] = [0x7F, 0x45, 0x4C, 0x46]  # contextual fixed array
+let numbers = [1, 2, 3]                   # [Int; 3], no owning allocation
+let names = List.from(["a", "b", "c"])  # List[Str], allocates
+let values = List[I32].new()              # empty growable list
+let magic: [Byte; 4] = [0x7F, 0x45, 0x4C, 0x46]
 ```
 
-Fixed-size arrays use `[T; N]` syntax. They are stack-allocated (or inline in structs), have a compile-time-known length, and implement `Copy` when `T` is `Copy`.
+Fixed-size arrays use `[T; N]` syntax. They are inline values with a
+compile-time-known length and implement `Copy` when `T` is `Copy`. The language
+does not promise stack placement: a backend may use registers, stack storage,
+embedded storage, static data, or eliminate the value while preserving its
+semantics.
 
 ```text
 let buffer: [Byte; 256] = [0; 256]
@@ -1199,7 +1114,6 @@ visible.
 type i32 = I32                       # lowercase alias
 type UserId = U64                    # alias; not a distinct type
 type Callback = fn(I32) -> ()        # shorten complex types
-type Handler = fn(Request) async -> Response
 ```
 
 ## Range operators
@@ -1234,10 +1148,11 @@ borrowed for the iteration. `for pattern in consume(collection):` visibly uses
 the owned `into_iter()` path and may move elements. Ranges, `Span`, fixed
 arrays, and `List` provide both appropriate paths.
 
-Each iteration creates fresh pattern bindings. A closure or child task that
-captures an iteration binding captures that iteration's place, never one loop
-slot whose value changes on the next iteration. The binding and any borrow it
-contains remain subject to the ordinary closure and task escape rules.
+Each iteration creates fresh pattern bindings. A closure that captures an
+iteration binding captures that iteration's place, never one loop slot whose
+value changes on the next iteration. The binding and any borrow it contains
+remain subject to the ordinary closure escape rules. A later concurrency
+profile must preserve the same rule for child tasks.
 
 Compiler-known standard-library cursors provide borrowed iteration for `Span`,
 fixed arrays, and collections, while `for pattern in consume(collection)` uses
@@ -1245,9 +1160,9 @@ an owned cursor. This distinction is part of the built-in elaboration rather
 than a hidden collection copy.
 
 User-defined iteration is narrower in v0. A user-defined owned source may
-provide an `into_iter()` cursor implementing the standard `Iterator` value
-protocol with an associated `Item` and a mutable `next() -> Item?`. That item
-is always a value-level result; it cannot be a cursor-tied borrow. The shared
+provide an `into_iter()` cursor implementing `Iterator[T]` with a mutable
+`next() -> T?`. The item is always a value-level result; it cannot be a cursor-
+tied borrow. The shared
 `iter()` side of the protocol is reserved for compiler-known standard-library
 views in v0, so a user type cannot introduce a borrowing `Iterable` whose
 associated item has a relationship the v0 type rules cannot express. General
@@ -1259,52 +1174,18 @@ multi-source fluent pipelines such as a borrowed `zip(...).map(...).collect()`
 must be compared against compiler-known cursors and a general hidden-
 provenance view relation before a permanent iterator model is selected.
 
-## Region blocks
+## Deferred allocation and concurrency blocks
 
-`region` creates a bump-allocated memory arena bound to a lexical block and
-sets it as the active `alloc` capability. Values allocated within default to
-the region.
-
-```text
-region scratch:
-    let ast = parse(source)        # allocates into scratch
-    let ir = lower(ast)            # allocates into scratch
-    optimize(ir)
-# live values drop, then scratch storage is released in bulk
-```
-
-Region-allocated values cannot escape the block. Returning a reference to a region-allocated value is a compile error. See [memory.md](memory.md).
-
-## Non-suspending blocks
-
-`nosuspend:` is a lexical assertion that the suite cannot suspend. The checker
-rejects `await`, `async let`, `async with`, and any call whose public effect may
-suspend. It is useful for lock callbacks, low-level cleanup, and code that must
-remain on a synchronous executor path. `nosuspend` does not imply the absence
-of host-thread blocking; a separate `blocking` effect records that cost.
-
-```text
-nosuspend:
-    mutex.with_lock(fn(mut state):
-        state.update()
-    )
-```
+General-program v0 has no source `region`, `with`, `nosuspend`, or async block.
+Borrow scopes remain compiler-internal. User-selectable allocators, bulk
+allocation regions, suspension assertions, and structured concurrency require
+later workload and KIR contracts before gaining source syntax.
 
 ## Loop control flow
 
-### `nobreak`
-
-An optional `nobreak` clause on `for` and `while` runs only if the loop completed without `break`:
-
-```text
-for item in items:
-    if item.is_target:
-        break
-nobreak:
-    print("Target not found")
-```
-
-This replaces Python's confusing `for/else`.
+A loop has no `nobreak` clause. Code that needs a not-found path returns early
+from a helper, records an explicit result, or tests a flag after the loop. This
+keeps ordinary loop exit visible and avoids a second loop-tail rule.
 
 ### Labeled break and continue
 
@@ -1352,19 +1233,23 @@ fn process[const N: Int](buffer: [Byte; N]):
 Static generic and protocol calls are monomorphized (or equivalent inlined
 specializations) and introduce no hidden allocation, boxing, runtime type
 dictionary, or vtable lookup. Identical generated bodies may be deduplicated
-as an optimization. Runtime dispatch is present only where the source writes
-an explicit `dyn` value.
+as an optimization. General-program v0 has no runtime protocol dispatch. A later dynamic-dispatch
+profile must make erasure and call cost explicit rather than changing generic
+call behavior.
 
-### Associated types
+### Deferred associated types
 
-Protocols can declare associated types. This covers the common container-abstraction case without higher-kinded types.
+General-program v0 uses explicit protocol type parameters:
 
 ```text
-protocol Container:
-    type Element
+protocol Container[Element]:
     fn len(self) -> Int
     fn get(self, index: Int) -> borrow Element?
 ```
+
+Associated type requirements and conformance bindings remain prototype-catalog
+syntax. They require a separate inference, coherence, public-API, and borrow-
+relationship design before entering a later static-abstraction profile.
 
 ### Higher-kinded types
 
@@ -1466,7 +1351,7 @@ fn Buffer.clear(self: mut):
     ...
 ```
 
-See [memory.md](memory.md) for the full borrow/region rules.
+See [memory.md](memory.md) for the full ownership and borrow rules.
 
 ## Type inference
 
@@ -1534,9 +1419,14 @@ match big.try_cast():
     None => "too large for I32"
 ```
 
-## Foreign declarations
+## Later provider-profile foreign declarations
 
-Foreign interfaces are explicit. `extern "C"` and `extern "mojo"` declarations
+This section is a later-profile design catalog. General-program-v0 source has
+no foreign declaration or export syntax; provider shims translate host status,
+exceptions, ownership, and initialization before a portable Kero call enters
+KIR.
+
+In a future public-FFI profile, `extern "C"` and `extern "mojo"` declarations
 are unsafe boundaries; a safe Kero wrapper owns validation, error translation,
 allocation, and thread-safety contracts.
 
@@ -1551,7 +1441,7 @@ Calling an extern declaration requires `unsafe:` unless a checked Kero wrapper
 has restored the contract. Only ABI-stable types may appear in `extern "C"`
 signatures. `String`, `List`, regions, captured closures, protocols, and
 `Shared`/`Weak`, tasks, and platform-width integers are not C ABI types. See
-[Backend](../backend.md#c-abi-boundary).
+[Backend](../backend.md#later-profile-c-abi-boundary).
 
 A shared `Span[T]` import is read-only and non-capturing; a `mut Span[T]`
 import may mutate elements but remains non-capturing. Those declarations are
@@ -1614,9 +1504,9 @@ else:
 At runtime, `is` tests whether an enum value has a named variant, returns
 `Bool`, and enables flow-sensitive variant narrowing in the matching branch. It
 does not bind variables—use `match` or `if let` for binding. General runtime
-type tests and downcasts from `dyn` are absent in v0 because they require a
-separate type-identity and failure contract. `comptime if T is Protocol` is a
-compile-time conformance query, not runtime RTTI.
+type tests and downcasts are absent in v0 because they require a separate type-
+identity and failure contract. Const-generic protocol requirements use ordinary
+static bounds; there is no source `comptime if` form.
 
 ```text
 fn handle(value: Expr):
@@ -1636,7 +1526,7 @@ operator may appear without parentheses.
 | Precedence | Operator | Associativity |
 |-----------|----------|--------------|
 | 1 (tightest) | `.` `[]` `()` `?.` | left |
-| 2 | `-` (unary) `!` (logical NOT) `await` | right |
+| 2 | `-` (unary) `!` (logical NOT) | right |
 | 3 | `as` cast; `?` propagation | cast left; postfix on completed operand |
 | 4 | `*` `/` `%` | left |
 | 5 | `+` `-` | left |
@@ -1652,10 +1542,9 @@ compound assignment evaluates its destination place once, evaluates the right
 side once, applies the corresponding operator, and writes the result back; it
 does not require a separate `AddAssign`-style protocol in v0.
 `consume(place)` is a primary expression rather than a general unary operator,
-so member and call suffixes may follow it. `await` uses a restricted operand
-production and then accepts the outer `?` propagation suffix; this special
-postfix step is why `await task?` means `(await task)?`, while a `?` inside
-parentheses propagates before the await.
+so member and call suffixes may follow it. A later concurrency profile must
+specify where `await` enters this table without changing the precedence of any
+portable operator.
 
 ## Operator overloading
 
@@ -1714,9 +1603,6 @@ protocol Ord: Eq, PartialOrd:
 # HashMapKey requires both a stable equivalence relation and Hash.
 protocol HashMapKey: Hash, Eq
 
-unsafe protocol Send
-unsafe protocol Sync
-
 extend Expr: Hash:
     fn hash(self, state: mut Hasher):
         match self:
@@ -1738,16 +1624,11 @@ extend Buffer:
 ```
 
 Non-derivable unsafe protocol conformances are explicit at the declaration
-site:
-
-```text
-unsafe extend RawHandle: Send
-```
-
-The compiler still checks layout, ownership, and method signatures. Only the
-cross-thread or other protocol invariant that cannot be derived structurally
-is delegated to the author, and tooling reports that promise in the API
-fingerprint.
+site. The compiler still checks layout, ownership, and method signatures; only
+the named protocol invariant that cannot be derived structurally is delegated
+to the author, and tooling reports that promise in the API fingerprint.
+`Send`/`Sync` and their cross-thread conformance rules belong to the later
+concurrency profile.
 
 ### Conditional conformance
 
@@ -1793,10 +1674,10 @@ unspecified order and keyed collision resistance. A stable persistent hash is a
 separate serialization-library contract, never an accidental by-product of
 `Hash`.
 
-### Dynamic protocol values
+### Later-profile dynamic protocol values
 
-Protocols are statically dispatched through generic bounds by default. Runtime
-polymorphism is available only through an explicit `dyn` type, which makes the
+Protocols are statically dispatched through generic bounds in general-program
+v0. A later dynamic-dispatch profile may use an explicit `dyn` type to make
 vtable dispatch and erased concrete layout visible in source.
 
 ```text
@@ -1812,8 +1693,9 @@ emit(logger[], "started")
 
 `dyn Logger` is dynamically sized and may appear only behind `borrow`, `Box`,
 or `Shared`; `Box[dyn Logger]` makes both allocation and dynamic dispatch
-visible. A `dyn` protocol must have all protocol parameters specified, no
-associated types in v0, no static or generic methods, no `async` methods, and
+visible. A `dyn` protocol must have all protocol parameters specified, no associated
+types in the initial dynamic-dispatch profile, no static or generic methods, no
+`async` methods, and
 no method that takes or returns concrete `Self`. The compiler diagnoses the
 first non-dynamic-compatible member at the protocol declaration and suggests a
 generic bound or a separate object-safe protocol. Dynamic protocol values are
@@ -1824,81 +1706,44 @@ and `Shared[dyn Logger]` always contain a concrete value; absence is written as
 an explicit optional such as `(borrow dyn Logger)?`. Kero has no interface state
 whose erased type is present while its concrete pointer is silently null.
 
-## Compile-time constructs
+## Compile-time evaluation
 
-`comptime` is a modifier for constructs that execute at compile time. It
-applies to `if`, `for`, and `assert`. Its evaluator is deterministic and
-resource-bounded: it
-has deterministic inputs, no arbitrary build-time IO, and reports a source
-location when a resource limit is exceeded. Fixed `@derive` does not require
-user-visible reflection.
+General-program v0 has no `comptime` statement or source reflection. The
+compiler evaluates expressions where the grammar requires a const value:
+`const` and immutable `static` initializers, const generic arguments, array
+lengths, defaults, fixed derives, and layout queries. Evaluation is
+deterministic, target-aware, resource-bounded, and cannot perform I/O, unsafe or
+foreign operations, or inspect host state.
 
-```text
-comptime if T is Numeric:
-    # only included when T is Numeric
+`size_of[T]` is the allocation stride of `T`, including tail padding required
+for adjacent array elements; `align_of[T]` is the required alignment. Both use
+the declared target's Kero layout rather than the compiler host. General
+compile-time branching, loops, reflection, and declaration generation remain a
+later domain.
 
-comptime for i in 0..4:
-    process_lane(i)
-
-comptime assert size_of[Header] == 16
-```
-
-Comptime-reachable code may inspect const values and ranges, query protocol
-conformance, and use `size_of`/`align_of`; `size_of[T]` is the allocation stride
-of `T`, including tail padding required for an array of adjacent `T` values,
-while `align_of[T]` is its required alignment. These are target- and layout-
-aware facts, not host-language `sizeof` guesses. Comptime cannot enumerate
-fields or methods or generate declarations in v0. It may not use `async`,
-`using` capabilities, foreign calls, unsafe operations, mutable statics, or
-host environment state. A future target-query surface may expose only the
-declared build target. Integer widths, layout, and floating-point evaluation use
-that declared target's Kero semantics rather than the compiler host's native
-types or math library. Its allocations are compiler temporaries, never runtime
-allocation. The build manifest fixes step, memory, recursion, and
-generated-code-size limits; exceeding one is a deterministic compilation error
-with the expansion path. This keeps specialization inspectable and reproducible
-instead of turning it into an untracked build-script language.
-
-Compile-time inspection obeys ordinary visibility and package boundaries.
-Generic code cannot reflect over another package's private fields or make
-hidden layout part of its semantic input. Fixed derives are generated in the
-defining module, where private representation is already in scope; downstream
-code sees only the resulting public conformances and methods.
-
-`@` attributes are a fixed, compiler-recognized set (`@derive`, `@c_layout`,
-`@align[N]`, `@inline`, `@no_alloc`, `@assume_no_alloc`, `@assume_no_block`,
-`@must_use`, `@non_exhaustive`, `@default`). `@inline` is an optimization request on a
-callable and is therefore a backend/toolchain hint rather than a Kero semantic
-guarantee; it never changes observable semantics, ABI, or the validity of a
-program, and the backend may ignore it. The attribute may move out of the
-portable language set after the provider controls are settled. `@must_use`
-applies only to a
+The portable general-program-v0 attribute set is fixed:
+`@derive`, `@no_alloc`, `@must_use`, `@non_exhaustive`, and `@default`.
+Provider/ABI attributes such as `@c_layout`, `@align[N]`, and foreign assumption
+annotations belong to a later provider profile. `@inline` is not portable Kero
+syntax; optimization controls belong to the selected compiler/backend.
+`@must_use` applies only to a
 `struct` or `enum`; applying it to a type alias is rejected because an alias
 cannot change the identity of its target. Aliases inherit the target's
 obligation. The attribute makes bare expression-statement discard of that type
 a compile error; `let _ = expression` remains the explicit general escape
 hatch. A function's
 result is must-use only when its static result type is marked (including the
-built-in `Result`, `Optional`, and `Task` types). This type-level rule survives
+built-in `Result` and `Optional` types; a later task type may adopt the same
+rule). This type-level rule survives
 calls through generic and function-pointer values; `@must_use` on a callable,
 parameter, field, or expression is rejected. Nested payloads do not mark an
 unmarked outer type. User-defined attribute macros are deferred to later
 comptime metaprogramming.
 
-`@assume_no_block` is restricted to foreign declarations and is an unsafe
-promise that the boundary does not host-thread-block. Checked Kero functions
-must use the `blocking` header effect instead of this attribute.
-
-`@align[N]` applies to a stored type or static, where `N` is a positive
-power-of-two const value at least as large as the natural alignment. It changes
-layout and therefore participates in public ABI fingerprints. Kero has no
-source-level `@register_passable`: register versus memory passing is a target
-ABI/lowering decision and cannot change value or ownership semantics.
-
-`@c_layout` fixes C field order, alignment, and padding for ABI-safe fields. It
-does not imply packed layout. Packed structs are absent from safe v0 because an
-ordinary field borrow could be misaligned; foreign packed data is decoded from
-bytes or accessed through explicit unsafe unaligned operations.
+Provider profiles may later define audited layout and foreign-assumption
+annotations. They cannot change ordinary Kero value, ownership, failure, or
+cleanup semantics. Register passing, inlining, and other optimization choices
+are never portable source contracts.
 
 ## Assertions
 
@@ -1940,26 +1785,33 @@ fn get(self, index: Int) -> borrow T?:
 Kero uses typed errors via `Result[T, E]`. `T!E` is the preferred surface sugar for `Result[T, E]`; the canonical generic form remains valid where it is clearer. The `?` operator unwraps success or early-returns the error; it also propagates `None` from `Optional` (early-returns `None`).
 
 ```text
-fn parse_config(path: Str) blocking -> Config!IoError using fs: FileSystem:
+fn parse_config(fs: FileSystem, path: Str) -> Config!IoError:
     let data = fs.read(path)?
     let config = json.parse(data)?
     Ok(config)
 ```
 
-See [errors-and-effects.md](errors-and-effects.md) for the full model, capability passing, and trap vs. propagation semantics.
+See [errors-and-effects.md](errors-and-effects.md) for the full failure,
+cleanup, allocation-effect, dependency, and provider-boundary model.
 
 ## Testing
 
-The `test` keyword embeds tests directly in source. A test header follows the
-same control-flow order as a function after its name:
+The `test` keyword embeds discoverable tests directly in source. A
+general-program-v0 header is:
 
-`test "name" [async] [blocking] [-> ()!E] [using caps] :`
+`test "name" [-> ()!E]:`
 
 A bare test returns `()` and therefore cannot use `?`. A fallible test declares
-its error type and returns `Ok(())` on success. An async test is awaited by the
-runner. Capability requirements remain explicit and are supplied by the test
-harness or a lexical `with` inside the body. Tests do not receive an inferred
-error union or hidden dynamic-error conversion.
+its error type and returns `Ok(())` on success. Tests do not receive an inferred
+error union or hidden dynamic-error conversion. A test that needs a replaceable
+service constructs or receives it through the same ordinary helper-function
+parameters used by production code.
+
+The frontend lowers each test body to an ordinary zero-argument callable KIR
+function with the declared result type. Test names and source locations remain
+separate discovery metadata; filtering, scheduling, and reporting stay in the
+test tool. The runner never reparses or rewrites a test body to define its
+execution semantics.
 
 ```text
 test "buffer resizing":
@@ -1968,8 +1820,9 @@ test "buffer resizing":
     buf.push(20)
     assert buf.len == 2
 
-test "loads config" -> ()!ConfigError using fs: FileSystem:
-    let config = load_config("testdata/app.toml")?
+test "loads config" -> ()!ConfigError:
+    let fs = MemoryFileSystem.from_fixture("testdata")
+    let config = load_config(fs, "app.toml")?
     assert config.port == 8080
     Ok(())
 ```
