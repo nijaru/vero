@@ -6,9 +6,12 @@ Kero is a readable, statically compiled systems language for software that
 needs predictable cost, memory safety, deterministic cleanup, and a credible
 path from ordinary CPU code to high-performance hardware.
 
-It is human-first and agent-considerate. Source must remain understandable in a
-terminal, code review, or generated diff; the IDE may explain semantics but
-must not be the only place they are visible.
+Its long-term authoring workflow is agent-primary, but source must remain
+grokable by humans. Kero code must be understandable in a terminal, code
+review, or generated diff; the IDE may explain semantics but must not be the
+only place they are visible. Agents need canonical structure, explicit
+contracts, and repairable diagnostics rather than an opaque machine-only
+surface.
 
 ### Milestone terminology
 

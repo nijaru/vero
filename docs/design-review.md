@@ -140,7 +140,7 @@ and provide source-visible cost, machine-readable facts, an expansion or
 lowering view, and an actionable diagnostic. A feature that cannot meet those
 conditions remains a library, tooling, or evidence-gated experiment.
 
-Before a permanent memory/concurrency freeze, the same rules must pass these
+Before admitting a memory/concurrency rule to a real v0 contract, the same rules must pass these
 six workloads:
 
 1. a mutable parser with nested ADTs, source spans, early exits, disjoint
@@ -205,13 +205,14 @@ inspect partial programs through formatter/checker feedback.
 
 The current v0 text is an implementation baseline, not a design closure. A
 feature may have a provisional rule and executable proof gate while the
-cross-feature design is still being pressure-tested. We do not call the stable
-core closed until the active review lanes below have either been resolved or
-deliberately rejected with evidence. This is stricter than implementation
-readiness: a green prototype test cannot turn an unresolved source-level
-tradeoff into a permanent language rule. Self-hosting and direct-MLIR
-independence are separate implementation goals and do not define language
-stability.
+cross-feature design is still being pressure-tested. During pure development,
+Kero should actively simplify, replace, or remove rules when better evidence
+appears. We do not call the stable core ready until the active review lanes
+have either been resolved or deliberately rejected with evidence. This is
+stricter than implementation readiness: a green prototype test cannot turn an
+unresolved source-level tradeoff into a permanent language rule. Self-hosting
+and direct-MLIR independence are separate implementation goals and do not
+define language stability.
 
 ## 2026-07-26 general-program v0 closure review
 
@@ -258,7 +259,104 @@ cannot be implemented in Kero without adding an unreviewed language feature.
 These are implementation and ergonomics gates, not reasons to add a random
 showcase application.
 
-### Active design lanes before a stable-core freeze
+## 2026-08-11 active pre-release semantic audit
+
+Kero is still pure development. The purpose of this review is therefore not to
+freeze the current surface, but to spend the pre-release period finding and
+removing accidental complexity. A rule may change incompatibly while Kero has
+no real v0 release or compatibility promise. The burden is still high: a
+change must improve a real workload, make the semantic owner clearer, or
+remove a recurring diagnostic/tooling failure.
+
+The primary readers and writers may eventually be agents, but that does not
+justify an opaque machine language. Humans remain the reference for whether a
+rule is teachable, reviewable, and semantically coherent. Agent usability is
+measured by whether a system can discover the rule, make a local edit, read the
+diagnostic, and converge without relying on hidden compiler state.
+
+### Semantic versus tooling boundary
+
+Language semantics owns anything that changes which programs are valid, what
+they do, or what safety, cost, or ABI guarantee they provide. Tooling owns how
+those facts are discovered, explained, migrated, and integrated into a
+workflow.
+
+| Layer | Kero examples | Promotion test |
+|---|---|---|
+| Language semantics | evaluation order, types, ADTs, ownership, borrows, `Result`/`Optional`, cleanup, allocation provenance, effects, async suspension, unsafe/FFI contracts, modules, numeric/text laws | a program's legality or behavior changes, or a safety/cost/ABI invariant cannot be enforced by a library |
+| Compiler architecture | typed KIR, origins, arenas, pass boundaries, interpreter/native parity | all frontends and backends consume one authoritative semantic representation; no source scanner becomes a second semantic owner |
+| Standard library/runtime | `List`, `Map`, `FileSystem`, `TaskGroup`, `Channel`, `Mutex`, Unicode, allocators | the API can express the behavior without changing general source meaning; only the necessary protocol or intrinsic belongs in the language |
+| Tooling contract | formatter, diagnostics, fix-its, LSP, test runner, package/build graph, API reports, migrations, docs, profiling | it improves discovery, repair, reproducibility, or observability without adding a second source semantics |
+| Provider boundary | Mojo/C/MLIR adapters, foreign exception translation, target layouts, device launch details | the provider can change without changing ordinary Kero source meaning |
+
+This classification identifies two current pressure points. `test` is useful
+first-party workflow syntax, but its execution model should stay outside KIR.
+`try/catch` is a provider-boundary adapter for Mojo exceptions, not portable
+Kero failure semantics; it should not become a second general error model.
+Likewise, `@inline` is a backend hint rather than a Kero semantic contract and
+should eventually live with target/compiler controls unless a source-level
+guarantee is added.
+
+### Keyword and concept audit
+
+The following is the active disposition, not a permanent freeze list.
+
+| Disposition | Concepts | Reason |
+|---|---|---|
+| Earn their place in the semantic core | `let`, `var`, `fn`, expression blocks, ADTs/match, `Result`/`Optional`/`?`, `mut`/`owned`/`consume`, `Drop`/`defer`, modules/imports, checked numeric/text rules | These remove recurring ambiguity or enforce safety, failure, ownership, cleanup, or source-meaning invariants that libraries cannot reliably supply |
+| Earn their place, but require composition proof | `errdefer`, `region`, reserved `alloc`, `using`/`with`, `blocking`, `nosuspend`, `UFCS`, `nobreak`, `comptime`, `async with` | Each is understandable in isolation; the audit must show that it removes more boilerplate than it adds when combined with ownership, errors, callbacks, and diagnostics |
+| Keep as later semantic domains | `async`, task groups, channels, `Send`/`Sync`, `Shared`/`Weak`, `dyn`, SIMD, kernels, broad FFI | They have real systems value but should not raise the everyday vocabulary or constrain v0 before a representative workload needs them |
+| Tooling/provider-owned candidates | `test` execution, Mojo `try/catch`, `@inline`, migration aliases, API stability markers | They improve workflow or integrate an implementation without defining portable Kero execution |
+| Do not add without new evidence | effect rows/handlers, dependent types, implicit parallelism, general reflection/macros, user-visible lifetimes, hidden reference counting | They add a second semantic mechanism or non-local proof burden without a demonstrated gap in the current model |
+
+The next audit should count concepts per task, not keywords per grammar. A
+parser workload that needs ownership, views, regions, `Result`, capabilities,
+and formatting is a better complexity test than a language-tour example. The
+same workload should be written by humans and agents, with failures classified
+as language-rule confusion, missing library capability, diagnostic failure, or
+tooling failure.
+
+### Mojo 1.0 lessons for Kero
+
+Mojo 1.0 is useful evidence because its release deliberately consolidated
+names, defaults, safety boundaries, import behavior, and collection lifetime
+rules. Kero should take the principles, not copy Mojo's syntax:
+
+| Mojo lesson | Kero consequence |
+|---|---|
+| Interior origins reject references that outlive container storage changes | Kero's compiler-known `Str`, `Span`, and collection views need an explicit interior-provenance/invalidation rule in KIR, with negative tests across append, reallocation, removal, and mutation |
+| List literals default to fixed `Array` values to avoid silent heap allocation | Kero should default a context-free `[a, b, c]` literal to `[T; 3]`; an owning `List[T]` should require context or an explicit constructor |
+| Unsafe pointers are unified while unsafe operations are individually named | Kero should keep safe values and unsafe obligations separate, and diagnostics/API facts should identify the exact unsafe operation rather than treating an unsafe type as a blanket exemption |
+| One name and one type per concept reduces migration and search ambiguity | Kero should resist aliases such as multiple ownership markers, duplicate view types, or parallel error mechanisms; migrations should be mechanical while pre-v0 changes remain allowed |
+| Correct-by-default collection slices, ranges, text iteration, and device widths | Kero should keep invalid safe slices explicit/fallible or trapping by operation, distinguish bytes/runes/graphemes, and keep platform-sized indices separate from future fixed-width device values |
+| Constraint messages, import provenance, cheat sheets, and compiler fix-its improve repair | These belong in diagnostics and documentation tooling before adding new semantic syntax; generated diagnostics should be stable, structured, and actionable |
+| A small explicitly marked stable library subset is more credible than a blanket promise | Kero can mark APIs and semantic areas as experimental in generated docs and compatibility reports long before a release, without pretending the whole language is stable |
+
+The strongest new semantic work is therefore not another headline feature. It
+is making views, collection mutation, allocation, unsafe operations, and
+device boundaries impossible to misunderstand or silently miscompile.
+
+### State-of-the-art candidates worth investigating
+
+These are research lanes, not additions. Each must first survive the same
+workload, composition, diagnostic, and lowering tests as existing features.
+
+| Candidate | Likely home | Why it may earn a place | Current disposition |
+|---|---|---|---|
+| Receiver-anchored borrowed iterators/views | Language semantics plus KIR provenance | Removes the current compiler-known-only restriction from zero-copy parser and data pipelines without exposing lifetime syntax | Highest-priority semantic research lane |
+| Structured pre/postconditions | Tooling first, semantics only if statically enforced | Could make unsafe adapters, indexing, and API contracts more discoverable; ordinary `assert` may be enough for the first workloads | Do not add syntax until diagnostics and unsafe-wrapper workloads show a gap |
+| Effect-polymorphic generic summaries | Language semantics | Could remove boilerplate from generic libraries that preserve allocation, suspension, or blocking facts | Defer; named capabilities and closed summaries are simpler until real generic code repeats the problem |
+| Deterministic bulk `map`/`reduce`/`scan` | Library plus compiler/backend contract | Gives CPU/GPU data parallelism a higher-level, auditable model without changing ordinary `for` semantics | Investigate after scalar collection workloads; never infer a schedule in general code |
+| Distinct `Index`/`Size` or device-width types | Type/stdlib boundary | Could prevent host-width values from crossing a future device boundary and make negative indexing impossible by construction | Measure conversion friction first; explicit fixed-width kernel signatures may be sufficient |
+| Semantic artifacts for agent repair | Tooling/compiler architecture | Stable facts, ownership graphs, constraint explanations, and fix-its can reduce agent retry loops without adding source keywords | Add only to the shared checker/LSP/JSON boundary, not as a second language |
+| Proof-carrying compile artifacts | Compiler/tooling boundary | Could make generated or optimized code auditable while preserving one executable semantic authority | Evidence-gated; never create a second source or proof language prematurely |
+
+The audit should prefer a missing capability in the current model over a new
+feature with a fashionable name. In particular, effect handlers, dependent
+types, implicit parallelism, general reflection, and a large macro system do
+not currently clear that bar.
+
+### Active design lanes before a stable-core release review
 
 The stable-core boundary is user-facing and provider-backed. It does not wait for
 self-hosting or direct-MLIR independence, but it does require Kero-facing

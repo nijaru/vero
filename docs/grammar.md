@@ -541,7 +541,9 @@ try_expression
 
 `try/catch` is syntactically reserved for explicit foreign-boundary code; the
 effect checker rejects it elsewhere. A struct update `..base` must be the first
-entry and may occur once. Array literals at primary-expression position cannot
+entry and may occur once. A non-empty array literal defaults to a fixed inline
+array whose length is known from the literal; contextual typing may select an
+owning `List[T]` instead. Array literals at primary-expression position cannot
 be confused with postfix indexing.
 
 ## Patterns

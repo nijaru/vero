@@ -1157,17 +1157,20 @@ safe text value.
 
 ## Array literals and fixed-size arrays
 
-Array literals are context-sensitive only at the fixed-array boundary. Without
-an expected fixed-array type, `[1, 2, 3]` creates a `List[T]` — a growable
-collection allocated through the active `alloc` capability (see
-[Memory](memory.md)). When the expected type is `[T; N]`, a literal with exactly
-`N` elements initializes that fixed array instead. This keeps ordinary inferred
-code list-oriented while making fixed layouts ergonomic at declarations and
-FFI boundaries.
+An array literal has a known element count, so its default inferred type is a
+fixed inline array. Without an expected type, `[1, 2, 3]` has type `[Int; 3]`
+and performs no heap allocation. When the expected type is `List[T]`, the same
+literal may initialize an owning growable list through the active `alloc`
+capability; an explicit `List.from(...)` constructor is available when the
+allocation boundary should be obvious in source. When the expected type is
+`[T; N]`, a literal with exactly `N` elements initializes that fixed array.
+This makes the cost-free representation the default while keeping ordinary
+list construction concise in typed APIs.
 
 ```text
-let numbers = [1, 2, 3]       # type: List[Int]
-let names = ["a", "b", "c"]   # type: List[Str]
+let numbers = [1, 2, 3]       # type: [Int; 3]
+let names: List[Str] = ["a", "b", "c"]
+let values = List.from([1, 2, 3])
 
 let magic: [Byte; 4] = [0x7F, 0x45, 0x4C, 0x46]  # contextual fixed array
 ```
@@ -1841,8 +1844,11 @@ comptime assert size_of[Header] == 16
 ```
 
 Comptime-reachable code may inspect const values and ranges, query protocol
-conformance, and use `size_of`/`align_of`; it cannot enumerate fields or methods
-or generate declarations in v0. It may not use `async`,
+conformance, and use `size_of`/`align_of`; `size_of[T]` is the allocation stride
+of `T`, including tail padding required for an array of adjacent `T` values,
+while `align_of[T]` is its required alignment. These are target- and layout-
+aware facts, not host-language `sizeof` guesses. Comptime cannot enumerate
+fields or methods or generate declarations in v0. It may not use `async`,
 `using` capabilities, foreign calls, unsafe operations, mutable statics, or
 host environment state. A future target-query surface may expose only the
 declared build target. Integer widths, layout, and floating-point evaluation use
@@ -1862,8 +1868,11 @@ code sees only the resulting public conformances and methods.
 `@` attributes are a fixed, compiler-recognized set (`@derive`, `@c_layout`,
 `@align[N]`, `@inline`, `@no_alloc`, `@assume_no_alloc`, `@assume_no_block`,
 `@must_use`, `@non_exhaustive`, `@default`). `@inline` is an optimization request on a
-callable; it never changes observable semantics, ABI, or the validity of a
-program, and the backend may ignore it. `@must_use` applies only to a
+callable and is therefore a backend/toolchain hint rather than a Kero semantic
+guarantee; it never changes observable semantics, ABI, or the validity of a
+program, and the backend may ignore it. The attribute may move out of the
+portable language set after the provider controls are settled. `@must_use`
+applies only to a
 `struct` or `enum`; applying it to a type alias is rejected because an alias
 cannot change the identity of its target. Aliases inherit the target's
 obligation. The attribute makes bare expression-statement discard of that type
