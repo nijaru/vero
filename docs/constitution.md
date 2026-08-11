@@ -6,20 +6,31 @@ Kero is a readable, statically compiled systems language for software that
 needs predictable cost, memory safety, deterministic cleanup, and a credible
 path from ordinary CPU code to high-performance hardware.
 
-Its long-term authoring workflow is agent-primary, but source must remain
-grokable by humans. Kero code must be understandable in a terminal, code
-review, or generated diff; the IDE may explain semantics but must not be the
-only place they are visible. Agents need canonical structure, explicit
-contracts, and repairable diagnostics rather than an opaque machine-only
-surface.
+Kero is workflow-neutral at the language boundary and must support three
+first-class ways to work: human-only development, hybrid human and agent
+development, and agent-led development. The source contract does not change
+between them. Human-only users need a complete CLI, documentation, formatter,
+checker, and test loop without an AI service. Hybrid users need reviewable
+patches and explanations from the same semantic engine. Agent-led users need
+canonical structure, explicit contracts, machine-readable diagnostics, and
+repairable edits rather than an opaque machine-only surface.
+
+Kero may optimize its long-term tooling for agents as important authors and
+readers, but source must remain grokable by humans. Kero code must be
+understandable in a terminal, code review, or generated diff; an IDE may
+explain semantics but must not be the only place they are visible.
 
 ### Milestone terminology
 
-The roadmap's **general-program v0** is the first usable product milestone:
-single-threaded, one supported target, and initially seed-compiler based. The
-`v0` wording in the semantic constitution and the eventual concurrency,
-hardware, and FFI specifications describes the broader language core that Kero
-may grow into; those features are not prerequisites for general-program v0.
+The current `0.0.1` build is an unstable development snapshot, not a released
+v0 language contract. The roadmap's **general-program v0** is the first usable
+product milestone: single-threaded, one supported target, and initially
+seed-compiler based. Until that milestone is explicitly released, incompatible
+semantic changes are expected when they remove accidental complexity or close
+a real workload gap. The `v0` wording in the semantic constitution and the
+eventual concurrency, hardware, and FFI specifications describes the broader
+language core that Kero may grow into; those features are not prerequisites for
+general-program v0.
 
 ## The core bargain
 

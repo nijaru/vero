@@ -12,7 +12,9 @@ lowering story, diagnostic plan, and executable examples. See the
 ## General-program v0 contract (provisional)
 
 This is the first usable language milestone, not the complete eventual Kero
-language. It targets single-threaded programs on macOS arm64 with a pinned,
+language. The current `0.0.1` developer preview is not this release and does
+not establish a v0 compatibility contract. The provisional milestone targets
+single-threaded programs on macOS arm64 with a pinned,
 non-self-hosted seed compiler. The semantic convergence boundary is the
 Kero-owned typed control-flow representation defined in
 [compiler-semantics.md](compiler-semantics.md#general-program-v0-kir).

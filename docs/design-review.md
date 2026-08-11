@@ -13,7 +13,9 @@ Kero optimizes for all of the following at once:
 3. predictable memory, CPU, and accelerator cost;
 4. memory safety and deterministic resource cleanup;
 5. a small coherent compiler core and backend portability;
-6. an upgrade path to serious systems, research, and hardware work.
+6. an upgrade path to serious systems, research, and hardware work;
+7. equal support for human-only, hybrid, and agent-led development without
+   changing source semantics between workflows.
 
 A feature is not adopted because it is fashionable or expressive in isolation.
 It must either establish a foundational invariant, replace recurring incidental
@@ -268,11 +270,31 @@ no real v0 release or compatibility promise. The burden is still high: a
 change must improve a real workload, make the semantic owner clearer, or
 remove a recurring diagnostic/tooling failure.
 
-The primary readers and writers may eventually be agents, but that does not
-justify an opaque machine language. Humans remain the reference for whether a
-rule is teachable, reviewable, and semantically coherent. Agent usability is
-measured by whether a system can discover the rule, make a local edit, read the
-diagnostic, and converge without relying on hidden compiler state.
+The language must support three workflows without creating three dialects:
+
+| Workflow | Required experience | What is not allowed |
+|---|---|---|
+| Human-only | A person can learn, write, check, test, format, build, and review Kero using the source, CLI, docs, and ordinary editor support | An AI service, IDE-only semantic rule, or machine-only source form as a prerequisite |
+| Hybrid | A person can delegate bounded exploration or edits, inspect a canonical diff, understand the same diagnostics, and approve or reject the result | Agent-specific syntax, hidden generated state, or an unreviewable semantic rewrite |
+| Agent-led | An agent can discover contracts, make local edits, consume structured diagnostics/fix-its, run tests, and converge through deterministic tools; a human can still inspect the resulting source and evidence | A second agent-only language, undocumented compiler heuristics, or success claims without workload measurements |
+
+Humans remain the reference for whether a rule is teachable, reviewable, and
+semantically coherent. Agent usability is a design hypothesis until measured;
+the relevant measures are discovery steps, edit locality, diagnostic-to-pass
+iterations, test/review outcomes, and the rate of unsafe or cost-contract
+mistakes on representative workloads. None of those measurements exists yet
+for Kero, so this document records acceptance criteria rather than claiming an
+agent advantage.
+
+Use these evidence labels consistently:
+
+- **Observed:** reproduced in the current compiler, tests, or an authoritative
+  external source.
+- **Design decision:** a deliberate Kero rule with a stated rationale, not a
+  claim that the rule is already optimal.
+- **Hypothesis:** a proposal that needs a workload or user study.
+- **Deferred:** intentionally outside the current milestone, not evidence that
+  the feature is bad or impossible.
 
 ### Semantic versus tooling boundary
 
@@ -304,9 +326,12 @@ The following is the active disposition, not a permanent freeze list.
 | Disposition | Concepts | Reason |
 |---|---|---|
 | Earn their place in the semantic core | `let`, `var`, `fn`, expression blocks, ADTs/match, `Result`/`Optional`/`?`, `mut`/`owned`/`consume`, `Drop`/`defer`, modules/imports, checked numeric/text rules | These remove recurring ambiguity or enforce safety, failure, ownership, cleanup, or source-meaning invariants that libraries cannot reliably supply |
-| Earn their place, but require composition proof | `errdefer`, `region`, reserved `alloc`, `using`/`with`, `blocking`, `nosuspend`, `UFCS`, `nobreak`, `comptime`, `async with` | Each is understandable in isolation; the audit must show that it removes more boilerplate than it adds when combined with ownership, errors, callbacks, and diagnostics |
+| Earn their place, but require composition proof | `errdefer`, `region`, reserved `alloc`, `using`/`with`, `blocking`, `nosuspend`, `UFCS`, `comptime` | Each is understandable in isolation; the audit must show that it removes more boilerplate than it adds when combined with ownership, errors, callbacks, and diagnostics |
+| Candidate for deferral or removal | `nobreak` | It is a small control-flow convenience, but it introduces a rare keyword and a second way to express “no early exit”; compare it with an explicit flag, helper, or early-return structure on real search/parser workloads |
 | Keep as later semantic domains | `async`, task groups, channels, `Send`/`Sync`, `Shared`/`Weak`, `dyn`, SIMD, kernels, broad FFI | They have real systems value but should not raise the everyday vocabulary or constrain v0 before a representative workload needs them |
-| Tooling/provider-owned candidates | `test` execution, Mojo `try/catch`, `@inline`, migration aliases, API stability markers | They improve workflow or integrate an implementation without defining portable Kero execution |
+| Language/tooling bridge | `test` declarations and doc tests | The declaration must have enough source semantics to type-check and expose capabilities; discovery, execution, reporting, filtering, and snapshots belong to the test tool |
+| Tooling and compatibility metadata | migration aliases, API stability markers | They report or migrate public contracts; they must not create a second source meaning or be required to understand ordinary execution |
+| Provider-only, not portable Kero semantics | Mojo `try/catch`, `@inline` | They integrate a provider or backend, but should not be taught as general Kero execution or safety rules |
 | Do not add without new evidence | effect rows/handlers, dependent types, implicit parallelism, general reflection/macros, user-visible lifetimes, hidden reference counting | They add a second semantic mechanism or non-local proof burden without a demonstrated gap in the current model |
 
 The next audit should count concepts per task, not keywords per grammar. A
@@ -315,6 +340,17 @@ and formatting is a better complexity test than a language-tour example. The
 same workload should be written by humans and agents, with failures classified
 as language-rule confusion, missing library capability, diagnostic failure, or
 tooling failure.
+
+Two cleanup issues remain explicit. The development grammar currently reserves
+`try/catch` for Mojo-boundary wrappers, but portable Kero code has no general
+exception semantics. Before a stable-core review, either remove it from the
+portable grammar and generate or isolate the provider wrapper, or specify a
+provider-extension boundary that cannot appear in ordinary Kero modules. It
+must not remain a keyword that users learn without a portable meaning.
+Likewise, `@inline` may remain an implementation annotation in a provider
+source layer, but it should leave the portable attribute set unless Kero adds a
+source-level guarantee that survives backends. A non-portable disposition is
+not permission to leave a contradictory portable rule in place.
 
 ### Mojo 1.0 lessons for Kero
 
@@ -336,10 +372,12 @@ The strongest new semantic work is therefore not another headline feature. It
 is making views, collection mutation, allocation, unsafe operations, and
 device boundaries impossible to misunderstand or silently miscompile.
 
-### State-of-the-art candidates worth investigating
+### Evidence-gated research candidates (not SOTA claims)
 
-These are research lanes, not additions. Each must first survive the same
-workload, composition, diagnostic, and lowering tests as existing features.
+No Kero candidate is called state of the art merely because it has a modern
+name. These are research lanes, not additions. Each must first survive the same
+workload, composition, diagnostic, and lowering tests as existing features and
+must beat a simpler baseline on a stated measure.
 
 | Candidate | Likely home | Why it may earn a place | Current disposition |
 |---|---|---|---|
@@ -355,6 +393,39 @@ The audit should prefer a missing capability in the current model over a new
 feature with a fashionable name. In particular, effect handlers, dependent
 types, implicit parallelism, general reflection, and a large macro system do
 not currently clear that bar.
+
+### Quality bar for future decisions
+
+Every proposed change should be judged on the same dimensions, with no claim
+that one audience compensates for a failure in another:
+
+1. **Semantic density:** does one rule remove repeated boilerplate or enforce
+   an invariant that a library cannot enforce?
+2. **Teachability and review:** can a human explain the rule from source and
+   docs, including its failure and cost behavior?
+3. **Agent repairability:** can tools expose the exact rule, affected spans,
+   valid repairs, and a deterministic check/test result without hidden state?
+4. **Composability:** does it compose with ownership, errors, generics,
+   protocols, cleanup, modules, effects, and future providers?
+5. **Cost and safety:** are allocation, mutation, suspension, failure, layout,
+   and unsafe obligations explicit and preserved by every backend?
+6. **Evolution:** can the rule be migrated mechanically and can its public
+   contract be reported before it becomes stable?
+7. **Evidence:** does a representative workload show a measurable gain over
+   the simplest alternative, including human-only and agent-edited variants?
+
+“Agents write code more easily” and “humans understand it” are hypotheses to
+test against this bar, not evidence by themselves.
+
+For each load-bearing rule, the corpus should compare the current proposal with
+the simplest plausible alternative in three lanes: a human-written solution
+without AI assistance, a human-reviewed hybrid edit, and an agent-generated
+edit using only the published tool interfaces. Record completion, source
+changes, diagnostic-to-pass iterations, allocation/unsafe/cost violations,
+formatter churn, and human review findings. A green compiler gate proves
+implementation consistency; it does not prove teachability, agent advantage,
+or optimality. Those claims remain open until the corresponding lane has
+evidence.
 
 ### Active design lanes before a stable-core release review
 
@@ -476,7 +547,7 @@ be proved before it becomes part of the stable core.
 | UFCS | Canonical surface | Artificial method/free-function split and opaque pipeline adapters | One candidate set; multiple viable methods/functions are an ambiguity error | Retain v0; require resolution diagnostics |
 | Trailing closures and explicit non-copy/mutable captures | Canonical surface plus ownership rule | Callback nesting and invisible capture/alias behavior | `fn` marks the closure; capture mode is visible when it affects ownership | Retain v0 |
 | Inferred closure parameters with explicit ownership | Canonical surface plus ownership rule | Type-annotation noise without hiding mutability or transfer | Context supplies types; `mut`/`owned` markers remain visible; `copy` is capture-only | Retain v0 |
-| `nobreak` and loop labels | Canonical surface | Sentinel flags and deeply nested loop escape plumbing | `nobreak` means precisely “completed without `break`”; labels target lexical loops only | Retain v0 |
+| `nobreak` and loop labels | Canonical surface | Sentinel flags and deeply nested loop escape plumbing | Labels target lexical loops only; `nobreak` remains a candidate until it beats an explicit flag/helper/early-return baseline on search and parser workloads | Loop labels retain v0; `nobreak` evidence-gated |
 | Fixed operator protocol set | Semantic core | Unreadable named arithmetic/indexing APIs in numeric and container code | No user-defined tokens; fixed precedence and coherent protocols | Retain v0 |
 | Checked integer arithmetic with explicit wrapping | Semantic core | Build-profile-dependent arithmetic and accidental overflow contracts | Safe `+`/`-`/`*` always trap; wrapping, saturating, and fallible forms state intent | Retain v0 |
 | IEEE floats with partial comparison | Semantic core | `NaN` violating equality/hash/order contracts | `F32`/`F64` are `PartialEq`/`PartialOrd`, while total order remains explicit | Retain v0 |

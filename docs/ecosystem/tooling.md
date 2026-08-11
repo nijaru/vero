@@ -7,6 +7,28 @@ prioritized only when it makes the core language faster to implement, easier to
 validate, or usable in ordinary programs. A speculative command is not progress
 on the language.
 
+## Three supported workflows
+
+Kero tooling serves human-only, hybrid, and agent-led development through one
+semantic engine and one canonical source form:
+
+- **Human-only:** the CLI, docs, formatter, checker, test runner, and ordinary
+  editor integration are sufficient without an AI service.
+- **Hybrid:** humans can delegate bounded edits or exploration, review a normal
+  Kero diff, and inspect the same diagnostics and test evidence produced by the
+  tools.
+- **Agent-led:** the supported toolchain must expose stable command and JSON
+  interfaces, source locations, semantic facts, fix-its, and deterministic
+  tests so agents can make and repair changes. The resulting source remains
+  readable and reviewable by a person.
+
+These are workflow requirements, not language features. An agent must not need
+an agent-only syntax, hidden compiler state, or a second semantic model. The
+human and machine output forms are projections of the same structured facts;
+their usefulness is measured by workload completion, repair iterations,
+diagnostic correctness, and review outcomes rather than assumed from the
+presence of JSON or an LSP.
+
 ## Integrated CLI
 
 The project provides one obvious command-line workflow through the `kero`
