@@ -171,7 +171,7 @@ def make_seed_manifest(
         actual_edition^,
         actual_target^,
         String("mojo-source-only-v0"),
-        String("mojo==1.0.0b2"),
+        String("mojo==1.0.0"),
         actual_profile^,
     )
 

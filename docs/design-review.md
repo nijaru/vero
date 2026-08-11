@@ -489,7 +489,7 @@ artifacts without turning each representation into a permanent public command.
 | Gleam | Constrained surface, `Result`-first APIs, excellent tooling ergonomics | GC/runtime model does not meet Kero's cost goals | Adopt explicit results, exhaustive ADTs, and product-quality tooling |
 | Elixir/Erlang | Supervision and bounded concurrent streams | Process runtime and failure semantics do not provide deterministic local RAII | Defer supervision above the language core; retain it as a runtime/library design option |
 | MoonBit | Fast integrated toolchain, snapshots, explicit top-level API boundaries | IDE-only effect/suspension visibility and GC-based memory model | Adopt unified tooling, snapshots, and API summaries; keep `await` and effects visible in source |
-| Mojo/MLIR | Hardware lowering, layout-aware code generation, progressive vector/GPU layers | Mojo 1.0 is in beta and the opened compiler boundary is not yet known | Use it as Kero's first compiler substrate; own only Kero-specific semantic facts, then add self-hosting and direct MLIR lowering |
+| Mojo/MLIR | Hardware lowering, layout-aware code generation, progressive vector/GPU layers | Mojo 1.0.0 is stable, but the opened compiler boundary and full library stability surface are not yet known | Use it as Kero's first compiler substrate; own only Kero-specific semantic facts, then add self-hosting and direct MLIR lowering |
 
 ## Functional-programming follow-up (2026-07)
 

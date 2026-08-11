@@ -6,7 +6,7 @@ edition = "0"
 [build]
 target = "declared-target-triple"
 adapter = "mojo-mlir-v0"
-toolchain = "mojo==1.0.0b2"
+toolchain = "mojo==1.0.0"
 profile = "debug"
 
 [dependencies]

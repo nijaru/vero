@@ -14,7 +14,7 @@ def main() raises:
         String("0"),
         String("aarch64-apple-darwin"),
         String("mojo-mlir-v0"),
-        String("mojo==1.0.0b2"),
+        String("mojo==1.0.0"),
         String("debug"),
     )
     first.add_dependency(BuildDependency(String("zeta"), String("2"), String("registry")))
@@ -27,14 +27,18 @@ def main() raises:
         String("0"),
         String("aarch64-apple-darwin"),
         String("mojo-mlir-v0"),
-        String("mojo==1.0.0b2"),
+        String("mojo==1.0.0"),
         String("debug"),
     )
     second.add_dependency(BuildDependency(String("alpha"), String("1"), String("path")))
     second.add_dependency(BuildDependency(String("zeta"), String("2"), String("registry")))
     second.add_feature(String("default"))
     second.add_feature(String("simd"))
-    var paths = [String("./src/b.kero"), String("src/a.kero"), String("src/a.kero")]
+    var paths: List[String] = [
+        String("./src/b.kero"),
+        String("src/a.kero"),
+        String("src/a.kero"),
+    ]
     var graph = resolve_build_graph(first, paths, SourceId(2200))
     var reordered = resolve_build_graph(second, [String("/src/a.kero"), String("src/b.kero")], SourceId(2200))
     assert_equal(graph.cache_key, reordered.cache_key)

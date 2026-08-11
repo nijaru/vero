@@ -276,7 +276,7 @@ def default_self_host_manifest() -> SelfHostManifest:
     var manifest = SelfHostManifest(
         String("kero.selfhost.v0"),
         String("seed-2026-07-15"),
-        String("mojo==1.0.0b2"),
+        String("mojo==1.0.0"),
         String("tests/conformance/manifest.toml"),
         String("kero.cache.v0"),
     )

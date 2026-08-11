@@ -26,6 +26,6 @@ conformance = { cmd = "python tests/conformance/validate_manifest.py", descripti
 release-check = { cmd = "tools/release_check.sh", depends-on = ["check"], description = "Verify the reproducible 0.0.1 developer-preview gate" }
 
 [dependencies]
-mojo = "==1.0.0b2"
+mojo = "==1.0.0"
 mlir = "==22.1.8"
 clang = "==22.1.8"

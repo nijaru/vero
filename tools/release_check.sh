@@ -3,6 +3,8 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 expected_version="0.0.1"
+expected_mojo_version="1.0.0"
+expected_mojo_toolchain="mojo==$expected_mojo_version"
 kero_bin="$root_dir/.kero-build/kero"
 
 if [[ ! -x "$kero_bin" ]]; then
@@ -16,6 +18,19 @@ for manifest in "$root_dir/kero.toml" "$root_dir/mojoproject.toml"; do
     exit 1
   fi
 done
+
+if ! grep -Fq "mojo = \"==$expected_mojo_version\"" "$root_dir/mojoproject.toml"; then
+  echo "Mojo project dependency mismatch: expected mojo==$expected_mojo_version" >&2
+  exit 1
+fi
+if ! grep -Fq "toolchain = \"$expected_mojo_toolchain\"" "$root_dir/kero.toml"; then
+  echo "Kero toolchain mismatch: expected $expected_mojo_toolchain" >&2
+  exit 1
+fi
+if ! grep -Fq "mojo-$expected_mojo_version-release.conda" "$root_dir/pixi.lock"; then
+  echo "Pixi lockfile is missing Mojo $expected_mojo_version" >&2
+  exit 1
+fi
 
 expected_output="kero $expected_version (unstable developer preview)"
 for invocation in --version version; do

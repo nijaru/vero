@@ -246,7 +246,8 @@ def kir_integer_literal_is_valid(text: String) -> Bool:
     var digits = text.copy()
     if digits[byte=0] == "-":
         negative = True
-        digits = String(digits[byte=1 : digits.byte_length()])
+        var source = digits.copy()
+        digits = String(source[byte=1 : digits.byte_length()])
     if digits.byte_length() == 0:
         return False
     for item in digits.codepoint_slices():
@@ -2850,7 +2851,8 @@ def kir_parse_integer(text: String) -> Int:
     var digits = text.copy()
     if digits.byte_length() > 0 and digits[byte=0] == "-":
         negative = True
-        digits = String(digits[byte=1 : digits.byte_length()])
+        var source = digits.copy()
+        digits = String(source[byte=1 : digits.byte_length()])
     var result = 0
     for item in digits.codepoint_slices():
         var value = String(item)

@@ -72,19 +72,22 @@ layout, specialization, optimization, scheduling, and hardware lowering.
 
 ### Mojo status
 
-Mojo 1.0 is officially in beta. Modular has announced final 1.0 and opening the
-compiler for later in 2026. That materially strengthens Mojo as Kero's first
-high-performance backend and interop target, but it does not make Mojo the
-definition of Kero semantics. Mojo 1.0 is scoped primarily around CPU/GPU
-compute; Modular explicitly places capabilities such as a robust async model
-and private members after 1.0. Kero therefore still owns its frontend,
-structured-concurrency, region, effect, and visibility contracts.
+Mojo 1.0.0 is stable as of August 11, 2026. The release begins a stability
+policy for a deliberately small subset of the standard library and includes
+stronger origin, pointer, import, and explicit-declaration rules. That
+strengthens Mojo as Kero's first high-performance backend and interop target,
+but it does not make Mojo the definition of Kero semantics. Mojo 1.0 is scoped
+primarily around CPU/GPU compute; capabilities such as a robust async model,
+dynamic traits, ADTs/pattern matching, and private members remain later
+roadmap work. Kero therefore still owns its frontend, structured-concurrency,
+region, effect, and visibility contracts.
 
 Kero pins a tested Mojo compiler/runtime version in its build manifest and
 treats source, package, and lowering mappings as versioned adapter code. Do not
-put a release forecast, temporary Mojo syntax, or current device list in the
-Kero language specification. Re-check the official roadmap and changelog when
-updating the adapter. See `ai/research/mojo.md`.
+put temporary Mojo syntax or current device lists in the Kero language
+specification. Re-check the official release notes, roadmap, and changelog when
+updating the adapter. The current provider pin is `mojo==1.0.0`; see
+`ai/research/mojo.md` and the [Mojo 1.0.0 release notes](https://mojolang.org/releases/v1.0.0/).
 
 ## Compiler architecture and bootstrap
 

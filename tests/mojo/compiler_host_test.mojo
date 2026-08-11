@@ -53,7 +53,7 @@ def main() raises:
         String("0"),
         String("aarch64-apple-darwin"),
         String("mojo-mlir-v0"),
-        String("mojo==1.0.0b2"),
+        String("mojo==1.0.0"),
         String("debug"),
     )
     manifest.add_dependency(BuildDependency(String("syntax"), String("1"), String("path")))

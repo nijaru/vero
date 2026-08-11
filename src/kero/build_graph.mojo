@@ -145,9 +145,11 @@ def normalize_path(path: String) -> String:
         else:
             result += String(codepoint)
     while result.byte_length() >= 2 and result[byte=0 : 2] == "./":
-        result = String(result[byte=2 :])
+        var source = result.copy()
+        result = String(source[byte=2 :])
     while result.byte_length() > 0 and result[byte=0] == "/":
-        result = String(result[byte=1 :])
+        var source = result.copy()
+        result = String(source[byte=1 :])
     return result
 
 

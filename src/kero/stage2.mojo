@@ -293,7 +293,7 @@ def strip_visibility_prefix(value: String) -> String:
 
 
 def leading_indent(value: String) -> String:
-    result = String("")
+    var result = String("")
     for codepoint_slice in value.codepoint_slices():
         var codepoint = String(codepoint_slice)
         if codepoint == " " or codepoint == "\t":
