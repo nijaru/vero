@@ -209,6 +209,7 @@ __marimo__/
 # Agent configuration
 .claude/
 CLAUDE.md
+ai/
 # pixi environments
 .pixi/*
 !.pixi/config.toml
