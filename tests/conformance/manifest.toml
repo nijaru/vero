@@ -3,10 +3,11 @@
 # Frozen v0 additions are covered by the parser/fixture migration cases below.
 # Keep this list explicit if a future grammar production is intentionally
 # staged rather than silently dropping coverage.
-pending_rules = []
+pending_rules = ["async_let_stmt", "await_expression", "capability_clause", "comptime_stmt", "dyn_type", "nosuspend_stmt", "try_expression", "with_stmt"]
 
 [[case]]
 id = "G-SOURCE-001-pass"
+profile = "general-v0"
 source = "syntax/pass/source.kero"
 phase = "parse"
 expect = "pass"
@@ -15,6 +16,7 @@ rules = ["source_file", "identifier", "type_name", "value_name", "module_name", 
 
 [[case]]
 id = "G-SOURCE-001-normalization"
+profile = "general-v0"
 source = "syntax/pass/source-normalization.kero"
 phase = "lex"
 expect = "pass"
@@ -23,6 +25,7 @@ rules = ["source_file", "identifier", "value_name"]
 
 [[case]]
 id = "G-SOURCE-001-empty"
+profile = "general-v0"
 source = "syntax/pass/empty.kero"
 phase = "lex"
 expect = "pass"
@@ -31,6 +34,7 @@ rules = ["source_file"]
 
 [[case]]
 id = "G-SOURCE-001-fail"
+profile = "general-v0"
 source = "syntax/fail/source.kero"
 phase = "lex"
 expect = "fail"
@@ -39,6 +43,7 @@ rules = ["source_file", "identifier", "type_name", "value_name", "module_name", 
 
 [[case]]
 id = "G-SOURCE-001-invalid-utf8"
+profile = "general-v0"
 source = "syntax/fail/source-invalid-utf8.hex"
 phase = "lex"
 expect = "fail"
@@ -47,6 +52,7 @@ rules = ["source_file"]
 
 [[case]]
 id = "G-COMMENT-001-pass"
+profile = "general-v0"
 source = "syntax/pass/comments.kero"
 phase = "parse"
 expect = "pass"
@@ -55,6 +61,7 @@ rules = ["line_comment", "doc_comment"]
 
 [[case]]
 id = "G-COMMENT-001-fail"
+profile = "general-v0"
 source = "syntax/fail/comments.kero"
 phase = "parse"
 expect = "fail"
@@ -63,6 +70,7 @@ rules = ["line_comment", "doc_comment", "suite"]
 
 [[case]]
 id = "G-LITERAL-001-pass"
+profile = "general-v0"
 source = "syntax/pass/literals.kero"
 phase = "lex"
 expect = "pass"
@@ -71,6 +79,7 @@ rules = ["literal", "integer_literal", "float_literal", "string_literal", "rune_
 
 [[case]]
 id = "G-LITERAL-001-fail"
+profile = "general-v0"
 source = "syntax/fail/literals.kero"
 phase = "lex"
 expect = "fail"
@@ -79,6 +88,7 @@ rules = ["literal", "integer_literal"]
 
 [[case]]
 id = "G-LAYOUT-001-pass"
+profile = "general-v0"
 source = "syntax/pass/layout.kero"
 phase = "lex"
 expect = "pass"
@@ -87,6 +97,7 @@ rules = ["suite", "block_item"]
 
 [[case]]
 id = "G-LAYOUT-001-fail"
+profile = "general-v0"
 source = "syntax/fail/layout.kero"
 phase = "lex"
 expect = "fail"
@@ -95,6 +106,7 @@ rules = ["suite", "block_item"]
 
 [[case]]
 id = "G-ATTR-001-pass"
+profile = "general-v0"
 source = "syntax/pass/attributes.kero"
 phase = "parse"
 expect = "pass"
@@ -103,6 +115,7 @@ rules = ["attribute", "attributes", "visibility", "loop_label"]
 
 [[case]]
 id = "G-ATTR-001-fail"
+profile = "general-v0"
 source = "syntax/fail/attributes.kero"
 phase = "parse"
 expect = "fail"
@@ -111,6 +124,7 @@ rules = ["attribute", "attributes"]
 
 [[case]]
 id = "G-IMPORT-001-pass"
+profile = "general-v0"
 source = "syntax/pass/imports.kero"
 phase = "parse"
 expect = "pass"
@@ -119,6 +133,7 @@ rules = ["item", "import_item", "from_import_item", "import_name", "declaration"
 
 [[case]]
 id = "G-IMPORT-001-fail"
+profile = "general-v0"
 source = "syntax/fail/imports.kero"
 phase = "parse"
 expect = "fail"
@@ -127,22 +142,25 @@ rules = ["import_item", "from_import_item", "import_name"]
 
 [[case]]
 id = "G-BIND-001-pass"
+profile = "general-v0"
 source = "syntax/pass/bindings.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["let_stmt", "let_else_stmt", "async_let_stmt", "var_stmt", "const_decl", "static_decl", "type_alias"]
+rules = ["let_stmt", "let_else_stmt", "var_stmt", "const_decl", "static_decl", "type_alias"]
 
 [[case]]
 id = "G-BIND-001-fail"
+profile = "general-v0"
 source = "syntax/fail/bindings.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["let_stmt", "let_else_stmt", "async_let_stmt", "var_stmt"]
+rules = ["let_stmt", "let_else_stmt", "var_stmt"]
 
 [[case]]
 id = "G-LOOP-001-frozen-fail"
+profile = "prototype-superset"
 source = "syntax/fail/frozen-v0.kero"
 phase = "parse"
 expect = "fail"
@@ -151,14 +169,16 @@ rules = ["async_with_stmt", "async_with_operand", "region_stmt"]
 
 [[case]]
 id = "G-FN-001-pass"
+profile = "general-v0"
 source = "syntax/pass/functions.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["function_decl", "function_name", "parameter_clause", "parameter", "parameter_pattern", "capability_clause", "capability", "where_clause", "constraint"]
+rules = ["function_decl", "function_name", "parameter_clause", "parameter", "parameter_pattern", "capability", "where_clause", "constraint"]
 
 [[case]]
 id = "G-FN-001-fail"
+profile = "prototype-superset"
 source = "syntax/fail/functions.kero"
 phase = "parse"
 expect = "fail"
@@ -167,6 +187,7 @@ rules = ["function_decl", "parameter_clause"]
 
 [[case]]
 id = "G-CLOSURE-001-pass"
+profile = "general-v0"
 source = "syntax/pass/closures.kero"
 phase = "parse"
 expect = "pass"
@@ -175,6 +196,7 @@ rules = ["closure", "closure_parameter_clause", "closure_parameter", "prefix_own
 
 [[case]]
 id = "G-CLOSURE-001-fail"
+profile = "general-v0"
 source = "syntax/fail/closures.kero"
 phase = "parse"
 expect = "fail"
@@ -183,6 +205,7 @@ rules = ["closure", "closure_parameter_clause", "capture"]
 
 [[case]]
 id = "G-TEST-001-pass"
+profile = "general-v0"
 source = "syntax/pass/tests.kero"
 phase = "parse"
 expect = "pass"
@@ -191,6 +214,7 @@ rules = ["test_decl"]
 
 [[case]]
 id = "G-TEST-001-fail"
+profile = "prototype-superset"
 source = "syntax/fail/tests.kero"
 phase = "parse"
 expect = "fail"
@@ -199,6 +223,7 @@ rules = ["test_decl"]
 
 [[case]]
 id = "G-STRUCT-001-pass"
+profile = "general-v0"
 source = "syntax/pass/structs.kero"
 phase = "parse"
 expect = "pass"
@@ -207,6 +232,7 @@ rules = ["struct_decl", "struct_suite", "struct_member", "struct_expression", "s
 
 [[case]]
 id = "G-STRUCT-001-fail"
+profile = "general-v0"
 source = "syntax/fail/structs.kero"
 phase = "parse"
 expect = "fail"
@@ -215,6 +241,7 @@ rules = ["struct_decl", "struct_suite", "struct_member"]
 
 [[case]]
 id = "G-ENUM-001-pass"
+profile = "general-v0"
 source = "syntax/pass/enums.kero"
 phase = "parse"
 expect = "pass"
@@ -223,6 +250,7 @@ rules = ["enum_decl", "enum_suite", "enum_variant", "variant_field"]
 
 [[case]]
 id = "G-ENUM-001-fail"
+profile = "general-v0"
 source = "syntax/fail/enums.kero"
 phase = "parse"
 expect = "fail"
@@ -231,6 +259,7 @@ rules = ["enum_decl", "enum_variant", "variant_field"]
 
 [[case]]
 id = "G-PROTOCOL-001-pass"
+profile = "general-v0"
 source = "syntax/pass/protocols.kero"
 phase = "parse"
 expect = "pass"
@@ -239,6 +268,7 @@ rules = ["protocol_decl", "protocol_suite", "protocol_member", "extension_decl",
 
 [[case]]
 id = "G-PROTOCOL-001-fail"
+profile = "general-v0"
 source = "syntax/fail/protocols.kero"
 phase = "parse"
 expect = "fail"
@@ -247,6 +277,7 @@ rules = ["protocol_decl", "protocol_member"]
 
 [[case]]
 id = "G-GENERIC-001-pass"
+profile = "general-v0"
 source = "syntax/pass/generics.kero"
 phase = "parse"
 expect = "pass"
@@ -255,6 +286,7 @@ rules = ["generic_params", "generic_param", "generic_args", "generic_argument"]
 
 [[case]]
 id = "G-GENERIC-001-fail"
+profile = "general-v0"
 source = "syntax/fail/generics.kero"
 phase = "parse"
 expect = "fail"
@@ -263,6 +295,7 @@ rules = ["generic_params", "generic_param"]
 
 [[case]]
 id = "G-FOREIGN-001-catalog"
+profile = "prototype-superset"
 source = "syntax/fail/foreign-catalog.kero"
 phase = "parse"
 expect = "fail"
@@ -271,6 +304,7 @@ rules = ["foreign_decl", "export_decl", "function_type"]
 
 [[case]]
 id = "G-FOREIGN-001-fail"
+profile = "prototype-superset"
 source = "syntax/fail/foreign.kero"
 phase = "parse"
 expect = "fail"
@@ -279,6 +313,7 @@ rules = ["foreign_decl"]
 
 [[case]]
 id = "G-TYPE-001-pass"
+profile = "general-v0"
 source = "syntax/pass/types-ownership.kero"
 phase = "parse"
 expect = "pass"
@@ -287,6 +322,7 @@ rules = ["type", "result_type", "optional_type", "owned_type", "ownership", "ato
 
 [[case]]
 id = "G-TYPE-001-fail"
+profile = "general-v0"
 source = "syntax/fail/types-ownership.kero"
 phase = "parse"
 expect = "fail"
@@ -295,14 +331,16 @@ rules = ["type", "optional_type", "owned_type", "ownership"]
 
 [[case]]
 id = "G-TYPE-002-pass"
+profile = "general-v0"
 source = "syntax/pass/types-composite.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["tuple_type", "array_type", "function_type", "parameter_type_clause", "dyn_type"]
+rules = ["tuple_type", "array_type", "function_type", "parameter_type_clause"]
 
 [[case]]
 id = "G-TYPE-002-fail"
+profile = "general-v0"
 source = "syntax/fail/types-composite.kero"
 phase = "parse"
 expect = "fail"
@@ -311,6 +349,7 @@ rules = ["array_type"]
 
 [[case]]
 id = "G-STMT-001-pass"
+profile = "general-v0"
 source = "syntax/pass/statements.kero"
 phase = "parse"
 expect = "pass"
@@ -319,6 +358,7 @@ rules = ["statement", "assignment", "assignment_op", "place", "defer_stmt", "ret
 
 [[case]]
 id = "G-STMT-001-fail"
+profile = "general-v0"
 source = "syntax/fail/statements.kero"
 phase = "parse"
 expect = "fail"
@@ -327,14 +367,16 @@ rules = ["statement", "defer_stmt"]
 
 [[case]]
 id = "G-LOOP-001-pass"
+profile = "general-v0"
 source = "syntax/pass/loops.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["for_stmt", "while_stmt", "region_stmt", "unsafe_stmt", "with_stmt", "async_with_stmt", "async_with_operand", "nosuspend_stmt", "provider_binding", "comptime_stmt", "assert_stmt"]
+rules = ["for_stmt", "while_stmt", "unsafe_stmt", "async_with_operand", "provider_binding", "assert_stmt"]
 
 [[case]]
 id = "G-LOOP-001-fail"
+profile = "prototype-superset"
 source = "syntax/fail/loops.kero"
 phase = "parse"
 expect = "fail"
@@ -343,6 +385,7 @@ rules = ["for_stmt", "while_stmt"]
 
 [[case]]
 id = "G-EXPR-001-pass"
+profile = "general-v0"
 source = "syntax/pass/expressions-logical.kero"
 phase = "parse"
 expect = "pass"
@@ -351,6 +394,7 @@ rules = ["expression", "coalesce_expression", "or_expression", "and_expression",
 
 [[case]]
 id = "G-EXPR-001-fail"
+profile = "general-v0"
 source = "syntax/fail/expressions-logical.kero"
 phase = "parse"
 expect = "fail"
@@ -359,14 +403,16 @@ rules = ["comparison_expression", "comparison_op"]
 
 [[case]]
 id = "G-EXPR-002-pass"
+profile = "general-v0"
 source = "syntax/pass/expressions-arithmetic.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "await_expression", "await_operand", "consume_expression"]
+rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "await_operand", "consume_expression"]
 
 [[case]]
 id = "G-EXPR-002-fail"
+profile = "general-v0"
 source = "syntax/fail/expressions-arithmetic.kero"
 phase = "parse"
 expect = "fail"
@@ -375,6 +421,7 @@ rules = ["range_expression"]
 
 [[case]]
 id = "G-POSTFIX-001-pass"
+profile = "general-v0"
 source = "syntax/pass/postfix.kero"
 phase = "parse"
 expect = "pass"
@@ -383,6 +430,7 @@ rules = ["postfix_expression", "postfix_part", "call_suffix", "call_arguments", 
 
 [[case]]
 id = "G-POSTFIX-001-fail"
+profile = "general-v0"
 source = "syntax/fail/postfix.kero"
 phase = "parse"
 expect = "fail"
@@ -391,6 +439,7 @@ rules = ["call_suffix", "call_argument"]
 
 [[case]]
 id = "G-PRIMARY-001-pass"
+profile = "general-v0"
 source = "syntax/pass/primary.kero"
 phase = "parse"
 expect = "pass"
@@ -399,6 +448,7 @@ rules = ["primary_expression", "tuple_expression", "list_expression"]
 
 [[case]]
 id = "G-PRIMARY-001-fail"
+profile = "general-v0"
 source = "syntax/fail/primary.kero"
 phase = "parse"
 expect = "fail"
@@ -407,14 +457,16 @@ rules = ["list_expression"]
 
 [[case]]
 id = "G-BRANCH-001-pass"
+profile = "general-v0"
 source = "syntax/pass/branches.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["if_expression", "if_let_expression", "match_expression", "match_arm", "try_expression"]
+rules = ["if_expression", "if_let_expression", "match_expression", "match_arm"]
 
 [[case]]
 id = "G-BRANCH-001-fail"
+profile = "general-v0"
 source = "syntax/fail/branches.kero"
 phase = "parse"
 expect = "fail"
@@ -423,6 +475,7 @@ rules = ["if_expression"]
 
 [[case]]
 id = "G-PATTERN-001-pass"
+profile = "general-v0"
 source = "syntax/pass/patterns-basic.kero"
 phase = "parse"
 expect = "pass"
@@ -431,6 +484,7 @@ rules = ["pattern", "or_pattern", "as_pattern", "atomic_pattern", "variant_patte
 
 [[case]]
 id = "G-PATTERN-001-fail"
+profile = "general-v0"
 source = "syntax/fail/patterns-basic.kero"
 phase = "parse"
 expect = "fail"
@@ -439,6 +493,7 @@ rules = ["variant_pattern", "pattern_field"]
 
 [[case]]
 id = "G-PATTERN-002-pass"
+profile = "general-v0"
 source = "syntax/pass/patterns-composite.kero"
 phase = "parse"
 expect = "pass"
@@ -447,6 +502,7 @@ rules = ["tuple_pattern", "struct_pattern", "struct_pattern_entry", "range_patte
 
 [[case]]
 id = "G-PATTERN-002-fail"
+profile = "general-v0"
 source = "syntax/fail/patterns-composite.kero"
 phase = "parse"
 expect = "fail"
@@ -455,6 +511,7 @@ rules = ["range_pattern"]
 
 [[case]]
 id = "G-RECOVERY-001-pass"
+profile = "general-v0"
 source = "syntax/pass/recovery.kero"
 phase = "parse"
 expect = "pass"
@@ -463,6 +520,7 @@ rules = ["source_file", "declaration", "statement"]
 
 [[case]]
 id = "G-RECOVERY-001-fail"
+profile = "general-v0"
 source = "syntax/fail/recovery.kero"
 phase = "parse"
 expect = "fail"
@@ -471,6 +529,7 @@ rules = ["source_file", "declaration"]
 
 [[case]]
 id = "G-FORMAT-001-pass"
+profile = "general-v0"
 source = "syntax/format/spacing.kero"
 phase = "format"
 expect = "pass"
@@ -479,6 +538,7 @@ rules = ["source_file", "function_decl", "let_stmt", "list_expression", "line_co
 
 [[case]]
 id = "G-EXPAND-001-pass"
+profile = "general-v0"
 source = "syntax/expand/sugar.kero"
 phase = "expand"
 expect = "pass"
@@ -487,6 +547,7 @@ rules = ["postfix_expression", "bracket_suffix", "optional_type", "result_type"]
 
 [[case]]
 id = "G-WHOLE-001-json"
+profile = "general-v0"
 source = "../../examples/json_parser.kero"
 phase = "parse"
 expect = "pass"
@@ -495,6 +556,7 @@ rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", 
 
 [[case]]
 id = "G-WHOLE-001-http"
+profile = "general-v0"
 source = "../../examples/http_router.kero"
 phase = "parse"
 expect = "pass"
@@ -503,6 +565,7 @@ rules = ["source_file", "from_import_item", "struct_decl", "extension_decl", "fu
 
 [[case]]
 id = "G-WHOLE-001-matrix"
+profile = "general-v0"
 source = "../../examples/matrix_math.kero"
 phase = "parse"
 expect = "pass"
@@ -511,6 +574,7 @@ rules = ["source_file", "from_import_item", "enum_decl", "struct_decl", "extensi
 
 [[case]]
 id = "G-WHOLE-001-fail"
+profile = "general-v0"
 source = "syntax/fail/whole.kero"
 phase = "parse"
 expect = "fail"
@@ -519,6 +583,7 @@ rules = ["source_file", "item", "declaration"]
 
 [[case]]
 id = "W-CLI-001"
+profile = "general-v0"
 source = "workloads/cli_config.kero"
 phase = "parse"
 expect = "pass"
@@ -527,6 +592,7 @@ rules = ["source_file", "struct_decl", "enum_decl", "function_decl", "if_express
 
 [[case]]
 id = "W-COMPILER-001"
+profile = "general-v0"
 source = "workloads/compiler_pipeline.kero"
 phase = "parse"
 expect = "pass"
@@ -535,6 +601,7 @@ rules = ["source_file", "enum_decl", "struct_decl", "extension_decl", "function_
 
 [[case]]
 id = "W-SERVICE-001"
+profile = "prototype-superset"
 source = "workloads/service.kero"
 phase = "parse"
 expect = "pass"
@@ -543,6 +610,7 @@ rules = ["source_file", "enum_decl", "struct_decl", "function_decl", "closure", 
 
 [[case]]
 id = "W-NUMERIC-001"
+profile = "general-v0"
 source = "workloads/numeric_image.kero"
 phase = "parse"
 expect = "pass"
@@ -551,6 +619,7 @@ rules = ["source_file", "struct_decl", "function_decl", "array_type", "range_exp
 
 [[case]]
 id = "W-FFI-001"
+profile = "prototype-superset"
 source = "workloads/foreign_wrapper.kero"
 phase = "parse"
 expect = "pass"
@@ -559,6 +628,7 @@ rules = ["source_file", "foreign_decl", "function_decl", "unsafe_stmt", "call_su
 
 [[case]]
 id = "W-MLIR-001"
+profile = "general-v0"
 source = "../../examples/scalar_add.kero"
 phase = "lower"
 expect = "pass"
@@ -567,6 +637,7 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 
 [[case]]
 id = "W-MLIR-002"
+profile = "general-v0"
 source = "../../examples/scalar_sub.kero"
 phase = "lower"
 expect = "pass"
@@ -575,6 +646,7 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 
 [[case]]
 id = "W-MLIR-003"
+profile = "general-v0"
 source = "../../examples/scalar_mul.kero"
 phase = "lower"
 expect = "pass"
@@ -583,6 +655,7 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "multip
 
 [[case]]
 id = "W-MLIR-004"
+profile = "general-v0"
 source = "../../examples/scalar_precedence.kero"
 phase = "lower"
 expect = "pass"
@@ -591,6 +664,7 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 
 [[case]]
 id = "W-MLIR-005"
+profile = "general-v0"
 source = "../../examples/scalar_bindings.kero"
 phase = "lower"
 expect = "pass"
@@ -599,6 +673,7 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "var_stmt", "i
 
 [[case]]
 id = "W-MLIR-006"
+profile = "general-v0"
 source = "../../examples/scalar_unary.kero"
 phase = "lower"
 expect = "pass"
@@ -607,6 +682,7 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "var_stmt", "i
 
 [[case]]
 id = "W-MLIR-007"
+profile = "general-v0"
 source = "../../examples/scalar_division.kero"
 phase = "lower"
 expect = "pass"
@@ -615,6 +691,7 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 
 [[case]]
 id = "W-MLIR-008"
+profile = "general-v0"
 source = "../../examples/scalar_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -623,6 +700,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 
 [[case]]
 id = "W-MLIR-009"
+profile = "general-v0"
 source = "../../examples/scalar_return.kero"
 phase = "lower"
 expect = "pass"
@@ -631,6 +709,7 @@ rules = ["source_file", "function_decl", "type_name", "return_stmt", "integer_li
 
 [[case]]
 id = "W-MLIR-010"
+profile = "general-v0"
 source = "../../examples/scalar_computed_binding.kero"
 phase = "lower"
 expect = "pass"
@@ -639,6 +718,7 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "integer_liter
 
 [[case]]
 id = "W-KIR-001"
+profile = "general-v0"
 source = "../../examples/scalar_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -647,6 +727,7 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 
 [[case]]
 id = "W-KIR-002"
+profile = "general-v0"
 source = "../../examples/scalar_branch_false.kero"
 phase = "lower"
 expect = "pass"
@@ -655,6 +736,7 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 
 [[case]]
 id = "W-KIR-003"
+profile = "general-v0"
 source = "../../examples/scalar_branch_binding.kero"
 phase = "lower"
 expect = "pass"
@@ -663,6 +745,7 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "if_expression
 
 [[case]]
 id = "W-KIR-017"
+profile = "general-v0"
 source = "../../examples/scalar_nested_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -671,6 +754,7 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 
 [[case]]
 id = "W-MLIR-020"
+profile = "general-v0"
 source = "../../examples/scalar_nested_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -679,6 +763,7 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 
 [[case]]
 id = "W-KIR-004"
+profile = "general-v0"
 source = "../../examples/scalar_call.kero"
 phase = "lower"
 expect = "pass"
@@ -687,6 +772,7 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 
 [[case]]
 id = "W-KIR-005"
+profile = "general-v0"
 source = "../../examples/scalar_loop.kero"
 phase = "lower"
 expect = "pass"
@@ -695,6 +781,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", 
 
 [[case]]
 id = "W-KIR-006"
+profile = "general-v0"
 source = "../../examples/scalar_loop_accumulator.kero"
 phase = "lower"
 expect = "pass"
@@ -703,6 +790,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", 
 
 [[case]]
 id = "W-KIR-007"
+profile = "general-v0"
 source = "../../examples/scalar_owned_collection.kero"
 phase = "lower"
 expect = "pass"
@@ -711,6 +799,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "list_expressi
 
 [[case]]
 id = "W-KIR-018"
+profile = "general-v0"
 source = "../../examples/scalar_owned_collection_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -719,6 +808,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression
 
 [[case]]
 id = "W-MLIR-021"
+profile = "general-v0"
 source = "../../examples/scalar_owned_collection_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -727,6 +817,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression
 
 [[case]]
 id = "W-MLIR-014"
+profile = "general-v0"
 source = "../../examples/scalar_result_call.kero"
 phase = "lower"
 expect = "pass"
@@ -735,6 +826,7 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 
 [[case]]
 id = "W-MLIR-015"
+profile = "general-v0"
 source = "../../examples/scalar_result_call_error.kero"
 phase = "lower"
 expect = "pass"
@@ -743,6 +835,7 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 
 [[case]]
 id = "W-MLIR-013"
+profile = "general-v0"
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -751,6 +844,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 
 [[case]]
 id = "W-MLIR-011"
+profile = "general-v0"
 source = "../../examples/scalar_result.kero"
 phase = "lower"
 expect = "pass"
@@ -759,6 +853,7 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 
 [[case]]
 id = "W-MLIR-012"
+profile = "general-v0"
 source = "../../examples/scalar_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -767,6 +862,7 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 
 [[case]]
 id = "W-KIR-011"
+profile = "general-v0"
 source = "../../examples/scalar_result_call.kero"
 phase = "lower"
 expect = "pass"
@@ -775,6 +871,7 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 
 [[case]]
 id = "W-KIR-012"
+profile = "general-v0"
 source = "../../examples/scalar_result_call_error.kero"
 phase = "lower"
 expect = "pass"
@@ -783,6 +880,7 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 
 [[case]]
 id = "W-MLIR-016"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
@@ -791,6 +889,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-MLIR-017"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -799,6 +898,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-KIR-013"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
@@ -807,6 +907,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-KIR-014"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -815,6 +916,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-MLIR-018"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
@@ -823,6 +925,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-MLIR-019"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
@@ -831,6 +934,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-KIR-015"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
@@ -839,6 +943,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-KIR-016"
+profile = "general-v0"
 source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
@@ -847,6 +952,7 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expres
 
 [[case]]
 id = "W-KIR-010"
+profile = "general-v0"
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -855,6 +961,7 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 
 [[case]]
 id = "W-KIR-008"
+profile = "general-v0"
 source = "../../examples/scalar_result.kero"
 phase = "lower"
 expect = "pass"
@@ -863,6 +970,7 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 
 [[case]]
 id = "W-KIR-009"
+profile = "general-v0"
 source = "../../examples/scalar_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -871,6 +979,7 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 
 [[case]]
 id = "W-GENERATED-001"
+profile = "general-v0"
 source = "workloads/generated_agent.kero"
 phase = "parse"
 expect = "pass"

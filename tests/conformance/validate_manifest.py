@@ -12,6 +12,25 @@ from pathlib import Path
 
 ARTIFACTS = {"tokens", "tree", "format", "expand", "diag", "facts", "lower", "run"}
 
+# Productions marked unavailable for general-program-v0 by the table in
+# docs/grammar.md ("Production availability"). They may appear only in
+# prototype-superset cases.
+UNAVAILABLE_RULES = {
+    "async_let_stmt",
+    "await_expression",
+    "async_with_stmt",
+    "nosuspend_stmt",
+    "capability_clause",
+    "with_stmt",
+    "region_stmt",
+    "comptime_stmt",
+    "dyn_type",
+    "foreign_decl",
+    "export_decl",
+    "try_expression",
+}
+PROFILES = {"general-v0", "prototype-superset"}
+
 
 def grammar_productions(grammar: Path) -> set[str]:
     lines = grammar.read_text(encoding="utf-8").splitlines()
@@ -64,6 +83,8 @@ def main() -> int:
     known_rules = grammar_productions(grammar)
     ids: set[str] = set()
     covered_rules: set[str] = set()
+    covered_by_profile: dict[str, set[str]] = {"general-v0": set(), "prototype-superset": set()}
+    cases_by_profile: dict[str, int] = {"general-v0": 0, "prototype-superset": 0}
     pending_value = manifest.get("pending_rules", [])
     if not isinstance(pending_value, list) or not all(
         isinstance(rule, str) for rule in pending_value
@@ -122,6 +143,25 @@ def main() -> int:
                 fail(f"{prefix}: unknown grammar rules {sorted(unknown_rules)}", errors)
             covered_rules.update(rules)
 
+        profile = case.get("profile")
+        if profile not in PROFILES:
+            fail(
+                f"{prefix}: profile must be one of {sorted(PROFILES)}, got {profile!r}",
+                errors,
+            )
+            profile = "prototype-superset"
+        cases_by_profile[profile] += 1
+        if profile == "general-v0" and isinstance(rules, list):
+            unavailable_used = set(rules) & UNAVAILABLE_RULES
+            if unavailable_used:
+                fail(
+                    f"{prefix}: general-v0 case uses unavailable productions "
+                    f"{sorted(unavailable_used)}",
+                    errors,
+                )
+        if isinstance(rules, list):
+            covered_by_profile[profile].update(rules)
+
         if case.get("expect") == "fail" and source.is_file():
             diagnostic = source.with_suffix(".diag.json")
             if not diagnostic.is_file():
@@ -156,15 +196,34 @@ def main() -> int:
     if overlap:
         fail(f"rules both covered and pending: {sorted(overlap)}", errors)
 
+    portable_rules = known_rules - UNAVAILABLE_RULES
+    missing_general = portable_rules - covered_by_profile["general-v0"] - pending_rules
+    if missing_general:
+        fail(
+            f"general-v0 productions without a general-v0 case: {sorted(missing_general)}",
+            errors,
+        )
+    missing_catalog = UNAVAILABLE_RULES - covered_by_profile["prototype-superset"] - pending_rules
+    if missing_catalog:
+        fail(
+            f"unavailable productions without a prototype-superset case: "
+            f"{sorted(missing_catalog)}",
+            errors,
+        )
+
     if errors:
         for error in errors:
             print(f"manifest error: {error}", file=sys.stderr)
         return 1
     print(
         f"validated {len(cases)} conformance cases; "
-        f"{len(covered_rules)} grammar productions covered, "
-        f"{len(pending_rules)} pending migration, "
-        f"{len(known_rules)} known"
+        f"{cases_by_profile['general-v0']} general-v0, "
+        f"{cases_by_profile['prototype-superset']} prototype-superset; "
+        f"{len(covered_by_profile['general-v0'] & portable_rules)}/{len(portable_rules)} "
+        f"general-v0 productions covered, "
+        f"{len(covered_by_profile['prototype-superset'] & UNAVAILABLE_RULES)}/{len(UNAVAILABLE_RULES)} "
+        f"catalog productions covered, "
+        f"{len(pending_rules)} pending migration"
     )
     return 0
 

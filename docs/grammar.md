@@ -695,6 +695,8 @@ no production may be silently absent.
 
 The corpus structure and manifest are specified in `docs/conformance.md`.
 Diagnostic numbers become normative when their first failing fixtures are
-reviewed. The current 145-production result is prototype parser-catalog
-coverage, not general-program-v0 language conformance. The profile migration
-must publish separate reachable-production totals before v0 can freeze.
+reviewed. The manifest validator publishes separate reachable-production
+totals per profile: general-program-v0 coverage counts only `general-v0`
+cases, and catalog productions count only toward `prototype-superset`
+coverage, with any unmigrated production listed explicitly in
+`pending_rules`.

@@ -2,6 +2,8 @@
 name = "kero"
 version = "0.0.1"
 edition = "0"
+# The active source profile: general-program v0 (docs/grammar.md).
+profile = "general-v0"
 
 [build]
 target = "declared-target-triple"
