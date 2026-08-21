@@ -33,9 +33,13 @@ for tool in "$mlir_opt" "$mlir_translate" "$clang_bin"; do
   esac
 done
 
-target="${KERO_TARGET:-$($clang_bin -dumpmachine 2>/dev/null || true)}"
+# The target is a declared build input (docs/backend.md, "Build target
+# contract"): read from kero.toml, overridable with KERO_TARGET. Never the
+# ambient host machine.
+declared_target="$(sed -n 's/^target = "\(.*\)"$/\1/p' kero.toml | head -1)"
+target="${KERO_TARGET:-$declared_target}"
 if [[ -z "$target" ]]; then
-  echo "direct MLIR target must be declared with KERO_TARGET" >&2
+  echo "direct MLIR target must be declared in kero.toml [build] or with KERO_TARGET" >&2
   exit 2
 fi
 expected_status="${KERO_EXPECTED_EXIT:-42}"

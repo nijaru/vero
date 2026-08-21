@@ -108,6 +108,23 @@ tree, embedding contract, or visibility change lands. Watch items: new
 `mojo/v*` tags containing `KGEN/`, a published embedding or plugin contract,
 and `//KGEN/...` visibility changes.
 
+### Target set decision
+
+The single declared CPU target for general-program v0 is pinned in
+`kero.toml` (`[build].target`) and is a build input, never an ambient host
+fact (`docs/backend.md`, "Build target contract"). Backend targets beyond it
+follow two settled positions:
+
+- **No JavaScript codegen emitter.** Kero's fixed-width trapping numerics,
+affine ownership with deterministic destruction, and visible-cost model have
+no faithful JS mapping; a JS backend would either emulate or silently break
+the core bargain per target (see the Gleam dual-target footnoting costs).
+- **WebAssembly is the first expansion target**, reached through the existing
+KIR → MLIR → LLVM pipeline (`wasm32` triple plus ABI/runtime shims), added
+only after the native direct-MLIR path passes its parity gates. Web
+use-cases such as a docs playground run the WASM artifact; JavaScript is an
+embedding host, never a codegen destination.
+
 ## Product strategy and stable-release boundary
 
 Kero's goal is a complete, stable, user-facing language that participates in
@@ -139,7 +156,7 @@ provider facility becomes ordinary Kero library surface.
 | General-program v0 | Real single-threaded CPU programs compile through modules, ownership, typed errors, and the Kero stdlib kernel | Yes | General parser/type/ownership gates, KIR parity, provider contracts, and whole-program workloads |
 | Provider-backed beta | Users build ordinary Kero projects with Kero APIs and do not need to write Mojo | Yes | Clean-checkout builds, locked providers, real programs, stable diagnostics, and package workflow |
 | Stable core | A narrow CPU-oriented Kero language/toolchain has frozen source and API contracts | Yes | Compatibility, reproducibility, target/provider support, release, and regression gates |
-| Platform expansion | Async, networking, richer FFI, more targets, and hardware providers are useful additions | Yes | Feature-specific workload, ownership/effect, portability, and backend evidence |
+| Platform expansion | Async, networking, richer FFI, WASM as the first non-native target via the existing MLIR→LLVM pipeline, and hardware providers are useful additions | Yes | Feature-specific workload, ownership/effect, portability, and backend evidence |
 | Implementation independence | Self-hosting and/or direct MLIR reduce implementation dependence on Mojo | Optional | Seed/stage reproducibility and shared backend conformance |
 
 The first stable product is deliberately narrow but complete within its

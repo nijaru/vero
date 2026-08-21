@@ -6,7 +6,9 @@ edition = "0"
 profile = "general-v0"
 
 [build]
-target = "declared-target-triple"
+# The single declared CPU target for general-program v0 (docs/backend.md,
+# "Build target contract"): a build input, never an ambient host fact.
+target = "arm64-apple-macosx"
 adapter = "mojo-mlir-v0"
 toolchain = "mojo==1.0.0"
 profile = "debug"

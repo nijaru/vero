@@ -528,6 +528,17 @@ readiness:
    compiler outputs must be reproducible under the declared policy.
 4. **Direct MLIR backend:** Kero emits standard/custom MLIR through a stable C
    API, supported library boundary, or deterministic external tool protocol.
+5. **Stdlib kernel in Kero:** the standard-library kernel (collections,
+   text, `Result`/`Optional` composition) is authored in Kero over the small
+   compiler-known intrinsic floor and provider adapters, following the
+   Gleam-model evidence: every mature language moves its stdlib into itself;
+   only the intrinsic floor stays implementation-level.
+6. **Bootstrap decision point:** the Mojo seed and the Kero-authored mirror
+   are staged replacement tracks, not a permanent duality. When mirror parity
+   holds (byte-reproducible stage-2 output and workload-corpus KIR/parity
+   evidence), either retire the Mojo source paths or adopt the explicit
+   single-implementation position; both outcomes are legitimate, drifting
+   between them is not.
    Ordinary Kero builds may then no longer require the Mojo compiler.
 5. **Optional Mojo backend:** Mojo remains available for superior accelerator
    support, MAX integration, packages, kernels, and hardware facilities not yet
