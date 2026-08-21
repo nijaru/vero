@@ -28,7 +28,7 @@ def main() raises:
                 tree.nodes[index].span.copy(),
             )
             parsed += 1
-    assert_equal(parsed, 7)
+    assert_equal(parsed, 6)
 
     var ownership_source = SourceFile(
         SourceId(804),

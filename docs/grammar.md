@@ -47,10 +47,11 @@ extend false fn for from if import in is let match mut owned protocol pub
 return Self self static struct test true type unsafe var where while
 ```
 
-The current prototype also recognizes the following deferred spellings. They
-are not general-program-v0 keywords or portable syntax; the implementation must
-migrate them to feature-unavailable diagnostics and eventually permit them as
-identifiers unless a later language profile reserves them:
+The current prototype also recognizes the following deferred spellings in its
+parser catalog. They are not general-program-v0 keywords or portable syntax;
+the parser rejects every form that uses them with the stable feature-
+unavailable diagnostic `P1012` before semantic analysis, and a later language
+profile may reserve them or return them to identifier use:
 
 ```text
 async await blocking catch comptime dyn errdefer export extern nobreak
@@ -63,9 +64,10 @@ remains available as an identifier (for example, in a method named `copy`).
 
 ### Production availability
 
-The EBNF below preserves the current parser catalog while the implementation is
-migrated. General-program-v0 checking must reject every production in the
-following table before name or type checking. These forms have no portable
+The EBNF below preserves the parser catalog for recovery and tooling. The
+parser classifies catalog forms into tree nodes, then the general-program-v0
+profile gate rejects every production in the following table with `P1012`
+before name or type checking. These forms have no portable
 semantics and may change or disappear without migration:
 
 | Catalog form | Status |
@@ -646,7 +648,9 @@ Every lexical or parse diagnostic has a stable category code, primary byte
 span, optional related spans, and at least one recovery action. The first
 prototype fixture IDs use `Lxxxx` for lexical/layout errors and `Pxxxx` for
 parser errors; exact numbers are assigned with the fixture corpus and then
-remain stable.
+remain stable. `P1012` denotes a form that is unavailable in the active
+source profile (general-program v0); its primary span covers the rejected
+form and its recovery names the form to remove.
 
 ## Canonical syntax-fixture map
 

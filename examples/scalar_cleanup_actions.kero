@@ -1,6 +1,6 @@
 fn main() -> I32!I32:
     var values = [1, 2]
     defer values.drop()
-    errdefer rollback()
+    defer rollback()
     let value = Ok(40)?
     Ok(value)

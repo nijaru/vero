@@ -723,7 +723,7 @@ if ! grep -Eq '^function=plain@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
   printf 'stage-2 probe declaration fixture origin mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^function=generic params=2 async=true blocking=false using=true@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
+if ! grep -Eq '^function=generic params=2 async=false blocking=false using=false@[0-9]+:[0-9]+$' <<<"$functions_fixture"; then
   printf 'stage-2 probe signature fixture mismatch:\n%s\n' "$functions_fixture" >&2
   exit 1
 fi
@@ -793,24 +793,12 @@ if ! grep -Eq '^statement=while@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<
   printf 'stage-2 labeled while statement mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^statement=async-with@[0-9]+:[0-9]+ indent=[1-9][0-9]* suite=true$' <<<"$loops_fixture"; then
-  printf 'stage-2 async-with statement mismatch:\n%s\n' "$loops_fixture" >&2
-  exit 1
-fi
 if ! grep -q '^schema=kero.syntax.tree.v0$' <<<"$loops_fixture"; then
   printf 'stage-2 loop tree schema mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^tree=[0-9]+:nobreak@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=[0-9]+ expr=none suite=true$' <<<"$loops_fixture"; then
-  printf 'stage-2 loop clause attachment mismatch:\n%s\n' "$loops_fixture" >&2
-  exit 1
-fi
 if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$loops_fixture"; then
   printf 'stage-2 loop precedence schema mismatch:\n%s\n' "$loops_fixture" >&2
-  exit 1
-fi
-if ! grep -Eq '^precedence=operator=[0-9]+:await@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=await tier=unary rank=2 assoc=right context=prefix$' <<<"$loops_fixture"; then
-  printf 'stage-2 await precedence mismatch:\n%s\n' "$loops_fixture" >&2
   exit 1
 fi
 branches_fixture="$($output_path tests/conformance/syntax/pass/branches.kero)"
@@ -826,16 +814,8 @@ if ! grep -q '^orphan-clauses=0$' <<<"$branches_fixture"; then
   printf 'stage-2 branch orphan clause mismatch:\n%s\n' "$branches_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^tree=[0-9]+:catch@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=[0-9]+ expr=none suite=true$' <<<"$branches_fixture"; then
-  printf 'stage-2 catch clause attachment mismatch:\n%s\n' "$branches_fixture" >&2
-  exit 1
-fi
 if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=-1 expr=conditional suite=true$' <<<"$branches_fixture"; then
   printf 'stage-2 conditional expression ownership mismatch:\n%s\n' "$branches_fixture" >&2
-  exit 1
-fi
-if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=[0-9]+ scope=[0-9]+ clause=-1 expr=try suite=true$' <<<"$branches_fixture"; then
-  printf 'stage-2 try expression ownership mismatch:\n%s\n' "$branches_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^schema=kero.syntax.expressions.v0$' <<<"$branches_fixture"; then
@@ -844,10 +824,6 @@ if ! grep -Eq '^schema=kero.syntax.expressions.v0$' <<<"$branches_fixture"; then
 fi
 if ! grep -Eq '^expression=[0-9]+:binding:conditional@[0-9]+:[0-9]+ tree=[0-9]+ lines=1$' <<<"$branches_fixture"; then
   printf 'stage-2 branch expression-root mismatch:\n%s\n' "$branches_fixture" >&2
-  exit 1
-fi
-if ! grep -Eq '^expression=[0-9]+:binding:try@[0-9]+:[0-9]+ tree=[0-9]+ lines=1$' <<<"$branches_fixture"; then
-  printf 'stage-2 try expression-root mismatch:\n%s\n' "$branches_fixture" >&2
   exit 1
 fi
 if ! grep -q '^schema=kero.syntax.expression-operators.v0$' <<<"$branches_fixture"; then
@@ -882,10 +858,6 @@ if ! grep -Eq '^operator=[0-9]+:as@[0-9]+:[0-9]+ depth=0$' <<<"$arithmetic_fixtu
 fi
 if ! grep -Eq '^operator=[0-9]+:consume@[0-9]+:[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 consume operator fact mismatch:\n%s\n' "$arithmetic_fixture" >&2
-  exit 1
-fi
-if ! grep -Eq '^operator=[0-9]+:await@[0-9]+:[0-9]+ depth=0$' <<<"$arithmetic_fixture"; then
-  printf 'stage-2 await operator fact mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^schema=kero.syntax.expressions.v0$' <<<"$arithmetic_fixture"; then
@@ -1088,10 +1060,6 @@ if ! grep -q '^schema=kero.syntax.expression-atoms.v0$' <<<"$arithmetic_fixture"
   printf 'stage-2 arithmetic atom schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^atom=[0-9]+:keyword:await@[0-9]+:[0-9]+ root=[0-9]+$' <<<"$arithmetic_fixture"; then
-  printf 'stage-2 await atom mismatch:\n%s\n' "$arithmetic_fixture" >&2
-  exit 1
-fi
 if ! grep -q '^schema=kero.syntax.expression-atom-context.v0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic atom-context schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
@@ -1112,15 +1080,15 @@ if ! grep -q '^schema=kero.syntax.expression-operands.v0$' <<<"$arithmetic_fixtu
   printf 'stage-2 arithmetic operand schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^precedence-nodes=10$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^precedence-nodes=9$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operand precedence count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operator-tokens=8$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^operator-tokens=7$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operand token count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operators-attached=6$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^operators-attached=5$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operand attachment count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
@@ -1132,35 +1100,31 @@ if ! grep -Eq '^operand-link=[0-9]+:\*@[^ ]+ root=[0-9]+ parent=[0-9]+ role=infi
   printf 'stage-2 arithmetic multiplicative operand link mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^operand-link=[0-9]+:await@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 role=prefix status=classified left-term=-1 left-span=-1 left-status=not-applicable right-term=[0-9]+ right-span=[0-9]+:[0-9]+ right-status=attached$' <<<"$arithmetic_fixture"; then
-  printf 'stage-2 arithmetic prefix operand link mismatch:\n%s\n' "$arithmetic_fixture" >&2
-  exit 1
-fi
 if ! grep -q '^schema=kero.syntax.expression-operator-edges.v0$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge schema mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^roots=6$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^roots=5$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge root count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^precedence-nodes=10$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^precedence-nodes=9$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge precedence count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operator-edges=14$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^operator-edges=13$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operators-with-edges=8$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^operators-with-edges=7$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic attached-operator count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^left-attached=6$' <<<"$arithmetic_fixture" || ! grep -q '^right-attached=8$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^left-attached=6$' <<<"$arithmetic_fixture" || ! grep -q '^right-attached=7$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge side count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operator-children=4$' <<<"$arithmetic_fixture" || ! grep -q '^term-children=6$' <<<"$arithmetic_fixture" || ! grep -q '^atom-children=4$' <<<"$arithmetic_fixture"; then
+if ! grep -q '^operator-children=4$' <<<"$arithmetic_fixture" || ! grep -q '^term-children=5$' <<<"$arithmetic_fixture" || ! grep -q '^atom-children=4$' <<<"$arithmetic_fixture"; then
   printf 'stage-2 arithmetic operator-edge target-kind count mismatch:\n%s\n' "$arithmetic_fixture" >&2
   exit 1
 fi
@@ -1480,7 +1444,7 @@ if ! grep -q '^schema=kero.syntax.expression-operator-edges.v0$' <<<"$postfix_pr
   printf 'stage-2 postfix operator-edge schema mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
-if ! grep -q '^precedence-nodes=4$' <<<"$postfix_precedence_fixture" || ! grep -q '^operator-edges=6$' <<<"$postfix_precedence_fixture"; then
+if ! grep -q '^precedence-nodes=3$' <<<"$postfix_precedence_fixture" || ! grep -q '^operator-edges=4$' <<<"$postfix_precedence_fixture"; then
   printf 'stage-2 postfix operator-edge count mismatch:\n%s\n' "$postfix_precedence_fixture" >&2
   exit 1
 fi
@@ -1671,7 +1635,7 @@ if ! grep -q '^schema=kero.bindings.v0$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding fixture schema mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^bindings=6$' <<<"$bindings_fixture"; then
+if ! grep -q '^bindings=5$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding fixture count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1681,10 +1645,6 @@ if ! grep -Eq '^binding=let@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; the
 fi
 if ! grep -Eq '^binding=var@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding fixture var fact mismatch:\n%s\n' "$bindings_fixture" >&2
-  exit 1
-fi
-if ! grep -Eq '^binding=async-let@[0-9]+:[0-9]+ indent=4$' <<<"$bindings_fixture"; then
-  printf 'stage-2 binding fixture async-let fact mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
 if ! grep -Eq '^binding=const@[0-9]+:[0-9]+ indent=0$' <<<"$bindings_fixture"; then
@@ -1699,7 +1659,7 @@ if ! grep -q '^schema=kero.binding-candidates.v0$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate schema mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^candidates=6$' <<<"$bindings_fixture"; then
+if ! grep -q '^candidates=5$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1711,10 +1671,6 @@ if ! grep -Eq '^binding-candidate=[0-9]+:let:Some@[0-9]+:[0-9]+ indent=4 scope=3
   printf 'stage-2 binding candidate pattern mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^binding-candidate=[0-9]+:async-let:pending@[0-9]+:[0-9]+ indent=4 scope=3 key=3:pending$' <<<"$bindings_fixture"; then
-  printf 'stage-2 binding candidate async mismatch:\n%s\n' "$bindings_fixture" >&2
-  exit 1
-fi
 if ! grep -Eq '^binding-candidate=[0-9]+:const:answer@[0-9]+:[0-9]+ indent=0 scope=-1 key=-1:answer$' <<<"$bindings_fixture"; then
   printf 'stage-2 binding candidate const mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
@@ -1723,7 +1679,7 @@ if ! grep -q '^schema=kero.names.matches.v0$' <<<"$bindings_fixture"; then
   printf 'stage-2 name match schema mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+if ! grep -q '^references=10$' <<<"$bindings_fixture"; then
   printf 'stage-2 name match reference count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1747,7 +1703,7 @@ if ! grep -q '^schema=kero.names.resolution.v0$' <<<"$bindings_fixture"; then
   printf 'stage-2 name resolution schema mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+if ! grep -q '^references=10$' <<<"$bindings_fixture"; then
   printf 'stage-2 name resolution reference count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1755,7 +1711,7 @@ if ! grep -q '^resolved=5$' <<<"$bindings_fixture"; then
   printf 'stage-2 name resolution resolved count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^deferred=7$' <<<"$bindings_fixture"; then
+if ! grep -q '^deferred=5$' <<<"$bindings_fixture"; then
   printf 'stage-2 name resolution deferred count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1779,19 +1735,19 @@ if ! grep -q '^schema=kero.syntax.expression-resolution.v0$' <<<"$bindings_fixtu
   printf 'stage-2 expression resolution schema mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^references=12$' <<<"$bindings_fixture"; then
+if ! grep -q '^references=10$' <<<"$bindings_fixture"; then
   printf 'stage-2 expression resolution reference count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^atoms=16$' <<<"$bindings_fixture"; then
+if ! grep -q '^atoms=14$' <<<"$bindings_fixture"; then
   printf 'stage-2 expression resolution atom count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^terms=7$' <<<"$bindings_fixture"; then
+if ! grep -q '^terms=6$' <<<"$bindings_fixture"; then
   printf 'stage-2 expression resolution term count mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -q '^atom-attached=12$' <<<"$bindings_fixture"; then
+if ! grep -q '^atom-attached=10$' <<<"$bindings_fixture"; then
   printf 'stage-2 expression resolution atom attachment mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
@@ -1807,7 +1763,7 @@ if ! grep -Eq '^resolution-link=[0-9]+:answer@[0-9]+:[0-9]+ root=[0-9]+ scope=-1
   printf 'stage-2 module expression resolution link mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^resolution-link=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 atom=9 term=2 atom-root=2 source-status=local status=resolved target-kind=binding target=2 reason=local$' <<<"$bindings_fixture"; then
+if ! grep -Eq '^resolution-link=[0-9]+:left@[0-9]+:[0-9]+ root=[0-9]+ scope=3 atom=8 term=2 atom-root=2 source-status=local status=resolved target-kind=binding target=2 reason=local$' <<<"$bindings_fixture"; then
   printf 'stage-2 local expression resolution link mismatch:\n%s\n' "$bindings_fixture" >&2
   exit 1
 fi

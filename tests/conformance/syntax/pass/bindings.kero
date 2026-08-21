@@ -2,11 +2,10 @@ type Pair = (Int, Int)
 const answer: Int = 42
 static greeting: Str = "hello"
 
-fn bindings() async:
+fn bindings():
     let (left, right): Pair = (1, 2)
     var mutable: Int = left
     mutable += right
     let Some(value) = maybe() else:
         return
-    async let pending = task()
     mutable

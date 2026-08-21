@@ -91,10 +91,17 @@ def test_top_level_declaration_shapes() raises:
         ),
     )
     var tree = parse_source(source)
-    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    # extern/export are prototype-superset forms: parsed for recovery, then
+    # rejected by the general-program-v0 profile gate.
+    var unavailable = 0
+    for index in range(len(tree.lexed.layout.diagnostics.records)):
+        if tree.lexed.layout.diagnostics.records[index].code == String("P1012"):
+            unavailable += 1
+    assert_equal(unavailable, 2)
     assert_equal(count_nodes(tree, String("import_item")), 1)
     assert_equal(count_nodes(tree, String("from_import_item")), 1)
     assert_equal(count_nodes(tree, String("foreign_decl")), 1)
+    assert_equal(count_nodes(tree, String("export_decl")), 1)
     assert_equal(count_nodes(tree, String("test_decl")), 1)
 
 
@@ -131,7 +138,11 @@ def test_suite_statement_starters() raises:
         ),
     )
     var tree = parse_source(source)
-    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    var unavailable = 0
+    for index in range(len(tree.lexed.layout.diagnostics.records)):
+        if tree.lexed.layout.diagnostics.records[index].code == String("P1012"):
+            unavailable += 1
+    assert_equal(unavailable, 1)
     assert_equal(count_nodes(tree, String("let_stmt")), 2)
     assert_equal(count_nodes(tree, String("if_expression")), 1)
     assert_equal(count_nodes(tree, String("defer_stmt")), 1)
@@ -172,7 +183,13 @@ def test_frozen_v0_statement_forms() raises:
         ),
     )
     var tree = parse_source(source)
-    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    # Every prototype-superset form is rejected by the profile gate while its
+    # tree node remains available for recovery and tooling.
+    var unavailable = 0
+    for index in range(len(tree.lexed.layout.diagnostics.records)):
+        if tree.lexed.layout.diagnostics.records[index].code == String("P1012"):
+            unavailable += 1
+    assert_true(unavailable >= 6)
     assert_equal(count_nodes(tree, String("let_else_stmt")), 1)
     assert_equal(count_nodes(tree, String("async_let_stmt")), 1)
     assert_equal(count_nodes(tree, String("with_stmt")), 1)
@@ -214,7 +231,11 @@ def test_suite_colon_after_capabilities_and_constraints() raises:
         ),
     )
     var tree = parse_source(source)
-    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    var unavailable = 0
+    for index in range(len(tree.lexed.layout.diagnostics.records)):
+        if tree.lexed.layout.diagnostics.records[index].code == String("P1012"):
+            unavailable += 1
+    assert_equal(unavailable, 2)
     assert_equal(count_nodes(tree, String("function_decl")), 1)
     assert_equal(count_nodes(tree, String("suite")), 1)
 

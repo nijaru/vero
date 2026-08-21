@@ -26,7 +26,20 @@ def main() raises:
     var fingerprint = checker.summary.fingerprint()
     assert_true(fingerprint.find("fn=") < 0)
     assert_true(len(checker.summary.functions[2].defaults) == 1)
-    assert_true(checker.summary.functions[2].async_fn)
+
+    # Async effects are prototype-superset: parsed for recovery, rejected by
+    # the profile gate, and still tracked by the contract checker.
+    var effects = SourceFile(
+        SourceId(1004),
+        String(
+            "fn deferred(value: Int = 1) async -> Int:\n"
+            "    value\n"
+        ),
+    )
+    var effects_checker = ContractChecker(String("effects"))
+    effects_checker.check_module(parse_source(effects))
+    assert_true(len(effects_checker.summary.functions[0].defaults) == 1)
+    assert_true(effects_checker.summary.functions[0].async_fn)
 
     var public_api = SourceFile(
         SourceId(1003),
@@ -51,7 +64,17 @@ def main() raises:
     test_checker.check_module(parse_source(tests))
     assert_equal(len(test_checker.summary.tests), 3)
     assert_true(test_checker.summary.tests[1].fallible)
-    assert_true(test_checker.summary.tests[2].async_test)
+
+    var async_tests = SourceFile(
+        SourceId(1005),
+        String(
+            "test \"tick\" async:\n"
+            "    Ok(())\n"
+        ),
+    )
+    var async_test_checker = ContractChecker(String("async_tests"))
+    async_test_checker.check_module(parse_source(async_tests))
+    assert_true(async_test_checker.summary.tests[0].async_test)
 
     var bad = SourceFile(
         SourceId(1002),

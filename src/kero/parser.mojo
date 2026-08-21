@@ -86,6 +86,27 @@ def add_error(
     )
 
 
+def add_unavailable(
+    mut diagnostics: DiagnosticBag,
+    source: SourceFile,
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    form: String,
+):
+    diagnostics.add(
+        Diagnostic(
+            String("P1012"),
+            SourceSpan(
+                source.id.copy(),
+                tokens[start].span.start,
+                tokens[end].span.end,
+            ),
+            form + String(" is not available in general-program v0"),
+        )
+    )
+
+
 def add_node(
     mut nodes: List[SyntaxNode],
     var kind: String,
@@ -297,6 +318,123 @@ def add_statement_diagnostics(
     if first > end:
         return
     var keyword = tokens[first].text.copy()
+
+    # General-program-v0 profile gate: prototype-superset forms are rejected
+    # before semantic analysis while their tree nodes remain for recovery.
+    if item_kind == "async_let_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'async let' binding"),
+        )
+    if item_kind == "async_with_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'async with' scope"),
+        )
+    if item_kind == "region_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'region' allocation scope"),
+        )
+    if item_kind == "nosuspend_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'nosuspend' scope"),
+        )
+    if item_kind == "with_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'with' provider scope"),
+        )
+    if item_kind == "comptime_stmt":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'comptime' statement"),
+        )
+    if item_kind == "try_expression":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'try'/'catch' expression"),
+        )
+    if item_kind == "catch_clause":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'catch' clause"),
+        )
+    if item_kind == "nobreak_clause":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'nobreak' loop clause"),
+        )
+    if keyword == "errdefer":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'errdefer' cleanup action"),
+        )
+    if has_text(tokens, first, end, "await"):
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'await' expression"),
+        )
+    if has_text(tokens, first, end, "using") and not has_word_sequence(
+        tokens,
+        first,
+        end,
+        "using",
+        "region",
+    ):
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            first,
+            end,
+            String("'using' capability clause"),
+        )
 
     if keyword == "let" or keyword == "var" or item_kind == "async_let_stmt":
         if not has_text(tokens, first, end, "="):
@@ -1118,6 +1256,20 @@ def parse_attribute(
             end,
             String("attribute arguments require square brackets"),
         )
+    var attribute_name = skip_trivia(tokens, start_token + 1)
+    if (
+        attribute_name < len(tokens)
+        and tokens[attribute_name].kind == "WORD"
+        and tokens[attribute_name].text == "inline"
+    ):
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            start_token,
+            attribute_name,
+            String("'@inline' backend hint"),
+        )
     add_node(
         nodes,
         String("attribute"),
@@ -1128,6 +1280,36 @@ def parse_attribute(
         start_token,
         end_token,
     )
+
+
+def flag_deferred_header_words(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut diagnostics: DiagnosticBag,
+    start: Int,
+    end: Int,
+    name_index: Int,
+):
+    var current = start
+    while current <= end and current < len(tokens):
+        if (
+            tokens[current].kind == "WORD"
+            and current != name_index
+            and (
+                tokens[current].text == "async"
+                or tokens[current].text == "blocking"
+                or tokens[current].text == "using"
+            )
+        ):
+            add_unavailable(
+                diagnostics,
+                source,
+                tokens,
+                current,
+                current,
+                String("'" + tokens[current].text + "' callable effect"),
+            )
+        current += 1
 
 
 def parse_declaration(
@@ -1145,6 +1327,25 @@ def parse_declaration(
     var end_token = keyword_index
     var suite_start_token = -1
     var line_end = logical_line_end(tokens, keyword_index)
+
+    if keyword == "extern":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            keyword_index,
+            line_end,
+            String("foreign declaration"),
+        )
+    if keyword == "export":
+        add_unavailable(
+            diagnostics,
+            source,
+            tokens,
+            keyword_index,
+            line_end,
+            String("export declaration"),
+        )
 
     if keyword == "extern":
         var abi = next_in_line(tokens, keyword_index + 1, line_end)
@@ -1184,16 +1385,7 @@ def parse_declaration(
 
     if keyword == "fn":
         var name = next_in_line(tokens, keyword_index + 1, line_end)
-        if name <= line_end and tokens[name].text == "async":
-            add_error(
-                diagnostics,
-                source,
-                String("P1011"),
-                tokens[name].span.start,
-                tokens[name].span.end,
-                String("function modifiers must follow the parameter clause"),
-            )
-        elif name <= line_end and tokens[name].text == "if":
+        if name <= line_end and tokens[name].text == "if":
             add_error(
                 diagnostics,
                 source,
@@ -1202,30 +1394,26 @@ def parse_declaration(
                 tokens[name].span.end,
                 String("reserved word cannot be used as an identifier"),
             )
-        var modifier = next_in_line(tokens, name + 1, line_end)
-        while modifier <= line_end and tokens[modifier].text != "(":
-            if tokens[modifier].text == "async":
-                add_error(
-                    diagnostics,
-                    source,
-                    String("P1011"),
-                    tokens[modifier].span.start,
-                    tokens[modifier].span.end,
-                    String("function modifiers must follow the parameter clause"),
-                )
-                break
-            modifier = next_in_line(tokens, modifier + 1, line_end)
+        if name <= line_end:
+            flag_deferred_header_words(
+                tokens,
+                source,
+                diagnostics,
+                name,
+                line_end,
+                name,
+            )
 
     if keyword == "test":
         var test_name = next_in_line(tokens, keyword_index + 1, line_end)
-        if test_name <= line_end and tokens[test_name].text == "async":
-            add_error(
-                diagnostics,
+        if test_name <= line_end:
+            flag_deferred_header_words(
+                tokens,
                 source,
-                String("P1011"),
-                tokens[test_name].span.start,
-                tokens[test_name].span.end,
-                String("test name must precede async"),
+                diagnostics,
+                test_name,
+                line_end,
+                -1,
             )
 
     if keyword == "const" or keyword == "static":
@@ -1244,6 +1432,24 @@ def parse_declaration(
             literal += 1
 
     if keyword == "type":
+        var type_current = keyword_index
+        while type_current <= line_end and type_current < len(tokens):
+            if tokens[type_current].kind == "WORD" and (
+                tokens[type_current].text == "dyn"
+                or tokens[type_current].text == "async"
+                or tokens[type_current].text == "blocking"
+                or tokens[type_current].text == "using"
+                or tokens[type_current].text == "extern"
+            ):
+                add_unavailable(
+                    diagnostics,
+                    source,
+                    tokens,
+                    type_current,
+                    type_current,
+                    String("'" + tokens[type_current].text + "' type form"),
+                )
+            type_current += 1
         if has_pair(tokens, keyword_index, line_end, ";", "]"):
             add_error(
                 diagnostics,

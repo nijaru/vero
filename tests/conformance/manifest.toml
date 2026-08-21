@@ -262,11 +262,11 @@ artifacts = ["diag"]
 rules = ["generic_params", "generic_param"]
 
 [[case]]
-id = "G-FOREIGN-001-pass"
-source = "syntax/pass/foreign.kero"
+id = "G-FOREIGN-001-catalog"
+source = "syntax/fail/foreign-catalog.kero"
 phase = "parse"
-expect = "pass"
-artifacts = ["tree"]
+expect = "fail"
+artifacts = ["diag"]
 rules = ["foreign_decl", "export_decl", "function_type"]
 
 [[case]]

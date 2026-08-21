@@ -16,8 +16,8 @@ fn branches(value: Int):
         n if n > 0 => n
         _ => -1
 
-    let d = try:
+    let d = if value < 0:
+        recover(value)
+    else:
         foreign_call()
-    catch error:
-        recover(error)
     (a, b, c, d)

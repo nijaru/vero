@@ -5,5 +5,5 @@ test "fallible" -> ()!TestError:
     assert true
     Ok(())
 
-test "async" async using clock: Clock:
-    await clock.tick()
+test "clock" (clock: Clock):
+    clock.tick()

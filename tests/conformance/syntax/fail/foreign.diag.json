@@ -1,1 +1,1 @@
-{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":7,"end":8},"message":"foreign ABI must be a string literal","recovery":{"kind":"replace","text":"\"C\""}}]}
+{"diagnostics":[{"code":"P1012","severity":"error","primary_span":{"start":0,"end":31},"message":"foreign declaration is not available in general-program v0","recovery":{"kind":"remove","text":"extern"}},{"code":"P1002","severity":"error","primary_span":{"start":7,"end":8},"message":"foreign ABI must be a string literal","recovery":{"kind":"replace","text":"\"C\""}}]}

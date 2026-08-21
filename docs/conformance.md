@@ -156,9 +156,10 @@ allocation/store/load/drop plus one indexed mutation,
 and `Result[I32,I32]`
 `?` propagation on both `Ok` and `Err` paths, including one typed direct call,
 plus one bounded owned collection with a path-sensitive `drop` in each normal
-and error successor. The current bare-list and `errdefer` fixtures are
-prototype-superset migration evidence; they must become `List.from([…])` and an
-unconditional `defer`, Drop guard, or explicit branch before counting for
+and error successor. The former `errdefer` fixtures now use an unconditional
+`defer rollback()` and prove the cleanup call on both exits; the current
+bare-list fixtures remain prototype-superset migration evidence until they
+become `List.from([...])` before counting for
 general-v0. These cases also prove the tool boundary
 and source-level facts sidecars, not full ownership/effect lowering, error
 conversion, or target debug metadata.

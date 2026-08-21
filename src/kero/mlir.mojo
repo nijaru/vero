@@ -1749,8 +1749,11 @@ def lower_cleanup_result_module(
         elif action_kinds[action_index] == "errdefer" and action_expressions[action_index] == collection_drop_expression:
             add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 requires the owned collection drop to run on normal and error exits")
             return module^
-        elif action_kinds[action_index] != "errdefer" or action_expressions[action_index] != "rollback()":
-            add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 supports only `errdefer rollback()` besides the collection drop")
+        elif action_expressions[action_index] != "rollback()" or (
+            action_kinds[action_index] != "errdefer"
+            and action_kinds[action_index] != "defer"
+        ):
+            add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 supports only `defer rollback()` besides the collection drop")
             return module^
     if len(action_kinds) > 0 and collection_drop_actions != 1:
         add_mlir_diagnostic(module.diagnostics, "M9063", "cleanup result MLIR v0 requires exactly one `defer collection.drop()` action")

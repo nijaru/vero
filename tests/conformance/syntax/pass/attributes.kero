@@ -7,7 +7,6 @@ enum State:
     Ready
     Done
 
-@inline
 fn make() -> Item:
     Item { value: 1 }
 

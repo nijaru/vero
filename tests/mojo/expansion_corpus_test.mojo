@@ -20,7 +20,6 @@ def main() raises:
     assert_expands("tests/conformance/syntax/pass/enums.kero", 606)
     assert_expands("tests/conformance/syntax/pass/expressions-arithmetic.kero", 607)
     assert_expands("tests/conformance/syntax/pass/expressions-logical.kero", 608)
-    assert_expands("tests/conformance/syntax/pass/foreign.kero", 609)
     assert_expands("tests/conformance/syntax/pass/functions.kero", 610)
     assert_expands("tests/conformance/syntax/pass/generics.kero", 611)
     assert_expands("tests/conformance/syntax/pass/imports.kero", 612)

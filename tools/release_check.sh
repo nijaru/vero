@@ -362,8 +362,8 @@ action_smoke_mlir="$root_dir/.kero-build/release-cleanup-actions.mlir"
   --out="$action_smoke_mlir" \
   "$root_dir/examples/scalar_cleanup_actions_error.kero" \
   >/dev/null
-if [[ "$(grep -c 'memref.dealloc' "$action_smoke_mlir")" -ne 2 ]] || [[ "$(grep -c 'func.call @kero_cleanup_' "$action_smoke_mlir")" -ne 1 ]] || ! grep -q 'cf.cond_br' "$action_smoke_mlir"; then
-  echo "cleanup actions did not emit path-sensitive deallocation and errdefer call: $action_smoke_mlir" >&2
+if [[ "$(grep -c 'memref.dealloc' "$action_smoke_mlir")" -ne 2 ]] || [[ "$(grep -c 'func.call @kero_cleanup_' "$action_smoke_mlir")" -ne 2 ]] || ! grep -q 'cf.cond_br' "$action_smoke_mlir"; then
+  echo "cleanup actions did not emit path-sensitive deallocation and unconditional defer call: $action_smoke_mlir" >&2
   exit 1
 fi
 

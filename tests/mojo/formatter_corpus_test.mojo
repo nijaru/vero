@@ -25,7 +25,6 @@ def main() raises:
     assert_format_path("tests/conformance/syntax/pass/enums.kero", 306)
     assert_format_path("tests/conformance/syntax/pass/expressions-arithmetic.kero", 307)
     assert_format_path("tests/conformance/syntax/pass/expressions-logical.kero", 308)
-    assert_format_path("tests/conformance/syntax/pass/foreign.kero", 309)
     assert_format_path("tests/conformance/syntax/pass/functions.kero", 310)
     assert_format_path("tests/conformance/syntax/pass/generics.kero", 311)
     assert_format_path("tests/conformance/syntax/pass/imports.kero", 312)

@@ -28,7 +28,7 @@ extend Router:
 
 # ----- Usage Example -----
 
-fn main() async -> ()!HttpError:
+fn main() -> ()!HttpError:
     var router = Router.new()
 
     # Trailing closure syntax reads like control flow

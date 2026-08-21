@@ -76,21 +76,18 @@ extend Parser:
 # ----- Usage Example -----
 
 test "parse simple json shape" -> ()!JsonError:
-    # The region supplies the lexical `alloc` capability for the JSON DOM.
-    region scratch:
-        let source: Str = "{\"enabled\": true}"
+    let source: Str = "{\"enabled\": true}"
 
-        var parser = Parser {
-            source: source.as_bytes(),
-            position: 0,
-        }
+    var parser = Parser {
+        source: source.as_bytes(),
+        position: 0,
+    }
 
-        # Allocating operations inside parse() use scratch as the active allocator.
-        let dom = parser.parse()?
+    let dom = parser.parse()?
 
-        match dom:
-            JsonValue.Object(fields) => print(f"Found config object with {fields.len} keys")
-            _ => print("Expected a root object")
+    match dom:
+        JsonValue.Object(fields) => print(f"Found config object with {fields.len} keys")
+        _ => print("Expected a root object")
 
-    # At exit, values drop and scratch storage is released in bulk.
+    # At exit, values drop deterministically at scope end.
     Ok(())
