@@ -20,7 +20,6 @@ struct FunctionContract(Movable):
     var fallible: Bool
     var async_fn: Bool
     var public: Bool
-    var capabilities: List[String]
     var defaults: List[String]
     var span: SourceSpan
 
@@ -32,7 +31,6 @@ struct FunctionContract(Movable):
         fallible: Bool,
         async_fn: Bool,
         public: Bool,
-        var capabilities: List[String],
         var defaults: List[String],
         var span: SourceSpan,
     ):
@@ -42,7 +40,6 @@ struct FunctionContract(Movable):
         self.fallible = fallible
         self.async_fn = async_fn
         self.public = public
-        self.capabilities = capabilities^
         self.defaults = defaults^
         self.span = span^
 
@@ -52,7 +49,6 @@ struct TestContract(Movable):
     var fallible: Bool
     var async_test: Bool
     var error_type: String
-    var capabilities: List[String]
     var span: SourceSpan
 
     def __init__(
@@ -61,14 +57,12 @@ struct TestContract(Movable):
         fallible: Bool,
         async_test: Bool,
         var error_type: String,
-        var capabilities: List[String],
         var span: SourceSpan,
     ):
         self.name = name^
         self.fallible = fallible
         self.async_test = async_test
         self.error_type = error_type^
-        self.capabilities = capabilities^
         self.span = span^
 
 
@@ -136,7 +130,6 @@ struct ContractChecker(Movable):
         var return_type = String("()")
         var fallible = False
         var async_fn = False
-        var capabilities: List[String] = []
         if close >= 0:
             async_fn = has_text(tokens, close + 1, len(tokens) - 1, "async")
             var arrow = find_arrow(tokens, close + 1, len(tokens) - 1)
@@ -147,11 +140,6 @@ struct ContractChecker(Movable):
                     return_end = using - 1
                 return_type = join_tokens(tokens, arrow + 2, return_end)
                 fallible = first_text(tokens, arrow + 2, return_end, "!") >= 0
-            var using = first_text(tokens, close + 1, len(tokens) - 1, "using")
-            if using >= 0:
-                var capability = next_word(tokens, using + 1, len(tokens) - 1)
-                if capability >= 0:
-                    capabilities.append(tokens[capability].text.copy())
 
         var defaults: List[String] = []
         if open >= 0 and close >= 0:
@@ -178,7 +166,6 @@ struct ContractChecker(Movable):
             fallible,
             async_fn,
             len(tokens) > 0 and tokens[0].text == "pub",
-            capabilities^,
             defaults^,
             node.span.copy(),
         )
@@ -204,18 +191,11 @@ struct ContractChecker(Movable):
             if bang >= 0:
                 fallible = True
                 error_type = join_tokens(tokens, bang + 1, return_end - 1)
-        var capabilities: List[String] = []
-        var using = first_text(tokens, test + 1, len(tokens) - 1, "using")
-        if using >= 0:
-            var capability = next_word(tokens, using + 1, len(tokens) - 1)
-            if capability >= 0:
-                capabilities.append(tokens[capability].text.copy())
         return TestContract(
             name^,
             fallible,
             async_test,
             error_type^,
-            capabilities^,
             node.span.copy(),
         )
 
