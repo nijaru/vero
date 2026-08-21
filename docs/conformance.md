@@ -85,8 +85,9 @@ productions whose fixtures are not yet migrated; the validator rejects any
 unlisted gap, unknown rule, duplicate ID, missing artifact, or orphan fixture.
 Every semantic-composition row in `docs/design-review.md` maps to at least one
 passing and one failing case before that row is promoted to a compiler gate.
-The current count of 145 productions measures the prototype parser catalog;
-only profile-filtered coverage may be reported as general-v0 coverage.
+The manifest validator publishes separate reachable-production totals per
+profile; only `general-v0` coverage counts toward language conformance, and
+catalog productions count only toward `prototype-superset` coverage.
 
 Manifest `source` paths are relative to `tests/conformance/`. Checked-in
 examples use `../../examples/…`; this keeps the manifest portable when the

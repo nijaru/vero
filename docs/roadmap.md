@@ -204,8 +204,8 @@ Language alignment precedes new execution features:
    KIR digest parity before widening the semantic core.
 
 Each step needs positive, negative, migration, and diagnostic fixtures. The
-current prototype catalog and 145-production coverage are implementation
-inventory, not general-v0 conformance.
+prototype catalog and the manifest's per-profile coverage totals are
+implementation inventory, not general-v0 conformance.
 
 ## Later-profile validation gates
 

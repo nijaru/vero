@@ -91,9 +91,9 @@ The preview does not promise:
   division/remainder, bounded `Result[I32,I32]` `?` propagation with
   explicit `Ok`/`Err` paths, including one typed direct call, and one bounded
   owned collection whose KIR cleanup drops on both normal and error paths,
-  plus one bounded legacy `defer`/`errdefer` action schedule lowered through
-  path-local KIR cleanup operations. The `errdefer` fixture is migration
-  evidence and not general-v0 cleanup.
+  plus one bounded `defer` action schedule lowered through path-local KIR
+  cleanup operations, including the unconditional `defer rollback()` call on
+  both exits.
   Statically known
   zero divisors are rejected;
   zero-divisor expressions outside the narrow constant analysis are not
@@ -112,9 +112,8 @@ The preview does not promise:
   broader mutation, implicit cleanup,
   nested loops, computed conditions, and general `Result`/`Optional`
   composition are not supported. Cleanup actions are limited to one
-  top-level `defer collection.drop()` plus the fixed legacy
-  `errdefer rollback()` action marker; this must migrate to unconditional
-  `defer`, a Drop guard, or explicit branching. Arbitrary cleanup calls, nested
+  top-level `defer collection.drop()` plus one unconditional
+  `defer rollback()` action. Arbitrary cleanup calls, nested
   scopes, and general CFG cleanup are not supported;
 - full compiler-source seed/runtime parity: the large `compiler/syntax.kero`
   attempt is opt-in with `KERO_FULL_SOURCE_PARITY=1` and can hit runtime
