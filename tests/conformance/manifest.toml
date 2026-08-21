@@ -444,7 +444,7 @@ source = "syntax/pass/primary.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["primary_expression", "tuple_expression", "list_expression"]
+rules = ["primary_expression", "tuple_expression", "array_expression"]
 
 [[case]]
 id = "G-PRIMARY-001-fail"
@@ -453,7 +453,7 @@ source = "syntax/fail/primary.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["list_expression"]
+rules = ["array_expression"]
 
 [[case]]
 id = "G-BRANCH-001-pass"
@@ -534,7 +534,7 @@ source = "syntax/format/spacing.kero"
 phase = "format"
 expect = "pass"
 artifacts = ["format", "tree"]
-rules = ["source_file", "function_decl", "let_stmt", "list_expression", "line_comment"]
+rules = ["source_file", "function_decl", "let_stmt", "array_expression", "line_comment"]
 
 [[case]]
 id = "G-EXPAND-001-pass"
@@ -552,7 +552,7 @@ source = "../../examples/json_parser.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "test_decl", "match_expression", "for_stmt", "while_stmt", "struct_expression", "list_expression", "generic_args", "trailing_closure", "pattern"]
+rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "test_decl", "match_expression", "for_stmt", "while_stmt", "struct_expression", "array_expression", "generic_args", "trailing_closure", "pattern"]
 
 [[case]]
 id = "G-WHOLE-001-http"
@@ -570,7 +570,7 @@ source = "../../examples/matrix_math.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["source_file", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "for_stmt", "range_expression", "list_expression", "test_decl"]
+rules = ["source_file", "from_import_item", "enum_decl", "struct_decl", "extension_decl", "function_decl", "for_stmt", "range_expression", "array_expression", "test_decl"]
 
 [[case]]
 id = "G-WHOLE-001-fail"
@@ -795,7 +795,7 @@ source = "../../examples/scalar_owned_collection.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "type_name", "var_stmt", "list_expression", "bracket_suffix", "integer_literal", "additive_expression"]
+rules = ["source_file", "function_decl", "type_name", "var_stmt", "array_expression", "bracket_suffix", "integer_literal", "additive_expression"]
 
 [[case]]
 id = "W-KIR-018"
@@ -885,7 +885,7 @@ source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-MLIR-017"
@@ -894,7 +894,7 @@ source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-013"
@@ -903,7 +903,7 @@ source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-014"
@@ -912,7 +912,7 @@ source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-MLIR-018"
@@ -921,7 +921,7 @@ source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-MLIR-019"
@@ -930,7 +930,7 @@ source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-015"
@@ -939,7 +939,7 @@ source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-016"
@@ -948,7 +948,7 @@ source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "function_decl", "result_type", "var_stmt", "list_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
+rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expression", "defer_stmt", "let_stmt", "call_suffix", "postfix_expression", "postfix_part", "integer_literal"]
 
 [[case]]
 id = "W-KIR-010"

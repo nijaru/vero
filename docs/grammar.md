@@ -507,7 +507,7 @@ member_suffix = ".", identifier ;
 optional_member_suffix = "?.", identifier ;
 
 primary_expression
-              = literal | path | tuple_expression | list_expression
+              = literal | path | tuple_expression | array_expression
               | struct_expression | if_expression | if_let_expression
               | match_expression | closure | try_expression
               | consume_expression
@@ -562,7 +562,7 @@ the neutral node and therefore never consult a symbol table.
 tuple_expression
               = "()" | "(", expression, ",",
                 [ expression, { ",", expression }, [ "," ] ], ")" ;
-list_expression
+array_expression
               = "[", [ expression, { ",", expression }, [ "," ] ], "]"
               | "[", expression, ";", expression, "]" ;
 
@@ -595,8 +595,7 @@ be the first entry and may occur once. Every array literal has a fixed inline
 array type `[T; N]`; contextual typing never changes it into `List[T]`.
 Growable construction uses `List.from(array)`, while an empty list uses
 `List[T].new()`. Array literals at primary-expression position cannot be
-confused with postfix indexing. The legacy production name `list_expression`
-will be renamed when grammar fixture IDs migrate.
+confused with postfix indexing.
 
 ## Patterns
 
@@ -686,7 +685,7 @@ no production may be silently absent.
 | `G-EXPR-001` | `expression`, `coalesce_expression`, `or_expression`, `and_expression`, `comparison_expression`, `comparison_op` | assignment excluded from expressions, coalesce/boolean precedence, short circuit, no comparison chains |
 | `G-EXPR-002` | `range_expression`, `additive_expression`, `multiplicative_expression`, `cast_expression`, `unary_expression`, `await_expression`, `await_operand`, `consume_expression` | every precedence boundary, safe casts, await/propagation order, consuming postfixes, no range chains |
 | `G-POSTFIX-001` | `postfix_expression`, `postfix_part`, `call_suffix`, `call_arguments`, `call_argument`, `call_override_clause`, `capability_override`, `bracket_suffix`, `deref_suffix`, `member_suffix`, `optional_member_suffix` | receiver-first chain, final capability overrides, neutral brackets, dereference, postfix `?` |
-| `G-PRIMARY-001` | `primary_expression`, `tuple_expression`, `list_expression` | grouping versus tuple, unit, repeated list, delimiter recovery |
+| `G-PRIMARY-001` | `primary_expression`, `tuple_expression`, `array_expression` | grouping versus tuple, unit, repeated list, delimiter recovery |
 | `G-BRANCH-001` | `if_expression`, `if_let_expression`, `match_expression`, `match_arm`, `try_expression` | else alignment, guard, expression/suite arms, catch alignment, missing colon |
 | `G-PATTERN-001` | `pattern`, `or_pattern`, `as_pattern`, `atomic_pattern`, `variant_pattern`, `pattern_field` | binding/variant ambiguity retained, or/as precedence, nested variants |
 | `G-PATTERN-002` | `tuple_pattern`, `struct_pattern`, `struct_pattern_entry`, `range_pattern`, `irrefutable_pattern` | one tuple, rest marker, range bounds, refutability deferred to semantics |
