@@ -241,6 +241,9 @@ parser rejects it on named parameters with the stable diagnostic `P1014`
 whose recovery moves the marker before the name. Closure parameters have a
 separate grammar because their types may be omitted when contextual typing
 can supply them. `copy` is a capture mode, not a parameter ownership marker.
+For generic bounds, the inline form (`[T: Ord]`) is canonical for a single
+constraint; a `where` clause is canonical once a header carries more than one
+constraint or a constraint on an associated type position.
 
 A completed call followed immediately by `fn` parses as a trailing-closure
 candidate:

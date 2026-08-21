@@ -771,7 +771,10 @@ let Ok(header) = parse_header(bytes) else:
 use_header(header)
 ```
 
-Named places are inspected through shared borrows. A destructive form must say
+`consume` is a primary **expression form**, not a standard-library function:
+it is searchable as a keyword, takes exactly one place operand, and composes
+with ordinary postfix chains (`consume(node).into_inner()`). Named places are
+inspected through shared borrows. A destructive form must say
 `consume(place)`; a failed destructive match drops the consumed value and the
 original binding is not available in the `else` suite. The construct elaborates
 to a single `match` with a diverging failure arm; it does not introduce a
@@ -1102,6 +1105,13 @@ struct Packet:
 ```
 
 `[T; N]` has a `.len` field (always `N`, compile-time constant) and supports indexing. It does not support push/pop (fixed size).
+
+The length `N` is a **const expression**: integer literals, named `const`
+declarations, and arithmetic/logic over those values, evaluated during type
+checking before any runtime lowering. A length expression that reads a `var`,
+calls a runtime function, or depends on a runtime value is rejected with a
+diagnostic naming the offending operand; there is no implicit runtime-to-const
+promotion.
 
 The repeat form `[value; N]` evaluates `value` once. It is valid only when
 `value` is `Copy` (or `N` is zero or one); affine initialization with repeated
