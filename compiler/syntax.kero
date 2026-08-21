@@ -500,8 +500,8 @@ pub fn syntax_logical_facts(text: Str) -> Str:
     var current_depth = 0
     var current_parent = "-1"
     var current_suite = false
-    var suite_ids: List[Str] = []
-    var suite_keys: List[Str] = []
+    var suite_ids: List[Str] = List[Str].new()
+    var suite_keys: List[Str] = List[Str].new()
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -838,13 +838,13 @@ pub fn syntax_tree_facts(text: Str) -> Str:
     var current_clause = "-1"
     var current_expression = "none"
     var current_suite = false
-    var suite_ids: List[Str] = []
-    var suite_keys: List[Str] = []
-    var previous_ids: List[Str] = []
-    var previous_kinds: List[Str] = []
-    var previous_headers: List[Str] = []
-    var previous_indents: List[Str] = []
-    var previous_scopes: List[Str] = []
+    var suite_ids: List[Str] = List[Str].new()
+    var suite_keys: List[Str] = List[Str].new()
+    var previous_ids: List[Str] = List[Str].new()
+    var previous_kinds: List[Str] = List[Str].new()
+    var previous_headers: List[Str] = List[Str].new()
+    var previous_indents: List[Str] = List[Str].new()
+    var previous_scopes: List[Str] = List[Str].new()
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -2378,16 +2378,16 @@ pub fn syntax_expression_precedence_tree_from_facts(precedence: Str) -> Str:
     var root_operators = 0
     var root_nodes = 0
     var root_ambiguous = 0
-    var stack_ids: List[Str] = []
-    var stack_texts: List[Str] = []
-    var stack_depths: List[Str] = []
-    var stack_roles: List[Str] = []
-    var stack_classes: List[Str] = []
-    var stack_tiers: List[Str] = []
-    var stack_ranks: List[Str] = []
-    var stack_assocs: List[Str] = []
-    var stack_contexts: List[Str] = []
-    var stack_statuses: List[Str] = []
+    var stack_ids: List[Str] = List[Str].new()
+    var stack_texts: List[Str] = List[Str].new()
+    var stack_depths: List[Str] = List[Str].new()
+    var stack_roles: List[Str] = List[Str].new()
+    var stack_classes: List[Str] = List[Str].new()
+    var stack_tiers: List[Str] = List[Str].new()
+    var stack_ranks: List[Str] = List[Str].new()
+    var stack_assocs: List[Str] = List[Str].new()
+    var stack_contexts: List[Str] = List[Str].new()
+    var stack_statuses: List[Str] = List[Str].new()
     for line_slice in precedence.split("\n"):
         var line = String(line_slice)
         if line.find("precedence=operator=") == 0:
@@ -2682,11 +2682,11 @@ pub fn syntax_expression_forest_from_facts(
             records += "forest-root " + line + "\n"
             roots += 1
 
-    var group_ids: List[Str] = []
-    var group_roots: List[Str] = []
-    var group_starts: List[Str] = []
-    var group_ends: List[Str] = []
-    var group_parents: List[Str] = []
+    var group_ids: List[Str] = List[Str].new()
+    var group_roots: List[Str] = List[Str].new()
+    var group_starts: List[Str] = List[Str].new()
+    var group_ends: List[Str] = List[Str].new()
+    var group_parents: List[Str] = List[Str].new()
     for group_slice in group_facts.split("\n"):
         var line = String(group_slice)
         if line.find("group=") == 0:
@@ -2702,11 +2702,11 @@ pub fn syntax_expression_forest_from_facts(
             group_parents.append(syntax_record_value(line, "parent"))
             groups += 1
 
-    var operator_ids: List[Str] = []
-    var operator_roots: List[Str] = []
-    var operator_starts: List[Str] = []
-    var operator_ends: List[Str] = []
-    var operator_parents: List[Str] = []
+    var operator_ids: List[Str] = List[Str].new()
+    var operator_roots: List[Str] = List[Str].new()
+    var operator_starts: List[Str] = List[Str].new()
+    var operator_ends: List[Str] = List[Str].new()
+    var operator_parents: List[Str] = List[Str].new()
     for operator_slice in precedence_facts.split("\n"):
         var line = String(operator_slice)
         if line.find("precedence-node=") == 0:
@@ -2843,9 +2843,9 @@ pub fn syntax_expression_token_facts_from_facts(
     var punctuation = 0
     var newlines = 0
     var records = ""
-    var root_ids: List[Str] = []
-    var root_starts: List[Str] = []
-    var root_ends: List[Str] = []
+    var root_ids: List[Str] = List[Str].new()
+    var root_starts: List[Str] = List[Str].new()
+    var root_ends: List[Str] = List[Str].new()
     for root_slice in root_facts.split("\n"):
         var root_line = String(root_slice)
         if root_line.find("expression=") == 0:
@@ -2934,10 +2934,10 @@ pub fn syntax_expression_token_groups_from_facts(
     var unowned = 0
     var groups = 0
     var records = ""
-    var group_ids: List[Str] = []
-    var group_roots: List[Str] = []
-    var group_starts: List[Str] = []
-    var group_ends: List[Str] = []
+    var group_ids: List[Str] = List[Str].new()
+    var group_roots: List[Str] = List[Str].new()
+    var group_starts: List[Str] = List[Str].new()
+    var group_ends: List[Str] = List[Str].new()
     for group_slice in group_facts.split("\n"):
         var group_line = String(group_slice)
         if group_line.find("group=") == 0:
@@ -3056,10 +3056,10 @@ pub fn syntax_expression_parser_input_from_facts(
     var atom_matches = 0
     var records = ""
 
-    var group_ids: List[Str] = []
-    var group_roots: List[Str] = []
-    var group_parents: List[Str] = []
-    var group_depths: List[Str] = []
+    var group_ids: List[Str] = List[Str].new()
+    var group_roots: List[Str] = List[Str].new()
+    var group_parents: List[Str] = List[Str].new()
+    var group_depths: List[Str] = List[Str].new()
     for group_slice in group_facts.split("\n"):
         var group_line = String(group_slice)
         if group_line.find("group=") == 0:
@@ -3071,14 +3071,14 @@ pub fn syntax_expression_parser_input_from_facts(
             group_depths.append(syntax_record_value(group_line, "depth"))
             groups += 1
 
-    var operator_ids: List[Str] = []
-    var operator_roots: List[Str] = []
-    var operator_starts: List[Str] = []
-    var operator_ends: List[Str] = []
-    var operator_words: List[Str] = []
-    var operator_parents: List[Str] = []
-    var operator_roles: List[Str] = []
-    var operator_statuses: List[Str] = []
+    var operator_ids: List[Str] = List[Str].new()
+    var operator_roots: List[Str] = List[Str].new()
+    var operator_starts: List[Str] = List[Str].new()
+    var operator_ends: List[Str] = List[Str].new()
+    var operator_words: List[Str] = List[Str].new()
+    var operator_parents: List[Str] = List[Str].new()
+    var operator_roles: List[Str] = List[Str].new()
+    var operator_statuses: List[Str] = List[Str].new()
     for operator_slice in precedence_tree_facts.split("\n"):
         var operator_line = String(operator_slice)
         if operator_line.find("precedence-node=") == 0:
@@ -3106,10 +3106,10 @@ pub fn syntax_expression_parser_input_from_facts(
             )
             operators += 1
 
-    var atom_roots: List[Str] = []
-    var atom_starts: List[Str] = []
-    var atom_ends: List[Str] = []
-    var atom_roles: List[Str] = []
+    var atom_roots: List[Str] = List[Str].new()
+    var atom_starts: List[Str] = List[Str].new()
+    var atom_ends: List[Str] = List[Str].new()
+    var atom_roles: List[Str] = List[Str].new()
     for atom_slice in atom_context_facts.split("\n"):
         var atom_line = String(atom_slice)
         if atom_line.find("context-atom=") == 0:
@@ -3472,9 +3472,9 @@ pub fn syntax_expression_trivia_facts_from_facts(
     var whitespace = 0
     var comments = 0
     var records = ""
-    var root_ids: List[Str] = []
-    var root_starts: List[Str] = []
-    var root_ends: List[Str] = []
+    var root_ids: List[Str] = List[Str].new()
+    var root_starts: List[Str] = List[Str].new()
+    var root_ends: List[Str] = List[Str].new()
     for root_slice in root_facts.split("\n"):
         var root_line = String(root_slice)
         if root_line.find("expression=") == 0:
@@ -3551,11 +3551,11 @@ pub fn syntax_expression_items_from_facts(
     # Merge the owned expression-token and expression-trivia streams into one
     # source-order lossless-parser input. Items retain their original kind and
     # origin; this pass does not attach them to AST nodes or infer recovery.
-    var token_ids: List[Str] = []
-    var token_kinds: List[Str] = []
-    var token_starts: List[Str] = []
-    var token_ends: List[Str] = []
-    var token_roots: List[Str] = []
+    var token_ids: List[Str] = List[Str].new()
+    var token_kinds: List[Str] = List[Str].new()
+    var token_starts: List[Str] = List[Str].new()
+    var token_ends: List[Str] = List[Str].new()
+    var token_roots: List[Str] = List[Str].new()
     for token_slice in token_facts.split("\n"):
         var token_line = String(token_slice)
         if token_line.find("expression-token=") == 0:
@@ -3569,10 +3569,10 @@ pub fn syntax_expression_items_from_facts(
             token_ends.append(syntax_expression_forest_span_end(encoded))
             token_roots.append(syntax_record_value(token_line, "root"))
 
-    var trivia_kinds: List[Str] = []
-    var trivia_starts: List[Str] = []
-    var trivia_ends: List[Str] = []
-    var trivia_roots: List[Str] = []
+    var trivia_kinds: List[Str] = List[Str].new()
+    var trivia_starts: List[Str] = List[Str].new()
+    var trivia_ends: List[Str] = List[Str].new()
+    var trivia_roots: List[Str] = List[Str].new()
     for trivia_slice in trivia_facts.split("\n"):
         var trivia_line = String(trivia_slice)
         if trivia_line.find("expression-trivia=") == 0:
@@ -3683,14 +3683,14 @@ pub fn syntax_logical_items_with_tree_from_facts(
     # control flow without assigning AST ownership or malformed recovery. When
     # tree facts are supplied, emit the logical stream, tree, and lossless AST
     # attachment in one pass so the seed runtime does not reparse the stream.
-    var tree_ids: List[Str] = []
-    var tree_kinds: List[Str] = []
-    var tree_starts: List[Str] = []
-    var tree_ends: List[Str] = []
-    var tree_parents: List[Str] = []
-    var tree_scopes: List[Str] = []
-    var tree_clauses: List[Str] = []
-    var tree_suites: List[Str] = []
+    var tree_ids: List[Str] = List[Str].new()
+    var tree_kinds: List[Str] = List[Str].new()
+    var tree_starts: List[Str] = List[Str].new()
+    var tree_ends: List[Str] = List[Str].new()
+    var tree_parents: List[Str] = List[Str].new()
+    var tree_scopes: List[Str] = List[Str].new()
+    var tree_clauses: List[Str] = List[Str].new()
+    var tree_suites: List[Str] = List[Str].new()
     if tree_facts.byte_length() > 0:
         for tree_slice in tree_facts.split("\n"):
             var tree_line = String(tree_slice)
@@ -3710,9 +3710,9 @@ pub fn syntax_logical_items_with_tree_from_facts(
                 tree_scopes.append(syntax_record_value(tree_line, "scope"))
                 tree_clauses.append(syntax_record_value(tree_line, "clause"))
                 tree_suites.append(syntax_record_value(tree_line, "suite"))
-    var logical_ids: List[Str] = []
-    var logical_starts: List[Str] = []
-    var logical_ends: List[Str] = []
+    var logical_ids: List[Str] = List[Str].new()
+    var logical_starts: List[Str] = List[Str].new()
+    var logical_ends: List[Str] = List[Str].new()
     for logical_slice in logical_facts.split("\n"):
         var logical_line = String(logical_slice)
         if logical_line.find("logical=") == 0:
@@ -3722,11 +3722,11 @@ pub fn syntax_logical_items_with_tree_from_facts(
             logical_starts.append(syntax_expression_forest_span_start(encoded))
             logical_ends.append(syntax_expression_forest_span_end(encoded))
 
-    var token_ids: List[Str] = []
-    var token_kinds: List[Str] = []
-    var token_starts: List[Str] = []
-    var token_ends: List[Str] = []
-    var token_logicals: List[Str] = []
+    var token_ids: List[Str] = List[Str].new()
+    var token_kinds: List[Str] = List[Str].new()
+    var token_starts: List[Str] = List[Str].new()
+    var token_ends: List[Str] = List[Str].new()
+    var token_logicals: List[Str] = List[Str].new()
     var logical_cursor = 0
     var source_token_id = 0
     for token_slice in token_facts.split("\n"):
@@ -3766,10 +3766,10 @@ pub fn syntax_logical_items_with_tree_from_facts(
                     token_ends.append(token_end)
                     token_logicals.append(logical_ids[logical_cursor])
 
-    var trivia_kinds: List[Str] = []
-    var trivia_starts: List[Str] = []
-    var trivia_ends: List[Str] = []
-    var trivia_logicals: List[Str] = []
+    var trivia_kinds: List[Str] = List[Str].new()
+    var trivia_starts: List[Str] = List[Str].new()
+    var trivia_ends: List[Str] = List[Str].new()
+    var trivia_logicals: List[Str] = List[Str].new()
     logical_cursor = 0
     for trivia_slice in trivia_facts.split("\n"):
         var trivia_line = String(trivia_slice)
@@ -3971,10 +3971,10 @@ pub fn syntax_expression_group_facts(text: Str) -> Str:
     var current_root = "-1"
     var current_last_line = ""
     var current_last_start = 0
-    var group_ids: List[Str] = []
-    var group_kinds: List[Str] = []
-    var group_starts: List[Str] = []
-    var group_roots: List[Str] = []
+    var group_ids: List[Str] = List[Str].new()
+    var group_kinds: List[Str] = List[Str].new()
+    var group_starts: List[Str] = List[Str].new()
+    var group_roots: List[Str] = List[Str].new()
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -4290,11 +4290,11 @@ pub fn syntax_expression_resolution_from_facts(
     # containing parser term when one exists. A missing term is explicit: the
     # reference may belong to a declaration/header or to a parser region that
     # is not yet a complete expression AST.
-    var atom_ids: List[Str] = []
-    var atom_words: List[Str] = []
-    var atom_starts: List[Str] = []
-    var atom_ends: List[Str] = []
-    var atom_roots: List[Str] = []
+    var atom_ids: List[Str] = List[Str].new()
+    var atom_words: List[Str] = List[Str].new()
+    var atom_starts: List[Str] = List[Str].new()
+    var atom_ends: List[Str] = List[Str].new()
+    var atom_roots: List[Str] = List[Str].new()
     for atom_slice in atom_facts.split("\n"):
         var atom_line = String(atom_slice)
         if atom_line.find("atom=") == 0:
@@ -4315,10 +4315,10 @@ pub fn syntax_expression_resolution_from_facts(
             atom_ends.append(atom_end)
             atom_roots.append(syntax_record_value(atom_line, "root"))
 
-    var term_ids: List[Str] = []
-    var term_starts: List[Str] = []
-    var term_ends: List[Str] = []
-    var term_roots: List[Str] = []
+    var term_ids: List[Str] = List[Str].new()
+    var term_starts: List[Str] = List[Str].new()
+    var term_ends: List[Str] = List[Str].new()
+    var term_roots: List[Str] = List[Str].new()
     for term_slice in term_facts.split("\n"):
         var term_line = String(term_slice)
         if term_line.find("term=") == 0:
@@ -4461,10 +4461,10 @@ pub fn syntax_expression_operands_from_facts(
             continue
         precedence_nodes += 1
 
-    var term_ids: List[Str] = []
-    var term_starts: List[Str] = []
-    var term_ends: List[Str] = []
-    var term_roots: List[Str] = []
+    var term_ids: List[Str] = List[Str].new()
+    var term_starts: List[Str] = List[Str].new()
+    var term_ends: List[Str] = List[Str].new()
+    var term_roots: List[Str] = List[Str].new()
     for term_slice in term_facts.split("\n"):
         var term_line = String(term_slice)
         if term_line.find("term=") != 0:
@@ -4679,16 +4679,16 @@ pub fn syntax_expression_operator_edges_from_facts(
     # handoff, not a typed AST, recovery tree, or semantic operation graph.
     var roots = 0
     var precedence_nodes = 0
-    var operator_ids: List[Str] = []
-    var operator_words: List[Str] = []
-    var operator_starts: List[Str] = []
-    var operator_ends: List[Str] = []
-    var operator_roots: List[Str] = []
-    var operator_parents: List[Str] = []
-    var operator_roles: List[Str] = []
-    var operator_classes: List[Str] = []
-    var operator_contexts: List[Str] = []
-    var operator_statuses: List[Str] = []
+    var operator_ids: List[Str] = List[Str].new()
+    var operator_words: List[Str] = List[Str].new()
+    var operator_starts: List[Str] = List[Str].new()
+    var operator_ends: List[Str] = List[Str].new()
+    var operator_roots: List[Str] = List[Str].new()
+    var operator_parents: List[Str] = List[Str].new()
+    var operator_roles: List[Str] = List[Str].new()
+    var operator_classes: List[Str] = List[Str].new()
+    var operator_contexts: List[Str] = List[Str].new()
+    var operator_statuses: List[Str] = List[Str].new()
     for precedence_slice in precedence_tree_facts.split("\n"):
         var precedence_line = String(precedence_slice)
         if precedence_line.find("precedence-root=") == 0:
@@ -4719,10 +4719,10 @@ pub fn syntax_expression_operator_edges_from_facts(
         )
         precedence_nodes += 1
 
-    var term_ids: List[Str] = []
-    var term_starts: List[Str] = []
-    var term_ends: List[Str] = []
-    var term_roots: List[Str] = []
+    var term_ids: List[Str] = List[Str].new()
+    var term_starts: List[Str] = List[Str].new()
+    var term_ends: List[Str] = List[Str].new()
+    var term_roots: List[Str] = List[Str].new()
     for term_slice in term_facts.split("\n"):
         var term_line = String(term_slice)
         if term_line.find("term=") != 0:
@@ -4735,11 +4735,11 @@ pub fn syntax_expression_operator_edges_from_facts(
         term_ends.append(syntax_after_marker(term_span, ":"))
         term_roots.append(syntax_record_value(term_line, "root"))
 
-    var atom_ids: List[Str] = []
-    var atom_starts: List[Str] = []
-    var atom_ends: List[Str] = []
-    var atom_roots: List[Str] = []
-    var atom_roles: List[Str] = []
+    var atom_ids: List[Str] = List[Str].new()
+    var atom_starts: List[Str] = List[Str].new()
+    var atom_ends: List[Str] = List[Str].new()
+    var atom_roots: List[Str] = List[Str].new()
+    var atom_roles: List[Str] = List[Str].new()
     for atom_slice in atom_context_facts.split("\n"):
         var atom_line = String(atom_slice)
         if atom_line.find("context-atom=") != 0:
@@ -4753,12 +4753,12 @@ pub fn syntax_expression_operator_edges_from_facts(
         atom_roots.append(syntax_record_value(atom_line, "root"))
         atom_roles.append(syntax_record_value(atom_line, "role"))
 
-    var raw_operator_ids: List[Str] = []
-    var raw_operator_starts: List[Str] = []
-    var raw_operator_ends: List[Str] = []
-    var raw_operator_roots: List[Str] = []
-    var raw_operator_roles: List[Str] = []
-    var raw_operator_statuses: List[Str] = []
+    var raw_operator_ids: List[Str] = List[Str].new()
+    var raw_operator_starts: List[Str] = List[Str].new()
+    var raw_operator_ends: List[Str] = List[Str].new()
+    var raw_operator_roots: List[Str] = List[Str].new()
+    var raw_operator_roles: List[Str] = List[Str].new()
+    var raw_operator_statuses: List[Str] = List[Str].new()
     for raw_precedence_slice in precedence_facts.split("\n"):
         var raw_precedence_line = String(raw_precedence_slice)
         if raw_precedence_line.find("precedence=operator=") != 0:
@@ -4786,14 +4786,14 @@ pub fn syntax_expression_operator_edges_from_facts(
         raw_operator_roles.append(syntax_precedence_tree_role(raw_context))
         raw_operator_statuses.append(raw_status)
 
-    var raw_left_kinds: List[Str] = []
-    var raw_left_ids: List[Str] = []
-    var raw_left_spans: List[Str] = []
-    var raw_left_target_statuses: List[Str] = []
-    var raw_right_kinds: List[Str] = []
-    var raw_right_ids: List[Str] = []
-    var raw_right_spans: List[Str] = []
-    var raw_right_target_statuses: List[Str] = []
+    var raw_left_kinds: List[Str] = List[Str].new()
+    var raw_left_ids: List[Str] = List[Str].new()
+    var raw_left_spans: List[Str] = List[Str].new()
+    var raw_left_target_statuses: List[Str] = List[Str].new()
+    var raw_right_kinds: List[Str] = List[Str].new()
+    var raw_right_ids: List[Str] = List[Str].new()
+    var raw_right_spans: List[Str] = List[Str].new()
+    var raw_right_target_statuses: List[Str] = List[Str].new()
     var left_term_cursor = 0
     var left_atom_cursor = 0
     var right_term_cursor = 0
@@ -4981,7 +4981,7 @@ pub fn syntax_expression_operator_edges_from_facts(
     var unsupported = 0
     var unattached = 0
     var records = ""
-    var completed_operator_indices: List[Str] = []
+    var completed_operator_indices: List[Str] = List[Str].new()
     var operator_index = 0
     while operator_index < len(operator_ids):
         var operator_id = operator_ids[operator_index]
@@ -5585,8 +5585,8 @@ pub fn syntax_expression_reference_facts(text: Str) -> Str:
     var current_scope = "-1"
     var current_indent = 0
     var current_suite = false
-    var suite_ids: List[Str] = []
-    var suite_keys: List[Str] = []
+    var suite_ids: List[Str] = List[Str].new()
+    var suite_keys: List[Str] = List[Str].new()
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):

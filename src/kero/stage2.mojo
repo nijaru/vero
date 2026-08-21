@@ -140,7 +140,7 @@ def translate_module(text: String) -> String:
     var in_struct = False
     for line_slice in text.split("\n"):
         var line = String(line_slice)
-        var translated = translate_line(line)
+        var translated = lower_list_constructors(translate_line(line))
         translated = strip_visibility_prefix(translated)
         var content = strip_leading_spaces(translated)
         var indent_prefix = leading_indent(translated)
@@ -182,6 +182,54 @@ def translate_struct_field(value: String) -> String:
     ):
         return value
     return indent_prefix + "var " + content
+
+
+def line_has_list_bracket_before(line: String, closer: Int) -> Bool:
+    # Walk back from "]" to its matching "[" and require the word "List".
+    var depth = 1
+    var index = closer - 1
+    while index >= 0:
+        var ch = String(line[byte=index])
+        if ch == "]":
+            depth += 1
+        elif ch == "[":
+            depth -= 1
+            if depth == 0:
+                if index < 4:
+                    return False
+                for offset in range(4):
+                    if String(line[byte=index - 4 + offset]) != String("List"[byte=offset]):
+                        return False
+                return True
+        index -= 1
+    return False
+
+
+def lower_list_constructors(line: String) -> String:
+    # List[T].new() is the Kero constructor spelling; Mojo constructs via
+    # List[T]().
+    var result = String("")
+    var index = 0
+    var length = line.byte_length()
+    while index < length:
+        if (
+            index + 6 <= length
+            and index > 0
+            and String(line[byte=index]) == "."
+            and String(line[byte=index + 1]) == "n"
+            and String(line[byte=index + 2]) == "e"
+            and String(line[byte=index + 3]) == "w"
+            and String(line[byte=index + 4]) == "("
+            and String(line[byte=index + 5]) == ")"
+            and String(line[byte=index - 1]) == "]"
+            and line_has_list_bracket_before(line, index - 1)
+        ):
+            result += "()"
+            index += 6
+            continue
+        result += String(line[byte=index])
+        index += 1
+    return result
 
 
 def translate_line(line: String) -> String:

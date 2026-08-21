@@ -16,6 +16,7 @@ def assert_format_path(path: String, id: Int) raises:
 
 
 def main() raises:
+    assert_format_path("tests/conformance/syntax/pass/arrays.kero", 329)
     assert_format_path("tests/conformance/syntax/pass/attributes.kero", 300)
     assert_format_path("tests/conformance/syntax/pass/bindings.kero", 301)
     assert_format_path("tests/conformance/syntax/pass/branches.kero", 302)

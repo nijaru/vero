@@ -1,0 +1,8 @@
+struct Record:
+    pub borrow name: Str
+    pub mut count: Int
+    pub owned tag: Str
+
+enum Shape:
+    Point(borrow x: Int)
+    Line(mut a: Int, owned b: Int)

@@ -668,6 +668,28 @@ def add_statement_diagnostics(
             String("struct member requires ':' before its type"),
         )
 
+    if suite_parent_kind == "struct_decl" or suite_parent_kind == "enum_decl":
+        # Stored fields and enum payloads are owning by default; borrow, mut,
+        # and owned are reserved words and can only appear as qualifiers here.
+        var qualifier = first
+        while qualifier <= end:
+            if tokens[qualifier].kind == "WORD" and (
+                tokens[qualifier].text == "borrow"
+                or tokens[qualifier].text == "mut"
+                or tokens[qualifier].text == "owned"
+            ):
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1013"),
+                    tokens[qualifier].span.start,
+                    tokens[qualifier].span.end,
+                    String("'") + tokens[qualifier].text
+                        + String("' is not allowed on a stored field or enum payload; they are owning by default"),
+                )
+                break
+            qualifier += 1
+
     if has_pair(tokens, first, end, ",", ":"):
         add_error(
             diagnostics,

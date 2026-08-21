@@ -116,6 +116,18 @@ def runtime_list_int(var values: List[Int]) -> RuntimeValue:
     return RuntimeValue(String("list"), 0, False, String(""), [], values^, String("int"))
 
 
+def runtime_array(var values: List[String]) -> RuntimeValue:
+    return RuntimeValue(String("array"), 0, False, String(""), values^, [], String("string"))
+
+
+def runtime_array_int(var values: List[Int]) -> RuntimeValue:
+    return RuntimeValue(String("array"), 0, False, String(""), [], values^, String("int"))
+
+
+def runtime_is_sequence(value: RuntimeValue) -> Bool:
+    return value.kind == "list" or value.kind == "array"
+
+
 struct RuntimeBinding(Movable):
     var name: String
     var value: RuntimeValue
@@ -482,7 +494,7 @@ def runtime_to_string(value: RuntimeValue) -> String:
         if value.bool_value:
             return String("true")
         return String("false")
-    if value.kind == "list":
+    if value.kind == "list" or value.kind == "array":
         return String("[" + String(runtime_list_length(value)) + "]")
     return String("")
 
@@ -494,7 +506,7 @@ def runtime_truthy(value: RuntimeValue) -> Bool:
         return value.int_value != 0
     if value.kind == "string":
         return value.text.byte_length() > 0
-    if value.kind == "list":
+    if value.kind == "list" or value.kind == "array":
         return runtime_list_length(value) > 0
     return False
 
@@ -539,6 +551,30 @@ def runtime_decode_string(token: String) -> String:
             result += value
         index += 1
     return result
+
+
+def runtime_starts_with_text(value: String, prefix: String) -> Bool:
+    var prefix_length = prefix.byte_length()
+    if prefix_length == 0 or prefix_length > value.byte_length():
+        return False
+    for index in range(prefix_length):
+        if String(value[byte=index]) != String(prefix[byte=index]):
+            return False
+    return True
+
+
+def runtime_ends_with_text(value: String, suffix: String) -> Bool:
+    var value_length = value.byte_length()
+    var suffix_length = suffix.byte_length()
+    if suffix_length == 0 or suffix_length > value_length:
+        return False
+    for index in range(suffix_length):
+        if (
+            String(value[byte=value_length - suffix_length + index])
+            != String(suffix[byte=index])
+        ):
+            return False
+    return True
 
 
 def runtime_is_decimal(text: String) -> Bool:
@@ -632,7 +668,7 @@ def runtime_equal(left: RuntimeValue, right: RuntimeValue) -> Bool:
         return left.bool_value == right.bool_value
     if left.kind == "string":
         return left.text == right.text
-    if left.kind == "list":
+    if left.kind == "list" or left.kind == "array":
         if left.item_kind != right.item_kind:
             return False
         if left.item_kind == "int":
@@ -773,6 +809,28 @@ def runtime_method(
         result.items.append(runtime_to_string(args[0]))
         return result^
     if (
+        name == "append"
+        and receiver.kind == "list"
+        and len(args) == 1
+        and args[0].kind == "int"
+        and (
+            receiver.item_kind == "int"
+            or (receiver.item_kind == "string" and len(receiver.items) == 0)
+        )
+    ):
+        var result = receiver.copy()
+        result.item_kind = String("int")
+        result.int_items.append(args[0].int_value)
+        return result^
+    if name == "append" and receiver.kind == "array":
+        runtime_add_diagnostic(
+            diagnostics,
+            String("B8116"),
+            runtime_zero_span(),
+            String("fixed arrays do not grow; use List.from(array) for growable storage"),
+        )
+        return runtime_unit()
+    if (
         name == "pop"
         and receiver.kind == "list"
         and receiver.item_kind == "string"
@@ -790,6 +848,24 @@ def runtime_method(
         for index in range(len(receiver.items) - 1):
             result.append(receiver.items[index].copy())
         return runtime_list(result^)
+    if (
+        name == "pop"
+        and receiver.kind == "list"
+        and receiver.item_kind == "int"
+        and len(args) == 0
+    ):
+        if len(receiver.int_items) == 0:
+            runtime_add_diagnostic(
+                diagnostics,
+                String("B8116"),
+                runtime_zero_span(),
+                String("runtime list pop is empty"),
+            )
+            return runtime_unit()
+        var result: List[Int] = []
+        for index in range(len(receiver.int_items) - 1):
+            result.append(receiver.int_items[index])
+        return runtime_list_int(result^)
     runtime_add_diagnostic(
         diagnostics,
         String("B8116"),
@@ -815,7 +891,7 @@ def runtime_builtin_or_call(
     if name == "len" and len(args) == 1:
         if args[0].kind == "string":
             return runtime_int(args[0].text.byte_length())
-        if args[0].kind == "list":
+        if runtime_is_sequence(args[0]):
             return runtime_int(runtime_list_length(args[0]))
     if name == "range" and len(args) == 1 and args[0].kind == "int":
         var values: List[String] = []
@@ -823,6 +899,24 @@ def runtime_builtin_or_call(
             for index in range(args[0].int_value):
                 values.append(String(index))
         return runtime_list(values^)
+    if (
+        name == "List.from"
+        or (
+            runtime_starts_with_text(name, "List[")
+            and runtime_ends_with_text(name, ".from")
+        )
+    ) and len(args) == 1 and runtime_is_sequence(args[0]):
+        if args[0].item_kind == "int":
+            var copied_ints: List[Int] = []
+            for index in range(len(args[0].int_items)):
+                copied_ints.append(args[0].int_items[index])
+            return runtime_list_int(copied_ints^)
+        var copied: List[String] = []
+        for index in range(len(args[0].items)):
+            copied.append(args[0].items[index].copy())
+        return runtime_list(copied^)
+    if (name == "List.new" or (runtime_starts_with_text(name, "List[") and runtime_ends_with_text(name, ".new"))) and len(args) == 0:
+        return runtime_list(List[String]())
     var target = runtime_find_function(functions, name)
     if target < 0:
         runtime_add_diagnostic(
@@ -940,8 +1034,8 @@ def runtime_parse_list_literal(
         )
         break
     if item_kind == "int":
-        return runtime_list_int(int_values^)
-    return runtime_list(values^)
+        return runtime_array_int(int_values^)
+    return runtime_array(values^)
 
 
 def runtime_find_colon(
@@ -1035,7 +1129,76 @@ def runtime_parse_primary(
             value = runtime_int(runtime_parse_decimal(name))
         else:
             var next = runtime_skip_expression(tokens, index, end)
-            if next < end and tokens[next].text == "(":
+            var constructor = String("")
+            var constructor_call = -1
+            if (
+                name == "List"
+                and next < end
+                and (tokens[next].text == "." or tokens[next].text == "[")
+            ):
+                # Qualified constructor callee: List.from(...), List.new(),
+                # and the List[T].new() spelling. Bracket groups become part
+                # of the callee name. Other dotted chains stay method calls.
+                var scan = next
+                var candidate = name.copy()
+                while scan < end:
+                    if tokens[scan].text == ".":
+                        var member = runtime_skip_expression(tokens, scan + 1, end)
+                        if member >= end or tokens[member].kind != "WORD":
+                            break
+                        candidate += "." + tokens[member].text
+                        scan = member + 1
+                        var after = runtime_skip_expression(tokens, scan, end)
+                        if after < end and tokens[after].text == "(":
+                            constructor_call = after
+                            break
+                    elif tokens[scan].text == "[":
+                        var depth = 1
+                        var group = scan + 1
+                        while group < end and depth > 0:
+                            if tokens[group].text == "[":
+                                depth += 1
+                            elif tokens[group].text == "]":
+                                depth -= 1
+                            group += 1
+                        if depth != 0:
+                            break
+                        candidate += "[" + tokens[scan + 1].text + "]"
+                        scan = group
+                    else:
+                        break
+                if constructor_call >= 0 and (
+                    candidate == "List.from"
+                    or candidate == "List.new"
+                    or (
+                        runtime_starts_with_text(candidate, "List[")
+                        and (
+                            runtime_ends_with_text(candidate, ".new")
+                            or runtime_ends_with_text(candidate, ".from")
+                        )
+                    )
+                ):
+                    constructor = candidate.copy()
+                    index = constructor_call
+            if constructor.byte_length() > 0:
+                var dotted_args = runtime_parse_args(
+                    tokens,
+                    index,
+                    end,
+                    functions,
+                    frame,
+                    depth,
+                    diagnostics,
+                )
+                value = runtime_builtin_or_call(
+                    functions,
+                    constructor^,
+                    dotted_args^,
+                    depth,
+                    diagnostics,
+                )
+                index = runtime_skip_expression(tokens, index, end)
+            elif next < end and tokens[next].text == "(":
                 index = next
                 var args = runtime_parse_args(
                     tokens,
@@ -1053,8 +1216,10 @@ def runtime_parse_primary(
                     depth,
                     diagnostics,
                 )
+                index = runtime_skip_expression(tokens, index, end)
             elif runtime_frame_contains(frame, name):
                 value = runtime_frame_get(frame, name^)
+                index = runtime_skip_expression(tokens, index, end)
             else:
                 runtime_add_diagnostic(
                     diagnostics,
@@ -1062,7 +1227,7 @@ def runtime_parse_primary(
                     token.span.copy(),
                     String("runtime binding is missing: ") + name,
                 )
-            index = runtime_skip_expression(tokens, index, end)
+                index = runtime_skip_expression(tokens, index, end)
     elif token.text == "(":
         index += 1
         value = runtime_parse_or(
@@ -1130,7 +1295,7 @@ def runtime_parse_primary(
             if index < end and tokens[index].text == "]":
                 index += 1
             if (
-                value.kind != "list"
+                not runtime_is_sequence(value)
                 or position.kind != "int"
                 or position.int_value < 0
                 or position.int_value >= runtime_list_length(value)
@@ -1660,7 +1825,7 @@ def runtime_eval_for(
         depth,
         diagnostics,
     )
-    if iterable.kind != "list" or line.nested_start < 0:
+    if not runtime_is_sequence(iterable) or line.nested_start < 0:
         runtime_add_diagnostic(
             diagnostics,
             String("B8116"),
@@ -1872,7 +2037,7 @@ def runtime_eval_line(
             var receiver = runtime_frame_get(frame, name.copy())
             var position_token = tokens[statement_start + 2].text.copy()
             if (
-                receiver.kind != "list"
+                not runtime_is_sequence(receiver)
                 or receiver.item_kind != "int"
                 or not runtime_is_decimal(position_token)
             ):
@@ -1880,7 +2045,7 @@ def runtime_eval_line(
                     diagnostics,
                     String("B8116"),
                     tokens[statement_start].span.copy(),
-                    String("runtime indexed assignment requires an integer list and index"),
+                    String("runtime indexed assignment requires an integer sequence and index"),
                 )
                 return RuntimeStep(runtime_error(), line.next)
             var position = runtime_parse_decimal(position_token)
@@ -1934,10 +2099,18 @@ def runtime_eval_line(
             runtime_return(runtime_result_error(value.result_error)),
             line.next,
         )
-    if value.kind == "list" and line.start + 2 <= line.end:
+    if runtime_is_sequence(value) and line.start + 2 <= line.end:
         if tokens[line.start].kind == "WORD" and tokens[line.start + 1].text == ".":
             var method = tokens[line.start + 2].text.copy()
             if method == "append" or method == "pop":
+                if value.kind == "array":
+                    runtime_add_diagnostic(
+                        diagnostics,
+                        String("B8116"),
+                        runtime_zero_span(),
+                        String("fixed arrays do not grow; use List.from(array) for growable storage"),
+                    )
+                    return RuntimeStep(runtime_error(), line.next)
                 runtime_frame_set(frame, tokens[line.start].text.copy(), value^)
                 return RuntimeStep(runtime_normal(runtime_unit()), line.next)
     return RuntimeStep(runtime_normal(value^), line.next)

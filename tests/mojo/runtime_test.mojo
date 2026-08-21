@@ -58,7 +58,7 @@ def main() raises:
                 "    return 3\n"
                 "\n"
                 "fn list_ops(seed: Str) -> Str:\n"
-                "    var values = [\"a\", \"b\"]\n"
+                "    var values = List.from([\"a\", \"b\"])\n"
                 "    values.append(seed)\n"
                 "    values.pop()\n"
                 "    var selected = values[1]\n"
@@ -87,7 +87,7 @@ def main() raises:
                 "    total\n"
                 "\n"
                 "fn discard_pop() -> Int:\n"
-                "    var values = [\"a\", \"b\"]\n"
+                "    var values = List.from([\"a\", \"b\"])\n"
                 "    _ = values.pop()\n"
                 "    len(values)\n"
                 "\n"
@@ -99,6 +99,13 @@ def main() raises:
                 "    var values = [40, 1]\n"
                 "    values[1] = 2\n"
                 "    values[0] + values[1]\n"
+                "\n"
+                "fn growable_total() -> Int:\n"
+                "    var values = List.new()\n"
+                "    values.append(40)\n"
+                "    values.append(2)\n"
+                "    var fixed = [40, 2]\n"
+                "    len(values) + len(fixed)\n"
                 "\n"
                 "fn result_success() -> Int!Int:\n"
                 "    let value = Ok(40)?\n"
@@ -173,6 +180,9 @@ def main() raises:
     assert_equal(int_list.value.int_value, 42)
     var int_list_mutation = execute_runtime(sources, String("int_list_mutation"), [])
     assert_true(int_list_mutation.is_valid())
+    var growable_total = execute_runtime(sources, String("growable_total"), [])
+    assert_true(growable_total.is_valid())
+    assert_equal(growable_total.value.int_value, 4)
     assert_equal(int_list_mutation.value.int_value, 42)
     var result_success = execute_runtime(sources, String("result_success"), [])
     assert_true(result_success.is_valid())

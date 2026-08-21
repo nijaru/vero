@@ -6,6 +6,24 @@
 pending_rules = ["async_let_stmt", "await_expression", "capability_clause", "comptime_stmt", "dyn_type", "nosuspend_stmt", "try_expression", "with_stmt"]
 
 [[case]]
+id = "G-ARRAY-001-pass"
+profile = "general-v0"
+source = "syntax/pass/arrays.kero"
+phase = "parse"
+expect = "pass"
+artifacts = ["tree", "format"]
+rules = ["array_expression", "var_stmt", "call_suffix", "member_suffix", "bracket_suffix", "integer_literal"]
+
+[[case]]
+id = "G-FIELD-001-fail"
+profile = "general-v0"
+source = "syntax/fail/fields.kero"
+phase = "parse"
+expect = "fail"
+artifacts = ["diag"]
+rules = ["struct_decl", "struct_suite", "struct_member", "enum_decl", "enum_suite", "enum_variant"]
+
+[[case]]
 id = "G-SOURCE-001-pass"
 profile = "general-v0"
 source = "syntax/pass/source.kero"

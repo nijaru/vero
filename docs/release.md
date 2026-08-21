@@ -106,9 +106,10 @@ The preview does not promise:
   loop slice accepts one positive-step `while` over non-negative integer
   literals with one or two loop-carried mutable bindings; the two-binding form
   returns its accumulator. The owned-collection slice accepts one bounded
-  legacy `var List[I32]` literal, indexed reads, explicit KIR stores/drop, and
-  a two-read integer sum and one explicit indexed mutation. The source must
-  migrate to `List.from([…])` before counting as general-v0. General collections,
+  fixed-array literal typed `[I32; N]`, indexed reads, explicit KIR stores/drop, and
+  a two-read integer sum and one explicit indexed mutation. Growable storage
+  requires `List.from([…])` or `List[T].new()`; array literals never type as
+  `List[T]`. General collections,
   broader mutation, implicit cleanup,
   nested loops, computed conditions, and general `Result`/`Optional`
   composition are not supported. Cleanup actions are limited to one

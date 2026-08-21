@@ -239,6 +239,24 @@ def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
 
+def kir_type_name_is_i32_array(text: String) -> Bool:
+    # Fixed array labels have the shape [I32; N] with a non-negative length.
+    var prefix = String("[I32; ")
+    if text.byte_length() < prefix.byte_length() + 2:
+        return False
+    if String(text[byte=text.byte_length() - 1]) != "]":
+        return False
+    for index in range(prefix.byte_length()):
+        if String(text[byte=index]) != String(prefix[byte=index]):
+            return False
+    var length_text = String("")
+    for index in range(prefix.byte_length(), text.byte_length() - 1):
+        length_text += String(text[byte=index])
+    if length_text.byte_length() == 0 or not kir_integer_literal_is_valid(length_text):
+        return False
+    return True
+
+
 def kir_integer_literal_is_valid(text: String) -> Bool:
     if text.byte_length() == 0:
         return False
@@ -399,7 +417,8 @@ struct KirModule(Movable):
                         if (
                             operation.left != -1
                             or operation.right != -1
-                            or operation.type_name != "List[I32]"
+                            or operation.type_name
+                            != "[I32; " + operation.literal + "]"
                             or not kir_integer_literal_is_valid(operation.literal)
                         ):
                             return False
@@ -418,7 +437,7 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "I32"
-                            or operation_types[operation.left] != "List[I32]"
+                            or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_ownership[operation.left] != "live"
                             or not kir_integer_literal_is_valid(operation.literal)
                         ):
@@ -437,7 +456,7 @@ struct KirModule(Movable):
                             or operation.right >= operation_count
                             or not dominators[block_index][operation_blocks[operation.right]]
                             or operation.type_name != "Unit"
-                            or operation_types[operation.left] != "List[I32]"
+                            or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_types[operation.right] != "I32"
                             or operation_ownership[operation.left] != "live"
                             or not kir_integer_literal_is_valid(operation.literal)
@@ -455,7 +474,7 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "Unit"
-                            or operation_types[operation.left] != "List[I32]"
+                            or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_ownership[operation.left] != "live"
                         ):
                             return False
@@ -891,7 +910,7 @@ def build_owned_collection_kir(
             next_result,
             -1,
             -1,
-            String("List[I32]"),
+            String("[I32; " + String(len(elements)) + "]"),
             String(len(elements)),
             binding_span.copy(),
         )
@@ -1168,7 +1187,7 @@ def build_owned_collection_branch_kir(
             next_result,
             -1,
             -1,
-            String("List[I32]"),
+            String("[I32; " + String(len(elements)) + "]"),
             String(len(elements)),
             binding_span.copy(),
         )
@@ -1338,7 +1357,7 @@ def build_cleanup_result_kir_with_actions(
             next_result,
             -1,
             -1,
-            String("List[I32]"),
+            String("[I32; " + String(len(elements)) + "]"),
             String(len(elements)),
             source_span.copy(),
         )

@@ -11,6 +11,7 @@ def assert_expands(path: String, id: Int) raises:
 
 
 def main() raises:
+    assert_expands("tests/conformance/syntax/pass/arrays.kero", 629)
     assert_expands("tests/conformance/syntax/pass/attributes.kero", 600)
     assert_expands("tests/conformance/syntax/pass/bindings.kero", 601)
     assert_expands("tests/conformance/syntax/pass/branches.kero", 602)

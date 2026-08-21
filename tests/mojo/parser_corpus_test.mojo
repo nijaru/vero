@@ -24,6 +24,7 @@ def assert_code(path: String, code: String) raises:
 
 
 def main() raises:
+    assert_pass("tests/conformance/syntax/pass/arrays.kero")
     assert_pass("tests/conformance/syntax/pass/attributes.kero")
     assert_pass("tests/conformance/syntax/pass/bindings.kero")
     assert_pass("tests/conformance/syntax/pass/branches.kero")
@@ -69,6 +70,7 @@ def main() raises:
     assert_code("tests/conformance/syntax/fail/expressions-logical.kero", "P1005")
     assert_code("tests/conformance/syntax/fail/foreign.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/functions.kero", "P1012")
+    assert_code("tests/conformance/syntax/fail/fields.kero", "P1013")
     assert_code("tests/conformance/syntax/fail/generics.kero", "P1007")
     assert_code("tests/conformance/syntax/fail/imports.kero", "P1008")
     assert_code("tests/conformance/syntax/fail/layout.kero", "L1001")

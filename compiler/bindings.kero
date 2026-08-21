@@ -193,8 +193,8 @@ pub fn source_binding_candidate_facts(text: Str) -> Str:
     var current_scope = "-1"
     var current_root = -1
     var current_suite = false
-    var suite_ids: List[Str] = []
-    var suite_keys: List[Str] = []
+    var suite_ids: List[Str] = List[Str].new()
+    var suite_keys: List[Str] = List[Str].new()
     var records = ""
     var offset = 0
     for line_slice in text.split("\n"):
@@ -281,7 +281,7 @@ pub fn source_name_match_facts(
     # outside this bounded pass. Parameters and simple imported aliases are
     # included as explicit source-scoped candidates, but shadowing and
     # complete patterns remain deferred.
-    var module_names: List[Str] = []
+    var module_names: List[Str] = List[Str].new()
     for module_slice in text.split("\n"):
         var module_line = String(module_slice)
         var module_kind = syntax_declaration_kind(module_line)
@@ -304,13 +304,13 @@ pub fn source_name_match_facts(
     var current_scope = "-1"
     var current_indent = 0
     var current_suite = false
-    var suite_ids: List[Str] = []
-    var suite_keys: List[Str] = []
-    var binding_names: List[Str] = []
-    var binding_scopes: List[Str] = []
-    var parameter_names: List[Str] = []
-    var parameter_ids: List[Str] = []
-    var parameter_scopes: List[Str] = []
+    var suite_ids: List[Str] = List[Str].new()
+    var suite_keys: List[Str] = List[Str].new()
+    var binding_names: List[Str] = List[Str].new()
+    var binding_scopes: List[Str] = List[Str].new()
+    var parameter_names: List[Str] = List[Str].new()
+    var parameter_ids: List[Str] = List[Str].new()
+    var parameter_scopes: List[Str] = List[Str].new()
     for parameter_slice in parameter_facts.split("\n"):
         var parameter_line = String(parameter_slice)
         if parameter_line.find("parameter=") == 0:
@@ -325,8 +325,8 @@ pub fn source_name_match_facts(
             parameter_ids.append(parameter_id)
             parameter_names.append(parameter_name)
             parameter_scopes.append(syntax_record_value(parameter_line, "scope"))
-    var import_names: List[Str] = []
-    var import_ids: List[Str] = []
+    var import_names: List[Str] = List[Str].new()
+    var import_ids: List[Str] = List[Str].new()
     for import_slice in import_facts.split("\n"):
         var import_line = String(import_slice)
         if import_line.find("import-binding=") == 0:
@@ -666,8 +666,8 @@ pub fn source_name_resolution_from_facts(
     # parameter IDs, simple import matches resolve to import-binding IDs, and
     # the remaining candidates retain an explicit deferred status for later
     # semantic passes.
-    var definition_names: List[Str] = []
-    var definition_ids: List[Str] = []
+    var definition_names: List[Str] = List[Str].new()
+    var definition_ids: List[Str] = List[Str].new()
     for definition_slice in name_facts.split("\n"):
         var definition_line = String(definition_slice)
         if definition_line.find("definition=") == 0:
@@ -686,8 +686,8 @@ pub fn source_name_resolution_from_facts(
                 definition_ids.append(definition_id)
                 definition_names.append(definition_name)
 
-    var binding_names: List[Str] = []
-    var binding_ids: List[Str] = []
+    var binding_names: List[Str] = List[Str].new()
+    var binding_ids: List[Str] = List[Str].new()
     for binding_slice in binding_facts.split("\n"):
         var binding_line = String(binding_slice)
         if binding_line.find("binding-candidate=") == 0:
@@ -706,7 +706,7 @@ pub fn source_name_resolution_from_facts(
                 binding_ids.append(binding_id)
                 binding_names.append(binding_name)
 
-    var parameter_ids: List[Str] = []
+    var parameter_ids: List[Str] = List[Str].new()
     for parameter_slice in parameter_facts.split("\n"):
         var parameter_line = String(parameter_slice)
         if parameter_line.find("parameter=") == 0:
@@ -717,7 +717,7 @@ pub fn source_name_resolution_from_facts(
             )
             parameter_ids.append(syntax_before_marker(parameter_encoded, ":"))
 
-    var import_ids: List[Str] = []
+    var import_ids: List[Str] = List[Str].new()
     for import_slice in import_facts.split("\n"):
         var import_line = String(import_slice)
         if import_line.find("import-binding=") == 0:

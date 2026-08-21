@@ -292,8 +292,8 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
     if body_start < 0:
         return ""
 
-    var binding_names: List[Str] = []
-    var binding_values: List[Str] = []
+    var binding_names: List[Str] = List[Str].new()
+    var binding_values: List[Str] = List[Str].new()
     var mutable_names = "|"
     var saw_header = false
     var saw_expression = false
@@ -340,7 +340,7 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
             elif candidate.byte_length() > 0:
                 saw_expression = true
 
-    var tokens: List[Str] = []
+    var tokens: List[Str] = List[Str].new()
     var current = ""
     var invalid = false
     for item in expression.codepoint_slices():
@@ -407,7 +407,7 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
     if len(tokens) == 0:
         return ""
 
-    var normalized_tokens: List[Str] = []
+    var normalized_tokens: List[Str] = List[Str].new()
     var token_index = 0
     while token_index < len(tokens):
         var token = tokens[token_index].copy()
@@ -428,8 +428,8 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
         token_index += 1
     tokens = normalized_tokens.copy()
 
-    var postfix: List[Str] = []
-    var operators: List[Str] = []
+    var postfix: List[Str] = List[Str].new()
+    var operators: List[Str] = List[Str].new()
     var expecting_value = true
     for token in tokens:
         if scalar_is_decimal(token):
@@ -504,8 +504,8 @@ fn scalar_mlir_text(text: Str, target: Str) -> Str:
 
     var result = "module attributes {llvm.target_triple = \"" + target + "\"} {\n"
     result += "  func.func @main() -> i32 {\n"
-    var values: List[Str] = []
-    var values_exact: List[Str] = []
+    var values: List[Str] = List[Str].new()
+    var values_exact: List[Str] = List[Str].new()
     var constant_index = 0
     var value_index = 0
     for output_item in postfix:
