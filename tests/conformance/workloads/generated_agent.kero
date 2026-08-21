@@ -1,5 +1,5 @@
 # Generated edit: preserve the named transfer and the trailing closure shape.
-fn route(request: Request, handler: owned Handler) -> Response:
+fn route(request: Request, owned handler: Handler) -> Response:
     let response = handler(request)
     consume(response)
 

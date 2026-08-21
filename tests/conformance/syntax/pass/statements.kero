@@ -1,4 +1,4 @@
-fn statements(value: mut Int):
+fn statements(mut value: Int):
     value = value + 1
     value += 2
     defer cleanup(value)

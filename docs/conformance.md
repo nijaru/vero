@@ -75,7 +75,7 @@ Until the manifest migration is complete, a missing `profile` is interpreted as
 `prototype-superset`. Such a case may preserve parser and diagnostic coverage,
 but it cannot count toward general-program-v0 grammar, semantics, or product
 gates. The validator must reject an unknown profile and any general-v0 case that
-uses a production marked unavailable by `docs/grammar.md`.
+uses a production marked unavailable in `docs/grammar-catalog.md`.
 
 Once the source-only parser migration is complete, every normative general-v0
 grammar production must appear in at least one `general-v0` manifest `rules`

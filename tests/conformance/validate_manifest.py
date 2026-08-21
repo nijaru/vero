@@ -13,8 +13,7 @@ from pathlib import Path
 ARTIFACTS = {"tokens", "tree", "format", "expand", "diag", "facts", "lower", "run"}
 
 # Productions marked unavailable for general-program-v0 by the table in
-# docs/grammar.md ("Production availability"). They may appear only in
-# prototype-superset cases.
+# docs/grammar-catalog.md. They may appear only in prototype-superset cases.
 UNAVAILABLE_RULES = {
     "async_let_stmt",
     "await_expression",
@@ -63,11 +62,15 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).parent)
     parser.add_argument("--grammar", type=Path, default=Path("docs/grammar.md"))
+    parser.add_argument(
+        "--catalog", type=Path, default=Path("docs/grammar-catalog.md")
+    )
     args = parser.parse_args()
 
     root = args.root.resolve()
     manifest_path = root / "manifest.toml"
     grammar = args.grammar.resolve()
+    catalog = args.catalog.resolve()
     errors: list[str] = []
     try:
         manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
@@ -81,6 +84,7 @@ def main() -> int:
         return 1
 
     known_rules = grammar_productions(grammar)
+    catalog_rules = grammar_productions(catalog)
     ids: set[str] = set()
     covered_rules: set[str] = set()
     covered_by_profile: dict[str, set[str]] = {"general-v0": set(), "prototype-superset": set()}
@@ -93,7 +97,7 @@ def main() -> int:
         pending_rules: set[str] = set()
     else:
         pending_rules = set(pending_value)
-        unknown_pending = pending_rules - known_rules
+        unknown_pending = pending_rules - known_rules - catalog_rules
         if unknown_pending:
             fail(f"pending_rules: unknown grammar rules {sorted(unknown_pending)}", errors)
     referenced: set[Path] = set()
@@ -138,9 +142,16 @@ def main() -> int:
         if not isinstance(rules, list) or not rules:
             fail(f"{prefix}: rules must be a non-empty list", errors)
         else:
-            unknown_rules = set(rules) - known_rules
+            unknown_rules = set(rules) - known_rules - catalog_rules
             if unknown_rules:
                 fail(f"{prefix}: unknown grammar rules {sorted(unknown_rules)}", errors)
+            catalog_used = set(rules) & catalog_rules
+            if catalog_used and case.get("profile") != "prototype-superset":
+                fail(
+                    f"{prefix}: catalog productions require the "
+                    f"prototype-superset profile: {sorted(catalog_used)}",
+                    errors,
+                )
             covered_rules.update(rules)
 
         profile = case.get("profile")

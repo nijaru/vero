@@ -71,6 +71,7 @@ def main() raises:
     assert_code("tests/conformance/syntax/fail/foreign.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/functions.kero", "P1012")
     assert_code("tests/conformance/syntax/fail/fields.kero", "P1013")
+    assert_code("tests/conformance/syntax/fail/parameter-markers.kero", "P1014")
     assert_code("tests/conformance/syntax/fail/generics.kero", "P1007")
     assert_code("tests/conformance/syntax/fail/imports.kero", "P1008")
     assert_code("tests/conformance/syntax/fail/layout.kero", "L1001")

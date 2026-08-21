@@ -6,11 +6,11 @@ struct Request:
     id: I64
     payload: String
 
-fn handle(request: owned Request) async -> ()!ServiceError:
+fn handle(owned request: Request) async -> ()!ServiceError:
     print(request.id, ":", request.payload)
     Ok(())
 
-fn serve(requests: owned Receiver[Request]) async -> ()!ServiceError:
+fn serve(owned requests: Receiver[Request]) async -> ()!ServiceError:
     async with TaskGroup[ServiceError]() as group:
         if let Some(request) = await requests.recv()?:
             group.spawn(fn[owned request]() async -> ()!ServiceError:

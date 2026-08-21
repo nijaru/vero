@@ -1,0 +1,5 @@
+fn wrap(value: owned Buffer) -> Buffer:
+    value
+
+fn tick(index: mut Int):
+    index += 1

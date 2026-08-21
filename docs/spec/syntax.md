@@ -306,15 +306,15 @@ position:
   and indexing expressions without name information. Resolution classifies
   that node as compile-time arguments on a generic declaration or runtime
   indexing on a value; invalid or multiply valid classifications are local
-  errors. Empty postfix `[]` is the distinct dereference form for `Box[T]`,
-  the only compiler-known owning indirection type in v0. It produces a
+  errors. `Box[T]` is the only compiler-known owning indirection type in v0;
+  its element is reached through the named accessor `.value`, which produces a
   borrow-tied view: shared in a read context and exclusive only when a mutable
   `Box` place is used as a mutable place. It never moves the element; use
-  `consume(box).into_inner()` for that transfer. `Shared`, `Weak`, `RawPtr`,
-  and `dyn` values do not accept `[]`; their access APIs or unsafe pointer
-  operations are explicit. Empty `[]` is therefore a `Box`-only v0 operation,
-  not a general indirection operator. Formatting and recovery operate on the
-  neutral node and never need a symbol table. Array literals begin a primary
+  `consume(box).into_inner()` for that transfer. There is no empty-postfix
+  dereference form: postfix `[]` is always indexing, and `Shared`, `Weak`,
+  `RawPtr`, and `dyn` values expose their access through explicit APIs or
+  unsafe pointer operations. Formatting and recovery operate on the neutral
+  node and never need a symbol table. Array literals begin a primary
   expression and cannot occupy postfix position without a separator.
 - `!` is prefix logical negation in expression grammar, the standalone `Never`
   alias in atomic type grammar, and the infix `Result` constructor only between
@@ -566,7 +566,7 @@ LIFO order, on every normal success or typed-error return. Traps may abort
 without cleanup.
 
 ```text
-fn update(index: mut Index, source: Str) -> ()!UpdateError:
+fn update(mut index: Index, source: Str) -> ()!UpdateError:
     let transaction = index.begin_update()?
     defer transaction.rollback_unless_committed()
     transaction.read(source)?
@@ -1218,7 +1218,7 @@ fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
     ...
 
 # Trait bounds (inline)
-fn sort[T: Ord](items: mut Span[T]):
+fn sort[T: Ord](mut items: Span[T]):
     ...
 
 # Complex bounds (where clause)
@@ -1266,7 +1266,7 @@ struct List[T]:
 fn List[T].new() -> List[T]:
     ...
 
-fn List[T].push(self: mut, value: owned T):
+fn List[T].push(self: mut, owned value: T):
     ...
 
 fn List[T].get(self, index: Int) -> borrow T?:
@@ -1341,7 +1341,7 @@ fn Buffer.push(self: mut, b: Byte) -> ():
 var buf = Buffer.with_capacity(10)
 buf.push(5)                  # no call-site annotation needed
 
-fn consume_value(v: owned Buffer):     # takes ownership
+fn consume_value(owned v: Buffer):     # takes ownership
     ...
 
 consume_value(consume(buf))            # buf moved here
@@ -1431,7 +1431,7 @@ are unsafe boundaries; a safe Kero wrapper owns validation, error translation,
 allocation, and thread-safety contracts.
 
 ```text
-extern "C" fn read(fd: I32, buffer: mut Span[Byte]) -> I64
+extern "C" fn read(fd: I32, mut buffer: Span[Byte]) -> I64
 
 @assume_no_alloc
 extern "mojo" fn fast_dot(a: Span[F32], b: Span[F32]) -> F32
@@ -1562,7 +1562,7 @@ Operators are syntactic sugar for protocol methods. No new operators can be defi
 | `==` | `PartialEq` | `fn eq(self, other: Self) -> Bool` |
 | `<`, `>`, `<=`, `>=` | `PartialOrd` | `fn partial_cmp(self, other: Self) -> Ordering?` |
 | `[]` | `Index` | `fn index(self, at: I) -> borrow T` |
-| `[]=` | `IndexMut` | `fn index_set(self: mut, at: I, value: owned T)` |
+| `[]=` | `IndexMut` | `fn index_set(self: mut, at: I, owned value: T)` |
 
 Not overloadable: `&&`, `||`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
 
@@ -1587,7 +1587,7 @@ In protocol methods, `self` follows the same rules as function parameters: borro
 
 ```text
 protocol Hash:
-    fn hash(self, state: mut Hasher)
+    fn hash(self, mut state: Hasher)
 
 protocol PartialEq:
     fn eq(self, other: Self) -> Bool
@@ -1604,7 +1604,7 @@ protocol Ord: Eq, PartialOrd:
 protocol HashMapKey: Hash, Eq
 
 extend Expr: Hash:
-    fn hash(self, state: mut Hasher):
+    fn hash(self, mut state: Hasher):
         match self:
             Int(v) =>
                 state.write_u8(0)

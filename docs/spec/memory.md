@@ -35,10 +35,10 @@ destructive calls readable without putting ownership sigils on every value use.
 fn inspect(data: Buffer):              # shared borrow
     print(data.len)
 
-fn clear(data: mut Buffer):            # exclusive borrow
+fn clear(mut data: Buffer):            # exclusive borrow
     data.clear()
 
-fn into_bytes(file: owned File) -> List[Byte]!IoError:
+fn into_bytes(owned file: File) -> List[Byte]!IoError:
     file.read_all()
 ```
 
@@ -187,17 +187,17 @@ enum Tree:
     Branch(left: Box[Tree], right: Box[Tree])
 
 let node = Box.new(Tree.Leaf(42))
-let value: borrow Tree = node[]
+let view: borrow Tree = node.value
 let tree: Tree = consume(node).into_inner()  # consumes the Box
 ```
 
 `Box[T]` is always affine, regardless of whether `T` is `Copy`: the box is the
 sole owner of its allocation and must never be implicitly duplicated. The
-empty postfix `[]` is its only language-level dereference form. In a read
-context `box[]` is a shared borrow of `T`; a mutable-place context may produce
-an exclusive borrow only from a mutable `Box` place. Dereference never
+named `.value` accessor is its only language-level element access. In a read
+context `box.value` is a shared borrow of `T`; a mutable-place context may
+produce an exclusive borrow only from a mutable `Box` place. Access never
 transfers the element; `consume(box).into_inner()` makes that transfer explicit.
-`RawPtr[T]` uses explicit unsafe-pointer operations instead of `[]`.
+`RawPtr[T]` uses explicit unsafe-pointer operations instead.
 
 ### Later allocation and sharing domains
 
@@ -323,14 +323,14 @@ fn List[T].pop(self: mut) -> T?:
 generic containers correct for move-only elements.
 
 Owning collection mutators consume inserted values: `List.push(value: owned
-T)`, `Map.insert(key: owned K, value: owned V)`, and indexing assignment all
+T)`, `Map.insert(owned key: K, owned value: V)`, and indexing assignment all
 transfer ownership on success. A fallible API declares what happens to each
 owned input on failure. Retry-oriented mutators such as `try_push` and
 `try_insert` return uncommitted values inside their error; constructors such as
 `Box.try_new(value)` may consume and deterministically drop `value` on allocation
 failure. No path leaks a destructor obligation or leaves ownership ambiguous.
 
-`Map.insert(key: owned K, value: owned V) -> V?` returns ownership of a replaced
+`Map.insert(owned key: K, owned value: V) -> V?` returns ownership of a replaced
 value, and `Map.remove(key) -> V?` returns ownership of a removed value. Ignoring
 either optional result explicitly drops the old value at the statement
 boundary; replacement never leaks or silently aliases it.

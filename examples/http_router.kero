@@ -12,7 +12,7 @@ extend Router:
 
     # 'self: mut' because adding a route changes the internal map state.
     # Other params borrowed by default; call sites need no annotation.
-    pub fn get[F](self: mut, path: Str, handler: owned F) where F: Callable[Request, Response]:
+    pub fn get[F](self: mut, path: Str, owned handler: F) where F: Callable[Request, Response]:
         let owned_path = String.new(path)
         let stored_handler = Closure.new(consume(handler))
         let _ = self.routes.insert(

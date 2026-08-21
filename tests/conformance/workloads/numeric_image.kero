@@ -3,7 +3,7 @@ struct Image:
     height: Int
     pixels: [F32; 4]
 
-fn blend(left: Span[F32], right: Span[F32], output: mut Span[F32]) -> ()!MathError:
+fn blend(left: Span[F32], right: Span[F32], mut output: Span[F32]) -> ()!MathError:
     if left.len != right.len:
         return Err(MathError.SizeMismatch)
     if output.len != left.len:

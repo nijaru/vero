@@ -343,11 +343,11 @@ Channel construction allocates its queue through the runtime allocator.
 state any additional endpoint provenance explicitly.
 
 ```text
-fn producer(tx: owned Sender[String]) async -> ()!ChannelError:
+fn producer(owned tx: Sender[String]) async -> ()!ChannelError:
     await tx.send(String.new("hello"))?
     Ok(())
 
-fn consumer(rx: owned Receiver[String]) async -> ()!ChannelError:
+fn consumer(owned rx: Receiver[String]) async -> ()!ChannelError:
     while true:
         match await rx.recv()?:
             None => break
@@ -367,10 +367,10 @@ fn main() async -> ()!ChannelError:
     Ok(())
 ```
 
-`send(value: owned T)` is async. It waits for capacity and returns
+`send(owned value: T)` is async. It waits for capacity and returns
 `()!SendError[T]`; a
 closed receiver returns the unsent value inside `SendError`, so ownership is
-never lost. `try_send(value: owned T)` is the non-suspending form and returns
+never lost. `try_send(owned value: T)` is the non-suspending form and returns
 `()!TrySendError[T]`, whose `Full(value)` and `Closed(value)` cases likewise
 return ownership. `recv()` is async and yields `(T?)!RecvError`; a closed, drained
 channel yields `None`. Capacity, including a zero-capacity rendezvous channel,

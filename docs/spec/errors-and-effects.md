@@ -56,14 +56,14 @@ evaluated only for `None`, and a named affine optional must be consumed
 
 ```text
 protocol From[T]:
-    fn from(value: owned T) -> Self
+    fn from(owned value: T) -> Self
 
 enum ConfigError:
     Io(IoError)
     Json(JsonError)
 
 extend ConfigError: From[IoError]:
-    fn from(error: owned IoError) -> ConfigError:
+    fn from(owned error: IoError) -> ConfigError:
         ConfigError.Io(error)
 
 fn process(fs: FileSystem, path: Str) -> Config!ConfigError:

@@ -1334,6 +1334,74 @@ def flag_deferred_header_words(
         current += 1
 
 
+def flag_parameter_type_markers(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut diagnostics: DiagnosticBag,
+    start: Int,
+    end: Int,
+):
+    # Ownership markers on named parameters are canonical before the name
+    # (owned value: T); the type-position marker is reserved for anonymous
+    # type contexts such as function types and type aliases.
+    var current = start
+    var depth = 0
+    while current <= end:
+        if tokens[current].kind == "PUNCT" and tokens[current].text == "(":
+            depth += 1
+        elif tokens[current].kind == "PUNCT" and tokens[current].text == ")":
+            if depth > 0:
+                depth -= 1
+                if depth == 0:
+                    return
+        elif (
+            depth == 1
+            and tokens[current].text == ":"
+        ):
+            var marker = current + 1
+            while (
+                marker <= end
+                and (
+                    tokens[marker].kind == "WHITESPACE"
+                    or tokens[marker].kind == "COMMENT"
+                )
+            ):
+                marker += 1
+            if (
+                marker < len(tokens)
+                and tokens[marker].kind == "WORD"
+                and (
+                    tokens[marker].text == "owned"
+                    or tokens[marker].text == "mut"
+                    or tokens[marker].text == "borrow"
+                )
+            ):
+                var follower = marker + 1
+                while (
+                    follower <= end
+                    and (
+                        tokens[follower].kind == "WHITESPACE"
+                        or tokens[follower].kind == "COMMENT"
+                    )
+                ):
+                    follower += 1
+                if (
+                    follower < len(tokens)
+                    and tokens[follower].text != ","
+                    and tokens[follower].text != ")"
+                ):
+                    add_error(
+                        diagnostics,
+                        source,
+                        String("P1014"),
+                        tokens[marker].span.start,
+                        tokens[marker].span.end,
+                        String("'") + tokens[marker].text
+                            + String("' after ':' is not canonical on a named parameter; write it before the name"),
+                    )
+        current += 1
+
+
 def parse_declaration(
     tokens: List[SyntaxToken],
     keyword_index: Int,
@@ -1425,6 +1493,13 @@ def parse_declaration(
                 line_end,
                 name,
             )
+        flag_parameter_type_markers(
+            tokens,
+            source,
+            diagnostics,
+            keyword_index,
+            line_end,
+        )
 
     if keyword == "test":
         var test_name = next_in_line(tokens, keyword_index + 1, line_end)

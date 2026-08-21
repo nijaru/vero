@@ -1,9 +1,9 @@
-extern "C" fn read_pixels(input: Span[Byte], output: mut Span[Byte]) blocking -> I32
+extern "C" fn read_pixels(input: Span[Byte], mut output: Span[Byte]) blocking -> I32
 
 enum DecodeError:
     ForeignFailure(status: I32)
 
-fn decode(input: Span[Byte], output: mut Span[Byte]) blocking -> ()!DecodeError:
+fn decode(input: Span[Byte], mut output: Span[Byte]) blocking -> ()!DecodeError:
     unsafe:
         let status = read_pixels(input, output)
         if status != 0:

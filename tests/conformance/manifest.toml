@@ -15,6 +15,15 @@ artifacts = ["tree", "format"]
 rules = ["array_expression", "var_stmt", "call_suffix", "member_suffix", "bracket_suffix", "integer_literal"]
 
 [[case]]
+id = "G-PARAM-001-fail"
+profile = "general-v0"
+source = "syntax/fail/parameter-markers.kero"
+phase = "parse"
+expect = "fail"
+artifacts = ["diag"]
+rules = ["function_decl", "parameter", "parameter_pattern"]
+
+[[case]]
 id = "G-FIELD-001-fail"
 profile = "general-v0"
 source = "syntax/fail/fields.kero"
@@ -192,7 +201,7 @@ source = "syntax/pass/functions.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["function_decl", "function_name", "parameter_clause", "parameter", "parameter_pattern", "capability", "where_clause", "constraint"]
+rules = ["function_decl", "function_name", "parameter_clause", "parameter", "parameter_pattern", "where_clause", "constraint"]
 
 [[case]]
 id = "G-FN-001-fail"
@@ -390,7 +399,7 @@ source = "syntax/pass/loops.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["for_stmt", "while_stmt", "unsafe_stmt", "async_with_operand", "provider_binding", "assert_stmt"]
+rules = ["for_stmt", "while_stmt", "unsafe_stmt", "assert_stmt"]
 
 [[case]]
 id = "G-LOOP-001-fail"
@@ -426,7 +435,7 @@ source = "syntax/pass/expressions-arithmetic.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "await_operand", "consume_expression"]
+rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "consume_expression"]
 
 [[case]]
 id = "G-EXPR-002-fail"
@@ -444,7 +453,7 @@ source = "syntax/pass/postfix.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["postfix_expression", "postfix_part", "call_suffix", "call_arguments", "call_argument", "call_override_clause", "capability_override", "bracket_suffix", "deref_suffix", "member_suffix", "optional_member_suffix"]
+rules = ["postfix_expression", "postfix_part", "call_suffix", "call_arguments", "call_argument", "bracket_suffix", "member_suffix", "optional_member_suffix"]
 
 [[case]]
 id = "G-POSTFIX-001-fail"

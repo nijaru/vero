@@ -7,6 +7,6 @@ fn blocking(value: Int) -> Int:
 fn generic[T: Number](value: T, fallback: T = 0) -> T where T: Add + Copy:
     value
 
-fn receiver(self: mut, value: owned Buffer):
+fn receiver(self: mut, owned value: Buffer):
     defer value.release()
     return
