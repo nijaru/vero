@@ -541,18 +541,19 @@ implementation inventory, not general-v0 conformance.
     interpreter, lower both deallocations through native MLIR, and cover the
     source/runtime/native/conformance gates. Keep nested cleanup, arbitrary CFG
     ownership joins, and generated-stage KIR parity outside this gate.
-71. Migrate the prototype cleanup fixture from `errdefer rollback()` to an
-    unconditional `defer`, a Drop guard, or explicit branching, then carry the
-    resulting normal-exit schedule through the cleanup analyzer, explicit KIR
+71. Done: the prototype cleanup fixture migrated from `errdefer rollback()` to
+    an unconditional `defer`, and the resulting normal-exit schedule runs
+    through the cleanup analyzer, explicit KIR
     `drop`/`cleanup` operations, seed execution, native action markers, and both
-    `Ok`/`Err` workloads. Keep arbitrary cleanup calls, nested scopes, and
-    generated-stage KIR parity outside this bounded gate.
+    `Ok`/`Err` workloads. Arbitrary cleanup calls, nested scopes, and
+    generated-stage KIR parity remain outside this bounded gate.
 
-The source-only parser currently recognizes both general-v0 forms and a
-prototype-superset catalog. Coverage for `region`, `async let`/`async with`,
-`blocking`/`nosuspend`, capability overrides, and ABI-qualified callback
-pointers is migration coverage only. Profile checking must reject them before
-semantic lowering. Parser acceptance is never language conformance.
+The source-only parser still classifies a prototype-superset catalog for
+recovery, and the general-v0 profile gate now rejects `region`,
+`async let`/`async with`, `blocking`/`nosuspend`, capability overrides, and
+ABI-qualified callback pointers with `P1012` before semantic analysis.
+Catalog coverage is migration inventory only. Parser acceptance is never
+language conformance.
 
 ## Active design work and deferred features
 
