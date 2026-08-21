@@ -90,6 +90,24 @@ future generated/self-hosted frontend and direct MLIR backend must still
 produce and consume the same KIR. The broader concurrency, FFI, hardware, and
 self-hosting contracts below remain eventual-language work, not v0 blockers.
 
+## Implementation environment
+
+The host baseline is the pinned `mojo==1.0.0` release wheel; provider and
+bootstrap inputs lock to declared versions in `kero.toml`, `mojoproject.toml`,
+and `pixi.lock`.
+
+Modular opened the Mojo compiler (KGEN) source on 2026-08-18 in
+`modular/modular` under Apache 2.0 with LLVM exceptions. The bounded
+integration audit (2026-08-20) found no versioned compiler tree (the
+`mojo/v1.0.0` tag ships no compiler source; KGEN exists only on `main`, a
+read-only mirror with no stability policy and internal-only library
+visibility), so the stage 3 native path stays on the direct-MLIR lowering
+with KIR canonical. KGEN serves as a design reference, a parity-debug
+tooling lane at a pinned commit, and a future lowering option if a versioned
+tree, embedding contract, or visibility change lands. Watch items: new
+`mojo/v*` tags containing `KGEN/`, a published embedding or plugin contract,
+and `//KGEN/...` visibility changes.
+
 ## Product strategy and stable-release boundary
 
 Kero's goal is a complete, stable, user-facing language that participates in
@@ -187,10 +205,12 @@ fallback is a failure, not a deferred warning.
 
 Language alignment precedes new execution features:
 
-1. add explicit `[package].profile = "general-v0"` to projects and `profile`
+1. [done 2026-08-20] add explicit `[package].profile = "general-v0"` to projects and `profile`
    to conformance cases; classify current fixtures as general-v0 or
    prototype-superset;
-2. reject unavailable productions—including associated-type branches—before
+2. [partial 2026-08-20: profile gate, fixed arrays, owning stored fields,
+   unconditional defer done; explicit dependency parameters remain] reject
+   unavailable productions—including associated-type branches—before
    name/type checking and migrate source
    to fixed array literals, `List.from`, owning stored fields, explicit
    dependency parameters, and unconditional cleanup;
