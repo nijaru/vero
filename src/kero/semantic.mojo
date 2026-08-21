@@ -172,7 +172,6 @@ def check_complete_sources(sources: List[ModuleSource]) -> StaticSemanticReport:
         counts.append(String("effects.summaries=") + String(len(effects.summaries)))
         counts.append(String("effects.calls=") + String(len(effects.calls)))
         counts.append(String("effects.allocations=") + String(len(effects.allocations)))
-        counts.append(String("effects.regions=") + String(len(effects.regions)))
 
         var closures = analyze_closures(tree)
         append_diagnostics(report.diagnostics, closures.diagnostics)

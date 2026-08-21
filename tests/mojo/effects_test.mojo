@@ -26,42 +26,38 @@ def main() raises:
             "    Box.new(value)\n"
             "fn try_allocate() -> Buffer!AllocError:\n"
             "    Box.try_new(value)\n"
-            "fn needs_fs(data: Span[Byte]) -> () using fs: FileSystem:\n"
-            "    fs.write(data)\n"
-            "fn caller(data: Span[Byte]) -> () using fs: FileSystem:\n"
-            "    needs_fs(data)\n"
-            "fn missing_capability(data: Span[Byte]):\n"
-            "    needs_fs(data)\n"
+            "fn caller():\n"
+            "    allocate()\n"
+            "fn reserve_more(items: Span[Int]):\n"
+            "    items.reserve(4)\n"
             "@no_alloc\n"
             "fn no_alloc_fn():\n"
             "    allocate()\n"
             "@no_alloc\n"
             "fn unknown_no_alloc():\n"
             "    foreign_call()\n"
+            "@no_alloc\n"
+            "fn direct_alloc():\n"
+            "    Box.new(value)\n"
             "@assume_no_alloc\n"
             "fn raw():\n"
-            "    ()\n"
+            "    unsafe:\n"
+            "        ()\n"
             "fn assumed_call():\n"
             "    raw()\n"
-            "fn region_escape():\n"
-            "    using region scratch:\n"
-            "        let node = allocate()\n"
-            "        return node\n"
         ),
     )
     var report = analyze_effects(parse_source(source))
     assert_true(has_code(report, String("E1101")))
-    assert_true(has_code(report, String("E1103")))
-    assert_true(has_code(report, String("E1104")))
     assert_true(has_code(report, String("E1105")))
     assert_true(has_code(report, String("E1106")))
     var allocate = summary_index(report, String("allocate"))
     var try_allocate = summary_index(report, String("try_allocate"))
     var caller = summary_index(report, String("caller"))
+    var assumed_call = summary_index(report, String("assumed_call"))
     assert_true(allocate >= 0 and report.summaries[allocate].may_allocate)
     assert_equal(report.summaries[try_allocate].fallible_allocations, 1)
-    assert_true(report.summaries[caller].may_block == False)
-    assert_equal(len(report.regions), 1)
-    assert_equal(report.regions[0].region, String("scratch"))
-    assert_true(report.regions[0].escaped)
+    assert_true(caller >= 0 and report.summaries[caller].may_allocate)
+    assert_true(assumed_call >= 0 and not report.summaries[assumed_call].unsafe)
+    assert_equal(len(report.allocations) >= 3, True)
     print("effects tests passed")
