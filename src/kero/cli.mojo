@@ -211,7 +211,7 @@ def known_command(command: String) -> Bool:
 
 
 def known_backend(backend: String) -> Bool:
-    return backend == "mojo" or backend == "mlir"
+    return backend == "mojo" or backend == "mlir" or backend == "kir"
 
 
 def starts_with(value: String, prefix: String) -> Bool:

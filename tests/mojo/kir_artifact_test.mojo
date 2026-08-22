@@ -1,4 +1,6 @@
-from kero.kir import execute_kir
+from kero.kir import execute_kir, kir_module_from_canonical
+from kero.kir_artifact import kir_canonical_from_envelope
+from kero.kir_general import build_general_kir
 from kero.kir_artifact import (
     KirArtifactInput,
     kir_artifact_json,
@@ -7,6 +9,8 @@ from kero.kir_artifact import (
     kir_envelope_json,
     kir_verify_envelope,
 )
+from kero.parser import parse_source
+from kero.source import SourceFile, SourceId
 from kero.sha256 import sha256_hex, sha256_matches
 from std.testing import assert_equal, assert_true
 
@@ -92,4 +96,41 @@ def main() raises:
         String("kero-0.0.1"),
     )
     assert_equal(rejected.byte_length(), 0)
+
+    # Serialized-consumer roundtrip: envelope -> canonical -> module ->
+    # execution matches the in-process result.
+    var consumer_tree = parse_source(
+        SourceFile(SourceId(730), open("examples/scalar_loop.kero", "r").read())
+    )
+    var consumer_module = build_general_kir(consumer_tree, String("main"))
+    assert_true(consumer_module.is_valid())
+    var direct_result = execute_kir(consumer_module)
+    var consumer_envelope = kir_envelope_from_source(
+        open("examples/scalar_loop.kero", "r").read(),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(consumer_envelope))
+    var consumed_module = kir_module_from_canonical(
+        kir_canonical_from_envelope(consumer_envelope)
+    )
+    assert_true(consumed_module.is_valid())
+    # The envelope was emitted from a SourceId(0) parse; compare structure
+    # after normalizing the source id out of both canonical forms.
+    assert_equal(
+        consumed_module.canonical().replace(
+            String("source=4242\n"),
+            String("source=X\n"),
+        ),
+        consumer_module.canonical().replace(
+            String("source=730\n"),
+            String("source=X\n"),
+        ),
+    )
+    var consumed_result = execute_kir(consumed_module)
+    assert_true(consumed_result.is_valid())
+    assert_equal(consumed_result.value, direct_result.value)
     print("kir artifact tests passed")

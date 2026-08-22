@@ -228,7 +228,7 @@ def kir_envelope_from_source(
     var target: String,
     var toolchain: String,
 ) -> String:
-    var tree = parse_source(SourceFile(SourceId(0), source_text.copy()))
+    var tree = parse_source(SourceFile(SourceId(4242), source_text.copy()))
     var module = build_general_kir(tree, String("main"))
     if not module.is_valid():
         return String("")
@@ -246,3 +246,37 @@ def kir_envelope_from_source(
     input.source_texts.append(text_copy)
     input.modules_json = kir_modules_json(key_copy, module.canonical())
     return kir_envelope_json(kir_artifact_json(input))
+
+
+def kir_canonical_from_envelope(envelope: String) -> String:
+    # Extract the first module's canonical KIR text from the modules slot.
+    var marker = String("\"canonical\":")
+    var marker_index = envelope.find(marker)
+    if marker_index < 0:
+        return String("")
+    var value_start = marker_index + marker.byte_length()
+    if value_start >= envelope.byte_length() or envelope.unsafe_ptr()[unsafe_offset=value_start] != Byte(34):
+        return String("")
+    var decoded = String("")
+    var index = value_start + 1
+    while index < envelope.byte_length():
+        var ch = envelope.unsafe_ptr()[unsafe_offset=index]
+        if ch == Byte(92):
+            index += 1
+            if index < envelope.byte_length():
+                var esc = envelope.unsafe_ptr()[unsafe_offset=index]
+                if esc == Byte(110):
+                    decoded += String("\n")
+                elif esc == Byte(114):
+                    decoded += String("\r")
+                elif esc == Byte(116):
+                    decoded += String("\t")
+                else:
+                    decoded += String(envelope[byte=index : index + 1])
+            index += 1
+            continue
+        if ch == Byte(34):
+            break
+        decoded += String(envelope[byte=index : index + 1])
+        index += 1
+    return decoded^

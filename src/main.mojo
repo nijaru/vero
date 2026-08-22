@@ -2,7 +2,15 @@ from kero.cli import command_is_implemented, kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import read_source_file, SourceWrite, write_source_file
 from kero.formatter import format_source
-from kero.kir_artifact import kir_envelope_from_source
+from kero.kir import execute_kir, kir_module_from_canonical
+from kero.kir_artifact import (
+    kir_canonical_from_envelope,
+    kir_envelope_digest,
+    kir_envelope_from_source,
+    kir_extract_artifact_json,
+    kir_verify_envelope,
+)
+from kero.kir_general import build_general_kir
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
@@ -178,8 +186,71 @@ def main() raises:
         return
 
     if request.command == "run":
+        if request.backend == "kir":
+            # Serialized-consumer path: lower, envelope, verify, revalidate,
+            # execute — the source never reaches the executor.
+            if len(request.positionals) == 0:
+                print("C5003: run requires at least one source path")
+                exit(2)
+            var kir_text = open(request.positionals[0], "r").read()
+            var kir_tree = parse_source(SourceFile(SourceId(0), kir_text.copy()))
+            var kir_module = build_general_kir(kir_tree, String("main"))
+            if not kir_module.is_valid() or len(kir_module.diagnostics.records) != 0:
+                for index in range(len(kir_module.diagnostics.records)):
+                    print(
+                        kir_module.diagnostics.records[index].code + ": "
+                        + kir_module.diagnostics.records[index].message
+                    )
+                print("C5008: program does not lower to canonical KIR")
+                exit(1)
+            var envelope = kir_envelope_from_source(
+                kir_text.copy(),
+                String("main"),
+                request.package.copy()
+                    if request.package.byte_length() > 0 else String("main"),
+                request.profile.copy()
+                    if request.profile.byte_length() > 0 else String("general-v0"),
+                request.target.copy()
+                    if request.target.byte_length() > 0 else String("arm64-apple-macosx"),
+                String("kero-") + kero_version(),
+            )
+            if envelope.byte_length() == 0:
+                print("C5008: program does not lower to canonical KIR")
+                exit(1)
+            if not kir_verify_envelope(envelope):
+                print("C5009: KIR envelope verification failed")
+                exit(1)
+            var artifact = kir_extract_artifact_json(envelope)
+            var digest = kir_envelope_digest(artifact)
+            var executed_module = kir_module_from_canonical(
+                kir_canonical_from_envelope(envelope)
+            )
+            if not executed_module.is_valid():
+                print("C5009: KIR artifact revalidation failed")
+                exit(1)
+            var kir_arguments: List[RuntimeValue] = []
+            _ = kir_arguments
+            var kir_execution = execute_kir(executed_module)
+            if not kir_execution.is_valid():
+                for index in range(len(kir_execution.diagnostics.records)):
+                    print(
+                        kir_execution.diagnostics.records[index].code + ": "
+                        + kir_execution.diagnostics.records[index].message
+                    )
+                exit(1)
+            print(
+                "run: Kero canonical KIR\n"
+                + "backend=kir\n"
+                + "digest=" + digest + "\n"
+                + "result-status="
+                + ("ok" if kir_execution.success else "error") + "\n"
+                + "result=" + String(kir_execution.value)
+            )
+            if not kir_execution.success:
+                exit(7)
+            return
         if request.backend.byte_length() > 0:
-            print("C5006: kero run currently uses the seed runtime; direct MLIR execution uses tools/direct_mlir.sh")
+            print("C5006: kero run uses the seed runtime or --backend=kir; direct MLIR execution uses tools/direct_mlir.sh")
             exit(2)
         if len(request.positionals) == 0:
             print("C5003: run requires at least one source path")

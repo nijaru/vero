@@ -208,6 +208,17 @@ if [[ ! -s "$kir_envelope" ]]; then
   echo "canonical KIR envelope was not emitted: $kir_envelope" >&2
   exit 1
 fi
+# Serialized-consumer execution: run through the verified artifact path.
+kir_run_output="$("$kero_bin" run --backend=kir "$root_dir/examples/scalar_add.kero")"
+if ! grep -q '^backend=kir$' <<<"$kir_run_output" || ! grep -q '^result=42$' <<<"$kir_run_output"; then
+  echo "canonical KIR run failed: $kir_run_output" >&2
+  exit 1
+fi
+if ! grep -qE '^digest=[0-9a-f]{64}$' <<<"$kir_run_output"; then
+  echo "canonical KIR run missing digest: $kir_run_output" >&2
+  exit 1
+fi
+
 python3 - "$kir_envelope" <<'PYVERIFY'
 import hashlib, json, sys
 env = json.load(open(sys.argv[1]))

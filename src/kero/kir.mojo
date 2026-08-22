@@ -3183,3 +3183,196 @@ def execute_kir(module: KirModule) -> KirExecutionResult:
 
 def execute_scalar_kir(module: KirModule) -> KirExecutionResult:
     return execute_kir(module)
+
+
+def kir_parse_canonical_int(text: String) -> Int:
+    var value = 0
+    var negative = False
+    var start = 0
+    if text.byte_length() > 0 and text[byte=0] == "-":
+        negative = True
+        start = 1
+    for index in range(start, text.byte_length()):
+        var digit = text.unsafe_ptr()[unsafe_offset=index] - 48
+        value = value * 10 + Int(digit)
+    if negative:
+        return -value
+    return value
+
+
+def kir_canonical_field(line: String, prefix: String) -> String:
+    if line.byte_length() < prefix.byte_length():
+        return String("")
+    if line[byte=0 : prefix.byte_length()] != prefix:
+        return String("")
+    return String(line[byte=prefix.byte_length() :])
+
+
+def kir_module_from_canonical(text: String) -> KirModule:
+    # Serialized-consumer path: rebuild the module from the deterministic
+    # canonical serialization embedded in a verified envelope. Known-value
+    # metadata is optimization hinting and is not part of the contract.
+    var module = KirModule(SourceId(0), String(""))
+    var current_function = -1
+    var current_block = -1
+    var lines = text.split("\n")
+    for line_index in range(len(lines)):
+        var line = String(lines[line_index])
+        if line.startswith(String("source=")):
+            var raw = kir_canonical_field(line, String("source="))
+            module.source = SourceId(kir_parse_canonical_int(raw))
+        elif line.startswith(String("entry=")):
+            module.entry_function = kir_canonical_field(line, String("entry="))
+        elif line.startswith(String("function=")):
+            var rest = kir_canonical_field(line, String("function="))
+            var name = String("")
+            var parameter_count = 0
+            var result_type = String("I32")
+            var segments = rest.split(" ")
+            if len(segments) > 0:
+                name = String(segments[0])
+            for segment_index in range(1, len(segments)):
+                var segment = String(segments[segment_index])
+                var equals = segment.find("=")
+                if equals < 0:
+                    continue
+                var field = String(segment[byte=0:equals])
+                var value_text = String(segment[byte=equals + 1 :])
+                if field == String("params"):
+                    parameter_count = kir_parse_canonical_int(value_text)
+                elif field == String("result"):
+                    result_type = value_text.copy()
+            var function = KirFunction(
+                name^,
+                parameter_count,
+                result_type^,
+                SourceSpan(module.source.copy(), 0, 0),
+            )
+            module.functions.append(function^)
+            current_function = len(module.functions) - 1
+            current_block = -1
+        elif line.startswith(String("block=")):
+            var block_id = kir_parse_canonical_int(
+                kir_canonical_field(line, String("block="))
+            )
+            var block = KirBlock(
+                block_id,
+                SourceSpan(module.source.copy(), 0, 0),
+            )
+            module.functions[current_function].blocks.append(block^)
+            current_block = len(module.functions[current_function].blocks) - 1
+        elif line.startswith(String("op=")):
+            var body = kir_canonical_field(line, String("op="))
+            var operation = KirOperation(
+                String(""),
+                0,
+                -1,
+                -1,
+                String("I32"),
+                String(""),
+                String(""),
+                False,
+                SourceSpan(module.source.copy(), 0, 0),
+            )
+            var first_space = body.find(" ")
+            if first_space < 0:
+                operation.opcode = body^
+            else:
+                operation.opcode = String(body[byte=0:first_space])
+                var fields = String(body[byte=first_space + 1 :])
+                var segments = fields.split(" ")
+                var segment_index = 0
+                while segment_index < len(segments):
+                    var segment = String(segments[segment_index])
+                    var equals = segment.find("=")
+                    if equals < 0:
+                        continue
+                    var field = String(segment[byte=0:equals])
+                    var value_text = String(segment[byte=equals + 1 :])
+                    # Bracketed types contain spaces ("[I32; 2]"); rejoin
+                    # segments until the value's brackets balance.
+                    if value_text.find("[") >= 0:
+                        var open_count = 0
+                        var close_count = 0
+                        for char_index in range(value_text.byte_length()):
+                            var ch = value_text.unsafe_ptr()[unsafe_offset=char_index]
+                            if ch == 91:
+                                open_count += 1
+                            elif ch == 93:
+                                close_count += 1
+                        while open_count > close_count and segment_index + 1 < len(segments):
+                            segment_index += 1
+                            value_text += " " + String(segments[segment_index])
+                            var merge_ch = String(segments[segment_index])
+                            for char_index2 in range(merge_ch.byte_length()):
+                                var ch2 = merge_ch.unsafe_ptr()[unsafe_offset=char_index2]
+                                if ch2 == 91:
+                                    open_count += 1
+                                elif ch2 == 93:
+                                    close_count += 1
+                    if field == String("result"):
+                        operation.result = kir_parse_canonical_int(value_text)
+                    elif field == String("left"):
+                        operation.left = kir_parse_canonical_int(value_text)
+                    elif field == String("right"):
+                        operation.right = kir_parse_canonical_int(value_text)
+                    elif field == String("type"):
+                        operation.type_name = value_text.copy()
+                    elif field == String("literal"):
+                        operation.literal = value_text.copy()
+                    elif field == String("origin"):
+                        var origin_parts = value_text.split(":")
+                        if len(origin_parts) == 2:
+                            operation.span = SourceSpan(
+                                module.source.copy(),
+                                kir_parse_canonical_int(String(origin_parts[0])),
+                                kir_parse_canonical_int(String(origin_parts[1])),
+                            )
+                    segment_index += 1
+            module.functions[current_function].blocks[current_block].operations.append(
+                operation^
+            )
+        elif line.startswith(String("terminator=")):
+            var rest = kir_canonical_field(line, String("terminator="))
+            var segments = rest.split(" ")
+            if len(segments) > 0:
+                module.functions[current_function].blocks[current_block].terminator = (
+                    String(segments[0])
+                )
+            for segment_index in range(1, len(segments)):
+                var segment = String(segments[segment_index])
+                var equals = segment.find("=")
+                if equals < 0:
+                    continue
+                var field = String(segment[byte=0:equals])
+                var value_text = String(segment[byte=equals + 1 :])
+                if field == String("value"):
+                    module.functions[current_function].blocks[current_block].return_value = (
+                        kir_parse_canonical_int(value_text)
+                    )
+                elif field == String("condition"):
+                    module.functions[current_function].blocks[current_block].condition = (
+                        kir_parse_canonical_int(value_text)
+                    )
+                elif field == String("true"):
+                    module.functions[current_function].blocks[current_block].true_block = (
+                        kir_parse_canonical_int(value_text)
+                    )
+                elif field == String("false"):
+                    module.functions[current_function].blocks[current_block].false_block = (
+                        kir_parse_canonical_int(value_text)
+                    )
+                elif field == String("target"):
+                    module.functions[current_function].blocks[current_block].target_block = (
+                        kir_parse_canonical_int(value_text)
+                    )
+                elif field == String("argument") or field == String("arguments"):
+                    var raw_values = value_text.split(",")
+                    var values: List[String] = List[String]()
+                    for raw_index in range(len(raw_values)):
+                        values.append(String(raw_values[raw_index]))
+                    for value_index in range(len(values)):
+                        module.functions[current_function].blocks[current_block].target_values.append(
+                            kir_parse_canonical_int(values[value_index])
+                        )
+    return module^
