@@ -1094,6 +1094,9 @@ def gen_compile_suite(
         elif kind == "while_stmt":
             gen_compile_while(builder, tree, node, tokens)
             final_value = -1
+        elif kind == "for_stmt":
+            gen_compile_for_range(builder, tree, node, tokens)
+            final_value = -1
         elif kind == "if_expression":
             var merged = gen_compile_if(builder, tree, node, tokens)
             final_value = merged
@@ -1166,6 +1169,207 @@ def gen_scan_carried_bindings(
                         assigned.append(text.copy())
         index += 1
     return assigned^
+
+
+def gen_compile_for_range(
+    mut builder: GeneralBuilder,
+    tree: SyntaxTree,
+    node: Int,
+    tokens: List[SyntaxToken],
+):
+    var suite_index = gen_find_child_of_kind(tree, node, String("suite"))
+    if suite_index < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[tree.nodes[node].first_token].span.copy(),
+            String("for requires a suite"),
+        )
+        return
+    var node_first = gen_node_range(tree, node)
+    var header_start = node_first + 1
+    var header_end = tree.nodes[suite_index].first_token - 1
+    while header_end >= header_start and (
+        tokens[header_end].kind == "WHITESPACE"
+        or tokens[header_end].kind == "COMMENT"
+        or tokens[header_end].kind == "NEWLINE"
+        or tokens[header_end].kind == "INDENT"
+        or tokens[header_end].kind == "DEDENT"
+        or tokens[header_end].text == ":"
+    ):
+        header_end -= 1
+
+    var in_index = -1
+    for token_index in range(header_start, header_end + 1):
+        if tokens[token_index].text == "in":
+            in_index = token_index
+            break
+    if in_index < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[node_first].span.copy(),
+            String("for requires `name in start..end`"),
+        )
+        return
+    var name_index = gen_next_significant(tokens, header_start, in_index - 1)
+    if (
+        name_index < 0
+        or not gen_is_identifier(tokens[name_index].text)
+    ):
+        builder.add_error(
+            String("KIR1016"),
+            tokens[node_first].span.copy(),
+            String("for requires a named loop variable"),
+        )
+        return
+    var loop_name = tokens[name_index].text.copy()
+
+    var dotdot = -1
+    var range_depth = 0
+    for token_index in range(in_index + 1, header_end + 1):
+        var text = tokens[token_index].text
+        if text == "(" or text == "[":
+            range_depth += 1
+        elif text == ")" or text == "]":
+            range_depth -= 1
+        elif (
+            range_depth == 0
+            and text == "."
+            and token_index + 1 <= header_end
+            and tokens[token_index + 1].text == "."
+        ):
+            dotdot = token_index
+            break
+    if dotdot < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[in_index].span.copy(),
+            String("for supports integer `start..end` ranges"),
+        )
+        return
+    # Bounds evaluate once, in the preheader context.
+    var start_value = gen_compile_expression(
+        builder,
+        tokens,
+        in_index + 1,
+        dotdot - 1,
+    )
+    if start_value < 0:
+        return
+    var end_value = gen_compile_expression(
+        builder,
+        tokens,
+        dotdot + 2,
+        header_end,
+    )
+    if end_value < 0:
+        return
+
+    # Other bindings assigned in the body ride the loop like while-carried
+    # values; the loop variable itself is fed explicitly each iteration.
+    var snapshot_names = builder.names.copy()
+    var snapshot_values = gen_copy_values(builder.values)
+    var assigned = gen_scan_carried_bindings(
+        tokens,
+        tree.nodes[suite_index].first_token,
+        tree.nodes[suite_index].last_token,
+    )
+    var carried_names: List[String] = []
+    for assigned_index in range(len(assigned)):
+        var assigned_name = assigned[assigned_index]
+        if assigned_name == loop_name:
+            continue
+        if builder.lookup(assigned_name) >= 0:
+            carried_names.append(assigned_name.copy())
+
+    var preheader = builder.current
+    var header = builder.add_block(tokens[node_first].span.copy())
+    builder.current = header
+    var header_carried_values: List[Int] = []
+    builder.blocks[preheader].target_values.append(start_value)
+    var index_argument = builder.emit_block_arg(tokens[node_first].span.copy())
+    builder.bind(loop_name.copy(), index_argument)
+    for carried_index in range(len(carried_names)):
+        var pre_value = gen_state_lookup(
+            snapshot_names,
+            snapshot_values,
+            carried_names[carried_index],
+        )
+        builder.blocks[preheader].target_values.append(pre_value)
+        var argument = builder.emit_block_arg(tokens[node_first].span.copy())
+        builder.bind(carried_names[carried_index], argument)
+        header_carried_values.append(argument)
+    builder.blocks[preheader].terminator = String("jump")
+    builder.blocks[preheader].target_block = header
+
+    var one_constant = builder.emit(
+        KirOperation(
+            String("const"),
+            builder.next_result,
+            -1,
+            -1,
+            String("I32"),
+            String("1"),
+            String(""),
+            True,
+            tokens[node_first].span.copy(),
+        )
+    )
+    var condition = builder.emit(
+        KirOperation(
+            String("cmp_lt"),
+            builder.next_result,
+            index_argument,
+            end_value,
+            String("Bool"),
+            String(""),
+            String(""),
+            False,
+            tokens[node_first].span.copy(),
+        )
+    )
+
+    var body = builder.add_block(tokens[node_first].span.copy())
+    var after = builder.add_block(tokens[node_first].span.copy())
+
+    builder.blocks[header].terminator = String("branch")
+    builder.blocks[header].condition = condition
+    builder.blocks[header].true_block = body
+    builder.blocks[header].false_block = after
+
+    builder.current = body
+    builder.ended = False
+    _ = gen_compile_suite(builder, tree, suite_index, tokens)
+    if not builder.ended:
+        var stepped_value = builder.emit(
+            KirOperation(
+                String("add"),
+                builder.next_result,
+                index_argument,
+                one_constant,
+                String("I32"),
+                String(""),
+                String(""),
+                False,
+                tokens[node_first].span.copy(),
+            )
+        )
+        builder.blocks[body].terminator = String("jump")
+        builder.blocks[body].target_block = header
+        builder.blocks[body].target_values.append(stepped_value)
+        for carried_index in range(len(carried_names)):
+            builder.blocks[body].target_values.append(
+                builder.lookup(carried_names[carried_index])
+            )
+
+    # The header dominates the exit edge, so its block-arg ids stay valid.
+    builder.current = after
+    builder.ended = False
+    builder.bind(loop_name.copy(), index_argument)
+    for carried_index in range(len(carried_names)):
+        builder.bind(
+            carried_names[carried_index],
+            header_carried_values[carried_index],
+        )
 
 
 def gen_compile_while(

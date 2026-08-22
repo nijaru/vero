@@ -1,0 +1,5 @@
+fn main() -> I32:
+    var total = 0
+    for index in 0..4:
+        total = total + index
+    total
