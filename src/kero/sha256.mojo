@@ -84,9 +84,20 @@ def sha256_round_constants() -> List[UInt32]:
     return constants^
 
 
+def sha256_append_string(mut buffer: List[UInt8], data: String):
+    for index in range(data.byte_length()):
+        buffer.append(data.unsafe_ptr()[unsafe_offset=index])
+
+
 def sha256_hex(data: String) -> String:
+    var buffer = List[UInt8]()
+    sha256_append_string(buffer, data)
+    return sha256_hex_bytes(buffer^)
+
+
+def sha256_hex_bytes(data: List[UInt8]) -> String:
     # Message length in bits before padding (64-bit big-endian).
-    var bit_length = UInt64(data.byte_length()) * 8
+    var bit_length = UInt64(len(data)) * 8
 
     # Padded message: data ++ 0x80 ++ zeros ++ 8-byte big-endian bit length.
     var padded_length = data.byte_length() + 1
@@ -96,9 +107,9 @@ def sha256_hex(data: String) -> String:
     var buffer = List[UInt8]()
     for _zero_index in range(padded_length):
         buffer.append(0)
-    for index in range(data.byte_length()):
-        buffer[index] = data.unsafe_ptr()[unsafe_offset=index]
-    buffer[data.byte_length()] = 0x80
+    for index in range(len(data)):
+        buffer[index] = data[index]
+    buffer[len(data)] = 0x80
     var length_offset = padded_length - 8
     for shift in range(8):
         buffer[length_offset + shift] = UInt8(

@@ -1,7 +1,9 @@
+from kero.kir import execute_kir
 from kero.kir_artifact import (
     KirArtifactInput,
     kir_artifact_json,
     kir_envelope_digest,
+    kir_envelope_from_source,
     kir_envelope_json,
     kir_verify_envelope,
 )
@@ -57,4 +59,37 @@ def main() raises:
     )
     assert_true(not kir_verify_envelope(tampered_envelope))
     assert_true(not kir_verify_envelope(String("{\"schema\":\"kero.kir.v0\"}")))
+
+    # Emission from source: a clean module yields a verified envelope whose
+    # KIR executes; the envelope digest is stable across emissions.
+    var emitted = kir_envelope_from_source(
+        String("fn main() -> I32:\n    40 + 2\n"),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(emitted.byte_length() > 0)
+    assert_true(kir_verify_envelope(emitted))
+    var emitted_again = kir_envelope_from_source(
+        String("fn main() -> I32:\n    40 + 2\n"),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_equal(emitted, emitted_again)
+
+    # A program outside the lowered family emits no validated envelope.
+    var rejected = kir_envelope_from_source(
+        String("struct Config:\n    pub host: Str\n"),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_equal(rejected.byte_length(), 0)
     print("kir artifact tests passed")

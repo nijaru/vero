@@ -2,6 +2,7 @@ from kero.cli import command_is_implemented, kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import read_source_file, SourceWrite, write_source_file
 from kero.formatter import format_source
+from kero.kir_artifact import kir_envelope_from_source
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
@@ -352,6 +353,25 @@ def main() raises:
             if output.byte_length() == 0:
                 output = String(".kero-build/") + report.package + ".seed.json"
             write_seed_report(report, output.copy())
+            # Canonical KIR envelope: emitted only for modules that lower
+            # cleanly; a failed or recovered compilation never emits one.
+            if len(report.sources) == 1 and report.is_valid():
+                var kir_target = request.target.copy()
+                if kir_target.byte_length() == 0:
+                    kir_target = String("arm64-apple-macosx")
+                var envelope = kir_envelope_from_source(
+                    report.sources[0].text.copy(),
+                    String("main"),
+                    report.package.copy(),
+                    request.profile.copy()
+                        if request.profile.byte_length() > 0 else String("general-v0"),
+                    kir_target,
+                    String("kero-") + kero_version(),
+                )
+                if envelope.byte_length() > 0:
+                    var kir_path = output + ".kir.json"
+                    write_source_file(SourceWrite(kir_path.copy(), envelope))
+                    print("kir=" + kir_path)
             if request.machine:
                 print(report.canonical())
             else:

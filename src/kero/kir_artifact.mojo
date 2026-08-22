@@ -1,4 +1,7 @@
-from kero.sha256 import sha256_hex
+from kero.kir_general import build_general_kir
+from kero.parser import parse_source
+from kero.sha256 import sha256_append_string, sha256_hex, sha256_hex_bytes
+from kero.source import SourceFile, SourceId
 
 
 # Deterministic canonical serialization for the `kero.kir.v0` envelope
@@ -13,7 +16,15 @@ def kir_json_escape(value: String) -> String:
         var ch = value.unsafe_ptr()[unsafe_offset=index]
         if ch == Byte(34) or ch == Byte(92):
             escaped += String("\\")
-        escaped += String(value[byte=index : index + 1])
+            escaped += String(value[byte=index : index + 1])
+        elif ch == Byte(10):
+            escaped += String("\\n")
+        elif ch == Byte(13):
+            escaped += String("\\r")
+        elif ch == Byte(9):
+            escaped += String("\\t")
+        else:
+            escaped += String(value[byte=index : index + 1])
     escaped += String("\"")
     return escaped^
 
@@ -117,9 +128,13 @@ def kir_artifact_json(input: KirArtifactInput) -> String:
 
 
 def kir_envelope_digest(artifact_json: String) -> String:
-    var domain_separator = String("kero.kir.v0")
-    var digest_input = domain_separator + String("\x00", 1) + artifact_json
-    return sha256_hex(digest_input)
+    # Digest input: ASCII domain separator, one NUL byte, then the exact
+    # canonical artifact serialization.
+    var digest_input = List[UInt8]()
+    sha256_append_string(digest_input, String("kero.kir.v0"))
+    digest_input.append(0)
+    sha256_append_string(digest_input, artifact_json)
+    return sha256_hex_bytes(digest_input^)
 
 
 def kir_envelope_json(artifact_json: String) -> String:
@@ -190,3 +205,44 @@ def kir_verify_envelope(envelope: String) -> Bool:
     var computed = kir_envelope_digest(artifact)
     var verified = computed == recorded
     return verified
+
+
+def kir_modules_json(module_key: String, canonical: String) -> String:
+    var result = String("[{\"key\":")
+    result += kir_json_escape(module_key)
+    result += String(",\"canonical\":")
+    result += kir_json_escape(canonical)
+    result += String("}]")
+    return result^
+
+
+# Lower one source module through the general builder and serialize the
+# canonical validated envelope. Returns an empty string when the module does
+# not lower cleanly: a failed or recovered compilation never emits a
+# validated KIR envelope.
+def kir_envelope_from_source(
+    var source_text: String,
+    var module_key: String,
+    var package: String,
+    var profile: String,
+    var target: String,
+    var toolchain: String,
+) -> String:
+    var tree = parse_source(SourceFile(SourceId(0), source_text.copy()))
+    var module = build_general_kir(tree, String("main"))
+    if not module.is_valid():
+        return String("")
+    if len(module.diagnostics.records) != 0:
+        return String("")
+
+    var key_copy = module_key.copy()
+    var text_copy = source_text.copy()
+    var input = KirArtifactInput()
+    input.package = package.copy()
+    input.profile = profile.copy()
+    input.target = target.copy()
+    input.toolchain = toolchain.copy()
+    input.source_keys.append(key_copy)
+    input.source_texts.append(text_copy)
+    input.modules_json = kir_modules_json(key_copy, module.canonical())
+    return kir_envelope_json(kir_artifact_json(input))

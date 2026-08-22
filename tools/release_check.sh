@@ -202,6 +202,24 @@ if ! grep -q 'package.version=0.0.1' "$seed_artifact"; then
   exit 1
 fi
 
+# Canonical KIR envelope: emitted for clean modules, schema + digest verified.
+kir_envelope="$seed_artifact.kir.json"
+if [[ ! -s "$kir_envelope" ]]; then
+  echo "canonical KIR envelope was not emitted: $kir_envelope" >&2
+  exit 1
+fi
+python3 - "$kir_envelope" <<'PYVERIFY'
+import hashlib, json, sys
+env = json.load(open(sys.argv[1]))
+assert env["schema"] == "kero.kir.v0", "envelope schema mismatch"
+assert env["digest"]["algorithm"] == "sha256"
+assert env["artifact"]["validation"] == "validated"
+artifact = json.dumps(env["artifact"], separators=(",", ":"), sort_keys=False)
+digest = hashlib.sha256(b"kero.kir.v0\x00" + artifact.encode()).hexdigest()
+assert digest == env["digest"]["value"], "KIR envelope digest mismatch"
+print("kir-envelope=verified")
+PYVERIFY
+
 smoke_mlir="$root_dir/.kero-build/release-scalar.mlir"
 "$kero_bin" build \
   --backend=mlir \
