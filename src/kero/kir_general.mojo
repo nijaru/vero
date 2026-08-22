@@ -31,6 +31,9 @@ struct GeneralBuilder(Movable):
     var diagnostics: DiagnosticBag
     var callee_names: List[String]
     var callee_results: List[String]
+    var alloc_values: List[Int]
+    var owned_collections: List[String]
+    var defers: List[String]
 
     def __init__(out self, var source: SourceId, var function_name: String):
         self.source = source^
@@ -45,6 +48,84 @@ struct GeneralBuilder(Movable):
         self.diagnostics = DiagnosticBag()
         self.callee_names = []
         self.callee_results = []
+        self.alloc_values = []
+        self.owned_collections = []
+        self.defers = []
+
+    def is_alloc_value(self, value: Int) -> Bool:
+        for index in range(len(self.alloc_values)):
+            if self.alloc_values[index] == value:
+                return True
+        return False
+
+    def emit_cleanup(mut self, var action: String, var span: SourceSpan):
+        self.emit(
+            KirOperation(
+                String("cleanup"),
+                self.next_result,
+                -1,
+                -1,
+                String("Unit"),
+                action^,
+                String(""),
+                False,
+                span^,
+            )
+        )
+
+    def emit_drop(
+        mut self,
+        handle: Int,
+        var span: SourceSpan,
+    ):
+        self.emit(
+            KirOperation(
+                String("drop"),
+                self.next_result,
+                handle,
+                -1,
+                String("Unit"),
+                String(""),
+                String(""),
+                False,
+                span^,
+            )
+        )
+
+    # Scope exit: explicit defers run last-registered-first (LIFO), then
+    # implicit drops for owned collections without an explicit drop defer.
+    def emit_scope_exit(mut self, var span: SourceSpan):
+        var defer_index = len(self.defers) - 1
+        while defer_index >= 0:
+            var entry = self.defers[defer_index]
+            if entry.startswith(String("cleanup:")):
+                self.emit_cleanup(
+                    String(entry[byte=8 : entry.byte_length()]),
+                    span.copy(),
+                )
+            elif entry.startswith(String("drop:")):
+                var name = String(entry[byte=5 : entry.byte_length()])
+                var handle = self.lookup(name)
+                if handle >= 0:
+                    self.emit_drop(handle, span.copy())
+                    self.remove_owned_collection(name)
+            defer_index -= 1
+        var owned_index = len(self.owned_collections) - 1
+        while owned_index >= 0:
+            var name = self.owned_collections[owned_index]
+            var handle = self.lookup(name)
+            if handle >= 0:
+                self.emit_drop(handle, span.copy())
+            owned_index -= 1
+
+    def remove_owned_collection(mut self, var name: String):
+        var write_index = 0
+        for index in range(len(self.owned_collections)):
+            if self.owned_collections[index] != name:
+                self.owned_collections[write_index] = self.owned_collections[index].copy()
+                write_index += 1
+        while len(self.owned_collections) > write_index:
+            _ = self.owned_collections.pop()
 
     def add_block(mut self, var span: SourceSpan) -> Int:
         var block = KirBlock(len(self.blocks), span^)
@@ -271,7 +352,7 @@ def gen_split_binary3(
                 if gen_is_number(previous_text) or (
                     gen_is_identifier(previous_text)
                     and previous_text != "return"
-                ) or previous_text == ")":
+                ) or previous_text == ")" or previous_text == "]":
                     return current
         current -= 1
     return -1
@@ -301,10 +382,118 @@ def gen_split_binary(
                 if gen_is_number(previous_text) or (
                     gen_is_identifier(previous_text)
                     and previous_text != "return"
-                ) or previous_text == ")":
+                ) or previous_text == ")" or previous_text == "]":
                     return current
         current -= 1
     return -1
+
+
+def gen_matching_bracket(
+    tokens: List[SyntaxToken],
+    open_index: Int,
+    end: Int,
+) -> Int:
+    var depth = 0
+    var current = open_index
+    while current <= end:
+        var text = tokens[current].text
+        if text == "[":
+            depth += 1
+        elif text == "]":
+            depth -= 1
+            if depth == 0:
+                return current
+        current += 1
+    return -1
+
+
+def gen_propagate_through(
+    mut builder: GeneralBuilder,
+    value: Int,
+    var span: SourceSpan,
+) -> Int:
+    # `expr?`: discriminant test, early Err return on failure, unwrapped
+    # value on the merge edge.
+    var tag = builder.emit(
+        KirOperation(
+            String("result_tag"),
+            builder.next_result,
+            value,
+            -1,
+            String("Bool"),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        )
+    )
+    _ = tag
+    var ok_block = builder.add_block(span.copy())
+    var err_block = builder.add_block(span.copy())
+    var merge_block = builder.add_block(span.copy())
+    builder.blocks[builder.current].terminator = String("branch")
+    builder.blocks[builder.current].condition = tag
+    builder.blocks[builder.current].true_block = ok_block
+    builder.blocks[builder.current].false_block = err_block
+
+    builder.current = ok_block
+    builder.ended = False
+    var unwrapped = builder.emit(
+        KirOperation(
+            String("result_value"),
+            builder.next_result,
+            value,
+            -1,
+            String("I32"),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        )
+    )
+    builder.blocks[ok_block].terminator = String("jump")
+    builder.blocks[ok_block].target_block = merge_block
+    builder.blocks[ok_block].target_values.append(unwrapped)
+
+    # Emitted after the ok path so operation ids follow block order.
+    builder.current = err_block
+    builder.ended = False
+    var error_value = builder.emit(
+        KirOperation(
+            String("result_error"),
+            builder.next_result,
+            value,
+            -1,
+            String("I32"),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        )
+    )
+    var propagated = builder.emit(
+        KirOperation(
+            String("result_err"),
+            builder.next_result,
+            error_value,
+            -1,
+            String("Result[I32,I32]"),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        )
+    )
+    # Typed-error paths run the same unconditional cleanup as normal returns.
+    builder.emit_scope_exit(span.copy())
+    builder.blocks[err_block].terminator = String("return")
+    builder.blocks[err_block].return_value = propagated
+    builder.ended = True
+
+    builder.current = merge_block
+    builder.ended = False
+    var merged = builder.emit_block_arg(span.copy())
+    return merged
 
 
 def gen_compile_expression(
@@ -330,6 +519,77 @@ def gen_compile_expression(
         or tokens[last].kind == "DEDENT"
     ):
         last -= 1
+
+    # Result propagation suffix.
+    if tokens[last].text == "?":
+        var base = gen_compile_expression(builder, tokens, first, last - 1)
+        if base < 0:
+            return -1
+        return gen_propagate_through(builder, base, tokens[last].span.copy())
+
+    # Array literal: alloc + element stores; the handle is the value.
+    if tokens[first].text == "[" and first < last:
+        var bracket_close = gen_matching_bracket(tokens, first, last)
+        if bracket_close == last:
+            var elements: List[Int] = []
+            var element_start = first + 1
+            var element_depth = 0
+            var scan = first + 1
+            while scan <= last - 1:
+                var text = tokens[scan].text
+                if text == "(" or text == "[":
+                    element_depth += 1
+                elif text == ")" or text == "]":
+                    element_depth -= 1
+                elif text == "," and element_depth == 0:
+                    var element = gen_compile_expression(builder, tokens, element_start, scan - 1)
+                    if element < 0:
+                        return -1
+                    elements.append(element)
+                    element_start = scan + 1
+                scan += 1
+            var final_element = gen_compile_expression(builder, tokens, element_start, last - 1)
+            if final_element < 0:
+                return -1
+            elements.append(final_element)
+            if len(elements) == 0:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[first].span.copy(),
+                    String("empty array literals are not supported in scalar KIR"),
+                )
+                return -1
+            var length_literal = String(len(elements))
+            var type_label = String("[I32; ") + length_literal + String("]")
+            var handle = builder.emit(
+                KirOperation(
+                    String("alloc"),
+                    builder.next_result,
+                    -1,
+                    -1,
+                    type_label^,
+                    length_literal^,
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+            )
+            builder.alloc_values.append(handle)
+            for element_index in range(len(elements)):
+                builder.emit(
+                    KirOperation(
+                        String("store"),
+                        builder.next_result,
+                        handle,
+                        elements[element_index],
+                        String("Unit"),
+                        String(element_index),
+                        String(""),
+                        False,
+                        tokens[first].span.copy(),
+                    )
+                )
+            return handle
 
     # Comparison (single, non-chained).
     var comparison = gen_split_binary(tokens, first, last, String("<"), String(">"))
@@ -421,11 +681,74 @@ def gen_compile_expression(
             return -1
         return builder.emit_const(tokens[first].text.copy(), tokens[first].span.copy())
 
-    # Identifier: binding or single-argument call.
+    # Identifier: binding, indexing, or single-argument call.
     if gen_is_identifier(tokens[first].text):
         var name = tokens[first].text.copy()
         var next = gen_next_significant(tokens, first + 1, last)
+        if next >= 0 and tokens[next].text == "[" and next <= last:
+            var bracket_close = gen_matching_bracket(tokens, next, last)
+            if bracket_close == last:
+                var index_value = gen_next_significant(tokens, next + 1, bracket_close - 1)
+                if (
+                    index_value == bracket_close - 1
+                    and gen_is_number(tokens[index_value].text)
+                ):
+                    var handle = builder.lookup(name)
+                    if handle < 0:
+                        builder.add_error(
+                            String("KIR1017"),
+                            tokens[first].span.copy(),
+                            String("unknown binding '") + name + String("'"),
+                        )
+                        return -1
+                    return builder.emit(
+                        KirOperation(
+                            String("load"),
+                            builder.next_result,
+                            handle,
+                            -1,
+                            String("I32"),
+                            tokens[index_value].text.copy(),
+                            String(""),
+                            False,
+                            tokens[first].span.copy(),
+                        )
+                    )
+            builder.add_error(
+                String("KIR1016"),
+                tokens[next].span.copy(),
+                String("scalar KIR indexing supports a single integer literal"),
+            )
+            return -1
         if next >= 0 and tokens[next].text == "(" and next <= last:
+            if name == "Ok" or name == "Err":
+                var close = gen_matching_close(tokens, next, last)
+                if close != last:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[next].span.copy(),
+                        String("result constructors take exactly one operand"),
+                    )
+                    return -1
+                var operand = gen_compile_expression(builder, tokens, next + 1, close - 1)
+                if operand < 0:
+                    return -1
+                var opcode = String("result_ok")
+                if name == "Err":
+                    opcode = String("result_err")
+                return builder.emit(
+                    KirOperation(
+                        opcode^,
+                        builder.next_result,
+                        operand,
+                        -1,
+                        String("Result[I32,I32]"),
+                        String(""),
+                        String(""),
+                        False,
+                        tokens[first].span.copy(),
+                    )
+                )
             var close = gen_matching_close(tokens, next, last)
             if close < 0 or close != last:
                 builder.add_error(
@@ -566,9 +889,69 @@ def gen_compile_suite(
                 continue
             var value = gen_compile_expression(builder, tokens, equals + 1, node_end)
             if value >= 0:
+                var owned_name = name.copy()
                 builder.bind(name^, value)
+                if kind == "var_stmt" and builder.is_alloc_value(value):
+                    builder.owned_collections.append(owned_name^)
             final_value = -1
         elif kind == "assignment":
+            var place_next = gen_next_significant(tokens, node_start + 1, node_end)
+            if (
+                place_next >= 0
+                and place_next <= node_end
+                and tokens[place_next].text == "["
+            ):
+                # Indexed store: name[N] = expression.
+                var bracket_close = gen_matching_bracket(tokens, place_next, node_end)
+                var index_token = gen_next_significant(
+                    tokens,
+                    place_next + 1,
+                    bracket_close - 1,
+                )
+                var assign_at = -1
+                for index in range(bracket_close + 1, node_end + 1):
+                    if tokens[index].text == "=":
+                        assign_at = index
+                        break
+                if (
+                    bracket_close < 0
+                    or index_token != bracket_close - 1
+                    or not gen_is_number(tokens[index_token].text)
+                    or assign_at < 0
+                ):
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[node_start].span.copy(),
+                        String("indexed stores take a literal index and a value"),
+                    )
+                    continue
+                var stored = gen_compile_expression(builder, tokens, assign_at + 1, node_end)
+                if stored < 0:
+                    continue
+                var handle_name = tokens[node_start].text.copy()
+                var handle = builder.lookup(handle_name)
+                if handle < 0:
+                    builder.add_error(
+                        String("KIR1017"),
+                        tokens[node_start].span.copy(),
+                        String("unknown binding '") + handle_name + String("'"),
+                    )
+                    continue
+                builder.emit(
+                    KirOperation(
+                        String("store"),
+                        builder.next_result,
+                        handle,
+                        stored,
+                        String("Unit"),
+                        tokens[index_token].text.copy(),
+                        String(""),
+                        False,
+                        tokens[place_next].span.copy(),
+                    )
+                )
+                final_value = -1
+                continue
             var name = tokens[node_start].text.copy()
             var operator_index = -1
             for index in range(node_start + 1, node_end + 1):
@@ -626,9 +1009,25 @@ def gen_compile_suite(
             else:
                 value = builder.emit_const(String("0"), tokens[node_start].span.copy())
             if value >= 0:
+                builder.emit_scope_exit(tokens[node_start].span.copy())
                 builder.blocks[builder.current].terminator = String("return")
                 builder.blocks[builder.current].return_value = value
                 builder.ended = True
+            final_value = -1
+        elif kind == "defer_stmt":
+            var action_first = gen_next_significant(tokens, node_start + 1, node_end)
+            if action_first >= 0 and gen_is_identifier(tokens[action_first].text):
+                var target = tokens[action_first].text.copy()
+                var dot = gen_next_significant(tokens, action_first + 1, node_end)
+                if (
+                    dot >= 0
+                    and tokens[dot].text == "."
+                    and dot + 2 <= node_end
+                    and tokens[gen_next_significant(tokens, dot + 1, node_end)].text == "drop"
+                ):
+                    builder.defers.append(String("drop:") + target)
+                else:
+                    builder.defers.append(String("cleanup:") + target)
             final_value = -1
         elif kind == "while_stmt":
             gen_compile_while(builder, tree, node, tokens)
@@ -997,6 +1396,14 @@ def gen_result_type(
             break
     if arrow < 0 or arrow > end:
         return String("()")
+    var bang = -1
+    for index in range(arrow + 1, end + 1):
+        if tokens[index].text == "!":
+            bang = index
+            break
+    if bang >= 0:
+        # T!E with I32 in both positions maps to the validated KIR result.
+        return String("Result[I32,I32]")
     var result = String("")
     var current = arrow + 1
     while current <= end:
@@ -1113,6 +1520,7 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
             final_value = gen_compile_suite(builder, tree, suite, tree.lexed.tokens)
         if not builder.ended:
             if final_value >= 0:
+                builder.emit_scope_exit(tree.lexed.tokens[first].span.copy())
                 builder.blocks[builder.current].terminator = String("return")
                 builder.blocks[builder.current].return_value = final_value
                 builder.ended = True
