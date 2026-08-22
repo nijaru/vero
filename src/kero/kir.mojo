@@ -571,7 +571,10 @@ struct KirModule(Movable):
                             or operation.right != -1
                             or parameter_index < 0
                             or parameter_index >= function.parameter_count
-                            or operation.type_name != "I32"
+                            or (
+                                operation.type_name != "I32"
+                                and operation.type_name != "F64"
+                            )
                         ):
                             return False
                     elif operation.opcode == "block_arg":
@@ -592,7 +595,16 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "Unit"
-                            or operation_types[operation.left] != "I32"
+                            or operation.literal != "i"
+                            and operation.literal != "f"
+                        ):
+                            return False
+                        if operation.literal == "i" and operation_types[operation.left] != "I32":
+                            return False
+                        if (
+                            operation.literal == "f"
+                            and operation_types[operation.left] != "F64"
+                            and operation_types[operation.left] != "F32"
                         ):
                             return False
                     elif (
@@ -1012,7 +1024,7 @@ def kir_arg_operation(
         argument,
         -1,
         String("Unit"),
-        String("0"),
+        String("i"),
         String(""),
         False,
         span.copy(),
@@ -3089,6 +3101,7 @@ def execute_kir_function(
     module: KirModule,
     function_index: Int,
     arguments: List[Int],
+    float_arguments: List[Float64],
     depth: Int,
 ) -> KirExecutionResult:
     var result = KirExecutionResult()
@@ -3102,7 +3115,7 @@ def execute_kir_function(
         return result^
 
     var function = module.functions[function_index].copy()
-    if len(arguments) != function.parameter_count:
+    if len(arguments) + len(float_arguments) != function.parameter_count:
         kir_add_diagnostic(
             result.diagnostics,
             String("KIR1010"),
@@ -3113,7 +3126,8 @@ def execute_kir_function(
     var values: List[Int] = []
     var value_result_ok: List[Bool] = []
     var value_result_error: List[Int] = []
-    var pending_call_arguments: List[Int] = []
+    var pending_call_values: List[Int] = []
+    var pending_call_kinds: List[String] = []
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
     var struct_storage: List[List[Int]] = []
@@ -3278,7 +3292,18 @@ def execute_kir_function(
                 computed = incoming_values[argument_index]
             elif operation.opcode == "param":
                 var parameter_index = kir_parse_integer(operation.literal)
-                if parameter_index < 0 or parameter_index >= len(arguments):
+                if operation.type_name == "F64" or operation.type_name == "F32":
+                    if parameter_index < 0 or parameter_index >= len(float_arguments):
+                        kir_add_diagnostic(
+                            result.diagnostics,
+                            String("KIR1012"),
+                            operation.span.copy(),
+                            String("KIR parameter index is out of range"),
+                        )
+                        return result^
+                    float_values[operation.result] = float_arguments[parameter_index]
+                    computed = 0
+                elif parameter_index < 0 or parameter_index >= len(arguments):
                     kir_add_diagnostic(
                         result.diagnostics,
                         String("KIR1012"),
@@ -3286,14 +3311,16 @@ def execute_kir_function(
                         String("KIR parameter index is out of range"),
                     )
                     return result^
-                computed = arguments[parameter_index]
+                else:
+                    computed = arguments[parameter_index]
             elif operation.opcode == "arg":
-                pending_call_arguments.append(values[operation.left])
+                pending_call_values.append(operation.left)
+                pending_call_kinds.append(operation.literal.copy())
                 computed = 0
             elif operation.opcode == "call":
                 var callee_index = kir_function_index(module, operation.literal)
                 var call_arity = operation.right
-                var call_start = len(pending_call_arguments) - call_arity
+                var call_start = len(pending_call_values) - call_arity
                 if (
                     callee_index < 0
                     or call_arity < 0
@@ -3306,15 +3333,21 @@ def execute_kir_function(
                         String("KIR call arguments do not match the callee"),
                     )
                     return result^
-                var call_arguments: List[Int] = []
-                for call_argument_index in range(call_start, len(pending_call_arguments)):
-                    call_arguments.append(pending_call_arguments[call_argument_index])
-                while len(pending_call_arguments) > call_start:
-                    _ = pending_call_arguments.pop()
+                var call_ints: List[Int] = []
+                var call_floats: List[Float64] = []
+                for pair_index in range(call_start, len(pending_call_values)):
+                    if pending_call_kinds[pair_index] == "f":
+                        call_floats.append(float_values[pending_call_values[pair_index]])
+                    else:
+                        call_ints.append(values[pending_call_values[pair_index]])
+                while len(pending_call_values) > call_start:
+                    _ = pending_call_values.pop()
+                    _ = pending_call_kinds.pop()
                 var call_result = execute_kir_function(
                     module,
                     callee_index,
-                    call_arguments^,
+                    call_ints^,
+                    call_floats^,
                     depth + 1,
                 )
                 if not call_result.is_valid():
@@ -3328,6 +3361,7 @@ def execute_kir_function(
                         )
                     return result^
                 computed = call_result.value
+                float_values[operation.result] = call_result.float_value
                 value_result_ok[operation.result] = call_result.success
                 value_result_error[operation.result] = call_result.error
             elif (
@@ -3469,7 +3503,8 @@ def execute_kir(module: KirModule) -> KirExecutionResult:
         )
         return result^
     var arguments: List[Int] = []
-    return execute_kir_function(module, entry_index, arguments^, 0)
+    var entry_floats: List[Float64] = []
+    return execute_kir_function(module, entry_index, arguments^, entry_floats^, 0)
 
 
 def execute_scalar_kir(module: KirModule) -> KirExecutionResult:

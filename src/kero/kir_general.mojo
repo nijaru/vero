@@ -265,6 +265,21 @@ struct GeneralBuilder(Movable):
             )
         )
 
+    def emit_param_typed(mut self, var type_name: String, var span: SourceSpan) -> Int:
+        return self.emit(
+            KirOperation(
+                String("param"),
+                self.next_result,
+                -1,
+                -1,
+                type_name^,
+                String("0"),
+                String(""),
+                False,
+                span^,
+            )
+        )
+
     def emit_param(mut self, var span: SourceSpan) -> Int:
         return self.emit(
             KirOperation(
@@ -1047,6 +1062,9 @@ def gen_compile_expression(
             for signature_index in range(len(builder.callee_names)):
                 if builder.callee_names[signature_index] == name:
                     for call_argument_index in range(len(argument_values)):
+                        var argument_kind = String("i")
+                        if self_is_float(builder, argument_values[call_argument_index]):
+                            argument_kind = String("f")
                         _ = builder.emit(
                             KirOperation(
                                 String("arg"),
@@ -1054,7 +1072,7 @@ def gen_compile_expression(
                                 argument_values[call_argument_index],
                                 -1,
                                 String("Unit"),
-                                String(call_argument_index),
+                                argument_kind^,
                                 String(""),
                                 False,
                                 tokens[first].span.copy(),
@@ -1587,6 +1605,11 @@ def gen_scan_carried_bindings(
     return assigned^
 
 
+def self_is_float(builder: GeneralBuilder, value: Int) -> Bool:
+    var value_type = builder.value_type_of(value)
+    return value_type == "F64" or value_type == "F32"
+
+
 def gen_emit_struct_field(
     mut builder: GeneralBuilder,
     tokens: List[SyntaxToken],
@@ -1840,6 +1863,78 @@ def gen_compile_match(
     builder.current = merge
     builder.ended = False
     return builder.emit_block_arg(tokens[node_first].span.copy())
+
+
+def gen_parameter_types(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> List[String]:
+    var types = List[String]()
+    var open = -1
+    for index in range(start, end + 1):
+        if tokens[index].text == "(":
+            open = index
+            break
+    if open < 0:
+        return types^
+    var close = gen_matching_close(tokens, open, end)
+    if close < 0:
+        return types^
+    var depth = 0
+    var group_start = open + 1
+    var scan = open + 1
+    while scan <= close:
+        var text = tokens[scan].text
+        if text == "(" or text == "[":
+            depth += 1
+        elif text == ")" or text == "]":
+            depth -= 1
+        elif text == "," and depth == 0:
+            var group_type = gen_parameter_group_type(tokens, group_start, scan - 1)
+            if group_type.byte_length() > 0 or gen_next_significant(tokens, group_start, scan - 1) >= 0:
+                types.append(group_type)
+            group_start = scan + 1
+        scan += 1
+    if gen_next_significant(tokens, group_start, close - 1) >= 0:
+        types.append(gen_parameter_group_type(tokens, group_start, close - 1))
+    return types^
+
+
+def gen_parameter_group_type(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> String:
+    # Empty parameter lists contribute nothing.
+    if gen_next_significant(tokens, start, end) < 0:
+        return String("")
+    var colon = -1
+    var depth = 0
+    for index in range(start, end + 1):
+        var text = tokens[index].text
+        if text == "(" or text == "[":
+            depth += 1
+        elif text == ")" or text == "]":
+            depth -= 1
+        elif text == ":" and depth == 0:
+            colon = index
+            break
+    if colon < 0:
+        return String("")
+    var type_text = String("")
+    for index in range(colon + 1, end + 1):
+        var kind = tokens[index].kind
+        if (
+            kind == "WHITESPACE"
+            or kind == "COMMENT"
+            or kind == "NEWLINE"
+            or kind == "INDENT"
+            or kind == "DEDENT"
+        ):
+            continue
+        type_text += tokens[index].text
+    return gen_normalize_value_type(type_text)
 
 
 def gen_compile_for_range(
@@ -2445,6 +2540,17 @@ def gen_parameter_names(
     return names^
 
 
+def gen_normalize_value_type(var text: String) -> String:
+    if text == "Int" or text == "I32":
+        return String("I32")
+    if text == "Bool":
+        # Bools ride the integer domain; conditions accept nonzero ints.
+        return String("I32")
+    if text == "F64":
+        return String("F64")
+    return String("")
+
+
 def gen_append_parameter_name(
     tokens: List[SyntaxToken],
     start: Int,
@@ -2655,14 +2761,40 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
                 String("function parameters could not be read from the header"),
             )
             continue
+        var parameter_types = gen_parameter_types(
+            tree.lexed.tokens,
+            first,
+            header_end,
+        )
+        if len(parameter_types) != parameter_count:
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1016"),
+                tree.lexed.tokens[first].span.copy(),
+                String("function parameter types are not scalar KIR types"),
+            )
+            continue
         for parameter_index in range(len(parameter_names)):
-            var parameter_op = builder.emit_param(tree.lexed.tokens[first].span.copy())
+            var parameter_type = parameter_types[parameter_index].copy()
+            if parameter_type.byte_length() == 0:
+                kir_add_diagnostic(
+                    module.diagnostics,
+                    String("KIR1016"),
+                    tree.lexed.tokens[first].span.copy(),
+                    String("function parameter types are not scalar KIR types"),
+                )
+                break
+            var parameter_op = builder.emit_param_typed(
+                parameter_type.copy(),
+                tree.lexed.tokens[first].span.copy(),
+            )
             # The param op's literal carries its positional index.
             var last_operation_index = (
                 len(builder.blocks[builder.current].operations) - 1
             )
             builder.blocks[builder.current].operations[last_operation_index]
                 .literal = String(parameter_index)
+            builder.value_types[parameter_op] = parameter_type
             builder.bind(parameter_names[parameter_index].copy(), parameter_op)
 
         var suite = gen_find_child_of_kind(tree, node, String("suite"))

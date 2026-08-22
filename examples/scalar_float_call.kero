@@ -1,0 +1,8 @@
+fn scale(value: F64) -> F64:
+    value * 2.5
+
+fn main() -> I32:
+    if scale(3.0) > 7.4:
+        1
+    else:
+        0
