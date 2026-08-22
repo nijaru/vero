@@ -196,6 +196,8 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
         var value_names: List[String] = []
         var value_result_tags: List[String] = []
         var value_memref_types: List[String] = []
+        var pending_call_operands: List[String] = []
+        var call_operand_count = 0
         for block_index in range(len(function.blocks)):
             var block = function.blocks[block_index].copy()
             var block_argument_count = 0
@@ -281,9 +283,22 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                         + ", "
                         + value_names[kir_op.right]
                     )
+                elif kir_op.opcode == "arg":
+                    pending_call_operands.append(value_names[kir_op.left].copy())
+                    # Keep value_names positionally aligned with result ids.
+                    value_names.append(String(""))
+                    value_result_tags.append(String(""))
+                    value_memref_types.append(String(""))
+                    continue
                 elif kir_op.opcode == "call":
                     operation_name = String("func.call")
-                    operands = value_names[kir_op.left].copy()
+                    operands = String("")
+                    for operand_index in range(len(pending_call_operands)):
+                        if operand_index > 0:
+                            operands += ", "
+                        operands += pending_call_operands[operand_index]
+                    call_operand_count = len(pending_call_operands)
+                    pending_call_operands.clear()
                 elif kir_op.opcode == "result_ok" or kir_op.opcode == "result_err":
                     result_name = value_names[kir_op.left].copy()
                     operands = String("1")
@@ -331,10 +346,15 @@ def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
                         text += "      " + result_name + " = " + operation_name
                     if kir_op.opcode == "call":
                         text += " @" + kir_op.literal + "(" + operands + ")"
+                        var call_signature = String("")
+                        for signature_index in range(call_operand_count):
+                            if signature_index > 0:
+                                call_signature += ", "
+                            call_signature += "i32"
                         if kir_op.type_name == "Result[I32,I32]":
-                            text += " : (i32) -> (i32, i1)"
+                            text += " : (" + call_signature + ") -> (i32, i1)"
                         else:
-                            text += " : (i32) -> i32"
+                            text += " : (" + call_signature + ") -> i32"
                     else:
                         text += " " + operands + " : " + operand_type
                 text += " " + location(kir_op.span) + "\n"

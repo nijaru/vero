@@ -754,20 +754,82 @@ def gen_compile_expression(
                 builder.add_error(
                     String("KIR1016"),
                     tokens[next].span.copy(),
-                    String("scalar KIR calls take exactly one argument expression"),
+                    String("call parentheses must close at the end of the expression"),
                 )
                 return -1
-            var argument = gen_compile_expression(builder, tokens, next + 1, close - 1)
-            if argument < 0:
-                return -1
+            # Split the argument list on depth-zero commas.
+            var argument_values: List[Int] = []
+            var argument_start = next + 1
+            var argument_depth = 0
+            var scan_index = next + 1
+            while scan_index <= close - 1:
+                var scan_text = tokens[scan_index].text
+                if (
+                    scan_text == "("
+                    or scan_text == "["
+                ):
+                    argument_depth += 1
+                elif (
+                    scan_text == ")"
+                    or scan_text == "]"
+                ):
+                    argument_depth -= 1
+                elif scan_text == "," and argument_depth == 0:
+                    var part_value = gen_compile_expression(
+                        builder,
+                        tokens,
+                        argument_start,
+                        scan_index - 1,
+                    )
+                    if part_value < 0:
+                        return -1
+                    argument_values.append(part_value)
+                    argument_start = scan_index + 1
+                scan_index += 1
+            var has_significant_tail = False
+            var tail_scan = argument_start
+            while tail_scan <= close - 1:
+                var tail_kind = tokens[tail_scan].kind
+                if (
+                    tail_kind != "WHITESPACE"
+                    and tail_kind != "COMMENT"
+                    and tail_kind != "NEWLINE"
+                ):
+                    has_significant_tail = True
+                    break
+                tail_scan += 1
+            if has_significant_tail:
+                var tail_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    argument_start,
+                    close - 1,
+                )
+                if tail_value < 0:
+                    return -1
+                argument_values.append(tail_value)
             for signature_index in range(len(builder.callee_names)):
                 if builder.callee_names[signature_index] == name:
+                    for call_argument_index in range(len(argument_values)):
+                        _ = builder.emit(
+                            KirOperation(
+                                String("arg"),
+                                builder.next_result,
+                                argument_values[call_argument_index],
+                                -1,
+                                String("Unit"),
+                                String(call_argument_index),
+                                String(""),
+                                False,
+                                tokens[first].span.copy(),
+                            )
+                        )
                     return builder.emit(
                         KirOperation(
                             String("call"),
                             builder.next_result,
-                            argument,
                             -1,
+                            len(argument_values),
                             builder.callee_results[signature_index].copy(),
                             name^,
                             String(""),
@@ -778,7 +840,7 @@ def gen_compile_expression(
             builder.add_error(
                 String("KIR1016"),
                 tokens[first].span.copy(),
-                String("call target is not a known one-argument function"),
+                String("call target is not a known function"),
             )
             return -1
         if next >= 0 and next <= last:
@@ -1420,6 +1482,9 @@ def gen_result_type(
         ):
             result += tokens[current].text
         current += 1
+    # Int is the source-level spelling of the KIR integer domain.
+    if result == "Int":
+        return String("I32")
     return result^
 
 
@@ -1439,6 +1504,68 @@ def gen_first_parameter_name(
     if first < 0 or first > end or not gen_is_identifier(tokens[first].text):
         return String("")
     return tokens[first].text.copy()
+
+
+def gen_parameter_names(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> List[String]:
+    var names = List[String]()
+    var open = -1
+    for index in range(start, end + 1):
+        if tokens[index].text == "(":
+            open = index
+            break
+    if open < 0:
+        return names^
+    var close = gen_matching_close(tokens, open, end)
+    if close < 0:
+        return names^
+    # Split at depth-zero commas; the parameter name is the first identifier
+    # of each group after skipping ownership markers.
+    var depth = 0
+    var group_start = open + 1
+    var scan = open + 1
+    while scan <= close:
+        var text = tokens[scan].text
+        if text == "(" or text == "[":
+            depth += 1
+        elif text == ")" or text == "]":
+            depth -= 1
+        elif text == "," and depth == 0:
+            gen_append_parameter_name(tokens, group_start, scan - 1, names)
+            group_start = scan + 1
+        scan += 1
+    gen_append_parameter_name(tokens, group_start, close - 1, names)
+    return names^
+
+
+def gen_append_parameter_name(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    mut names: List[String],
+):
+    var index = start
+    while index <= end:
+        var text = tokens[index].text
+        var kind = tokens[index].kind
+        if (
+            kind != "WHITESPACE"
+            and kind != "COMMENT"
+            and kind != "NEWLINE"
+            and kind != "INDENT"
+            and kind != "DEDENT"
+        ):
+            if text == "mut" or text == "owned" or text == "borrowed":
+                index += 1
+                continue
+            if gen_is_identifier(text):
+                names.append(text.copy())
+                return
+            return
+        index += 1
 
 
 def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
@@ -1482,14 +1609,6 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         var name = names[node_index].copy()
         var parameter_count = param_counts[node_index]
         var result_type = result_types[node_index].copy()
-        if parameter_count > 1:
-            kir_add_diagnostic(
-                module.diagnostics,
-                String("KIR1019"),
-                tree.lexed.tokens[first].span.copy(),
-                String("scalar KIR supports zero- or one-parameter functions"),
-            )
-            continue
 
         var builder_name = name.copy()
         var builder = GeneralBuilder(source.copy(), builder_name^)
@@ -1501,18 +1620,24 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
 
         var entry_block = builder.add_block(tree.lexed.tokens[first].span.copy())
         builder.current = entry_block
-        if parameter_count == 1:
-            var parameter_name = gen_first_parameter_name(tree.lexed.tokens, first, header_end)
-            if parameter_name.byte_length() == 0:
-                kir_add_diagnostic(
-                    module.diagnostics,
-                    String("KIR1016"),
-                    tree.lexed.tokens[first].span.copy(),
-                    String("one-parameter functions require a named parameter"),
-                )
-                continue
-            var parameter_value = builder.emit_param(tree.lexed.tokens[first].span.copy())
-            builder.bind(parameter_name^, parameter_value)
+        var parameter_names = gen_parameter_names(tree.lexed.tokens, first, header_end)
+        if len(parameter_names) != parameter_count:
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1016"),
+                tree.lexed.tokens[first].span.copy(),
+                String("function parameters could not be read from the header"),
+            )
+            continue
+        for parameter_index in range(len(parameter_names)):
+            var parameter_op = builder.emit_param(tree.lexed.tokens[first].span.copy())
+            # The param op's literal carries its positional index.
+            var last_operation_index = (
+                len(builder.blocks[builder.current].operations) - 1
+            )
+            builder.blocks[builder.current].operations[last_operation_index]
+                .literal = String(parameter_index)
+            builder.bind(parameter_names[parameter_index].copy(), parameter_op)
 
         var suite = gen_find_child_of_kind(tree, node, String("suite"))
         var final_value = -1

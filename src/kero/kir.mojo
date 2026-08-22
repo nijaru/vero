@@ -399,6 +399,21 @@ struct KirModule(Movable):
                 if block.id != block_index:
                     return False
                 var block_argument_count = 0
+                # Call arguments travel as a contiguous run of `arg` ops
+                # immediately before their consuming `call`.
+                var run_pending_arguments = 0
+                for scanned_index in range(len(block.operations)):
+                    var scanned = block.operations[scanned_index].copy()
+                    if scanned.opcode == "arg":
+                        run_pending_arguments += 1
+                    elif scanned.opcode == "call":
+                        if run_pending_arguments != scanned.right:
+                            return False
+                        run_pending_arguments = 0
+                    elif run_pending_arguments != 0:
+                        return False
+                if run_pending_arguments != 0:
+                    return False
                 for operation_index in range(len(block.operations)):
                     var operation = block.operations[operation_index].copy()
                     if operation.result != operation_count:
@@ -520,11 +535,12 @@ struct KirModule(Movable):
                         ):
                             return False
                     elif operation.opcode == "param":
+                        var parameter_index = kir_parse_integer(operation.literal)
                         if (
-                            function.parameter_count != 1
-                            or operation.left != -1
+                            operation.left != -1
                             or operation.right != -1
-                            or operation.literal != "0"
+                            or parameter_index < 0
+                            or parameter_index >= function.parameter_count
                             or operation.type_name != "I32"
                         ):
                             return False
@@ -539,23 +555,31 @@ struct KirModule(Movable):
                             or operation.type_name != "I32"
                         ):
                             return False
+                    elif operation.opcode == "arg":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "Unit"
+                            or operation_types[operation.left] != "I32"
+                        ):
+                            return False
                     elif operation.opcode == "call":
                         var target_index = -1
                         for candidate_index in range(len(self.functions)):
                             if self.functions[candidate_index].name == operation.literal:
                                 target_index = candidate_index
                                 break
+                        var call_arity = operation.right
                         if (
                             target_index < 0
-                            or self.functions[target_index].parameter_count != 1
-                            or operation.left < 0
-                            or operation.left >= operation_count
-                            or not dominators[block_index][operation_blocks[operation.left]]
-                            or operation.right != -1
+                            or call_arity < 0
+                            or operation.left != -1
                             or operation.type_name != self.functions[target_index].result_type
                         ):
                             return False
-                        if operation_types[operation.left] != "I32":
+                        if self.functions[target_index].parameter_count != call_arity:
                             return False
                     elif (
                         operation.opcode == "add"
@@ -842,17 +866,35 @@ def kir_block_argument_operation(
     )
 
 
-def kir_call_operation(
+def kir_arg_operation(
     result: Int,
     argument: Int,
+    span: SourceSpan,
+) -> KirOperation:
+    return KirOperation(
+        String("arg"),
+        result,
+        argument,
+        -1,
+        String("Unit"),
+        String("0"),
+        String(""),
+        False,
+        span.copy(),
+    )
+
+
+def kir_call_operation(
+    result: Int,
+    argument_count: Int,
     callee: String,
     span: SourceSpan,
 ) -> KirOperation:
     return KirOperation(
         String("call"),
         result,
-        argument,
         -1,
+        argument_count,
         String("I32"),
         callee,
         String(""),
@@ -1716,15 +1758,15 @@ def build_result_propagation_kir(
 
 def kir_result_call_operation(
     result: Int,
-    argument: Int,
+    argument_count: Int,
     callee: String,
     span: SourceSpan,
 ) -> KirOperation:
     return KirOperation(
         String("call"),
         result,
-        argument,
         -1,
+        argument_count,
         String("Result[I32,I32]"),
         callee,
         String(""),
@@ -1758,10 +1800,11 @@ def build_result_call_propagation_kir(
             call_span.copy(),
         )
     )
+    entry.operations.append(kir_arg_operation(1, 0, call_span.copy()))
     entry.operations.append(
         kir_result_call_operation(
+            2,
             1,
-            0,
             callee_name.copy(),
             call_span.copy(),
         )
@@ -1769,8 +1812,8 @@ def build_result_call_propagation_kir(
     entry.operations.append(
         kir_typed_operation(
             String("result_tag"),
+            3,
             2,
-            1,
             -1,
             String("Bool"),
             String(""),
@@ -1778,7 +1821,7 @@ def build_result_call_propagation_kir(
         )
     )
     entry.terminator = String("branch")
-    entry.condition = 2
+    entry.condition = 3
     entry.true_block = 1
     entry.false_block = 2
 
@@ -1786,8 +1829,8 @@ def build_result_call_propagation_kir(
     success.operations.append(
         kir_typed_operation(
             String("result_value"),
-            3,
-            1,
+            4,
+            2,
             -1,
             String("I32"),
             String(""),
@@ -1797,8 +1840,8 @@ def build_result_call_propagation_kir(
     success.operations.append(
         kir_typed_operation(
             String("result_ok"),
+            5,
             4,
-            3,
             -1,
             String("Result[I32,I32]"),
             String(""),
@@ -1806,14 +1849,14 @@ def build_result_call_propagation_kir(
         )
     )
     success.terminator = String("return")
-    success.return_value = 4
+    success.return_value = 5
 
     var error = KirBlock(2, error_span.copy())
     error.operations.append(
         kir_typed_operation(
             String("result_error"),
-            5,
-            1,
+            6,
+            2,
             -1,
             String("I32"),
             String(""),
@@ -1823,8 +1866,8 @@ def build_result_call_propagation_kir(
     error.operations.append(
         kir_typed_operation(
             String("result_err"),
+            7,
             6,
-            5,
             -1,
             String("Result[I32,I32]"),
             String(""),
@@ -1832,7 +1875,7 @@ def build_result_call_propagation_kir(
         )
     )
     error.terminator = String("return")
-    error.return_value = 6
+    error.return_value = 7
 
     var main_function = KirFunction(
         entry_name.copy(),
@@ -2225,16 +2268,17 @@ def build_call_kir(
             call_span.copy(),
         )
     )
+    entry_block.operations.append(kir_arg_operation(1, 0, call_span.copy()))
     entry_block.operations.append(
         kir_call_operation(
+            2,
             1,
-            0,
             callee_name.copy(),
             call_span.copy(),
         )
     )
     entry_block.terminator = String("return")
-    entry_block.return_value = 1
+    entry_block.return_value = 2
     var entry = KirFunction(
         entry_name.copy(),
         0,
@@ -2934,6 +2978,7 @@ def execute_kir_function(
     var values: List[Int] = []
     var value_result_ok: List[Bool] = []
     var value_result_error: List[Int] = []
+    var pending_call_arguments: List[Int] = []
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
     var operation_count = 0
@@ -3053,11 +3098,40 @@ def execute_kir_function(
                     return result^
                 computed = incoming_values[argument_index]
             elif operation.opcode == "param":
-                computed = arguments[0]
+                var parameter_index = kir_parse_integer(operation.literal)
+                if parameter_index < 0 or parameter_index >= len(arguments):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1012"),
+                        operation.span.copy(),
+                        String("KIR parameter index is out of range"),
+                    )
+                    return result^
+                computed = arguments[parameter_index]
+            elif operation.opcode == "arg":
+                pending_call_arguments.append(values[operation.left])
+                computed = 0
             elif operation.opcode == "call":
                 var callee_index = kir_function_index(module, operation.literal)
+                var call_arity = operation.right
+                var call_start = len(pending_call_arguments) - call_arity
+                if (
+                    callee_index < 0
+                    or call_arity < 0
+                    or call_start < 0
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1012"),
+                        operation.span.copy(),
+                        String("KIR call arguments do not match the callee"),
+                    )
+                    return result^
                 var call_arguments: List[Int] = []
-                call_arguments.append(values[operation.left])
+                for call_argument_index in range(call_start, len(pending_call_arguments)):
+                    call_arguments.append(pending_call_arguments[call_argument_index])
+                while len(pending_call_arguments) > call_start:
+                    _ = pending_call_arguments.pop()
                 var call_result = execute_kir_function(
                     module,
                     callee_index,
