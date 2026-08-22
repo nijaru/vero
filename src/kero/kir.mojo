@@ -249,6 +249,22 @@ def kir_struct_owner_function(
     return KirOperation(String(""), -1, -1, -1, String(""), String(""), String(""), False, SourceSpan(SourceId(0), 0, 0))
 
 
+def kir_float_literal_is_valid(text: String) -> Bool:
+    var seen_dot = False
+    var seen_digit = False
+    for index in range(text.byte_length()):
+        var ch = text.unsafe_ptr()[unsafe_offset=index]
+        if ch == 46:
+            if seen_dot:
+                return False
+            seen_dot = True
+        elif ch >= 48 and ch <= 57:
+            seen_digit = True
+        else:
+            return False
+    return seen_dot and seen_digit
+
+
 def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
@@ -579,6 +595,56 @@ struct KirModule(Movable):
                             or operation_types[operation.left] != "I32"
                         ):
                             return False
+                    elif (
+                        operation.opcode == "fconst"
+                    ):
+                        if (
+                            operation.left != -1
+                            or operation.right != -1
+                            or (
+                                operation.type_name != "F32"
+                                and operation.type_name != "F64"
+                            )
+                            or not kir_float_literal_is_valid(operation.literal)
+                        ):
+                            return False
+                    elif (
+                        operation.opcode == "fadd"
+                        or operation.opcode == "fsub"
+                        or operation.opcode == "fmul"
+                        or operation.opcode == "fdiv"
+                    ):
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or (
+                                operation.type_name != "F32"
+                                and operation.type_name != "F64"
+                            )
+                            or operation_types[operation.left] != operation.type_name
+                            or operation_types[operation.right] != operation.type_name
+                        ):
+                            return False
+                    elif (
+                        operation.opcode == "fcmp_gt"
+                        or operation.opcode == "fcmp_lt"
+                    ):
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or operation.type_name != "Bool"
+                            or operation_types[operation.left] != "F64"
+                            or operation_types[operation.right] != "F64"
+                        ):
+                            return False
                     elif operation.opcode == "struct_new":
                         if (
                             operation.left != -1
@@ -771,7 +837,12 @@ struct KirModule(Movable):
                             return False
                 elif not kir_validate_cleanup_collection(function):
                     return False
-            if function.result_type != "I32" and not kir_is_result_type(function.result_type):
+            if (
+                function.result_type != "I32"
+                and not kir_is_result_type(function.result_type)
+                and function.result_type != "F32"
+                and function.result_type != "F64"
+            ):
                 return False
         return entry_found
 
@@ -824,6 +895,7 @@ struct KirExecutionResult(Movable):
     var value: Int
     var success: Bool
     var error: Int
+    var float_value: Float64
     var cleanup_events: List[String]
     var diagnostics: DiagnosticBag
 
@@ -831,6 +903,7 @@ struct KirExecutionResult(Movable):
         self.value = 0
         self.success = True
         self.error = 0
+        self.float_value = 0.0
         self.cleanup_events = []
         self.diagnostics = DiagnosticBag()
 
@@ -3044,6 +3117,7 @@ def execute_kir_function(
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
     var struct_storage: List[List[Int]] = []
+    var float_values: List[Float64] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -3051,6 +3125,7 @@ def execute_kir_function(
         values.append(0)
         value_result_ok.append(True)
         value_result_error.append(0)
+        float_values.append(0.0)
 
     var block_index = 0
     var incoming_values: List[Int] = []
@@ -3255,6 +3330,34 @@ def execute_kir_function(
                 computed = call_result.value
                 value_result_ok[operation.result] = call_result.success
                 value_result_error[operation.result] = call_result.error
+            elif (
+                operation.opcode == "fconst"
+                or operation.opcode == "fadd"
+                or operation.opcode == "fsub"
+                or operation.opcode == "fmul"
+                or operation.opcode == "fdiv"
+                or operation.opcode == "fcmp_gt"
+                or operation.opcode == "fcmp_lt"
+            ):
+                computed = 0
+                if operation.opcode == "fconst":
+                    float_values[operation.result] = kir_parse_float(operation.literal)
+                    computed = 0
+                else:
+                    var left_f = float_values[operation.left]
+                    var right_f = float_values[operation.right]
+                    if operation.opcode == "fadd":
+                        float_values[operation.result] = left_f + right_f
+                    elif operation.opcode == "fsub":
+                        float_values[operation.result] = left_f - right_f
+                    elif operation.opcode == "fmul":
+                        float_values[operation.result] = left_f * right_f
+                    elif operation.opcode == "fdiv":
+                        float_values[operation.result] = left_f / right_f
+                    elif operation.opcode == "fcmp_gt":
+                        computed = 1 if left_f > right_f else 0
+                    elif operation.opcode == "fcmp_lt":
+                        computed = 1 if left_f < right_f else 0
             else:
                 var left = values[operation.left]
                 var right = values[operation.right]
@@ -3311,6 +3414,11 @@ def execute_kir_function(
 
         if block.terminator == "return":
             result.value = values[block.return_value]
+            if (
+                function.result_type == "F32"
+                or function.result_type == "F64"
+            ):
+                result.float_value = float_values[block.return_value]
             if function.result_type == "Result[I32,I32]":
                 result.success = value_result_ok[block.return_value]
                 result.error = value_result_error[block.return_value]
@@ -3366,6 +3474,23 @@ def execute_kir(module: KirModule) -> KirExecutionResult:
 
 def execute_scalar_kir(module: KirModule) -> KirExecutionResult:
     return execute_kir(module)
+
+
+def kir_parse_float(text: String) -> Float64:
+    var whole = 0.0
+    var fraction = 0.0
+    var scale = 1.0
+    var after_dot = False
+    for index in range(text.byte_length()):
+        var ch = text.unsafe_ptr()[unsafe_offset=index]
+        if ch == 46:
+            after_dot = True
+        elif after_dot:
+            fraction = fraction * 10.0 + Float64(ch - 48)
+            scale *= 10.0
+        else:
+            whole = whole * 10.0 + Float64(ch - 48)
+    return (whole + fraction / scale)
 
 
 def kir_parse_canonical_int(text: String) -> Int:

@@ -39,6 +39,7 @@ struct GeneralBuilder(Movable):
     var value_structs: List[Int]
     var enum_names: List[String]
     var enum_variants: List[List[String]]
+    var value_types: List[String]
 
     def __init__(out self, var source: SourceId, var function_name: String):
         self.source = source^
@@ -60,6 +61,7 @@ struct GeneralBuilder(Movable):
         self.struct_fields = []
         self.value_structs = []
         self.enum_names = []
+        self.value_types = []
         self.enum_variants = []
 
     def is_alloc_value(self, value: Int) -> Bool:
@@ -148,9 +150,18 @@ struct GeneralBuilder(Movable):
             self.value_structs.append(0)
         else:
             self.value_structs.append(-1)
+        self.value_types.append(operation.type_name.copy())
         self.blocks[self.current].operations.append(operation^)
         self.next_result += 1
         return result
+
+    def value_type_of(self, value: Int) -> String:
+        if value < 0 or value >= len(self.value_types):
+            return String("I32")
+        return self.value_types[value].copy()
+
+    def is_float_type(self, var type_name: String) -> Bool:
+        return type_name == "F32" or type_name == "F64"
 
     def struct_index_of(self, var name: String) -> Int:
         for index in range(len(self.struct_names)):
@@ -193,13 +204,37 @@ struct GeneralBuilder(Movable):
         var type_name: String,
         var span: SourceSpan,
     ) -> Int:
+        # Float operands promote the operation to the float domain.
+        var opcode_text = opcode.copy()
+        var resolved = opcode^
+        var resolved_type = type_name^
+        var left_type = self.value_type_of(left)
+        var right_type = self.value_type_of(right)
+        if self.is_float_type(left_type) or self.is_float_type(right_type):
+            var float_type = left_type if self.is_float_type(left_type) else right_type
+            if opcode_text == "add":
+                resolved = String("fadd")
+            elif opcode_text == "sub":
+                resolved = String("fsub")
+            elif opcode_text == "mul":
+                resolved = String("fmul")
+            elif opcode_text == "div":
+                resolved = String("fdiv")
+            elif opcode_text == "cmp_gt":
+                resolved = String("fcmp_gt")
+            elif opcode_text == "cmp_lt":
+                resolved = String("fcmp_lt")
+            if opcode_text.startswith("cmp_"):
+                resolved_type = String("Bool")
+            else:
+                resolved_type = float_type.copy()
         return self.emit(
             KirOperation(
-                opcode^,
+                resolved^,
                 self.next_result,
                 left,
                 right,
-                type_name^,
+                resolved_type^,
                 String(""),
                 String(""),
                 False,
@@ -351,6 +386,22 @@ def gen_is_identifier(text: String) -> Bool:
     return True
 
 
+def gen_is_float(text: String) -> Bool:
+    var seen_dot = False
+    var seen_digit = False
+    for index in range(text.byte_length()):
+        var ch = text.unsafe_ptr()[unsafe_offset=index]
+        if ch == 46:
+            if seen_dot:
+                return False
+            seen_dot = True
+        elif ch >= 48 and ch <= 57:
+            seen_digit = True
+        else:
+            return False
+    return seen_dot and seen_digit
+
+
 def gen_is_number(text: String) -> Bool:
     if text.byte_length() == 0:
         return False
@@ -381,10 +432,16 @@ def gen_split_binary3(
             var previous = gen_prev_significant(tokens, current - 1, start)
             if previous >= start:
                 var previous_text = tokens[previous].text
-                if gen_is_number(previous_text) or (
-                    gen_is_identifier(previous_text)
-                    and previous_text != "return"
-                ) or previous_text == ")" or previous_text == "]":
+                if (
+                    gen_is_number(previous_text)
+                    or gen_is_float(previous_text)
+                    or (
+                        gen_is_identifier(previous_text)
+                        and previous_text != "return"
+                    )
+                    or previous_text == ")"
+                    or previous_text == "]"
+                ):
                     return current
         current -= 1
     return -1
@@ -411,10 +468,16 @@ def gen_split_binary(
             var previous = gen_prev_significant(tokens, current - 1, start)
             if previous >= start:
                 var previous_text = tokens[previous].text
-                if gen_is_number(previous_text) or (
-                    gen_is_identifier(previous_text)
-                    and previous_text != "return"
-                ) or previous_text == ")" or previous_text == "]":
+                if (
+                    gen_is_number(previous_text)
+                    or gen_is_float(previous_text)
+                    or (
+                        gen_is_identifier(previous_text)
+                        and previous_text != "return"
+                    )
+                    or previous_text == ")"
+                    or previous_text == "]"
+                ):
                     return current
         current -= 1
     return -1
@@ -735,6 +798,46 @@ def gen_compile_expression(
             String("postfix operations after a parenthesized group are not supported in scalar KIR"),
         )
         return -1
+
+    # Float literal over the F64 domain; the lexer splits "2.5" into
+    # number, dot, number.
+    if (
+        first + 2 <= last
+        and gen_is_number(tokens[first].text)
+        and tokens[first + 1].text == "."
+        and first + 3 > last
+        and gen_is_number(tokens[first + 2].text)
+    ):
+        var float_text = tokens[first].text + String(".") + tokens[first + 2].text
+        return builder.emit(
+            KirOperation(
+                String("fconst"),
+                builder.next_result,
+                -1,
+                -1,
+                String("F64"),
+                float_text^,
+                String(""),
+                False,
+                tokens[first].span.copy(),
+            )
+        )
+
+    # Float literal (decimal point) over the F64 domain.
+    if gen_is_float(tokens[first].text) and first == last:
+        return builder.emit(
+            KirOperation(
+                String("fconst"),
+                builder.next_result,
+                -1,
+                -1,
+                String("F64"),
+                tokens[first].text.copy(),
+                String(""),
+                False,
+                tokens[first].span.copy(),
+            )
+        )
 
     # Boolean literals map onto the integer domain.
     if tokens[first].text == "true" and first == last:
