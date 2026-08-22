@@ -30,6 +30,24 @@ UNAVAILABLE_RULES = {
 }
 PROFILES = {"general-v0", "prototype-superset"}
 
+# Product gates from docs/gates.md. A case may only claim a gate at or above
+# general-v0 when its profile is general-v0; prototype-superset cases cap at
+# hosted-preview.
+GATES = {"hosted-preview", "general-v0", "provider-beta", "stable-core"}
+V0_OR_ABOVE = GATES - {"hosted-preview"}
+FAMILIES = {
+    "cli",
+    "compiler",
+    "parser",
+    "data",
+    "service",
+    "numeric",
+    "ffi",
+    "generated",
+    "scalar",
+}
+CONFIRMS = {"error-composition-single-e-from"}
+
 
 def grammar_productions(grammar: Path) -> set[str]:
     lines = grammar.read_text(encoding="utf-8").splitlines()
@@ -157,10 +175,39 @@ def main() -> int:
         profile = case.get("profile")
         if profile not in PROFILES:
             fail(
-                f"{prefix}: profile must be one of {sorted(PROFILES)}, got {profile!r}",
+                f"{prefix}: profile must be declared as one of {sorted(PROFILES)},"
+                f" got {profile!r}",
                 errors,
             )
             profile = "prototype-superset"
+        gate = case.get("gate")
+        if case_id.startswith(("W-", "G-WHOLE-")) or gate is not None:
+            if gate not in GATES:
+                fail(
+                    f"{prefix}: workload gate must be one of {sorted(GATES)},"
+                    f" got {gate!r}",
+                    errors,
+                )
+            elif gate in V0_OR_ABOVE and profile != "general-v0":
+                fail(
+                    f"{prefix}: gate {gate!r} requires profile general-v0,"
+                    f" got {profile!r}",
+                    errors,
+                )
+            family = case.get("family")
+            if family is not None and family not in FAMILIES:
+                fail(
+                    f"{prefix}: unknown workload family {family!r} (expected one of"
+                    f" {sorted(FAMILIES)})",
+                    errors,
+                )
+            for confirms in case.get("confirms", []):
+                if confirms not in CONFIRMS:
+                    fail(
+                        f"{prefix}: unknown confirmation {confirms!r} (expected one of"
+                        f" {sorted(CONFIRMS)})",
+                        errors,
+                    )
         cases_by_profile[profile] += 1
         if profile == "general-v0" and isinstance(rules, list):
             unavailable_used = set(rules) & UNAVAILABLE_RULES

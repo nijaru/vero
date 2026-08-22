@@ -23,8 +23,11 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 109-case conformance manifest and all 145 prototype-catalog grammar
-  productions. These counts are not profile-filtered general-v0 coverage.
+- the 112-case conformance manifest (every case declares its profile; every
+  workload case names its product gate per `docs/gates.md`) and all 145
+  prototype-catalog grammar productions;
+- the canonical KIR artifact path for every executable scalar workload,
+  including digest verification, plus the Str/String naming probe report.
 
 The release check additionally builds a supported seed artifact and verifies
 its `package.version=0.0.1` identity.
@@ -65,6 +68,9 @@ parity check for the supported scalar and first-control-flow subset. The
 command rejects values that
 cannot be represented by a native process exit status and does not widen the
 language or backend contract.
+
+Product gate definitions and the acceptance matrix live in
+[`docs/gates.md`](gates.md).
 
 The runnable fixture inventory is in [`examples/README.md`](../examples/README.md).
 Only the scalar and first-control-flow examples are execution promises in this preview; the larger

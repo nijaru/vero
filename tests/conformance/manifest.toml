@@ -575,6 +575,13 @@ rules = ["postfix_expression", "bracket_suffix", "optional_type", "result_type"]
 [[case]]
 id = "G-WHOLE-001-json"
 profile = "general-v0"
+gate = "general-v0"
+family = "parser"
+ownership = "non-owning byte-span view under an owning parser state"
+provider = "none"
+diagnostic = []
+confirms = ["error-composition-single-e-from"]
+evidence = ["parse", "check"]
 source = "../../examples/json_parser.kero"
 phase = "parse"
 expect = "pass"
@@ -584,6 +591,13 @@ rules = ["source_file", "item", "import_item", "from_import_item", "enum_decl", 
 [[case]]
 id = "G-WHOLE-001-http"
 profile = "general-v0"
+gate = "general-v0"
+family = "service"
+ownership = "owned request records matched by value"
+provider = "http"
+diagnostic = []
+confirms = []
+evidence = ["parse"]
 source = "../../examples/http_router.kero"
 phase = "parse"
 expect = "pass"
@@ -593,6 +607,13 @@ rules = ["source_file", "from_import_item", "struct_decl", "extension_decl", "fu
 [[case]]
 id = "G-WHOLE-001-matrix"
 profile = "general-v0"
+gate = "general-v0"
+family = "data"
+ownership = "owned matrices with consuming arithmetic"
+provider = "none"
+diagnostic = []
+confirms = []
+evidence = ["parse", "check"]
 source = "../../examples/matrix_math.kero"
 phase = "parse"
 expect = "pass"
@@ -602,6 +623,7 @@ rules = ["source_file", "from_import_item", "enum_decl", "struct_decl", "extensi
 [[case]]
 id = "G-WHOLE-001-fail"
 profile = "general-v0"
+gate = "general-v0"
 source = "syntax/fail/whole.kero"
 phase = "parse"
 expect = "fail"
@@ -611,6 +633,13 @@ rules = ["source_file", "item", "declaration"]
 [[case]]
 id = "W-CLI-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "cli"
+ownership = "owned config struct, typed configuration errors"
+provider = "none"
+diagnostic = ["C2001"]
+confirms = []
+evidence = ["parse", "check", "kir-digest", "run"]
 source = "workloads/cli_config.kero"
 phase = "parse"
 expect = "pass"
@@ -620,6 +649,13 @@ rules = ["source_file", "struct_decl", "enum_decl", "function_decl", "if_express
 [[case]]
 id = "W-COMPILER-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "compiler"
+ownership = "borrowed byte spans, early exits through match"
+provider = "none"
+diagnostic = []
+confirms = []
+evidence = ["parse", "check", "kir-digest", "run"]
 source = "workloads/compiler_pipeline.kero"
 phase = "parse"
 expect = "pass"
@@ -629,6 +665,15 @@ rules = ["source_file", "enum_decl", "struct_decl", "extension_decl", "function_
 [[case]]
 id = "W-SERVICE-001"
 profile = "prototype-superset"
+gate = "hosted-preview"
+family = "service"
+ownership = "owned requests consumed by spawned closures"
+provider = "none"
+diagnostic = ["E1101"]
+confirms = []
+evidence = ["parse"]
+# Prototype concurrency (async/await/TaskGroup) keeps this below general-v0
+# until the staged concurrency model lands in the v0 profile.
 source = "workloads/service.kero"
 phase = "parse"
 expect = "pass"
@@ -638,6 +683,13 @@ rules = ["source_file", "enum_decl", "struct_decl", "function_decl", "closure", 
 [[case]]
 id = "W-NUMERIC-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "data"
+ownership = "fixed arrays, disjoint mutable spans"
+provider = "none"
+diagnostic = []
+confirms = []
+evidence = ["parse", "check", "kir-digest", "run"]
 source = "workloads/numeric_image.kero"
 phase = "parse"
 expect = "pass"
@@ -647,6 +699,15 @@ rules = ["source_file", "struct_decl", "function_decl", "array_type", "range_exp
 [[case]]
 id = "W-FFI-001"
 profile = "prototype-superset"
+gate = "hosted-preview"
+family = "ffi"
+ownership = "unsafe C boundary, read/write spans, no-capture contract"
+provider = "none"
+diagnostic = ["E1106"]
+confirms = []
+evidence = ["parse"]
+# foreign_decl is unavailable in general-v0; revisited at the stable-core
+# boundary once the FFI contract is specified.
 source = "workloads/foreign_wrapper.kero"
 phase = "parse"
 expect = "pass"
@@ -656,6 +717,9 @@ rules = ["source_file", "foreign_decl", "function_decl", "unsafe_stmt", "call_su
 [[case]]
 id = "W-MLIR-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_add.kero"
 phase = "lower"
 expect = "pass"
@@ -665,6 +729,9 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 [[case]]
 id = "W-MLIR-002"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_sub.kero"
 phase = "lower"
 expect = "pass"
@@ -674,6 +741,9 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 [[case]]
 id = "W-MLIR-003"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_mul.kero"
 phase = "lower"
 expect = "pass"
@@ -683,6 +753,9 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "multip
 [[case]]
 id = "W-MLIR-004"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_precedence.kero"
 phase = "lower"
 expect = "pass"
@@ -692,6 +765,9 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 [[case]]
 id = "W-MLIR-005"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_bindings.kero"
 phase = "lower"
 expect = "pass"
@@ -701,6 +777,9 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "var_stmt", "i
 [[case]]
 id = "W-MLIR-006"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_unary.kero"
 phase = "lower"
 expect = "pass"
@@ -710,6 +789,9 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "var_stmt", "i
 [[case]]
 id = "W-MLIR-007"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_division.kero"
 phase = "lower"
 expect = "pass"
@@ -719,6 +801,9 @@ rules = ["source_file", "function_decl", "type_name", "integer_literal", "additi
 [[case]]
 id = "W-MLIR-008"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -728,6 +813,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 [[case]]
 id = "W-MLIR-009"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_return.kero"
 phase = "lower"
 expect = "pass"
@@ -737,6 +825,9 @@ rules = ["source_file", "function_decl", "type_name", "return_stmt", "integer_li
 [[case]]
 id = "W-MLIR-010"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_computed_binding.kero"
 phase = "lower"
 expect = "pass"
@@ -746,6 +837,9 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "integer_liter
 [[case]]
 id = "W-KIR-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -755,6 +849,9 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 [[case]]
 id = "W-KIR-002"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_branch_false.kero"
 phase = "lower"
 expect = "pass"
@@ -764,6 +861,9 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 [[case]]
 id = "W-KIR-003"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_branch_binding.kero"
 phase = "lower"
 expect = "pass"
@@ -773,6 +873,9 @@ rules = ["source_file", "function_decl", "type_name", "let_stmt", "if_expression
 [[case]]
 id = "W-KIR-017"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_nested_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -782,6 +885,9 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 [[case]]
 id = "W-MLIR-020"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_nested_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -791,6 +897,9 @@ rules = ["source_file", "function_decl", "type_name", "if_expression", "comparis
 [[case]]
 id = "W-KIR-004"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_call.kero"
 phase = "lower"
 expect = "pass"
@@ -800,6 +909,9 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 [[case]]
 id = "W-KIR-005"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_loop.kero"
 phase = "lower"
 expect = "pass"
@@ -809,6 +921,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", 
 [[case]]
 id = "W-KIR-006"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_loop_accumulator.kero"
 phase = "lower"
 expect = "pass"
@@ -818,6 +933,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "while_stmt", 
 [[case]]
 id = "W-KIR-007"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_owned_collection.kero"
 phase = "lower"
 expect = "pass"
@@ -827,6 +945,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "array_express
 [[case]]
 id = "W-KIR-018"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_owned_collection_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -836,6 +957,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression
 [[case]]
 id = "W-MLIR-021"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_owned_collection_branch.kero"
 phase = "lower"
 expect = "pass"
@@ -845,6 +969,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "if_expression
 [[case]]
 id = "W-MLIR-014"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_call.kero"
 phase = "lower"
 expect = "pass"
@@ -854,6 +981,9 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 [[case]]
 id = "W-MLIR-015"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_call_error.kero"
 phase = "lower"
 expect = "pass"
@@ -863,6 +993,9 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 [[case]]
 id = "W-MLIR-013"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -872,6 +1005,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 [[case]]
 id = "W-MLIR-011"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result.kero"
 phase = "lower"
 expect = "pass"
@@ -881,6 +1017,9 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 [[case]]
 id = "W-MLIR-012"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -890,6 +1029,9 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 [[case]]
 id = "W-KIR-011"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_call.kero"
 phase = "lower"
 expect = "pass"
@@ -899,6 +1041,9 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 [[case]]
 id = "W-KIR-012"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_call_error.kero"
 phase = "lower"
 expect = "pass"
@@ -908,6 +1053,9 @@ rules = ["source_file", "function_decl", "function_name", "parameter_clause", "p
 [[case]]
 id = "W-MLIR-016"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
@@ -917,6 +1065,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-MLIR-017"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -926,6 +1077,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-KIR-013"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_result.kero"
 phase = "lower"
 expect = "pass"
@@ -935,6 +1089,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-KIR-014"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -944,6 +1101,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-MLIR-018"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
@@ -953,6 +1113,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-MLIR-019"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
@@ -962,6 +1125,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-KIR-015"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_actions.kero"
 phase = "lower"
 expect = "pass"
@@ -971,6 +1137,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-KIR-016"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_cleanup_actions_error.kero"
 phase = "lower"
 expect = "pass"
@@ -980,6 +1149,9 @@ rules = ["source_file", "function_decl", "result_type", "var_stmt", "array_expre
 [[case]]
 id = "W-KIR-010"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_owned_collection_mutation.kero"
 phase = "lower"
 expect = "pass"
@@ -989,6 +1161,9 @@ rules = ["source_file", "function_decl", "type_name", "var_stmt", "assignment", 
 [[case]]
 id = "W-KIR-008"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result.kero"
 phase = "lower"
 expect = "pass"
@@ -998,6 +1173,9 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 [[case]]
 id = "W-KIR-009"
 profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
 source = "../../examples/scalar_result_error.kero"
 phase = "lower"
 expect = "pass"
@@ -1007,6 +1185,13 @@ rules = ["source_file", "function_decl", "result_type", "let_stmt", "call_suffix
 [[case]]
 id = "W-GENERATED-001"
 profile = "general-v0"
+gate = "general-v0"
+family = "generated"
+ownership = "agent-edited source, format idempotence, origin chains"
+provider = "none"
+diagnostic = []
+confirms = []
+evidence = ["parse", "format", "expand"]
 source = "workloads/generated_agent.kero"
 phase = "parse"
 expect = "pass"

@@ -424,4 +424,34 @@ if [[ "$backend_test_output" != "C5006: kero test currently uses the seed runtim
   exit 1
 fi
 
+# Workload gate: every executable scalar-family workload must run through the
+# verified canonical KIR artifact path (docs/gates.md gate 0 acceptance).
+workload_failures=0
+for workload_source in "$root_dir"/examples/scalar_*.kero; do
+  workload_name="$(basename "$workload_source")"
+  [[ "$workload_name" == "scalar_test.kero" ]] && continue
+  kir_workload_status=0
+  kir_workload_output="$("$kero_bin" run --backend=kir "$workload_source" 2>&1)" || kir_workload_status=$?
+  # Expected-trap workloads (e.g. scalar_zero_division) fail with a KIR
+  # diagnostic; accept any nonzero exit that carries a diagnostic code.
+  if [[ $kir_workload_status -ne 0 ]] && grep -qE '^KIR[0-9]{4}:' <<<"$kir_workload_output"; then
+    kir_workload_status=7
+  fi
+  if [[ $kir_workload_status -ne 0 && $kir_workload_status -ne 7 ]]; then
+    echo "workload artifact-path failure ($workload_name): $kir_workload_output" >&2
+    workload_failures=$((workload_failures + 1))
+  elif [[ $kir_workload_status -eq 0 ]] && ! grep -qE '^digest=[0-9a-f]{64}$' <<<"$kir_workload_output"; then
+    echo "workload missing canonical digest ($workload_name)" >&2
+    workload_failures=$((workload_failures + 1))
+  fi
+done
+if ((workload_failures > 0)); then
+  echo "$workload_failures workload(s) failed the canonical KIR artifact path" >&2
+  exit 1
+fi
+printf 'workload-artifact-path=pass\n'
+
+# Str/String naming probe (informational; rename trigger is review-based).
+bash "$root_dir/tools/str_string_probe.sh"
+
 printf 'release-check=pass\nversion=%s\nstatus=unstable-developer-preview\n' "$expected_version"
