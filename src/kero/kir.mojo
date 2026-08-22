@@ -235,6 +235,20 @@ def kir_validate_cleanup_collection(function: KirFunction) -> Bool:
     return kir_cleanup_path_valid(function, 0, visited^, False)
 
 
+def kir_struct_owner_function(
+    function: KirFunction,
+    value: Int,
+) -> KirOperation:
+    # Values are unique per sequential operation result; find the defining op.
+    var running = 0
+    for block_index in range(len(function.blocks)):
+        for operation_index in range(len(function.blocks[block_index].operations)):
+            if running == value:
+                return function.blocks[block_index].operations[operation_index].copy()
+            running += 1
+    return KirOperation(String(""), -1, -1, -1, String(""), String(""), String(""), False, SourceSpan(SourceId(0), 0, 0))
+
+
 def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
@@ -563,6 +577,47 @@ struct KirModule(Movable):
                             or operation.right != -1
                             or operation.type_name != "Unit"
                             or operation_types[operation.left] != "I32"
+                        ):
+                            return False
+                    elif operation.opcode == "struct_new":
+                        if (
+                            operation.left != -1
+                            or operation.right < 0
+                            or operation.type_name != "Unit"
+                            or operation.literal.byte_length() == 0
+                        ):
+                            return False
+                    elif operation.opcode == "member_load":
+                        if (
+                            operation.left < 0
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.type_name != "I32"
+                        ):
+                            return False
+                        var load_owner = kir_struct_owner_function(function, operation.left)
+                        if (
+                            load_owner.opcode != "struct_new"
+                            or kir_parse_integer(operation.literal) >= load_owner.right
+                            or kir_parse_integer(operation.literal) < 0
+                        ):
+                            return False
+                    elif operation.opcode == "member_store":
+                        if (
+                            operation.left < 0
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or operation.type_name != "Unit"
+                            or operation_types[operation.right] != "I32"
+                        ):
+                            return False
+                        var store_owner = kir_struct_owner_function(function, operation.left)
+                        if (
+                            store_owner.opcode != "struct_new"
+                            or kir_parse_integer(operation.literal) >= store_owner.right
+                            or kir_parse_integer(operation.literal) < 0
                         ):
                             return False
                     elif operation.opcode == "call":
@@ -2981,6 +3036,7 @@ def execute_kir_function(
     var pending_call_arguments: List[Int] = []
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
+    var struct_storage: List[List[Int]] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -3044,6 +3100,47 @@ def execute_kir_function(
                     )
                     return result^
                 list_storage[handle][index] = values[operation.right]
+                computed = 0
+            elif operation.opcode == "struct_new":
+                var fields: List[Int] = []
+                for _ in range(operation.right):
+                    fields.append(0)
+                struct_storage.append(fields^)
+                computed = len(struct_storage) - 1
+            elif operation.opcode == "member_load":
+                var struct_handle = values[operation.left]
+                var member_index = kir_parse_integer(operation.literal)
+                if (
+                    struct_handle < 0
+                    or struct_handle >= len(struct_storage)
+                    or member_index < 0
+                    or member_index >= len(struct_storage[struct_handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1020"),
+                        operation.span.copy(),
+                        String("KIR member load is out of bounds"),
+                    )
+                    return result^
+                computed = struct_storage[struct_handle][member_index]
+            elif operation.opcode == "member_store":
+                var store_struct_handle = values[operation.left]
+                var store_member_index = kir_parse_integer(operation.literal)
+                if (
+                    store_struct_handle < 0
+                    or store_struct_handle >= len(struct_storage)
+                    or store_member_index < 0
+                    or store_member_index >= len(struct_storage[store_struct_handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1020"),
+                        operation.span.copy(),
+                        String("KIR member store is out of bounds"),
+                    )
+                    return result^
+                struct_storage[store_struct_handle][store_member_index] = values[operation.right]
                 computed = 0
             elif operation.opcode == "drop":
                 var handle = values[operation.left]

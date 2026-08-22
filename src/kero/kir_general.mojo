@@ -34,6 +34,9 @@ struct GeneralBuilder(Movable):
     var alloc_values: List[Int]
     var owned_collections: List[String]
     var defers: List[String]
+    var struct_names: List[String]
+    var struct_fields: List[List[String]]
+    var value_structs: List[Int]
 
     def __init__(out self, var source: SourceId, var function_name: String):
         self.source = source^
@@ -51,6 +54,9 @@ struct GeneralBuilder(Movable):
         self.alloc_values = []
         self.owned_collections = []
         self.defers = []
+        self.struct_names = []
+        self.struct_fields = []
+        self.value_structs = []
 
     def is_alloc_value(self, value: Int) -> Bool:
         for index in range(len(self.alloc_values)):
@@ -134,9 +140,19 @@ struct GeneralBuilder(Movable):
 
     def emit(mut self, var operation: KirOperation) -> Int:
         var result = operation.result
+        if operation.opcode == "struct_new":
+            self.value_structs.append(0)
+        else:
+            self.value_structs.append(-1)
         self.blocks[self.current].operations.append(operation^)
         self.next_result += 1
         return result
+
+    def struct_index_of(self, var name: String) -> Int:
+        for index in range(len(self.struct_names)):
+            if self.struct_names[index] == name:
+                return index
+        return -1
 
     def emit_const(
         mut self,
@@ -284,12 +300,18 @@ def gen_matching_close(
     end: Int,
 ) -> Int:
     var depth = 0
+    var open_text = tokens[open_index].text
+    var close_text = String(")")
+    if open_text == "[":
+        close_text = String("]")
+    elif open_text == "{":
+        close_text = String("}")
     var current = open_index
     while current <= end:
         var text = tokens[current].text
-        if text == "(":
+        if text == open_text:
             depth += 1
-        elif text == ")":
+        elif text == close_text:
             depth -= 1
             if depth == 0:
                 return current
@@ -720,6 +742,67 @@ def gen_compile_expression(
                 String("scalar KIR indexing supports a single integer literal"),
             )
             return -1
+        if (
+            next >= 0
+            and tokens[next].text == "{"
+            and builder.struct_index_of(name) >= 0
+        ):
+            # Struct expression: Name { field: value, ... }
+            var struct_index = builder.struct_index_of(name)
+            var fields = builder.struct_fields[struct_index].copy()
+            var handle = builder.emit(
+                KirOperation(
+                    String("struct_new"),
+                    builder.next_result,
+                    -1,
+                    len(fields),
+                    String("Unit"),
+                    name^,
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+            )
+            builder.value_structs[handle] = struct_index
+            var brace_close = gen_matching_close(tokens, next, last)
+            if brace_close < 0 or brace_close != last:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[next].span.copy(),
+                    String("struct expression braces must close at the end"),
+                )
+                return -1
+            var field_start = next + 1
+            var field_depth = 0
+            var field_scan = next + 1
+            while field_scan <= last:
+                var scan_text = tokens[field_scan].text
+                if scan_text == "{" or scan_text == "[":
+                    field_depth += 1
+                elif scan_text == "}" or scan_text == "]":
+                    field_depth -= 1
+                elif scan_text == "," and field_depth == 0:
+                    if not gen_emit_struct_field(
+                        builder,
+                        tokens,
+                        field_start,
+                        field_scan - 1,
+                        handle,
+                        fields,
+                    ):
+                        return -1
+                    field_start = field_scan + 1
+                field_scan += 1
+            if not gen_emit_struct_field(
+                builder,
+                tokens,
+                field_start,
+                last - 1,
+                handle,
+                fields,
+            ):
+                return -1
+            return handle
         if next >= 0 and tokens[next].text == "(" and next <= last:
             if name == "Ok" or name == "Err":
                 var close = gen_matching_close(tokens, next, last)
@@ -843,6 +926,67 @@ def gen_compile_expression(
                 String("call target is not a known function"),
             )
             return -1
+        if (
+            next >= 0
+            and tokens[next].text == "."
+            and next + 1 <= last
+            and next + 2 > last
+        ):
+            var field_token = gen_next_significant(tokens, next + 1, last)
+            if (
+                field_token < 0
+                or not gen_is_identifier(tokens[field_token].text)
+            ):
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[next].span.copy(),
+                    String("member access requires a field name"),
+                )
+                return -1
+            var lookup_value = builder.lookup(name)
+            if lookup_value < 0:
+                builder.add_error(
+                    String("KIR1017"),
+                    tokens[first].span.copy(),
+                    String("unknown binding '") + name + String("'"),
+                )
+                return -1
+            var owner_index = builder.value_structs[lookup_value]
+            if owner_index < 0:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[next].span.copy(),
+                    String("member access requires a struct value"),
+                )
+                return -1
+            var member_fields = builder.struct_fields[owner_index].copy()
+            var field_index = -1
+            for field_scan in range(len(member_fields)):
+                if member_fields[field_scan] == tokens[field_token].text:
+                    field_index = field_scan
+                    break
+            if field_index < 0:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[field_token].span.copy(),
+                    String("unknown field '")
+                    + tokens[field_token].text
+                    + String("'"),
+                )
+                return -1
+            return builder.emit(
+                KirOperation(
+                    String("member_load"),
+                    builder.next_result,
+                    lookup_value,
+                    -1,
+                    String("I32"),
+                    String(field_index),
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+            )
         if next >= 0 and next <= last:
             builder.add_error(
                 String("KIR1016"),
@@ -958,6 +1102,91 @@ def gen_compile_suite(
             final_value = -1
         elif kind == "assignment":
             var place_next = gen_next_significant(tokens, node_start + 1, node_end)
+            if (
+                place_next >= 0
+                and place_next <= node_end
+                and tokens[place_next].text == "."
+            ):
+                # Member store: name.field = expression.
+                var field_token = gen_next_significant(
+                    tokens,
+                    place_next + 1,
+                    node_end,
+                )
+                var member_assign = -1
+                for index in range(place_next + 1, node_end + 1):
+                    if tokens[index].text == "=":
+                        member_assign = index
+                        break
+                if (
+                    field_token < 0
+                    or field_token != place_next + 1
+                    or not gen_is_identifier(tokens[field_token].text)
+                    or member_assign < 0
+                ):
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[node_start].span.copy(),
+                        String("member stores take `name.field = expression`"),
+                    )
+                    final_value = -1
+                    continue
+                var member_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    member_assign + 1,
+                    node_end,
+                )
+                if member_value < 0:
+                    final_value = -1
+                    continue
+                var member_handle = builder.lookup(tokens[node_start].text.copy())
+                if member_handle < 0:
+                    builder.add_error(
+                        String("KIR1017"),
+                        tokens[node_start].span.copy(),
+                        String("unknown binding '") + tokens[node_start].text + String("'"),
+                    )
+                    final_value = -1
+                    continue
+                var member_owner = builder.value_structs[member_handle]
+                if member_owner < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[place_next].span.copy(),
+                        String("member stores require a struct value"),
+                    )
+                    final_value = -1
+                    continue
+                var member_fields = builder.struct_fields[member_owner].copy()
+                var member_index = -1
+                for field_scan in range(len(member_fields)):
+                    if member_fields[field_scan] == tokens[field_token].text:
+                        member_index = field_scan
+                        break
+                if member_index < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[field_token].span.copy(),
+                        String("unknown field '") + tokens[field_token].text + String("'"),
+                    )
+                    final_value = -1
+                    continue
+                builder.emit(
+                    KirOperation(
+                        String("member_store"),
+                        builder.next_result,
+                        member_handle,
+                        member_value,
+                        String("Unit"),
+                        String(member_index),
+                        String(""),
+                        False,
+                        tokens[place_next].span.copy(),
+                    )
+                )
+                final_value = -1
+                continue
             if (
                 place_next >= 0
                 and place_next <= node_end
@@ -1169,6 +1398,65 @@ def gen_scan_carried_bindings(
                         assigned.append(text.copy())
         index += 1
     return assigned^
+
+
+def gen_emit_struct_field(
+    mut builder: GeneralBuilder,
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+    handle: Int,
+    fields: List[String],
+) -> Bool:
+    # Skip empty groups (trailing commas).
+    var significant = gen_next_significant(tokens, start, end)
+    if significant < 0:
+        return True
+    var name_token = significant
+    if not gen_is_identifier(tokens[name_token].text):
+        builder.add_error(
+            String("KIR1016"),
+            tokens[name_token].span.copy(),
+            String("struct fields must be `name: value`"),
+        )
+        return False
+    var colon = gen_next_significant(tokens, name_token + 1, end)
+    if colon < 0 or tokens[colon].text != ":":
+        builder.add_error(
+            String("KIR1016"),
+            tokens[name_token].span.copy(),
+            String("struct fields must be `name: value`"),
+        )
+        return False
+    var field_index = -1
+    for field_scan in range(len(fields)):
+        if fields[field_scan] == tokens[name_token].text:
+            field_index = field_scan
+            break
+    if field_index < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[name_token].span.copy(),
+            String("unknown field '") + tokens[name_token].text + String("'"),
+        )
+        return False
+    var value = gen_compile_expression(builder, tokens, colon + 1, end)
+    if value < 0:
+        return False
+    builder.emit(
+        KirOperation(
+            String("member_store"),
+            builder.next_result,
+            handle,
+            value,
+            String("Unit"),
+            String(field_index),
+            String(""),
+            False,
+            tokens[name_token].span.copy(),
+        )
+    )
+    return True
 
 
 def gen_compile_for_range(
@@ -1793,6 +2081,63 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         )
         return module^
 
+    # Struct signature pass: name + ordered field names per top-level decl.
+    var struct_names: List[String] = []
+    var struct_fields: List[List[String]] = []
+    for node_index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[node_index].parent != 0
+            or tree.nodes[node_index].kind != "struct_decl"
+        ):
+            continue
+        var struct_node = node_index
+        var struct_first = gen_node_range(tree, struct_node)
+        var struct_header_end = gen_header_range(tree, struct_node)
+        # The decl header is `struct Name ...`; take the first identifier.
+        var struct_name = String("")
+        var name_scan = gen_next_significant(
+            tree.lexed.tokens,
+            struct_first + 1,
+            struct_header_end,
+        )
+        while (
+            name_scan >= 0
+            and name_scan <= struct_header_end
+            and not gen_is_identifier(tree.lexed.tokens[name_scan].text)
+        ):
+            name_scan = gen_next_significant(
+                tree.lexed.tokens,
+                name_scan + 1,
+                struct_header_end,
+            )
+        if name_scan >= 0 and name_scan <= struct_header_end:
+            struct_name = tree.lexed.tokens[name_scan].text.copy()
+        if struct_name.byte_length() == 0:
+            continue
+        var struct_suite = gen_find_child_of_kind(tree, struct_node, String("suite"))
+        if struct_suite < 0:
+            continue
+        var fields: List[String] = []
+        for child_index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[child_index].parent != struct_suite
+                or tree.nodes[child_index].kind != "expression"
+            ):
+                continue
+                continue
+            var member_first = gen_next_significant(
+                tree.lexed.tokens,
+                tree.nodes[child_index].first_token,
+                tree.nodes[child_index].last_token,
+            )
+            if (
+                member_first >= 0
+                and gen_is_identifier(tree.lexed.tokens[member_first].text)
+            ):
+                fields.append(tree.lexed.tokens[member_first].text.copy())
+        struct_names.append(struct_name.copy())
+        struct_fields.append(fields^)
+
     var names: List[String] = []
     var param_counts: List[Int] = []
     var result_types: List[String] = []
@@ -1816,6 +2161,8 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
 
         var builder_name = name.copy()
         var builder = GeneralBuilder(source.copy(), builder_name^)
+        builder.struct_names = struct_names.copy()
+        builder.struct_fields = struct_fields.copy()
         var function_result_type = result_type.copy()
         builder.result_type = result_type^
         for signature_index in range(len(names)):

@@ -162,6 +162,25 @@ struct ScalarPostfix(Movable):
 def lower_kir_module(var kir: KirModule, target: MlirToolchain) -> MlirModule:
     var module = MlirModule(target.target.copy(), kir.source.copy())
     module.kir = kir^
+    # Direct MLIR v0 covers the integer scalar subset only; reject struct
+    # operations cleanly instead of emitting malformed text.
+    for function_index in range(len(module.kir.functions)):
+        var guarded_function = module.kir.functions[function_index].copy()
+        for block_index in range(len(guarded_function.blocks)):
+            var guarded_block = guarded_function.blocks[block_index].copy()
+            for operation_index in range(len(guarded_block.operations)):
+                var guarded_opcode = guarded_block.operations[operation_index].opcode
+                if (
+                    guarded_opcode == "struct_new"
+                    or guarded_opcode == "member_load"
+                    or guarded_opcode == "member_store"
+                ):
+                    add_mlir_diagnostic(
+                        module.diagnostics,
+                        "M9060",
+                        "direct MLIR v0 does not lower struct operations",
+                    )
+                    return module^
     if not module.kir.is_valid():
         for index in range(len(module.kir.diagnostics.records)):
             var message = module.kir.diagnostics.records[index].message.copy()
