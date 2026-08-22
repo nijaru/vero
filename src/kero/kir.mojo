@@ -644,6 +644,7 @@ struct KirModule(Movable):
                         or operation.opcode == "rem"
                         or operation.opcode == "cmp_gt"
                         or operation.opcode == "cmp_lt"
+                        or operation.opcode == "cmp_eq"
                     ):
                         if (
                             operation.left < 0
@@ -659,6 +660,7 @@ struct KirModule(Movable):
                         if (
                             operation.opcode == "cmp_gt"
                             or operation.opcode == "cmp_lt"
+                            or operation.opcode == "cmp_eq"
                         ):
                             if operation.type_name != "Bool":
                                 return False
@@ -705,11 +707,16 @@ struct KirModule(Movable):
                         ):
                             return False
                 elif block.terminator == "branch":
+                    # Conditions may be Bool comparisons or plain integers
+                    # (nonzero means true); both ride the I32 domain.
                     if (
                         block.condition < 0
                         or block.condition >= operation_count
                         or not dominators[block_index][operation_blocks[block.condition]]
-                        or operation_types[block.condition] != "Bool"
+                        or (
+                            operation_types[block.condition] != "Bool"
+                            and operation_types[block.condition] != "I32"
+                        )
                         or block.true_block < 0
                         or block.true_block >= len(function.blocks)
                         or block.false_block < 0
@@ -3284,6 +3291,11 @@ def execute_kir_function(
                         computed = 0
                 elif operation.opcode == "cmp_lt":
                     if left < right:
+                        computed = 1
+                    else:
+                        computed = 0
+                elif operation.opcode == "cmp_eq":
+                    if left == right:
                         computed = 1
                     else:
                         computed = 0

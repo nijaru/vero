@@ -1,0 +1,15 @@
+enum Mode:
+    Fast
+    Slow
+
+fn pick(large: Bool) -> Mode:
+    if large:
+        Mode.Slow
+    else:
+        Mode.Fast
+
+fn main() -> I32:
+    var mode = pick(true)
+    match mode:
+        Mode.Fast => 10
+        Mode.Slow => 20

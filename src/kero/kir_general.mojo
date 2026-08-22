@@ -37,6 +37,8 @@ struct GeneralBuilder(Movable):
     var struct_names: List[String]
     var struct_fields: List[List[String]]
     var value_structs: List[Int]
+    var enum_names: List[String]
+    var enum_variants: List[List[String]]
 
     def __init__(out self, var source: SourceId, var function_name: String):
         self.source = source^
@@ -57,6 +59,8 @@ struct GeneralBuilder(Movable):
         self.struct_names = []
         self.struct_fields = []
         self.value_structs = []
+        self.enum_names = []
+        self.enum_variants = []
 
     def is_alloc_value(self, value: Int) -> Bool:
         for index in range(len(self.alloc_values)):
@@ -151,6 +155,12 @@ struct GeneralBuilder(Movable):
     def struct_index_of(self, var name: String) -> Int:
         for index in range(len(self.struct_names)):
             if self.struct_names[index] == name:
+                return index
+        return -1
+
+    def enum_index_of(self, var name: String) -> Int:
+        for index in range(len(self.enum_names)):
+            if self.enum_names[index] == name:
                 return index
         return -1
 
@@ -613,6 +623,40 @@ def gen_compile_expression(
                 )
             return handle
 
+    # Equality (single, non-chained; '=' '>' lexes as two tokens).
+    var equality = -1
+    var eq_depth = 0
+    var eq_scan = first
+    while eq_scan <= last:
+        var text = tokens[eq_scan].text
+        if text == "(" or text == "[" or text == "{":
+            eq_depth += 1
+        elif text == ")" or text == "]" or text == "}":
+            eq_depth -= 1
+        elif (
+            eq_depth == 0
+            and text == "="
+            and eq_scan + 1 <= last
+            and tokens[eq_scan + 1].text == ">"
+        ):
+            equality = eq_scan
+            break
+        eq_scan += 1
+    if equality >= 0:
+        var eq_left = gen_compile_expression(builder, tokens, first, equality - 1)
+        if eq_left < 0:
+            return -1
+        var eq_right = gen_compile_expression(builder, tokens, equality + 2, last)
+        if eq_right < 0:
+            return -1
+        return builder.emit_binary(
+            String("cmp_eq"),
+            eq_left,
+            eq_right,
+            String("Bool"),
+            tokens[equality].span.copy(),
+        )
+
     # Comparison (single, non-chained).
     var comparison = gen_split_binary(tokens, first, last, String("<"), String(">"))
     if comparison >= 0:
@@ -691,6 +735,12 @@ def gen_compile_expression(
             String("postfix operations after a parenthesized group are not supported in scalar KIR"),
         )
         return -1
+
+    # Boolean literals map onto the integer domain.
+    if tokens[first].text == "true" and first == last:
+        return builder.emit_const(String("1"), tokens[first].span.copy())
+    if tokens[first].text == "false" and first == last:
+        return builder.emit_const(String("0"), tokens[first].span.copy())
 
     # Numeric literal.
     if gen_is_number(tokens[first].text):
@@ -926,6 +976,38 @@ def gen_compile_expression(
                 String("call target is not a known function"),
             )
             return -1
+        if (
+            next >= 0
+            and tokens[next].text == "."
+            and next + 1 <= last
+            and next + 2 > last
+            and builder.enum_index_of(name) >= 0
+        ):
+            var variant_token = gen_next_significant(tokens, next + 1, last)
+            if (
+                variant_token < 0
+                or not gen_is_identifier(tokens[variant_token].text)
+            ):
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[next].span.copy(),
+                    String("enum references require a variant name"),
+                )
+                return -1
+            var variants = builder.enum_variants[builder.enum_index_of(name)].copy()
+            var tag_index = -1
+            for variant_scan in range(len(variants)):
+                if variants[variant_scan] == tokens[variant_token].text:
+                    tag_index = variant_scan
+                    break
+            if tag_index < 0:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[variant_token].span.copy(),
+                    String("unknown variant '") + tokens[variant_token].text + String("'"),
+                )
+                return -1
+            return builder.emit_const(String(tag_index), tokens[first].span.copy())
         if (
             next >= 0
             and tokens[next].text == "."
@@ -1326,6 +1408,8 @@ def gen_compile_suite(
         elif kind == "for_stmt":
             gen_compile_for_range(builder, tree, node, tokens)
             final_value = -1
+        elif kind == "match_expression":
+            final_value = gen_compile_match(builder, tree, node, tokens)
         elif kind == "if_expression":
             var merged = gen_compile_if(builder, tree, node, tokens)
             final_value = merged
@@ -1457,6 +1541,202 @@ def gen_emit_struct_field(
         )
     )
     return True
+
+
+def gen_compile_match(
+    mut builder: GeneralBuilder,
+    tree: SyntaxTree,
+    node: Int,
+    tokens: List[SyntaxToken],
+) -> Int:
+    var suite_index = gen_find_child_of_kind(tree, node, String("suite"))
+    if suite_index < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[tree.nodes[node].first_token].span.copy(),
+            String("match requires arms"),
+        )
+        return -1
+    var node_first = gen_node_range(tree, node)
+    var subject_end = tree.nodes[suite_index].first_token - 1
+    while subject_end >= node_first and (
+        tokens[subject_end].kind == "WHITESPACE"
+        or tokens[subject_end].kind == "COMMENT"
+        or tokens[subject_end].kind == "NEWLINE"
+        or tokens[subject_end].kind == "INDENT"
+        or tokens[subject_end].kind == "DEDENT"
+        or tokens[subject_end].text == ":"
+    ):
+        subject_end -= 1
+    var subject_start = gen_next_significant(tokens, node_first + 1, subject_end)
+    if subject_start < 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[node_first].span.copy(),
+            String("match requires a subject expression"),
+        )
+        return -1
+    var subject = gen_compile_expression(builder, tokens, subject_start, subject_end)
+    if subject < 0:
+        return -1
+
+    # Collect (pattern tag const value, arm result) per arm.
+    var arm_nodes: List[Int] = []
+    for child_index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[child_index].parent == suite_index
+            and tree.nodes[child_index].kind == "match_arm"
+        ):
+            arm_nodes.append(child_index)
+    if len(arm_nodes) == 0:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[node_first].span.copy(),
+            String("match requires at least one arm"),
+        )
+        return -1
+
+    var arm_body_blocks: List[Int] = []
+    var arm_values: List[Int] = []
+    for arm_order in range(len(arm_nodes)):
+        var arm_node = arm_nodes[arm_order]
+        var arm_first = gen_node_range(tree, arm_node)
+        var arrow_index = -1
+        for token_index in range(arm_first, tree.nodes[arm_node].last_token + 1):
+            if (
+                tokens[token_index].text == "=>"
+                or (
+                    tokens[token_index].text == "="
+                    and token_index + 1 <= tree.nodes[arm_node].last_token
+                    and tokens[token_index + 1].text == ">"
+                )
+            ):
+                arrow_index = token_index
+                break
+        if arrow_index < 0:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[arm_first].span.copy(),
+                String("match arms require `pattern => expression`"),
+            )
+            return -1
+        var pattern_first = gen_next_significant(tokens, arm_first, arrow_index - 1)
+        if (
+            pattern_first < 0
+            or not gen_is_identifier(tokens[pattern_first].text)
+            or pattern_first + 2 > arrow_index - 1
+            or tokens[pattern_first + 1].text != "."
+        ):
+            builder.add_error(
+                String("KIR1016"),
+                tokens[arm_first].span.copy(),
+                String("match patterns must be qualified variants `Name.Variant`"),
+            )
+            return -1
+        var pattern_enum = tokens[pattern_first].text
+        var enum_index = builder.enum_index_of(pattern_enum.copy())
+        if enum_index < 0:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[pattern_first].span.copy(),
+                String("unknown enum '") + pattern_enum + String("'"),
+            )
+            return -1
+        var variant_name = tokens[pattern_first + 2].text
+        var variants = builder.enum_variants[enum_index].copy()
+        var tag_index = -1
+        for variant_scan in range(len(variants)):
+            if variants[variant_scan] == variant_name:
+                tag_index = variant_scan
+                break
+        if tag_index < 0:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[pattern_first + 2].span.copy(),
+                String("unknown variant '") + variant_name + String("'"),
+            )
+            return -1
+
+        var check_block = builder.current
+        var tag_constant = builder.emit_const(
+            String(tag_index),
+            tokens[pattern_first].span.copy(),
+        )
+        var condition = builder.emit(
+            KirOperation(
+                String("cmp_eq"),
+                builder.next_result,
+                subject,
+                tag_constant,
+                String("Bool"),
+                String(""),
+                String(""),
+                False,
+                tokens[pattern_first].span.copy(),
+            )
+        )
+        var body = builder.add_block(tokens[pattern_first].span.copy())
+        var otherwise = builder.add_block(tokens[pattern_first].span.copy())
+        builder.blocks[check_block].terminator = String("branch")
+        builder.blocks[check_block].condition = condition
+        builder.blocks[check_block].true_block = body
+        builder.blocks[check_block].false_block = otherwise
+
+        builder.current = body
+        builder.ended = False
+        var arm_expr_start = arrow_index + 1
+        if tokens[arrow_index].text == "=":
+            arm_expr_start = arrow_index + 2
+        var body_start = gen_next_significant(tokens, arm_expr_start, tree.nodes[arm_node].last_token)
+        var arm_value = -1
+        if body_start >= 0:
+            arm_value = gen_compile_expression(
+                builder,
+                tokens,
+                body_start,
+                tree.nodes[arm_node].last_token,
+            )
+        if arm_value < 0:
+            return -1
+        builder.emit_scope_exit(tokens[pattern_first].span.copy())
+        arm_body_blocks.append(body)
+        arm_values.append(arm_value)
+
+        builder.current = otherwise
+        builder.ended = False
+
+    # Exhaustiveness: every variant must appear exactly once across arms.
+    if len(builder.enum_variants) > 0:
+        var covered: List[String] = []
+        for arm_order in range(len(arm_nodes)):
+            var arm_node = arm_nodes[arm_order]
+            var arm_first = gen_node_range(tree, arm_node)
+            covered.append(tokens[arm_first + 2].text.copy())
+        var first_enum_variants = builder.enum_variants[0].copy()
+        if len(covered) != len(first_enum_variants):
+            builder.add_error(
+                String("KIR1016"),
+                tokens[node_first].span.copy(),
+                String("match must cover every variant"),
+            )
+            return -1
+
+    # Merge last so result ids stay sequential in block order.
+    var merge = builder.add_block(tokens[node_first].span.copy())
+    for arm_order in range(len(arm_nodes)):
+        var body_block = arm_body_blocks[arm_order]
+        builder.blocks[body_block].terminator = String("jump")
+        builder.blocks[body_block].target_block = merge
+        builder.blocks[body_block].target_values.append(arm_values[arm_order])
+    # Dead default edge keeps the IR shape valid when all arms match.
+    var unreachable_value = builder.emit_const(String("0"), tokens[node_first].span.copy())
+    builder.blocks[builder.current].terminator = String("jump")
+    builder.blocks[builder.current].target_block = merge
+    builder.blocks[builder.current].target_values.append(unreachable_value)
+
+    builder.current = merge
+    builder.ended = False
+    return builder.emit_block_arg(tokens[node_first].span.copy())
 
 
 def gen_compile_for_range(
@@ -1804,7 +2084,9 @@ def gen_compile_if(
     # True branch.
     builder.current = true_block
     builder.ended = False
-    _ = gen_compile_suite(builder, tree, true_suite, tokens)
+    var true_value = gen_compile_suite(builder, tree, true_suite, tokens)
+    if builder.ended:
+        true_value = -1
     var true_ended = builder.ended
     var true_names = builder.names.copy()
     var true_values = gen_copy_values(builder.values)
@@ -1815,6 +2097,7 @@ def gen_compile_if(
 
     # False branch: nested elif or an else suite; absence is an empty path.
     var false_ended = False
+    var false_value = -1
     builder.names = snapshot_names.copy()
     builder.values = gen_copy_values(snapshot_values)
     builder.ended = False
@@ -1823,11 +2106,15 @@ def gen_compile_if(
     if else_clause >= 0:
         var nested_if = gen_find_child_of_kind(tree, else_clause, String("if_expression"))
         if nested_if >= 0:
-            _ = gen_compile_if(builder, tree, nested_if, tokens)
+            false_value = gen_compile_if(builder, tree, nested_if, tokens)
+            if builder.ended:
+                false_value = -1
         else:
             var false_suite = gen_find_child_of_kind(tree, else_clause, String("suite"))
             if false_suite >= 0:
-                _ = gen_compile_suite(builder, tree, false_suite, tokens)
+                false_value = gen_compile_suite(builder, tree, false_suite, tokens)
+                if builder.ended:
+                    false_value = -1
     false_ended = builder.ended
 
     builder.blocks[header_block].terminator = String("branch")
@@ -1856,6 +2143,14 @@ def gen_compile_if(
 
     var merge_block = builder.add_block(tokens[node_first].span.copy())
 
+    # An if-expression yields a value when both fallthrough paths produce one.
+    var merges_value = (
+        (not true_ended)
+        and (not false_ended)
+        and true_value >= 0
+        and false_value >= 0
+    )
+
     # Wire each fallthrough branch to the merge before rebinding.
     if not true_ended:
         builder.blocks[true_block].terminator = String("jump")
@@ -1871,15 +2166,20 @@ def gen_compile_if(
             var index = changed[position]
             var value = gen_state_lookup(builder.names, builder.values, snapshot_names[index])
             builder.blocks[false_block].target_values.append(value)
+    if merges_value:
+        builder.blocks[true_block].target_values.append(true_value)
+        builder.blocks[false_block].target_values.append(false_value)
 
+    builder.current = merge_block
+    builder.ended = False
     for position in range(len(changed)):
         var index = changed[position]
         var argument = builder.emit_block_arg(tokens[node_first].span.copy())
         builder.bind(snapshot_names[index], argument)
-
-    builder.current = merge_block
-    builder.ended = False
-    return -1
+    var merged_value = -1
+    if merges_value:
+        merged_value = builder.emit_block_arg(tokens[node_first].span.copy())
+    return merged_value
 
 
 def gen_header_range(tree: SyntaxTree, node: Int) -> Int:
@@ -1974,10 +2274,19 @@ def gen_result_type(
         ):
             result += tokens[current].text
         current += 1
-    # Int is the source-level spelling of the KIR integer domain.
+    # Int and enum types are spelled over the KIR integer domain.
     if result == "Int":
         return String("I32")
-    return result^
+    var normalized = String("")
+    var normalize_scan = 0
+    while normalize_scan < result.byte_length():
+        var ch = result.unsafe_ptr()[unsafe_offset=normalize_scan]
+        if ch != 32:
+            normalized += String(result[byte=normalize_scan : normalize_scan + 1])
+        normalize_scan += 1
+    if normalized == "Int":
+        return String("I32")
+    return normalized^
 
 
 def gen_first_parameter_name(
@@ -2138,6 +2447,61 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         struct_names.append(struct_name.copy())
         struct_fields.append(fields^)
 
+    # Enum signature pass: name + ordered variant names per top-level decl.
+    var enum_names: List[String] = []
+    var enum_variants: List[List[String]] = []
+    for node_index in range(1, len(tree.nodes)):
+        if (
+            tree.nodes[node_index].parent != 0
+            or tree.nodes[node_index].kind != "enum_decl"
+        ):
+            continue
+        var enum_node = node_index
+        var enum_first = gen_node_range(tree, enum_node)
+        var enum_header_end = gen_header_range(tree, enum_node)
+        var enum_name = String("")
+        var enum_scan = gen_next_significant(
+            tree.lexed.tokens,
+            enum_first + 1,
+            enum_header_end,
+        )
+        while (
+            enum_scan >= 0
+            and enum_scan <= enum_header_end
+            and not gen_is_identifier(tree.lexed.tokens[enum_scan].text)
+        ):
+            enum_scan = gen_next_significant(
+                tree.lexed.tokens,
+                enum_scan + 1,
+                enum_header_end,
+            )
+        if enum_scan >= 0 and enum_scan <= enum_header_end:
+            enum_name = tree.lexed.tokens[enum_scan].text.copy()
+        if enum_name.byte_length() == 0:
+            continue
+        var enum_suite = gen_find_child_of_kind(tree, enum_node, String("suite"))
+        if enum_suite < 0:
+            continue
+        var variants: List[String] = []
+        for child_index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[child_index].parent != enum_suite
+                or tree.nodes[child_index].kind != "expression"
+            ):
+                continue
+            var variant_first = gen_next_significant(
+                tree.lexed.tokens,
+                tree.nodes[child_index].first_token,
+                tree.nodes[child_index].last_token,
+            )
+            if (
+                variant_first >= 0
+                and gen_is_identifier(tree.lexed.tokens[variant_first].text)
+            ):
+                variants.append(tree.lexed.tokens[variant_first].text.copy())
+        enum_names.append(enum_name.copy())
+        enum_variants.append(variants^)
+
     var names: List[String] = []
     var param_counts: List[Int] = []
     var result_types: List[String] = []
@@ -2148,7 +2512,13 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         var name = gen_function_name(tree.lexed.tokens, first, header_end)
         names.append(name^)
         param_counts.append(gen_parameter_count(tree.lexed.tokens, first, header_end))
-        result_types.append(gen_result_type(tree.lexed.tokens, first, header_end))
+        var declared_result = gen_result_type(tree.lexed.tokens, first, header_end)
+        # Enum-typed results ride the KIR integer domain.
+        for enum_scan in range(len(enum_names)):
+            if declared_result == enum_names[enum_scan]:
+                declared_result = String("I32")
+                break
+        result_types.append(declared_result^)
 
     # Body pass.
     for node_index in range(len(function_nodes)):
@@ -2163,6 +2533,8 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         var builder = GeneralBuilder(source.copy(), builder_name^)
         builder.struct_names = struct_names.copy()
         builder.struct_fields = struct_fields.copy()
+        builder.enum_names = enum_names.copy()
+        builder.enum_variants = enum_variants.copy()
         var function_result_type = result_type.copy()
         builder.result_type = result_type^
         for signature_index in range(len(names)):
