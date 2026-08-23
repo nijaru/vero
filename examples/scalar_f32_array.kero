@@ -1,0 +1,6 @@
+fn main() -> I32:
+    var values = [1.0F32, 2.0F32]
+    if values[0] + values[1] > 2.5F32:
+        1
+    else:
+        0

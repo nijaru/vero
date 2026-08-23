@@ -47,6 +47,62 @@ def main() raises:
     assert_equal(lowered_value("examples/scalar_cleanup_result.kero", 728), 40)
     assert_equal(lowered_value("examples/scalar_cleanup_result_error.kero", 729), 0)
 
+    # Unit values erase to the existing zero-width integer payload while
+    # preserving the Result tag/error contract.
+    var unit_source = SourceFile(
+        SourceId(730),
+        String(
+            "fn main() -> ()!I32:\n"
+            "    Ok(())\n"
+        ),
+    )
+    var unit_module = build_general_kir(parse_source(unit_source), String("main"))
+    assert_true(unit_module.is_valid())
+    var unit_result = execute_kir(unit_module)
+    assert_true(unit_result.is_valid())
+    assert_true(unit_result.success)
+    assert_equal(unit_result.value, 0)
+
+    var unit_error_source = SourceFile(
+        SourceId(731),
+        String(
+            "fn main() -> ()!I32:\n"
+            "    Err(())\n"
+        ),
+    )
+    var unit_error_module = build_general_kir(
+        parse_source(unit_error_source),
+        String("main"),
+    )
+    assert_true(unit_error_module.is_valid())
+    var unit_error_result = execute_kir(unit_error_module)
+    assert_true(unit_error_result.is_valid())
+    assert_true(not unit_error_result.success)
+    assert_equal(unit_error_result.error, 0)
+
+    # Explicit F32 literals participate in typed calls, arithmetic, and
+    # fixed-array storage without being widened to the F64 domain.
+    var f32_source = SourceFile(
+        SourceId(732),
+        String(
+            "fn scale(value: F32) -> F32:\n"
+            "    value * 2.0F32\n"
+            "\n"
+            "fn main() -> I32:\n"
+            "    var values = [1.0F32, 2.0F32]\n"
+            "    if scale(values[0] + values[1]) > 5.0F32:\n"
+            "        1\n"
+            "    else:\n"
+            "        0\n"
+        ),
+    )
+    var f32_module = build_general_kir(parse_source(f32_source), String("main"))
+    assert_true(f32_module.is_valid())
+    var f32_result = execute_kir(f32_module)
+    assert_true(f32_result.is_valid())
+    assert_equal(f32_result.value, 1)
+    assert_equal(lowered_value("examples/scalar_f32_array.kero", 733), 1)
+
     # Cleanup actions run LIFO on success and typed-error paths.
     var actions_tree = parse_source(
         SourceFile(SourceId(726), open("examples/scalar_cleanup_actions.kero", "r").read())

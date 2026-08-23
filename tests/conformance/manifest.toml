@@ -1280,6 +1280,18 @@ artifacts = ["tree", "facts", "lower", "run"]
 rules = ["source_file", "function_decl", "type_name", "var_stmt", "array_expression", "for_stmt", "range_expression", "assignment", "member_suffix", "bracket_suffix", "if_expression", "comparison_expression", "float_literal"]
 
 [[case]]
+id = "W-KIR-027"
+profile = "general-v0"
+gate = "general-v0"
+family = "scalar"
+evidence = ["parse", "facts", "lower", "kir-digest", "run"]
+source = "../../examples/scalar_f32_array.kero"
+phase = "lower"
+expect = "pass"
+artifacts = ["tree", "facts", "lower", "run"]
+rules = ["source_file", "function_decl", "type_name", "var_stmt", "array_expression", "member_suffix", "bracket_suffix", "if_expression", "comparison_expression", "float_literal"]
+
+[[case]]
 id = "W-GENERATED-001"
 profile = "general-v0"
 gate = "general-v0"

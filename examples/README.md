@@ -37,6 +37,7 @@ contracts:
 | `scalar_cleanup_result_error.kero` | 7 (`Err`) | 7 |
 | `scalar_cleanup_actions.kero` | 40 (`Ok`) | 40 |
 | `scalar_cleanup_actions_error.kero` | 7 (`Err`) | 7 |
+| `scalar_f32_array.kero` | 1 | KIR only |
 
 `scalar_zero_division.kero` is a negative boundary fixture. The seed runtime
 reports a division-by-zero diagnostic, and direct MLIR rejects the expression
@@ -104,9 +105,12 @@ slice adds one top-level `defer collection.drop()` plus one fixed legacy
 cleanup; it must become an unconditional `defer`, a Drop guard, or explicit
 branching. The current KIR preserves LIFO error-path scheduling and the native
 adapter emits the path-local action call marker. General cleanup calls, collections, mutation, computed conditions, nested loops,
-error conversion, and implicit cleanup remain outside these slices. Collection
-control flow remains bounded to this explicit branch shape; collection loops,
-joins, and multiple allocations remain deferred.
+error conversion, and implicit cleanup remain outside these slices. Explicit
+F32 literals, typed calls, fixed-array loads, and comparisons are currently
+covered by canonical KIR and the interpreter; direct MLIR support remains
+bounded to its existing scalar subset. Collection control flow remains bounded
+to this explicit branch shape; collection loops, joins, and multiple
+allocations remain deferred.
 `http_router.kero`,
 `json_parser.kero`, and `matrix_math.kero` are design and conformance examples,
 not promises that those programs execute in the current preview.

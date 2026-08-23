@@ -64,6 +64,49 @@ def main() raises:
     assert_true(not kir_verify_envelope(tampered_envelope))
     assert_true(not kir_verify_envelope(String("{\"schema\":\"kero.kir.v0\"}")))
 
+    # The serialized path preserves unit-result and F32 operations.
+    var f32_envelope = kir_envelope_from_source(
+        String(
+            "fn main() -> I32:\n"
+            "    var values = [1.0F32, 2.0F32]\n"
+            "    if values[0] + values[1] > 2.0F32:\n"
+            "        1\n"
+            "    else:\n"
+            "        0\n"
+        ),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(f32_envelope))
+    var f32_consumed = kir_module_from_canonical(
+        kir_canonical_from_envelope(f32_envelope)
+    )
+    assert_true(f32_consumed.is_valid())
+    var f32_consumed_result = execute_kir(f32_consumed)
+    assert_true(f32_consumed_result.is_valid())
+    assert_equal(f32_consumed_result.value, 1)
+
+    var unit_envelope = kir_envelope_from_source(
+        String("fn main() -> ()!I32:\n    Ok(())\n"),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(unit_envelope))
+    var unit_consumed = kir_module_from_canonical(
+        kir_canonical_from_envelope(unit_envelope)
+    )
+    assert_true(unit_consumed.is_valid())
+    var unit_consumed_result = execute_kir(unit_consumed)
+    assert_true(unit_consumed_result.is_valid())
+    assert_true(unit_consumed_result.success)
+    assert_equal(unit_consumed_result.value, 0)
+
     # Emission from source: a clean module yields a verified envelope whose
     # KIR executes; the envelope digest is stable across emissions.
     var emitted = kir_envelope_from_source(

@@ -851,10 +851,15 @@ def gen_compile_expression(
             return -1
         return builder.emit_binary(String("sub"), zero, operand, String("I32"), tokens[first].span.copy())
 
-    # Parenthesized range.
+    # Parenthesized range and the unit value. Unit is erased to the zero
+    # value in the current scalar KIR result domain; it carries no source
+    # data and therefore cannot be observed by a caller.
     if tokens[first].text == "(":
         var close = gen_matching_close(tokens, first, last)
         if close == last:
+            var inner = gen_next_significant(tokens, first + 1, last - 1)
+            if inner < 0:
+                return builder.emit_const(String("0"), tokens[first].span.copy())
             return gen_compile_expression(builder, tokens, first + 1, last - 1)
         builder.add_error(
             String("KIR1016"),
@@ -863,13 +868,50 @@ def gen_compile_expression(
         )
         return -1
 
+    # Explicit F32 literal. The lexer splits "2.0F32" into number, dot,
+    # number, and the width suffix.
+    var f32_fraction = tokens[first + 2].text if first + 2 <= last else String("")
+    var f32_suffix = String("F32")
+    var f32_has_suffix = (
+        f32_fraction.byte_length() > f32_suffix.byte_length()
+        and f32_fraction[byte=f32_fraction.byte_length() - f32_suffix.byte_length() :]
+            == f32_suffix
+    )
+    if (
+        first + 2 <= last
+        and gen_is_number(tokens[first].text)
+        and tokens[first + 1].text == "."
+        and f32_has_suffix
+        and gen_is_number(
+            String(f32_fraction[byte=0 : f32_fraction.byte_length() - f32_suffix.byte_length()])
+        )
+        and first + 2 == last
+    ):
+        var f32_digits = String(
+            f32_fraction[byte=0 : f32_fraction.byte_length() - f32_suffix.byte_length()]
+        )
+        var f32_text = tokens[first].text + String(".") + f32_digits
+        return builder.emit(
+            KirOperation(
+                String("fconst"),
+                builder.next_result,
+                -1,
+                -1,
+                String("F32"),
+                f32_text^,
+                String(""),
+                False,
+                tokens[first].span.copy(),
+            )
+        )
+
     # Float literal over the F64 domain; the lexer splits "2.5" into
     # number, dot, number.
     if (
         first + 2 <= last
         and gen_is_number(tokens[first].text)
         and tokens[first + 1].text == "."
-        and first + 3 > last
+        and first + 2 == last
         and gen_is_number(tokens[first + 2].text)
     ):
         var float_text = tokens[first].text + String(".") + tokens[first + 2].text
@@ -962,6 +1004,8 @@ def gen_compile_expression(
                 if handle_type.startswith("[F"):
                     load_opcode = String("fload")
                     load_result_type = String("F64")
+                    if handle_type.startswith("[F32"):
+                        load_result_type = String("F32")
                 var load = KirOperation(
                     load_opcode^,
                     builder.next_result,
@@ -2630,7 +2674,7 @@ def gen_result_type(
             arrow = index + 1
             break
     if arrow < 0 or arrow > end:
-        return String("()")
+        return String("I32")
     var bang = -1
     for index in range(arrow + 1, end + 1):
         if tokens[index].text == "!":
@@ -2665,7 +2709,7 @@ def gen_result_type(
         if ch != 32:
             normalized += String(result[byte=normalize_scan : normalize_scan + 1])
         normalize_scan += 1
-    if normalized == "Int":
+    if normalized == "Int" or normalized == "()":
         return String("I32")
     return normalized^
 
@@ -2729,8 +2773,10 @@ def gen_normalize_value_type(var text: String) -> String:
     if text == "Bool":
         # Bools ride the integer domain; conditions accept nonzero ints.
         return String("I32")
-    if text == "F64":
-        return String("F64")
+    if text == "F64" or text == "F32":
+        return text.copy()
+    if text == "()":
+        return String("I32")
     return String("")
 
 

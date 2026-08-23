@@ -905,6 +905,7 @@ struct KirModule(Movable):
                             or parameter_index >= function.parameter_count
                             or (
                                 operation.type_name != "I32"
+                                and operation.type_name != "F32"
                                 and operation.type_name != "F64"
                             )
                         ):
@@ -919,6 +920,7 @@ struct KirModule(Movable):
                             or operation.literal != String(block_argument_count - 1)
                             or (
                                 operation.type_name != "I32"
+                                and operation.type_name != "F32"
                                 and operation.type_name != "F64"
                             )
                         ):
@@ -993,8 +995,11 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or not dominators[block_index][operation_blocks[operation.right]]
                             or operation.type_name != "Bool"
-                            or operation_types[operation.left] != "F64"
-                            or operation_types[operation.right] != "F64"
+                            or (
+                                operation_types[operation.left] != "F32"
+                                and operation_types[operation.left] != "F64"
+                            )
+                            or operation_types[operation.right] != operation_types[operation.left]
                         ):
                             print("INVALID line 807")
                             return False
@@ -4125,6 +4130,7 @@ def execute_kir_function(
                 var source_value = block.target_values[argument_index]
                 var target_is_float = (
                     function.blocks[block.target_block].operations[argument_index].type_name == "F64"
+                    or function.blocks[block.target_block].operations[argument_index].type_name == "F32"
                 )
                 if target_is_float:
                     incoming_floats.append(float_values[source_value])
