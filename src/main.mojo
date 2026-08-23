@@ -7,14 +7,14 @@ from kero.kir_artifact import (
     kir_canonical_from_envelope,
     kir_envelope_digest,
     kir_envelope_from_source,
+    kir_envelope_from_sources,
     kir_extract_artifact_json,
     kir_verify_envelope,
 )
-from kero.kir_general import build_general_kir
 from kero.lowering import LoweringTarget, analyze_lowering
 from kero.mlir import MlirToolchain, lower_scalar_module, make_mlir_plan
 from kero.parser import parse_source
-from kero.resolver import ModuleSource
+from kero.resolver import ModuleSource, normalized_module_path
 from kero.runtime import RuntimeValue, execute_runtime
 from kero.seed import compile_seed, write_seed_report
 from kero.selfhost import (
@@ -192,28 +192,41 @@ def main() raises:
             if len(request.positionals) == 0:
                 print("C5003: run requires at least one source path")
                 exit(2)
-            var kir_text = open(request.positionals[0], "r").read()
-            var kir_tree = parse_source(SourceFile(SourceId(0), kir_text.copy()))
-            var kir_module = build_general_kir(kir_tree, String("main"))
-            if not kir_module.is_valid() or len(kir_module.diagnostics.records) != 0:
-                for index in range(len(kir_module.diagnostics.records)):
-                    print(
-                        kir_module.diagnostics.records[index].code + ": "
-                        + kir_module.diagnostics.records[index].message
+            var envelope = String("")
+            if len(request.positionals) == 1:
+                var kir_text = open(request.positionals[0], "r").read()
+                envelope = kir_envelope_from_source(
+                    kir_text.copy(),
+                    String("main"),
+                    request.package.copy()
+                        if request.package.byte_length() > 0 else String("main"),
+                    request.profile.copy()
+                        if request.profile.byte_length() > 0 else String("general-v0"),
+                    request.target.copy()
+                        if request.target.byte_length() > 0 else String("arm64-apple-macosx"),
+                    String("kero-") + kero_version(),
+                )
+            else:
+                var module_keys: List[String] = []
+                var module_texts: List[String] = []
+                for source_index in range(len(request.positionals)):
+                    module_keys.append(
+                        normalized_module_path(request.positionals[source_index].copy())
                     )
-                print("C5008: program does not lower to canonical KIR")
-                exit(1)
-            var envelope = kir_envelope_from_source(
-                kir_text.copy(),
-                String("main"),
-                request.package.copy()
-                    if request.package.byte_length() > 0 else String("main"),
-                request.profile.copy()
-                    if request.profile.byte_length() > 0 else String("general-v0"),
-                request.target.copy()
-                    if request.target.byte_length() > 0 else String("arm64-apple-macosx"),
-                String("kero-") + kero_version(),
-            )
+                    module_texts.append(open(request.positionals[source_index], "r").read())
+                envelope = kir_envelope_from_sources(
+                    module_keys^,
+                    module_texts^,
+                    normalized_module_path(request.positionals[0].copy()),
+                    String("main"),
+                    request.package.copy()
+                        if request.package.byte_length() > 0 else String("main"),
+                    request.profile.copy()
+                        if request.profile.byte_length() > 0 else String("general-v0"),
+                    request.target.copy()
+                        if request.target.byte_length() > 0 else String("arm64-apple-macosx"),
+                    String("kero-") + kero_version(),
+                )
             if envelope.byte_length() == 0:
                 print("C5008: program does not lower to canonical KIR")
                 exit(1)
@@ -426,19 +439,40 @@ def main() raises:
             write_seed_report(report, output.copy())
             # Canonical KIR envelope: emitted only for modules that lower
             # cleanly; a failed or recovered compilation never emits one.
-            if len(report.sources) == 1 and report.is_valid():
+            if len(report.sources) > 0 and report.is_valid():
                 var kir_target = request.target.copy()
                 if kir_target.byte_length() == 0:
                     kir_target = String("arm64-apple-macosx")
-                var envelope = kir_envelope_from_source(
-                    report.sources[0].text.copy(),
-                    String("main"),
-                    report.package.copy(),
-                    request.profile.copy()
-                        if request.profile.byte_length() > 0 else String("general-v0"),
-                    kir_target,
-                    String("kero-") + kero_version(),
-                )
+                var envelope = String("")
+                if len(report.sources) == 1:
+                    envelope = kir_envelope_from_source(
+                        report.sources[0].text.copy(),
+                        String("main"),
+                        report.package.copy(),
+                        request.profile.copy()
+                            if request.profile.byte_length() > 0 else String("general-v0"),
+                        kir_target,
+                        String("kero-") + kero_version(),
+                    )
+                else:
+                    var module_keys: List[String] = []
+                    var module_texts: List[String] = []
+                    for source_index in range(len(report.sources)):
+                        module_keys.append(
+                            normalized_module_path(report.sources[source_index].path.copy())
+                        )
+                        module_texts.append(report.sources[source_index].text.copy())
+                    envelope = kir_envelope_from_sources(
+                        module_keys^,
+                        module_texts^,
+                        normalized_module_path(request.positionals[0].copy()),
+                        String("main"),
+                        report.package.copy(),
+                        request.profile.copy()
+                            if request.profile.byte_length() > 0 else String("general-v0"),
+                        kir_target,
+                        String("kero-") + kero_version(),
+                    )
                 if envelope.byte_length() > 0:
                     var kir_path = output + ".kir.json"
                     write_source_file(SourceWrite(kir_path.copy(), envelope))

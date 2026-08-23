@@ -6,6 +6,7 @@ from kero.kir_artifact import (
     kir_artifact_json,
     kir_envelope_digest,
     kir_envelope_from_source,
+    kir_envelope_from_sources,
     kir_envelope_json,
     kir_verify_envelope,
 )
@@ -106,6 +107,37 @@ def main() raises:
     assert_true(unit_consumed_result.is_valid())
     assert_true(unit_consumed_result.success)
     assert_equal(unit_consumed_result.value, 0)
+
+    var module_keys: List[String] = [String("app/main.kero"), String("app/core.kero")]
+    var module_texts: List[String] = [
+        String(
+            "from app.core import add\n"
+            "fn main() -> I32:\n"
+            "    add(40, 2)\n"
+        ),
+        String(
+            "pub fn add(left: I32, right: I32) -> I32:\n"
+            "    left + right\n"
+        ),
+    ]
+    var module_envelope = kir_envelope_from_sources(
+        module_keys,
+        module_texts,
+        String("app.main"),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(module_envelope))
+    var module_consumed = kir_module_from_canonical(
+        kir_canonical_from_envelope(module_envelope)
+    )
+    assert_true(module_consumed.is_valid())
+    var module_result = execute_kir(module_consumed)
+    assert_true(module_result.is_valid())
+    assert_equal(module_result.value, 42)
 
     # Emission from source: a clean module yields a verified envelope whose
     # KIR executes; the envelope digest is stable across emissions.

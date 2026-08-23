@@ -1,5 +1,6 @@
-from kero.kir_general import build_general_kir
+from kero.kir_general import build_general_kir, build_general_kir_program
 from kero.parser import parse_source
+from kero.resolver import ModuleSource
 from kero.sha256 import sha256_append_string, sha256_hex, sha256_hex_bytes
 from kero.source import SourceFile, SourceId
 
@@ -245,6 +246,47 @@ def kir_envelope_from_source(
     input.source_keys.append(key_copy)
     input.source_texts.append(text_copy)
     input.modules_json = kir_modules_json(key_copy, module.canonical())
+    return kir_envelope_json(kir_artifact_json(input))
+
+
+def kir_envelope_from_sources(
+    source_keys: List[String],
+    source_texts: List[String],
+    var entry_module: String,
+    var entry_name: String,
+    var package: String,
+    var profile: String,
+    var target: String,
+    var toolchain: String,
+) -> String:
+    if len(source_keys) == 0 or len(source_keys) != len(source_texts):
+        return String("")
+    var sources: List[ModuleSource] = []
+    for index in range(len(source_keys)):
+        sources.append(
+            ModuleSource(
+                source_keys[index].copy(),
+                SourceId(4242 + index),
+                source_texts[index].copy(),
+            )
+        )
+    var module = build_general_kir_program(
+        sources^,
+        entry_module.copy(),
+        entry_name.copy(),
+    )
+    if not module.is_valid() or len(module.diagnostics.records) != 0:
+        return String("")
+
+    var input = KirArtifactInput()
+    input.package = package.copy()
+    input.profile = profile.copy()
+    input.target = target.copy()
+    input.toolchain = toolchain.copy()
+    for index in range(len(source_keys)):
+        input.source_keys.append(source_keys[index].copy())
+        input.source_texts.append(source_texts[index].copy())
+    input.modules_json = kir_modules_json(entry_module.copy(), module.canonical())
     return kir_envelope_json(kir_artifact_json(input))
 
 

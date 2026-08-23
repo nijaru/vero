@@ -1,6 +1,7 @@
 from kero.kir import execute_kir
-from kero.kir_general import build_general_kir
+from kero.kir_general import build_general_kir, build_general_kir_program
 from kero.parser import parse_source
+from kero.resolver import ModuleSource
 from kero.source import SourceFile, SourceId
 from std.testing import assert_equal, assert_true
 
@@ -102,6 +103,74 @@ def main() raises:
     assert_true(f32_result.is_valid())
     assert_equal(f32_result.value, 1)
     assert_equal(lowered_value("examples/scalar_f32_array.kero", 733), 1)
+
+    # From-import functions are qualified in one combined KIR module; the
+    # resolver supplies visibility and target identity before lowering.
+    var module_sources: List[ModuleSource] = []
+    module_sources.append(
+        ModuleSource(
+            String("app/main.kero"),
+            SourceId(734),
+            String(
+                "from app.core import add\n"
+                "fn main() -> I32:\n"
+                "    add(40, 2)\n"
+            ),
+        )
+    )
+    module_sources.append(
+        ModuleSource(
+            String("app/core.kero"),
+            SourceId(735),
+            String(
+                "pub fn add(left: I32, right: I32) -> I32:\n"
+                "    left + right\n"
+            ),
+        )
+    )
+    var program_module = build_general_kir_program(
+        module_sources,
+        String("app.main"),
+        String("main"),
+    )
+    assert_true(program_module.is_valid())
+    assert_equal(len(program_module.functions), 2)
+    assert_true(program_module.canonical().find("function=app.core::add") >= 0)
+    assert_true(program_module.canonical().find("literal=app.core::add") >= 0)
+    var program_result = execute_kir(program_module)
+    assert_true(program_result.is_valid())
+    assert_equal(program_result.value, 42)
+
+    var private_module_sources: List[ModuleSource] = []
+    private_module_sources.append(
+        ModuleSource(
+            String("app/main.kero"),
+            SourceId(736),
+            String(
+                "from app.core import hidden\n"
+                "fn main() -> I32:\n"
+                "    hidden()\n"
+            ),
+        )
+    )
+    private_module_sources.append(
+        ModuleSource(
+            String("app/core.kero"),
+            SourceId(737),
+            String("fn hidden() -> I32:\n    7\n"),
+        )
+    )
+    var private_module = build_general_kir_program(
+        private_module_sources,
+        String("app.main"),
+        String("main"),
+    )
+    assert_true(not private_module.is_valid())
+    var private_diagnostic = False
+    for diagnostic_index in range(len(private_module.diagnostics.records)):
+        if private_module.diagnostics.records[diagnostic_index].code == "N1003":
+            private_diagnostic = True
+    assert_true(private_diagnostic)
 
     # Cleanup actions run LIFO on success and typed-error paths.
     var actions_tree = parse_source(

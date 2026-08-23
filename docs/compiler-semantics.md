@@ -838,8 +838,12 @@ KIR value domain also admits explicit `F32` and `F64` constants, typed calls,
 comparisons, and fixed-array accesses. Source `()` is currently erased to the
 zero payload in the bounded `I32` representation, including `Result[I32,I32]`
 functions whose success value is unit. The direct-MLIR adapter remains bounded
-to its existing scalar subset. It also covers a bounded two-function direct
-call: one `I32` parameter, one integer argument, and one `I32` result.
+to its existing scalar subset. A bounded multi-source KIR program now resolves
+`from module import function` against the existing module resolver, qualifies
+function identities in one deterministic function table, and carries public
+visibility failures into artifact rejection; module-qualified data and general
+imported values remain later slices. It also covers a bounded two-function
+direct call: one `I32` parameter, one integer argument, and one `I32` result.
 The function table, `param`, and `call` operations are validated before
 execution or native lowering. It validates block and result IDs, branch
 targets, comparison values, call targets, and bounded execution, then lowers

@@ -7,7 +7,9 @@ from kero.kir import (
     kir_add_diagnostic,
     kir_operation,
 )
-from kero.source import SourceId, SourceSpan
+from kero.resolver import ModuleSource, normalized_module_path, resolve_modules
+from kero.parser import parse_source
+from kero.source import SourceFile, SourceId, SourceSpan
 from kero.syntax import SyntaxToken, SyntaxTree
 
 
@@ -30,6 +32,7 @@ struct GeneralBuilder(Movable):
     var ended: Bool
     var diagnostics: DiagnosticBag
     var callee_names: List[String]
+    var callee_targets: List[String]
     var callee_results: List[String]
     var alloc_values: List[Int]
     var owned_collections: List[String]
@@ -53,6 +56,7 @@ struct GeneralBuilder(Movable):
         self.ended = False
         self.diagnostics = DiagnosticBag()
         self.callee_names = []
+        self.callee_targets = []
         self.callee_results = []
         self.alloc_values = []
         self.owned_collections = []
@@ -1211,7 +1215,7 @@ def gen_compile_expression(
                             -1,
                             len(argument_values),
                             builder.callee_results[signature_index].copy(),
-                            name^,
+                            builder.callee_targets[signature_index].copy(),
                             String(""),
                             False,
                             tokens[first].span.copy(),
@@ -2807,7 +2811,14 @@ def gen_append_parameter_name(
         index += 1
 
 
-def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
+def build_general_kir_with_context(
+    tree: SyntaxTree,
+    var entry_name: String,
+    var function_prefix: String,
+    external_names: List[String],
+    external_targets: List[String],
+    external_results: List[String],
+) -> KirModule:
     var source = tree.nodes[0].span.source.copy()
     var module = KirModule(source.copy(), entry_name^)
 
@@ -2958,16 +2969,24 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
                 break
         result_types.append(declared_result^)
 
+    var function_names: List[String] = []
+    for name_index in range(len(names)):
+        var function_name = names[name_index].copy()
+        if function_prefix.byte_length() > 0:
+            function_name = function_prefix + String("::") + function_name
+        function_names.append(function_name^)
+
     # Body pass.
     for node_index in range(len(function_nodes)):
         var node = function_nodes[node_index]
         var header_end = gen_header_range(tree, node)
         var first = gen_node_range(tree, node)
-        var name = names[node_index].copy()
+        var source_name = names[node_index].copy()
+        var function_name = function_names[node_index].copy()
         var parameter_count = param_counts[node_index]
         var result_type = result_types[node_index].copy()
 
-        var builder_name = name.copy()
+        var builder_name = source_name.copy()
         var builder = GeneralBuilder(source.copy(), builder_name^)
         builder.struct_names = struct_names.copy()
         builder.struct_fields = struct_fields.copy()
@@ -2977,7 +2996,20 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
         builder.result_type = result_type^
         for signature_index in range(len(names)):
             builder.callee_names.append(names[signature_index].copy())
+            builder.callee_targets.append(function_names[signature_index].copy())
             builder.callee_results.append(result_types[signature_index].copy())
+        if len(external_names) != len(external_targets) or len(external_names) != len(external_results):
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1019"),
+                tree.nodes[0].span.copy(),
+                String("external KIR call signature tables must have equal lengths"),
+            )
+        else:
+            for external_index in range(len(external_names)):
+                builder.callee_names.append(external_names[external_index].copy())
+                builder.callee_targets.append(external_targets[external_index].copy())
+                builder.callee_results.append(external_results[external_index].copy())
 
         var entry_block = builder.add_block(tree.lexed.tokens[first].span.copy())
         builder.current = entry_block
@@ -3055,7 +3087,7 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
                 continue
 
         var function = KirFunction(
-            name^,
+            function_name^,
             parameter_count,
             function_result_type^,
             tree.lexed.tokens[first].span.copy(),
@@ -3073,3 +3105,203 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
             )
 
     return module^
+
+
+def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
+    var empty_names: List[String] = []
+    return build_general_kir_with_context(
+        tree,
+        entry_name^,
+        String(""),
+        empty_names.copy(),
+        empty_names.copy(),
+        empty_names.copy(),
+    )
+
+
+def gen_program_source_index(
+    sources: List[ModuleSource],
+    path: String,
+) -> Int:
+    for index in range(len(sources)):
+        if normalized_module_path(sources[index].path.copy()) == path:
+            return index
+    return -1
+
+
+def gen_program_signature_index(
+    module_paths: List[String],
+    names: List[String],
+    path: String,
+    name: String,
+) -> Int:
+    for index in range(len(module_paths)):
+        if module_paths[index] == path and names[index] == name:
+            return index
+    return -1
+
+
+def build_general_kir_program(
+    sources: List[ModuleSource],
+    var entry_module: String,
+    var entry_name: String,
+) -> KirModule:
+    var source_id = SourceId(0)
+    if len(sources) > 0:
+        source_id = sources[0].id.copy()
+    var program_entry = entry_module + String("::") + entry_name
+    var module = KirModule(source_id.copy(), program_entry^)
+    if len(sources) == 0:
+        kir_add_diagnostic(
+            module.diagnostics,
+            String("KIR1021"),
+            SourceSpan(source_id.copy(), 0, 0),
+            String("general KIR requires at least one source module"),
+        )
+        return module^
+
+    var resolution = resolve_modules(copy_module_sources(sources))
+    for diagnostic_index in range(len(resolution.diagnostics.records)):
+        module.diagnostics.add(
+            Diagnostic(
+                resolution.diagnostics.records[diagnostic_index].code.copy(),
+                resolution.diagnostics.records[diagnostic_index].span.copy(),
+                resolution.diagnostics.records[diagnostic_index].message.copy(),
+            )
+        )
+    if len(resolution.diagnostics.records) != 0:
+        return module^
+
+    # Collect every function signature before lowering bodies so imported
+    # calls can target a qualified KIR function without a second semantic
+    # authority or source-shape lookup at execution time.
+    var signature_modules: List[String] = []
+    var signature_names: List[String] = []
+    var signature_results: List[String] = []
+    for module_index in range(len(resolution.modules)):
+        var path = resolution.modules[module_index].path.copy()
+        var source_index = gen_program_source_index(sources, path.copy())
+        if source_index < 0:
+            continue
+        var tree = parse_source(
+            SourceFile(
+                sources[source_index].id.copy(),
+                sources[source_index].text.copy(),
+            )
+        )
+        var enum_names: List[String] = []
+        for node_index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[node_index].parent == 0
+                and tree.nodes[node_index].kind == "enum_decl"
+            ):
+                var enum_first = gen_node_range(tree, node_index)
+                var enum_end = gen_header_range(tree, node_index)
+                var enum_name = gen_next_significant(
+                    tree.lexed.tokens,
+                    enum_first + 1,
+                    enum_end,
+                )
+                if enum_name >= 0:
+                    enum_names.append(tree.lexed.tokens[enum_name].text.copy())
+        for node_index in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[node_index].parent != 0
+                or tree.nodes[node_index].kind != "function_decl"
+            ):
+                continue
+            var first = gen_node_range(tree, node_index)
+            var header_end = gen_header_range(tree, node_index)
+            var function_name = gen_function_name(
+                tree.lexed.tokens,
+                first,
+                header_end,
+            )
+            var result_type = gen_result_type(
+                tree.lexed.tokens,
+                first,
+                header_end,
+            )
+            for enum_index in range(len(enum_names)):
+                if result_type == enum_names[enum_index]:
+                    result_type = String("I32")
+                    break
+            signature_modules.append(path.copy())
+            signature_names.append(function_name^)
+            signature_results.append(result_type^)
+
+    for module_index in range(len(resolution.modules)):
+        var path = resolution.modules[module_index].path.copy()
+        var source_index = gen_program_source_index(sources, path.copy())
+        if source_index < 0:
+            continue
+        var tree = parse_source(
+            SourceFile(
+                sources[source_index].id.copy(),
+                sources[source_index].text.copy(),
+            )
+        )
+        var external_names: List[String] = []
+        var external_targets: List[String] = []
+        var external_results: List[String] = []
+        for definition_index in range(len(resolution.definitions)):
+            if (
+                resolution.definitions[definition_index].module.raw != module_index
+                or resolution.definitions[definition_index].kind != "import"
+                or resolution.definitions[definition_index].target.raw < 0
+            ):
+                continue
+            var target_index = resolution.definitions[definition_index].target.raw
+            if resolution.definitions[target_index].kind != "function_decl":
+                continue
+            var target_module_path = resolution.modules[
+                resolution.definitions[target_index].module.raw
+            ].path.copy()
+            var target_signature = gen_program_signature_index(
+                signature_modules,
+                signature_names,
+                target_module_path.copy(),
+                resolution.definitions[target_index].name.copy(),
+            )
+            if target_signature < 0:
+                continue
+            external_names.append(resolution.definitions[definition_index].name.copy())
+            external_targets.append(
+                target_module_path
+                + String("::")
+                + resolution.definitions[target_index].name
+            )
+            external_results.append(signature_results[target_signature].copy())
+
+        var lowered = build_general_kir_with_context(
+            tree,
+            path + String("::") + entry_name,
+            path.copy(),
+            external_names^,
+            external_targets^,
+            external_results^,
+        )
+        for function_index in range(len(lowered.functions)):
+            module.functions.append(lowered.functions[function_index].copy())
+        for diagnostic_index in range(len(lowered.diagnostics.records)):
+            module.diagnostics.add(
+                Diagnostic(
+                    lowered.diagnostics.records[diagnostic_index].code.copy(),
+                    lowered.diagnostics.records[diagnostic_index].span.copy(),
+                    lowered.diagnostics.records[diagnostic_index].message.copy(),
+                )
+            )
+    return module^
+
+
+def copy_module_sources(sources: List[ModuleSource]) -> List[ModuleSource]:
+    var result: List[ModuleSource] = []
+    for index in range(len(sources)):
+        result.append(
+            ModuleSource(
+                sources[index].path.copy(),
+                sources[index].id.copy(),
+                sources[index].text.copy(),
+            )
+        )
+    return result^
