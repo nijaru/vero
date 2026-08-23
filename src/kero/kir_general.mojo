@@ -5,6 +5,8 @@ from kero.kir import (
     KirModule,
     KirOperation,
     kir_add_diagnostic,
+    kir_array_element_type,
+    kir_integer_literal_is_valid,
     kir_operation,
 )
 from kero.resolver import ModuleSource, normalized_module_path, resolve_modules
@@ -1294,7 +1296,6 @@ def gen_compile_expression(
             next >= 0
             and tokens[next].text == "."
             and next + 1 <= last
-            and next + 2 > last
         ):
             var field_token = gen_next_significant(tokens, next + 1, last)
             if (
@@ -1345,19 +1346,103 @@ def gen_compile_expression(
                 and member_field_types[field_index].byte_length() > 0
             ):
                 load_field_type = member_field_types[field_index].copy()
-            return builder.emit(
+            var member_handle = builder.emit(
                 KirOperation(
                     String("member_load"),
                     builder.next_result,
                     lookup_value,
                     -1,
-                    load_field_type^,
+                    load_field_type.copy()^,
                     String(field_index),
                     String(""),
                     False,
                     tokens[first].span.copy(),
                 )
             )
+            var field_is_array = kir_array_element_type(load_field_type).byte_length() > 0
+            var suffix_token = gen_next_significant(tokens, field_token + 1, last)
+            if suffix_token < 0:
+                return member_handle
+            if (
+                field_is_array
+                and tokens[suffix_token].text == "["
+            ):
+                var bracket_close = gen_matching_bracket(tokens, suffix_token, last)
+                if bracket_close != last:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("field indexing must close at the end of the expression"),
+                    )
+                    return -1
+                var index_first = gen_next_significant(
+                    tokens,
+                    suffix_token + 1,
+                    bracket_close - 1,
+                )
+                if index_first < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("field indexing requires an index expression"),
+                    )
+                    return -1
+                var index_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    index_first,
+                    bracket_close - 1,
+                )
+                if index_value < 0:
+                    return -1
+                var element_kind = kir_array_element_type(load_field_type)
+                var index_is_literal = (
+                    index_first == bracket_close - 1
+                    and gen_is_number(tokens[index_first].text)
+                )
+                var element_load = KirOperation(
+                    String("load") if element_kind == "I32" else String("fload"),
+                    builder.next_result,
+                    member_handle,
+                    -1,
+                    element_kind^,
+                    tokens[index_first].text.copy() if index_is_literal else String(""),
+                    String(""),
+                    False,
+                    tokens[suffix_token].span.copy(),
+                )
+                if not index_is_literal:
+                    element_load.aux = index_value
+                return builder.emit(element_load^)
+            if (
+                field_is_array
+                and tokens[suffix_token].text == "."
+                and gen_next_significant(tokens, suffix_token + 1, last) > 0
+                and tokens[
+                    gen_next_significant(tokens, suffix_token + 1, last)
+                ].text == "len"
+                and gen_next_significant(tokens, suffix_token + 1, last)
+                    == gen_prev_significant(tokens, last, 0)
+            ):
+                return builder.emit(
+                    KirOperation(
+                        String("len_load"),
+                        builder.next_result,
+                        member_handle,
+                        -1,
+                        String("I32"),
+                        String(""),
+                        String(""),
+                        False,
+                        tokens[suffix_token].span.copy(),
+                    )
+                )
+            builder.add_error(
+                String("KIR1016"),
+                tokens[suffix_token].span.copy(),
+                String("unsupported postfix operation after a field access"),
+            )
+            return -1
         if next >= 0 and next <= last:
             builder.add_error(
                 String("KIR1016"),
@@ -1502,15 +1587,6 @@ def gen_compile_suite(
                     )
                     final_value = -1
                     continue
-                var member_value = gen_compile_expression(
-                    builder,
-                    tokens,
-                    member_assign + 1,
-                    node_end,
-                )
-                if member_value < 0:
-                    final_value = -1
-                    continue
                 var member_handle = builder.lookup(tokens[node_start].text.copy())
                 if member_handle < 0:
                     builder.add_error(
@@ -1546,6 +1622,121 @@ def gen_compile_suite(
                     )
                     final_value = -1
                     continue
+                var field_type_text = String("I32")
+                if (
+                    member_index < len(member_field_types)
+                    and member_field_types[member_index].byte_length() > 0
+                ):
+                    field_type_text = member_field_types[member_index].copy()
+                var field_element_kind = kir_array_element_type(field_type_text)
+                var element_bracket = gen_next_significant(
+                    tokens,
+                    field_token + 1,
+                    node_end,
+                )
+                if (
+                    field_element_kind.byte_length() > 0
+                    and element_bracket > 0
+                    and element_bracket < member_assign
+                    and tokens[element_bracket].text == "["
+                ):
+                    # Element store through an array-typed field:
+                    # name.field[index] = expression.
+                    var field_bracket_close = gen_matching_bracket(
+                        tokens,
+                        element_bracket,
+                        node_end,
+                    )
+                    var element_assign = -1
+                    if field_bracket_close > 0:
+                        for index in range(field_bracket_close + 1, node_end + 1):
+                            if tokens[index].text == "=":
+                                element_assign = index
+                                break
+                    if (
+                        field_bracket_close < 0
+                        or element_assign != member_assign
+                    ):
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[element_bracket].span.copy(),
+                            String("field element stores take name.field[index] = expression"),
+                        )
+                        final_value = -1
+                        continue
+                    var element_index_first = gen_next_significant(
+                        tokens,
+                        element_bracket + 1,
+                        field_bracket_close - 1,
+                    )
+                    if element_index_first < 0:
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[element_bracket].span.copy(),
+                            String("field element stores require an index"),
+                        )
+                        final_value = -1
+                        continue
+                    var element_index_value = gen_compile_expression(
+                        builder,
+                        tokens,
+                        element_index_first,
+                        field_bracket_close - 1,
+                    )
+                    if element_index_value < 0:
+                        final_value = -1
+                        continue
+                    var element_value = gen_compile_expression(
+                        builder,
+                        tokens,
+                        member_assign + 1,
+                        node_end,
+                    )
+                    if element_value < 0:
+                        final_value = -1
+                        continue
+                    var field_view = builder.emit(
+                        KirOperation(
+                            String("member_load"),
+                            builder.next_result,
+                            member_handle,
+                            -1,
+                            field_type_text^,
+                            String(member_index),
+                            String(""),
+                            False,
+                            tokens[field_token].span.copy(),
+                        )
+                    )
+                    var index_is_literal = (
+                        element_index_first == field_bracket_close - 1
+                        and gen_is_number(tokens[element_index_first].text)
+                    )
+                    var element_store = KirOperation(
+                        String("store") if field_element_kind == "I32" else String("fstore"),
+                        builder.next_result,
+                        field_view,
+                        element_value,
+                        String("Unit"),
+                        tokens[element_index_first].text.copy() if index_is_literal else String(""),
+                        String(""),
+                        False,
+                        tokens[element_bracket].span.copy(),
+                    )
+                    if not index_is_literal:
+                        element_store.aux = element_index_value
+                    _ = builder.emit(element_store^)
+                    final_value = -1
+                    continue
+                var member_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    member_assign + 1,
+                    node_end,
+                )
+                if member_value < 0:
+                    final_value = -1
+                    continue
                 var assign_aux = gen_member_store_aux(
                     builder,
                     member_owner,
@@ -1562,19 +1753,13 @@ def gen_compile_suite(
                     )
                     final_value = -1
                     continue
-                builder.emit(
-                    KirOperation(
-                        String("member_store"),
-                        builder.next_result,
-                        member_handle,
-                        member_value,
-                        String("Unit"),
-                        String(member_index),
-                        String(""),
-                        False,
-                        tokens[place_next].span.copy(),
-                        assign_aux,
-                    )
+                gen_emit_member_store(
+                    builder,
+                    member_handle,
+                    member_value,
+                    member_index,
+                    assign_aux,
+                    tokens[place_next].span.copy(),
                 )
                 final_value = -1
                 continue
@@ -1834,10 +2019,47 @@ def gen_member_store_aux(
         and builder.struct_field_types[owner_index][field_index].byte_length() > 0
     ):
         expected_type = builder.struct_field_types[owner_index][field_index].copy()
+    var value_type_text = builder.value_type_of(value)
+    var value_is_array = kir_array_element_type(value_type_text).byte_length() > 0
+    var expected_is_array = kir_array_element_type(expected_type).byte_length() > 0
+    if value_is_array or expected_is_array:
+        # Whole-array copies: exact label match required; aux 0 marks a
+        # copy store (the executor routes by the value's handle kind).
+        if value_is_array and expected_is_array and value_type_text == expected_type:
+            return 0
+        return -2
     var expected_is_float = expected_type == "F32" or expected_type == "F64"
     if value_is_float != expected_is_float:
         return -2
     return 1 if value_is_float else -1
+
+
+def gen_emit_member_store(
+    mut builder: GeneralBuilder,
+    handle: Int,
+    value: Int,
+    field_index: Int,
+    aux: Int,
+    var span: SourceSpan,
+):
+    _ = builder.emit(
+        KirOperation(
+            String("member_store"),
+            builder.next_result,
+            handle,
+            value,
+            String("Unit"),
+            String(field_index),
+            String(""),
+            False,
+            span.copy(),
+            aux,
+        )
+    )
+    # Array values are copied into the field; the temporary allocation is
+    # consumed by the copy and must be released exactly once.
+    if kir_array_element_type(builder.value_type_of(value)).byte_length() > 0:
+        builder.emit_drop(value, span.copy())
 
 
 def gen_emit_struct_field(
@@ -1900,19 +2122,13 @@ def gen_emit_struct_field(
             + String("' requires a value of its declared type"),
         )
         return False
-    builder.emit(
-        KirOperation(
-            String("member_store"),
-            builder.next_result,
-            handle,
-            value,
-            String("Unit"),
-            String(field_index),
-            String(""),
-            False,
-            tokens[name_token].span.copy(),
-            store_aux,
-        )
+    gen_emit_member_store(
+        builder,
+        handle,
+        value,
+        field_index,
+        store_aux,
+        tokens[name_token].span.copy(),
     )
     return True
 
@@ -2853,6 +3069,48 @@ def gen_normalize_value_type(var text: String) -> String:
     return String("")
 
 
+def gen_normalize_field_type(var text: String) -> String:
+    var scalar = gen_normalize_value_type(text)
+    if scalar.byte_length() > 0:
+        return scalar
+    # Fixed-array labels: [T; N] with a normalized scalar element.
+    if (
+        text.byte_length() < 5
+        or String(text[byte=0]) != "["
+        or String(text[byte=text.byte_length() - 1]) != "]"
+    ):
+        return String("")
+    var semicolon = -1
+    for index in range(text.byte_length()):
+        if String(text[byte=index]) == ";":
+            semicolon = index
+            break
+    if semicolon < 0:
+        return String("")
+    var element = String(text[byte=1 : semicolon])
+    if (
+        element.byte_length() > 0
+        and String(element[byte=element.byte_length() - 1]) == " "
+    ):
+        var element_source = element.copy()
+        element = String(element_source[byte=0 : element_source.byte_length() - 1])
+    var length_source = text.copy()
+    var length_text = String(length_source[byte=semicolon + 1 : length_source.byte_length() - 1])
+    if (
+        length_text.byte_length() > 0
+        and String(length_text[byte=0]) == " "
+    ):
+        var trimmed_source = length_text.copy()
+        length_text = String(trimmed_source[byte=1 :])
+    var normalized_element = gen_normalize_value_type(element)
+    if (
+        normalized_element.byte_length() == 0
+        or not kir_integer_literal_is_valid(length_text)
+    ):
+        return String("")
+    return "[" + normalized_element + "; " + length_text + "]"
+
+
 def gen_struct_field_type(
     tokens: List[SyntaxToken],
     name_token: Int,
@@ -2879,7 +3137,7 @@ def gen_struct_field_type(
         ):
             continue
         type_text += tokens[index].text
-    return gen_normalize_value_type(type_text)
+    return gen_normalize_field_type(type_text)
 
 
 def gen_append_parameter_name(

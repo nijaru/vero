@@ -128,6 +128,31 @@ def main() raises:
     var typed_result = execute_kir(typed_consumed)
     assert_true(typed_result.is_valid())
     assert_equal(typed_result.value, 2)
+
+    # Array-typed struct fields survive the serialized roundtrip.
+    var array_field_envelope = kir_envelope_from_source(
+        String(
+            "struct Buffer:\n"
+            "    counters: [I32; 2]\n"
+            "fn main() -> I32:\n"
+            "    var buffer = Buffer { counters: [4, 5] }\n"
+            "    buffer.counters[0] = buffer.counters[1] + 10\n"
+            "    buffer.counters[0]\n"
+        ),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(array_field_envelope))
+    var array_consumed = kir_module_from_canonical(
+        kir_canonical_from_envelope(array_field_envelope)
+    )
+    assert_true(array_consumed.is_valid())
+    var array_result = execute_kir(array_consumed)
+    assert_true(array_result.is_valid())
+    assert_equal(array_result.value, 15)
     var unit_consumed = kir_module_from_canonical(
         kir_canonical_from_envelope(unit_envelope)
     )

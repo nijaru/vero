@@ -256,8 +256,22 @@ def main() raises:
         "            0\n"
         "    else:\n"
         "        0\n",
+        "struct Buffer:\n"
+        "    weights: [F64; 3]\n"
+        "    counters: [I32; 2]\n"
+        "fn main() -> I32:\n"
+        "    var buffer = Buffer { weights: [0.5, 1.5, 2.5], counters: [4, 5] }\n"
+        "    buffer.counters[0] = buffer.counters[1] + 10\n"
+        "    buffer.weights[2] = 3.5\n"
+        "    var sum = 0.0\n"
+        "    for index in 0..buffer.weights.len:\n"
+        "        sum = sum + buffer.weights[index]\n"
+        "    if sum > 5.0:\n"
+        "        buffer.counters[0]\n"
+        "    else:\n"
+        "        0\n",
     ]
-    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4]
+    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4, 15]
     for probe_index in range(len(fix_probes)):
         var probe_tree = parse_source(
             SourceFile(SourceId(740 + probe_index), fix_probes[probe_index])
