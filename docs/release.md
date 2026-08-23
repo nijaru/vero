@@ -23,7 +23,7 @@ version, then prints `release-check=pass`. The `check` dependency exercises:
 - the supported seed/runtime/generated parity subset, including the
   seed-to-native preview workflow;
 - native and generated-stage2 direct MLIR CPU workloads;
-- the 112-case conformance manifest (every case declares its profile; every
+- the 120-case conformance manifest (every case declares its profile; every
   workload case names its product gate per `docs/gates.md`) and all 145
   prototype-catalog grammar productions;
 - the canonical KIR artifact path for every executable scalar workload,

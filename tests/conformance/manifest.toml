@@ -594,7 +594,8 @@ profile = "general-v0"
 gate = "general-v0"
 family = "service"
 ownership = "owned request records matched by value"
-provider = "http"
+provider = "none"
+# Provider-backed HTTP is Gate 2 scope; this workload pins the value shape only.
 diagnostic = []
 confirms = []
 evidence = ["parse"]

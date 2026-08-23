@@ -792,7 +792,7 @@ enum Expr:
 
 let result = match expr:
     Int(v) => v
-    Add(a, b) => eval(a[]) + eval(b[])
+    Add(a, b) => eval(a.value) + eval(b.value)
     Name(n) => lookup(n)
 ```
 
