@@ -242,7 +242,37 @@ struct GeneralBuilder(Movable):
             )
         )
 
+    def emit_typed_block_arg(
+        mut self,
+        var type_name: String,
+        var span: SourceSpan,
+    ) -> Int:
+        var ordinal = 0
+        for operation_index in range(len(self.blocks[self.current].operations)):
+            if (
+                self.blocks[self.current].operations[operation_index].opcode
+                != "block_arg"
+            ):
+                break
+            ordinal += 1
+        return self.emit(
+            KirOperation(
+                String("block_arg"),
+                self.next_result,
+                -1,
+                -1,
+                type_name^,
+                String(ordinal),
+                String(""),
+                False,
+                span^,
+            )
+        )
+
     def emit_block_arg(mut self, var span: SourceSpan) -> Int:
+        return self.emit_typed_block_arg(String("I32"), span.copy())
+
+    def emit_block_arg_old(mut self, var span: SourceSpan) -> Int:
         var ordinal = 0
         for operation_index in range(len(self.blocks[self.current].operations)):
             if (
@@ -670,7 +700,13 @@ def gen_compile_expression(
                 )
                 return -1
             var length_literal = String(len(elements))
-            var type_label = String("[I32; ") + length_literal + String("]")
+            var element_kind = String("i")
+            if builder.is_float_type(builder.value_type_of(elements[0])):
+                element_kind = String("f")
+            var element_type = String("I32")
+            if element_kind == "f":
+                element_type = builder.value_type_of(elements[0])
+            var type_label = String("[") + element_type + String("; ") + length_literal + String("]")
             var handle = builder.emit(
                 KirOperation(
                     String("alloc"),
@@ -686,9 +722,12 @@ def gen_compile_expression(
             )
             builder.alloc_values.append(handle)
             for element_index in range(len(elements)):
+                var store_opcode = String("store")
+                if element_kind == "f":
+                    store_opcode = String("fstore")
                 builder.emit(
                     KirOperation(
-                        String("store"),
+                        store_opcode^,
                         builder.next_result,
                         handle,
                         elements[element_index],
@@ -907,12 +946,18 @@ def gen_compile_expression(
                     index_first == bracket_close - 1
                     and gen_is_number(tokens[index_first].text)
                 )
+                var load_opcode = String("load")
+                var load_result_type = String("I32")
+                var handle_type = builder.value_type_of(handle)
+                if handle_type.startswith("[F"):
+                    load_opcode = String("fload")
+                    load_result_type = String("F64")
                 var load = KirOperation(
-                    String("load"),
+                    load_opcode^,
                     builder.next_result,
                     handle,
                     -1,
-                    String("I32"),
+                    load_result_type^,
                     tokens[index_first].text.copy() if index_is_literal else String(""),
                     String(""),
                     False,
@@ -1486,8 +1531,11 @@ def gen_compile_suite(
                     index_first == bracket_close - 1
                     and gen_is_number(tokens[index_first].text)
                 )
+                var store_opcode = String("store")
+                if builder.value_type_of(handle).startswith("[F"):
+                    store_opcode = String("fstore")
                 var store_op = KirOperation(
-                    String("store"),
+                    store_opcode^,
                     builder.next_result,
                     handle,
                     stored,
@@ -1918,7 +1966,10 @@ def gen_compile_match(
 
     builder.current = merge
     builder.ended = False
-    return builder.emit_block_arg(tokens[node_first].span.copy())
+    return builder.emit_typed_block_arg(
+        builder.value_type_of(arm_values[0]),
+        tokens[node_first].span.copy(),
+    )
 
 
 def gen_parameter_types(
@@ -2117,7 +2168,10 @@ def gen_compile_for_range(
             carried_names[carried_index],
         )
         builder.blocks[preheader].target_values.append(pre_value)
-        var argument = builder.emit_block_arg(tokens[node_first].span.copy())
+        var argument = builder.emit_typed_block_arg(
+            builder.value_type_of(pre_value),
+            tokens[node_first].span.copy(),
+        )
         builder.bind(carried_names[carried_index], argument)
         header_carried_values.append(argument)
     builder.blocks[preheader].terminator = String("jump")
@@ -2251,7 +2305,10 @@ def gen_compile_while(
             carried_names[carried_index],
         )
         builder.blocks[preheader].target_values.append(pre_value)
-        var argument = builder.emit_block_arg(tokens[node_first].span.copy())
+        var argument = builder.emit_typed_block_arg(
+            builder.value_type_of(pre_value),
+            tokens[node_first].span.copy(),
+        )
         builder.bind(carried_names[carried_index], argument)
         header_carried_values.append(argument)
     builder.blocks[preheader].terminator = String("jump")
@@ -2432,7 +2489,10 @@ def gen_compile_if(
         builder.bind(snapshot_names[index], argument)
     var merged_value = -1
     if merges_value:
-        merged_value = builder.emit_block_arg(tokens[node_first].span.copy())
+        merged_value = builder.emit_typed_block_arg(
+            builder.value_type_of(true_value),
+            tokens[node_first].span.copy(),
+        )
     return merged_value
 
 

@@ -1,0 +1,9 @@
+fn main() -> I32:
+    var readings = [1.5, 2.5, 3.0]
+    var total = 0.0
+    for index in 0..readings.len:
+        total = total + readings[index]
+    if total > 6.9:
+        1
+    else:
+        0

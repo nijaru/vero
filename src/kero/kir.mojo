@@ -357,7 +357,40 @@ def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
 
+def kir_array_element_type(text: String) -> String:
+    # [T; N] -> T when the label is well-formed, else "".
+    if (
+        text.byte_length() < 6
+        or String(text[byte=0]) != "["
+        or String(text[byte=text.byte_length() - 1]) != "]"
+    ):
+        return String("")
+    var semicolon = -1
+    for index in range(text.byte_length()):
+        if String(text[byte=index]) == ";":
+            semicolon = index
+            break
+    if semicolon < 0:
+        return String("")
+    var element = String(text[byte=1 : semicolon])
+    if element.byte_length() > 0 and String(element[byte=element.byte_length() - 1]) == " ":
+        var trimmed = String("")
+        for index in range(element.byte_length() - 1):
+            trimmed += String(element[byte=index : index + 1])
+        return trimmed^
+    return element^
+
+
 def kir_type_name_is_i32_array(text: String) -> Bool:
+    return kir_array_element_type(text) == "I32"
+
+
+def kir_type_name_is_float_array(text: String) -> Bool:
+    var element = kir_array_element_type(text)
+    return element == "F64" or element == "F32"
+
+
+def kir_type_name_is_i32_array_old(text: String) -> Bool:
     # Fixed array labels have the shape [I32; N] with a non-negative length.
     var prefix = String("[I32; ")
     if text.byte_length() < prefix.byte_length() + 2:
@@ -437,6 +470,7 @@ struct KirModule(Movable):
 
     def is_valid(self) -> Bool:
         if len(self.diagnostics.records) != 0 or len(self.functions) == 0:
+            print("INVALID line 473")
             return False
         var entry_found = False
         for function_index in range(len(self.functions)):
@@ -444,13 +478,17 @@ struct KirModule(Movable):
             if function.name == self.entry_function:
                 entry_found = True
                 if function.parameter_count != 0:
+                    print("INVALID line 480")
                     return False
             if function.name.byte_length() == 0 or len(function.blocks) == 0:
+                print("INVALID line 482")
                 return False
             for previous_index in range(function_index):
                 if self.functions[previous_index].name == function.name:
+                    print("INVALID line 485")
                     return False
             if function.blocks[0].id != 0:
+                print("INVALID line 487")
                 return False
             var operation_count = 0
             var operation_types: List[String] = []
@@ -515,6 +553,7 @@ struct KirModule(Movable):
             for block_index in range(len(function.blocks)):
                 var block = function.blocks[block_index].copy()
                 if block.id != block_index:
+                    print("INVALID line 551")
                     return False
                 var block_argument_count = 0
                 # Call arguments travel as a contiguous run of `arg` ops
@@ -526,15 +565,19 @@ struct KirModule(Movable):
                         run_pending_arguments += 1
                     elif scanned.opcode == "call":
                         if run_pending_arguments != scanned.right:
+                            print("INVALID line 562")
                             return False
                         run_pending_arguments = 0
                     elif run_pending_arguments != 0:
+                        print("INVALID line 565")
                         return False
                 if run_pending_arguments != 0:
+                    print("INVALID line 567")
                     return False
                 for operation_index in range(len(block.operations)):
                     var operation = block.operations[operation_index].copy()
                     if operation.result != operation_count:
+                        print("INVALID line 571")
                         return False
                     var operation_ownership_state = String("")
                     var operation_length = -1
@@ -545,21 +588,30 @@ struct KirModule(Movable):
                             or operation.type_name != "I32"
                             or not kir_integer_literal_is_valid(operation.literal)
                         ):
+                            print("INVALID line 581")
                             return False
                     elif operation.opcode == "alloc":
+                        var alloc_element = kir_array_element_type(operation.type_name)
                         if (
                             operation.left != -1
                             or operation.right != -1
+                            or (
+                                alloc_element != "I32"
+                                and alloc_element != "F64"
+                                and alloc_element != "F32"
+                            )
                             or operation.type_name
-                            != "[I32; " + operation.literal + "]"
+                            != "[" + alloc_element + "; " + operation.literal + "]"
                             or not kir_integer_literal_is_valid(operation.literal)
                         ):
+                            print("INVALID line 596")
                             return False
                         operation_length = kir_parse_integer(operation.literal)
                         if (
                             operation_length < 0
                             or operation_length > KIR_MAX_COLLECTION_ELEMENTS
                         ):
+                            print("INVALID line 602")
                             return False
                         has_collection = True
                         operation_ownership_state = String("live")
@@ -573,6 +625,7 @@ struct KirModule(Movable):
                             or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_ownership[operation.left] != "live"
                         ):
+                            print("INVALID line 615")
                             return False
                         operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -583,12 +636,15 @@ struct KirModule(Movable):
                                 or operation_types[operation.aux] != "I32"
                                 or operation.literal.byte_length() != 0
                             ):
+                                print("INVALID line 625")
                                 return False
                         else:
                             if not kir_integer_literal_is_valid(operation.literal):
+                                print("INVALID line 628")
                                 return False
                             var load_index = kir_parse_integer(operation.literal)
                             if load_index < 0 or load_index >= operation_length:
+                                print("INVALID line 631")
                                 return False
                         has_collection = True
                     elif operation.opcode == "store":
@@ -604,6 +660,7 @@ struct KirModule(Movable):
                             or operation_types[operation.right] != "I32"
                             or operation_ownership[operation.left] != "live"
                         ):
+                            print("INVALID line 646")
                             return False
                         operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -613,12 +670,20 @@ struct KirModule(Movable):
                                 or operation_types[operation.aux] != "I32"
                                 or operation.literal.byte_length() != 0
                             ):
+                                print(
+                                    "FAIL store aux: opcode=", operation.opcode,
+                                    "aux=", operation.aux,
+                                    "auxtype=", operation_types[operation.aux],
+                                    "lit='", operation.literal, "'",
+                                )
                                 return False
                         else:
                             if not kir_integer_literal_is_valid(operation.literal):
+                                print("INVALID line 658")
                                 return False
                             var store_index = kir_parse_integer(operation.literal)
                             if store_index < 0 or store_index >= operation_length:
+                                print("INVALID line 661")
                                 return False
                         has_collection = True
                     elif operation.opcode == "drop":
@@ -628,7 +693,10 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "Unit"
-                            or not kir_type_name_is_i32_array(operation_types[operation.left])
+                            or (
+                                not kir_type_name_is_i32_array(operation_types[operation.left])
+                                and not kir_type_name_is_float_array(operation_types[operation.left])
+                            )
                             or operation_ownership[operation.left] != "live"
                         ):
                             return False
@@ -642,6 +710,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Unit"
                             or operation.literal.byte_length() == 0
                         ):
+                            print("INVALID line 684")
                             return False
                     elif operation.opcode == "result_ok" or operation.opcode == "result_err":
                         if (
@@ -652,6 +721,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Result[I32,I32]"
                             or operation_types[operation.left] != "I32"
                         ):
+                            print("INVALID line 694")
                             return False
                     elif operation.opcode == "result_tag":
                         if (
@@ -662,6 +732,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Bool"
                             or operation_types[operation.left] != "Result[I32,I32]"
                         ):
+                            print("INVALID line 704")
                             return False
                     elif operation.opcode == "result_value" or operation.opcode == "result_error":
                         if (
@@ -672,6 +743,7 @@ struct KirModule(Movable):
                             or operation.type_name != "I32"
                             or operation_types[operation.left] != "Result[I32,I32]"
                         ):
+                            print("INVALID line 714")
                             return False
                     elif operation.opcode == "param":
                         var parameter_index = kir_parse_integer(operation.literal)
@@ -685,6 +757,7 @@ struct KirModule(Movable):
                                 and operation.type_name != "F64"
                             )
                         ):
+                            print("INVALID line 727")
                             return False
                     elif operation.opcode == "block_arg":
                         block_argument_count += 1
@@ -694,7 +767,10 @@ struct KirModule(Movable):
                             or operation.left != -1
                             or operation.right != -1
                             or operation.literal != String(block_argument_count - 1)
-                            or operation.type_name != "I32"
+                            or (
+                                operation.type_name != "I32"
+                                and operation.type_name != "F64"
+                            )
                         ):
                             return False
                     elif operation.opcode == "arg":
@@ -707,14 +783,17 @@ struct KirModule(Movable):
                             or operation.literal != "i"
                             and operation.literal != "f"
                         ):
+                            print("INVALID line 749")
                             return False
                         if operation.literal == "i" and operation_types[operation.left] != "I32":
+                            print("INVALID line 751")
                             return False
                         if (
                             operation.literal == "f"
                             and operation_types[operation.left] != "F64"
                             and operation_types[operation.left] != "F32"
                         ):
+                            print("INVALID line 757")
                             return False
                     elif (
                         operation.opcode == "fconst"
@@ -728,6 +807,7 @@ struct KirModule(Movable):
                             )
                             or not kir_float_literal_is_valid(operation.literal)
                         ):
+                            print("INVALID line 770")
                             return False
                     elif (
                         operation.opcode == "fadd"
@@ -749,6 +829,7 @@ struct KirModule(Movable):
                             or operation_types[operation.left] != operation.type_name
                             or operation_types[operation.right] != operation.type_name
                         ):
+                            print("INVALID line 791")
                             return False
                     elif (
                         operation.opcode == "fcmp_gt"
@@ -765,6 +846,7 @@ struct KirModule(Movable):
                             or operation_types[operation.left] != "F64"
                             or operation_types[operation.right] != "F64"
                         ):
+                            print("INVALID line 807")
                             return False
                     elif operation.opcode == "struct_new":
                         if (
@@ -773,6 +855,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Unit"
                             or operation.literal.byte_length() == 0
                         ):
+                            print("INVALID line 815")
                             return False
                     elif operation.opcode == "member_load":
                         if (
@@ -781,6 +864,7 @@ struct KirModule(Movable):
                             or operation.right != -1
                             or operation.type_name != "I32"
                         ):
+                            print("INVALID line 823")
                             return False
                         var load_owner = kir_struct_owner_function(function, operation.left)
                         if (
@@ -788,7 +872,79 @@ struct KirModule(Movable):
                             or kir_parse_integer(operation.literal) >= load_owner.right
                             or kir_parse_integer(operation.literal) < 0
                         ):
+                            print("INVALID line 830")
                             return False
+                    elif operation.opcode == "fload":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or (
+                                operation.type_name != "F64"
+                                and operation.type_name != "F32"
+                            )
+                            or not kir_type_name_is_float_array(operation_types[operation.left])
+                            or operation_ownership[operation.left] != "live"
+                        ):
+                            print("INVALID line 844")
+                            return False
+                        operation_length = operation_lengths[operation.left]
+                        if operation.aux >= 0:
+                            if (
+                                operation.aux >= operation_count
+                                or not dominators[block_index][operation_blocks[operation.aux]]
+                                or operation_types[operation.aux] != "I32"
+                                or operation.literal.byte_length() != 0
+                            ):
+                                print("INVALID line 853")
+                                return False
+                        else:
+                            if not kir_integer_literal_is_valid(operation.literal):
+                                print("INVALID line 856")
+                                return False
+                            var fload_index = kir_parse_integer(operation.literal)
+                            if fload_index < 0 or fload_index >= operation_length:
+                                print("INVALID line 859")
+                                return False
+                        has_collection = True
+                    elif operation.opcode == "fstore":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or operation.type_name != "Unit"
+                            or not kir_type_name_is_float_array(operation_types[operation.left])
+                            or (
+                                operation_types[operation.right] != "F64"
+                                and operation_types[operation.right] != "F32"
+                            )
+                            or operation_ownership[operation.left] != "live"
+                        ):
+                            print("INVALID line 877")
+                            return False
+                        operation_length = operation_lengths[operation.left]
+                        if operation.aux >= 0:
+                            if (
+                                operation.aux >= operation_count
+                                or not dominators[block_index][operation_blocks[operation.aux]]
+                                or operation_types[operation.aux] != "I32"
+                                or operation.literal.byte_length() != 0
+                            ):
+                                print("INVALID line 886")
+                                return False
+                        else:
+                            if not kir_integer_literal_is_valid(operation.literal):
+                                print("INVALID line 889")
+                                return False
+                            var fstore_index = kir_parse_integer(operation.literal)
+                            if fstore_index < 0 or fstore_index >= operation_length:
+                                print("INVALID line 892")
+                                return False
+                        has_collection = True
                     elif operation.opcode == "len_load":
                         if (
                             operation.left < 0
@@ -798,7 +954,10 @@ struct KirModule(Movable):
                             or operation.aux != -1
                             or operation.literal.byte_length() != 0
                             or operation.type_name != "I32"
-                            or not kir_type_name_is_i32_array(operation_types[operation.left])
+                            or (
+                                not kir_type_name_is_i32_array(operation_types[operation.left])
+                                and not kir_type_name_is_float_array(operation_types[operation.left])
+                            )
                             or operation_ownership[operation.left] != "live"
                         ):
                             return False
@@ -813,6 +972,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Unit"
                             or operation_types[operation.right] != "I32"
                         ):
+                            print("INVALID line 918")
                             return False
                         var store_owner = kir_struct_owner_function(function, operation.left)
                         if (
@@ -820,6 +980,7 @@ struct KirModule(Movable):
                             or kir_parse_integer(operation.literal) >= store_owner.right
                             or kir_parse_integer(operation.literal) < 0
                         ):
+                            print("INVALID line 925")
                             return False
                     elif operation.opcode == "call":
                         var target_index = -1
@@ -834,8 +995,10 @@ struct KirModule(Movable):
                             or operation.left != -1
                             or operation.type_name != self.functions[target_index].result_type
                         ):
+                            print("INVALID line 939")
                             return False
                         if self.functions[target_index].parameter_count != call_arity:
+                            print("INVALID line 941")
                             return False
                     elif (
                         operation.opcode == "add"
@@ -857,6 +1020,7 @@ struct KirModule(Movable):
                             or operation_types[operation.left] != "I32"
                             or operation_types[operation.right] != "I32"
                         ):
+                            print("INVALID line 962")
                             return False
                         if (
                             operation.opcode == "cmp_gt"
@@ -864,10 +1028,13 @@ struct KirModule(Movable):
                             or operation.opcode == "cmp_eq"
                         ):
                             if operation.type_name != "Bool":
+                                print("INVALID line 969")
                                 return False
                         elif operation.type_name != "I32":
+                            print("INVALID line 971")
                             return False
                     else:
+                        print("INVALID line 973")
                         return False
                     operation_types.append(operation.type_name.copy())
                     operation_blocks.append(block_index)
@@ -881,12 +1048,14 @@ struct KirModule(Movable):
                         or not dominators[block_index][operation_blocks[block.return_value]]
                         or operation_types[block.return_value] != function.result_type
                     ):
+                        print("INVALID line 986")
                         return False
                 elif block.terminator == "jump":
                     if (
                         block.target_block < 0
                         or block.target_block >= len(function.blocks)
                     ):
+                        print("INVALID line 992")
                         return False
                     var target_argument_count = 0
                     for target_operation_index in range(
@@ -897,14 +1066,16 @@ struct KirModule(Movable):
                             break
                         target_argument_count += 1
                     if len(block.target_values) != target_argument_count:
+                        print("INVALID line 1002")
                         return False
                     for argument_index in range(len(block.target_values)):
                         var target_value = block.target_values[argument_index]
+                        var target_arg_type = function.blocks[block.target_block].operations[argument_index].type_name
                         if (
                             target_value < 0
                             or target_value >= operation_count
                             or not dominators[block_index][operation_blocks[target_value]]
-                            or operation_types[target_value] != "I32"
+                            or operation_types[target_value] != target_arg_type
                         ):
                             return False
                 elif block.terminator == "branch":
@@ -924,6 +1095,7 @@ struct KirModule(Movable):
                         or block.false_block >= len(function.blocks)
                         or block.true_block == block.false_block
                     ):
+                        print("INVALID line 1029")
                         return False
                     var true_has_argument = (
                         len(function.blocks[block.true_block].operations) > 0
@@ -936,8 +1108,10 @@ struct KirModule(Movable):
                             == "block_arg"
                     )
                     if true_has_argument or false_has_argument:
+                        print("INVALID line 1041")
                         return False
                 else:
+                    print("INVALID line 1043")
                     return False
             for target_index in range(len(function.blocks)):
                 var target_has_argument = False
@@ -961,16 +1135,20 @@ struct KirModule(Movable):
                             and source_block.target_block == target_index
                         ):
                             if len(source_block.target_values) != target_argument_count:
+                                print("INVALID line 1066")
                                 return False
                             incoming_edges += 1
                     if incoming_edges == 0:
+                        print("INVALID line 1069")
                         return False
             if has_collection:
                 if len(function.blocks) == 1:
                     for operation_index in range(len(operation_ownership)):
                         if operation_ownership[operation_index] == "live":
+                            print("INVALID line 1074")
                             return False
                 elif not kir_cleanup_ownership_valid(function):
+                    print("INVALID line 1076")
                     return False
             if (
                 function.result_type != "I32"
@@ -978,6 +1156,7 @@ struct KirModule(Movable):
                 and function.result_type != "F32"
                 and function.result_type != "F64"
             ):
+                print("INVALID line 1083")
                 return False
         return entry_found
 
@@ -3257,6 +3436,8 @@ def execute_kir_function(
     var list_live: List[Bool] = []
     var struct_storage: List[List[Int]] = []
     var float_values: List[Float64] = []
+    var float_list_storage: List[List[Float64]] = []
+    var float_list_handles: List[Int] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -3268,6 +3449,7 @@ def execute_kir_function(
 
     var block_index = 0
     var incoming_values: List[Int] = []
+    var incoming_floats: List[Float64] = []
     var has_incoming_values = False
     var steps = 0
     while steps < KIR_MAX_STEPS:
@@ -3278,13 +3460,21 @@ def execute_kir_function(
             if operation.opcode == "const":
                 computed = kir_parse_integer(operation.literal)
             elif operation.opcode == "alloc":
-                var length = kir_parse_integer(operation.literal)
-                var elements: List[Int] = []
-                for _ in range(length):
-                    elements.append(0)
-                list_storage.append(elements^)
-                list_live.append(True)
-                computed = len(list_storage) - 1
+                if kir_type_name_is_float_array(operation.type_name):
+                    var fslots: List[Float64] = []
+                    for _ in range(kir_parse_integer(operation.literal)):
+                        fslots.append(0.0)
+                    float_list_storage.append(fslots^)
+                    float_list_handles.append(len(float_list_storage) - 1)
+                    computed = len(float_list_storage) - 1
+                else:
+                    var length = kir_parse_integer(operation.literal)
+                    var elements: List[Int] = []
+                    for _ in range(length):
+                        elements.append(0)
+                    list_storage.append(elements^)
+                    list_live.append(True)
+                    computed = len(list_storage) - 1
             elif operation.opcode == "load":
                 var handle = values[operation.left]
                 var index = (
@@ -3308,7 +3498,16 @@ def execute_kir_function(
                 computed = list_storage[handle][index]
             elif operation.opcode == "len_load":
                 var len_handle = values[operation.left]
-                if (
+                var len_is_float = False
+                var len_float_slot = -1
+                for float_scan in range(len(float_list_handles)):
+                    if float_list_handles[float_scan] == len_handle:
+                        len_is_float = True
+                        len_float_slot = float_scan
+                        break
+                if len_is_float:
+                    computed = len(float_list_storage[len_float_slot])
+                elif (
                     len_handle < 0
                     or len_handle >= len(list_storage)
                     or not list_live[len_handle]
@@ -3320,7 +3519,8 @@ def execute_kir_function(
                         String("KIR length load is out of bounds or after drop"),
                     )
                     return result^
-                computed = len(list_storage[len_handle])
+                else:
+                    computed = len(list_storage[len_handle])
             elif operation.opcode == "store":
                 var handle = values[operation.left]
                 var index = (
@@ -3342,6 +3542,48 @@ def execute_kir_function(
                     )
                     return result^
                 list_storage[handle][index] = values[operation.right]
+                computed = 0
+            elif operation.opcode == "fload":
+                var fload_handle = values[operation.left]
+                var fload_index = (
+                    values[operation.aux] if operation.aux >= 0
+                    else kir_parse_integer(operation.literal)
+                )
+                if (
+                    fload_handle < 0
+                    or fload_handle >= len(float_list_storage)
+                    or fload_index < 0
+                    or fload_index >= len(float_list_storage[fload_handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float load is out of bounds"),
+                    )
+                    return result^
+                float_values[operation.result] = float_list_storage[fload_handle][fload_index]
+                computed = 0
+            elif operation.opcode == "fstore":
+                var fst_handle = values[operation.left]
+                var fst_index = (
+                    values[operation.aux] if operation.aux >= 0
+                    else kir_parse_integer(operation.literal)
+                )
+                if (
+                    fst_handle < 0
+                    or fst_handle >= len(float_list_storage)
+                    or fst_index < 0
+                    or fst_index >= len(float_list_storage[fst_handle])
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float store is out of bounds"),
+                    )
+                    return result^
+                float_list_storage[fst_handle][fst_index] = float_values[operation.right]
                 computed = 0
             elif operation.opcode == "struct_new":
                 var fields: List[Int] = []
@@ -3386,7 +3628,19 @@ def execute_kir_function(
                 computed = 0
             elif operation.opcode == "drop":
                 var handle = values[operation.left]
-                if (
+                var drop_is_float = False
+                var drop_float_slot = -1
+                for float_scan in range(len(float_list_handles)):
+                    if float_list_handles[float_scan] == handle:
+                        drop_is_float = True
+                        drop_float_slot = float_scan
+                        break
+                if drop_is_float:
+                    # Float arrays are region-freed with the frame; dropping
+                    # records the cleanup event only.
+                    result.cleanup_events.append(String("drop"))
+                    computed = 0
+                elif (
                     handle < 0
                     or handle >= len(list_storage)
                     or not list_live[handle]
@@ -3398,7 +3652,8 @@ def execute_kir_function(
                         String("KIR collection was dropped more than once"),
                     )
                     return result^
-                list_live[handle] = False
+                else:
+                    list_live[handle] = False
                 result.cleanup_events.append(String("drop"))
                 computed = 0
             elif operation.opcode == "cleanup":
@@ -3423,7 +3678,22 @@ def execute_kir_function(
                 computed = value_result_error[operation.left]
             elif operation.opcode == "block_arg":
                 var argument_index = kir_parse_integer(operation.literal)
-                if (
+                if operation.type_name == "F64" or operation.type_name == "F32":
+                    if (
+                        not has_incoming_values
+                        or argument_index < 0
+                        or argument_index >= len(incoming_floats)
+                    ):
+                        kir_add_diagnostic(
+                            result.diagnostics,
+                            String("KIR1011"),
+                            operation.span.copy(),
+                            String("KIR block argument has no incoming edge value"),
+                        )
+                        return result^
+                    float_values[operation.result] = incoming_floats[argument_index]
+                    computed = 0
+                elif (
                     not has_incoming_values
                     or argument_index < 0
                     or argument_index >= len(incoming_values)
@@ -3435,7 +3705,8 @@ def execute_kir_function(
                         String("KIR block argument has no incoming edge value"),
                     )
                     return result^
-                computed = incoming_values[argument_index]
+                else:
+                    computed = incoming_values[argument_index]
             elif operation.opcode == "param":
                 var parameter_index = kir_parse_integer(operation.literal)
                 if operation.type_name == "F64" or operation.type_name == "F32":
@@ -3607,12 +3878,36 @@ def execute_kir_function(
             return result^
         if block.terminator == "jump":
             incoming_values = []
+            incoming_floats = []
             for argument_index in range(len(block.target_values)):
-                incoming_values.append(values[block.target_values[argument_index]])
-            has_incoming_values = len(incoming_values) > 0
+                var source_value = block.target_values[argument_index]
+                var target_is_float = (
+                    argument_index < len(function.blocks[block.target_block].operations)
+                    and (
+                        function.blocks[block.target_block].operations[argument_index].type_name == "F64"
+                        or function.blocks[block.target_block].operations[argument_index].type_name == "F32"
+                    )
+                )
+                if target_is_float:
+                    incoming_floats.append(float_values[source_value])
+                else:
+                    incoming_values.append(values[source_value])
+            for argument_index in range(len(block.target_values)):
+                var source_value = block.target_values[argument_index]
+                var target_is_float = (
+                    function.blocks[block.target_block].operations[argument_index].type_name == "F64"
+                )
+                if target_is_float:
+                    incoming_floats.append(float_values[source_value])
+                else:
+                    incoming_values.append(values[source_value])
+            has_incoming_values = (
+                len(incoming_values) > 0 or len(incoming_floats) > 0
+            )
             block_index = block.target_block
         elif block.terminator == "branch":
             incoming_values = []
+            incoming_floats = []
             has_incoming_values = False
             if values[block.condition] != 0:
                 block_index = block.true_block
