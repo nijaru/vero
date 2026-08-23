@@ -1,322 +1,467 @@
-# Dependent values and projections
+# Dependent values, references, and projections
 
-Status: research direction. This document does not change the `general-program-v0` source profile.
+Status: greenfield design candidate. The language is unstable; this document intentionally ignores compatibility with the current preview where a cleaner model is available.
 
-## Summary
+## Decision
 
-Kero should keep ordinary ownership simple while removing the long-term abstraction ceiling created by only supporting simple borrowed-return anchors.
+Kero should not make lifetime parameters, origin variables, or `borrow T` types part of ordinary source.
 
-The proposed direction is:
+Instead, use one model with three layers:
 
-1. keep local lifetimes/provenance compiler-inferred;
-2. model provenance as a general compile-time **dependency set** attached to non-owning values;
-3. propagate dependencies automatically through ordinary values, aggregates, optionals/results, and generic containers;
-4. add small zero-cost standard view primitives (`Ref[T]`, `MutRef[T]`, `Span[T]`, and an eventual exclusive span form) from which libraries can build arbitrary user-defined views;
-5. retain direct `borrow T` / `mut T` projections for the common case instead of forcing wrapper types everywhere;
-6. require explicit source dependencies only when a public result can depend on multiple input anchors and the relationship cannot be inferred uniquely;
-7. keep all dependency metadata compile-time only and erase it before ordinary backend lowering.
+1. **owned values** — normal locals, fields, parameters received with `owned`, and return values;
+2. **temporary accesses** — shared access by default and `mut` exclusive access, tracked by the checker but not represented as first-class source types;
+3. **dependent view values** — ordinary zero-cost types such as `Ref[T]`, `MutRef[T]`, `Span[T]`, and `MutSpan[T]` whose validity depends on one or more storage anchors.
 
-The target rule is:
+The compiler tracks the dependency of every value structurally. User-defined structs/enums may freely contain dependent values. `Str` and `Span[T]` must not remain privileged exceptions.
 
-> Hide proof machinery when the compiler can prove the relationship. Expose a dependency only when the public contract is genuinely ambiguous.
+The intended rule is:
 
-This is intentionally not Rust-style lifetime syntax as Kero's normal programming model.
+> Access is temporary. A value that must carry access becomes an explicit view value. Dependency proof remains compiler-inferred unless an API boundary is genuinely ambiguous or opaque.
 
-## Motivation
+This combines the strongest parts of Mojo origins, Swift lifetime-dependent nonescaping values and references, Hylo projections, and Rust's increasingly flow-sensitive borrow analysis without importing Rust-style lifetime syntax into normal code.
 
-General-program v0 deliberately supports only simple borrowed returns: a result may be anchored to `self` or the sole provenance-carrying borrowed input. `Str` and `Span[T]` are compiler-known views and dependency unions already propagate through aggregates.
+## Why change the current model
 
-That is a good v0 restriction but should not become Kero's final abstraction boundary. A mature systems language needs libraries to express zero-copy relationships for:
+The current preview has a useful v0 restriction: borrowed returns may come from `self` or one uniquely identifiable provenance-carrying input, while `Str` and `Span[T]` are compiler-known stored-view exceptions.
 
-- matrix and tensor views;
-- parser cursors and syntax slices;
-- packet and database-page views;
-- tree and graph node references;
-- mapped files and memory regions;
-- borrowing iterators over non-`Copy` elements;
-- disjoint mutable subviews;
-- arena and region projections;
-- FFI-backed storage;
-- DMA and freestanding memory wrappers.
+That is safe but creates a long-term abstraction ceiling:
 
-Without a general model, these APIs must copy, allocate, use callbacks only to constrain lifetimes, or become compiler-specific special cases.
+- user libraries cannot define first-class zero-copy views on equal footing with the standard library;
+- generic containers of views need compiler knowledge;
+- borrowing iterators and cursors become awkward or callback-only;
+- multiple-source view APIs cannot be represented naturally;
+- FFI, arenas, packet parsers, page tables, matrices, tensors, mapped files, DMA buffers, and custom smart-pointer-like abstractions eventually require special cases;
+- `borrow T` and a separate family of stored view types create two concepts for one underlying relationship.
 
-## Relevant prior art
+Kero is early enough to remove this split rather than preserve it for compatibility.
+
+## Prior art
 
 ### Mojo
 
-Mojo treats origins as symbolic compile-time values. They identify the values or subobjects whose lifetimes govern a reference and are erased before normal code generation. Mojo supports field/interior origins, origin unions, and subtree relationships; ordinary code usually relies on inference while lower-level APIs can state relationships explicitly.
+Mojo origins are symbolic compile-time values that describe what storage a reference depends on and whether that access is mutable. Origin unions let a returned reference depend on multiple inputs. Most origins are inferred; lower-level APIs can expose the relationship explicitly.
 
-Useful lesson for Kero: keep the algebra in the compiler, not in everyday source.
-
-Reference: <https://github.com/modular/modular/blob/main/mojo/proposals/origin-design.md>
+Useful lesson: dependency algebra belongs primarily in the compiler and interface metadata.
 
 ### Swift
 
-Swift's nonescapable values, `Span`, `Ref`, `MutableRef`, and 2026 `Iterable` work separate a normal value-oriented language from zero-cost lifetime-dependent library APIs. `Ref` is a copyable shared borrow; `MutableRef` is a noncopyable exclusive borrow. Lifetime dependency annotations are intended mainly for the APIs that construct or return such values rather than ordinary callers.
+Swift's recent ownership work converges on first-class `Ref` / `MutableRef`, `Span`, nonescapable values, and explicit lifetime-dependency contracts where needed. The references are zero-cost values whose lifetime is tied to their source rather than reference-counted objects.
 
-The `Iterable` proposal is particularly relevant: borrowing iteration can yield spans whose lifetime depends on an iterator or the source collection, allowing noncopyable elements without reference counting or hidden copies.
-
-References:
-- <https://github.com/swiftlang/swift-evolution/blob/main/proposals/0446-non-escapable.md>
-- <https://github.com/swiftlang/swift-evolution/blob/main/proposals/0519-ref-mutableref-types.md>
-- <https://github.com/swiftlang/swift-evolution/blob/main/proposals/0516-borrowing-sequence.md>
+Useful lesson: a value-oriented language can expose composable safe references without making lifetime parameters the normal type vocabulary.
 
 ### Hylo
 
-Hylo makes projections a central access concept. A projection exposes an object owned elsewhere and may project one or multiple inputs; the projected inputs are correspondingly inaccessible or immutable for the projection's lifetime. This obtains reference-like zero-copy behavior without making lifetime parameters part of normal source.
+Hylo treats a projection as temporary access to an object owned elsewhere. A mutable projection excludes all competing access for its lifetime; immutable projections prevent mutation. Projections can depend on multiple source objects and need no user-written lifetime variables.
 
-Useful lesson for Kero: distinguish temporary access/projection semantics from first-class stored view values.
+Useful lesson: separate **access/projection** from **stored reference value**.
 
-References:
-- <https://hylo-lang.org/introduction/>
-- <https://hylo-lang.org/docs/reference/specification/>
+### Rust
 
-### Rust / Polonius
+Polonius Alpha moves more lifetime-outlives reasoning into flow-sensitive compiler analysis. Rust's 2026 “Beyond the `&`” work is also explicitly trying to give user-defined pointer/reference abstractions reborrowing, field projection, method receivers, and in-place initialization that built-in `&` currently receives specially.
 
-Polonius Alpha moves more borrow reasoning into a flow-sensitive compiler analysis and accepts valid programs that the previous NLL analysis rejected because it treated some branch relationships too conservatively.
+Useful lesson: design user-defined projections/reborrowing into Kero before built-in references become an unfixable privileged island.
 
-Useful lesson for Kero: spend compiler complexity to remove source restructuring rather than expose that complexity as lifetime syntax.
+## Semantic nucleus
 
-Reference: <https://blog.rust-lang.org/2026/08/04/enabling-polonius-alpha-on-nighty/>
+### Storage anchors
 
-## Semantic model
+The checker models storage objects with stable compile-time identities while they are alive. A dependency anchor denotes storage whose validity or exclusive-access state constrains another value.
+
+An anchor is not a runtime lifetime object, region number, or pointer tag in the ordinary ABI.
 
 ### Dependency sets
 
-Every checked Kero value has an internal dependency set:
+Every checked value has an internal dependency set:
 
 ```text
-Deps(value) = {zero or more provenance anchors}
+Deps(value) = { zero or more anchors }
 ```
-
-An owning value with no non-owning content normally has an empty dependency set. A direct projection, `Ref`, `Span`, or aggregate containing a dependent value carries one or more anchors.
-
-An anchor is a compiler identity for a storage owner or a source place whose continued validity is required by the dependent value. It is not a runtime pointer, lifetime number, or user-visible region object.
 
 Examples:
 
 ```text
-let name = user.name_as_str()
-# Deps(name) = { user }
+let name = user.name_str()
+# Deps(name) = { user.storage }
 
-let pair = PairView { left: a.as_span(), right: b.as_span() }
-# Deps(pair) = { a, b }
+let pair = PairView {
+    left: a.span(),
+    right: b.span(),
+}
+# Deps(pair) = { a.storage, b.storage }
 ```
 
-Dependency sets are compile-time only. They are used for borrow checking, escape checking, diagnostics, API metadata, and optimization facts, then erased when no longer needed.
+An ordinary fully owning value normally has an empty set. A `Ref`, `Span`, or aggregate containing them carries one or more anchors.
 
-### Aggregate propagation
+The dependency set participates in borrow checking, escape checking, API fingerprints, diagnostics, and optimization facts. It does not become a normal runtime field.
 
-Dependency propagation should be structural and uniform:
+### Structural propagation
 
-- a tuple contains the union of its elements' dependencies;
-- a struct/enum contains the union of its live fields/payloads;
-- `Optional[T]` and `Result[T, E]` preserve dependencies of active values;
-- `Box[T]`, `List[T]`, and other owning containers do **not** erase dependencies merely because the wrapper owns its storage;
-- a closure environment contains the dependencies of captured view values;
-- a copy of a shared dependent value preserves the same dependency set.
+Dependency propagation is uniform:
 
-This generalizes the rule Kero already uses for aggregates containing `Str` and `Span[T]`.
+- tuple: union of element dependencies;
+- struct: union of live field dependencies;
+- enum: dependencies of the active payload;
+- `Optional[T]`: dependency of contained `T` when present;
+- `Result[T, E]`: dependency of the active variant;
+- `List[T]`, `Box[T]`, or another owning wrapper: does **not** erase dependency of contained values;
+- closure: dependencies of captured dependent values;
+- copy of a shared dependent value: preserves the same dependencies.
 
-### Projection access versus stored views
+A user-defined aggregate requires no `view struct` modifier. It becomes dependent because of the values it contains.
 
-Kero should distinguish two related concepts.
+### Access modes are not reference types
 
-A **projection** is temporary shared or exclusive access to storage owned elsewhere. Existing `borrow T` and `mut T` semantics cover this well and should remain the common surface.
+Function parameters keep the useful Kero convention:
 
-A **view value** is a small first-class value that stores access information so it can be placed in another value, returned through generic code, or advanced by an iterator. Standard primitives should provide this capability without allocation or reference counting.
+```text
+fn inspect(data: Buffer):            # temporary shared access
+fn clear(mut data: Buffer):          # temporary exclusive access
+fn store(owned data: Buffer):        # ownership transfer
+```
 
-Proposed foundational types:
+The unmarked parameter convention means read-only access for the duration required by the call. `mut` means exclusive access. `owned` means the callee receives ownership.
+
+These are **access/ownership conventions**, not type constructors. A parameter `data: Buffer` does not have a hidden `Borrow[Buffer]` type.
+
+Local field/index/member operations likewise operate on places and temporary accesses. The checker can reborrow and end accesses at last use without manufacturing a user-visible reference object.
+
+### First-class dependent view values
+
+When access must be stored, returned, composed through generic code, or advanced by an iterator, it becomes an explicit value.
+
+Foundational standard types:
 
 ```text
 Ref[T]       # copyable shared view of one T
 MutRef[T]    # affine exclusive view of one T
 Span[T]      # copyable shared contiguous view
-MutSpan[T]   # affine exclusive contiguous view (name provisional)
+MutSpan[T]   # affine exclusive contiguous view
 ```
 
-These are not ownership models. They are ordinary zero-cost view values whose dependency metadata is compiler-tracked.
+Properties:
 
-`Ref[T]` can be built from a shared projection; `MutRef[T]` from an exclusive projection. Copying `Ref[T]` copies only the small view representation and extends the same source dependency; it never clones `T` or increments a reference count. `MutRef[T]` and `MutSpan[T]` are affine because exclusive access cannot be duplicated.
+- no allocation;
+- no implicit RC;
+- no hidden clone of `T`;
+- dependency metadata is compile-time only;
+- shared view values may be copied when their representation permits it;
+- exclusive view values are affine and cannot be duplicated;
+- dropping a view ends its access but does not destroy the target;
+- view access cannot outlive its dependency anchors.
 
-Direct APIs should still prefer projections when a wrapper adds no value:
+The exact ABI representation is implementation-defined subject to layout/FFI promises; ordinary implementations will typically be pointer-sized (`Ref`) or pointer-plus-length (`Span`).
+
+### Remove `borrow T` from public type syntax
+
+A direct borrowed return should use a first-class view type rather than a second pseudo-type family.
+
+Preferred:
 
 ```text
-fn first(items: Span[T]) -> borrow T?:
+fn first(items: Span[T]) -> Optional[Ref[T]]:
     items.get(0)
-```
-
-A library type that must store the relationship can use view values:
-
-```text
-struct Cursor[T]:
-    items: Span[T]
-    index: Int
-
-struct NodeView[T]:
-    node: Ref[Node[T]]
-    depth: Int
-```
-
-No special `view struct` syntax is required if dependency propagation is a property of values rather than a second family of aggregates.
-
-### Public dependency contracts
-
-Most public dependencies should remain inferred.
-
-The existing cases stay annotation-free:
-
-```text
-fn first(items: Span[T]) -> borrow T?:
-    ...
 
 fn User.name(self) -> Str:
+    self.name.as_str()
+```
+
+Not preferred:
+
+```text
+# proposed removal
+fn first(items: Span[T]) -> borrow T?:
+```
+
+This has several benefits:
+
+- one representation for returned/stored/shared references;
+- generic APIs can name the type;
+- user structs may contain references without special grammar;
+- protocol associated types can be references;
+- diagnostics can distinguish a temporary access from a first-class dependent value;
+- no need for compiler-blessed `Str`/`Span` exceptions.
+
+### Forming references
+
+Surface syntax is still open, but the semantic operations should be explicit.
+
+Candidates:
+
+```text
+let r = ref value
+let m = ref mut value
+```
+
+or library-looking constructors with compiler-known semantics:
+
+```text
+let r = Ref.of(value)
+let m = MutRef.of(mut value)
+```
+
+The first form is shorter and makes reference formation visually distinct from an arbitrary constructor. The second minimizes grammar. The decision should be made from corpus ergonomics; the semantics are the same.
+
+A reference-forming operation creates no allocation and cannot silently clone the target.
+
+## Projection model
+
+Kero should define **places and projections** explicitly in the abstract machine.
+
+A place identifies a storage location or subobject. Field access, indexing, dereference-like view access, and selected library accessors may project one place into another.
+
+The compiler tracks:
+
+- source anchor(s);
+- access mode (shared/exclusive);
+- subobject path when useful;
+- disjointness facts;
+- last use;
+- invalidating operations;
+- reborrows;
+- escape through a dependent value.
+
+### Built-in projection ergonomics
+
+`Ref[T]` and `MutRef[T]` should behave as first-class language-supported view types for method/field/index access without requiring manual `.value` at every read.
+
+A shared `Ref[T]` permits shared projection of `T`. A `MutRef[T]` permits shared or exclusive projection, with exclusivity tracked normally.
+
+This is not implicit ownership conversion: accessing through a reference never moves the target.
+
+### User-defined projections
+
+Do not permanently give built-in references capabilities that user-defined view/pointer abstractions can never obtain.
+
+Kero should reserve a design lane for safe, compiler-checked user-defined projection/reborrow abstractions needed by:
+
+- pinned/nonmovable views;
+- lock guards;
+- arena references;
+- FFI object references;
+- MMIO/register wrappers;
+- shared-owner borrows;
+- custom slices/strides/matrix views;
+- future address-space-specific references.
+
+Two implementation directions should be prototyped:
+
+1. a restricted `Project` / `ProjectMut` protocol that exposes a checked target and dependency relation;
+2. yielding/projecting accessors that produce a temporary place rather than an ordinary return value.
+
+Do **not** stabilize automatic user-defined dereference until the language can guarantee that field/method syntax does not hide unacceptable allocation, trapping, blocking, or surprising side effects.
+
+A user-defined projection mechanism should be more constrained than an arbitrary function call.
+
+## Public dependency contracts
+
+### Concrete functions
+
+For a function body visible to the compiler, infer the result dependency set and record it in typed interface metadata.
+
+Simple APIs remain annotation-free:
+
+```text
+fn head(items: Span[T]) -> Optional[Ref[T]]:
     ...
 ```
 
-When a return can depend on multiple provenance-carrying inputs, source should state the finite source set rather than introduce arbitrary lifetime variables.
+The compiler records that the returned reference depends on `items`.
 
-Candidate syntax:
+### Multiple possible sources
+
+A concrete implementation can infer a union:
 
 ```text
-fn choose(a: Span[T], b: Span[T], left: Bool) -> Span[T] from a, b:
+fn choose(a: Span[T], b: Span[T], left: Bool) -> Span[T]:
     if left:
         a
     else:
         b
 ```
 
-The `from` clause is a research candidate, not committed grammar. Its intended properties are:
+The interface metadata records `result depends on {a, b}`. The caller keeps both anchors valid while the result is live.
 
-- it names source parameters/`self`, not abstract lifetime variables;
-- it means the returned value's dependency set is a subset of the listed sources;
-- the compiler verifies the body against the declaration;
-- it has no runtime representation;
-- it is omitted when one source is uniquely inferable;
-- tooling can render the inferred clause even when source omits it;
-- a future field-sensitive form may permit place paths such as `from self.storage` where that materially improves alias precision.
+Ordinary source should not require an annotation merely because the dependency set contains more than one input.
 
-This keeps advanced contracts explicit without turning every type into `T<'a>`.
+### Opaque declarations and protocol requirements
 
-### Static and untracked storage
+When there is no body from which to infer the relationship, source needs a compact dependency contract.
 
-Static storage can produce dependent views with an empty/immortal dependency requirement. Raw foreign or externally managed storage must not pretend to be statically safe merely because it has an address.
+Candidate spelling:
 
-An unsafe primitive may attach a checked Kero view to external storage only after the wrapper states the required validity, alignment, initialization, access, and dependency obligations. The exact API should be designed together with FFI and raw-pointer provenance.
+```text
+protocol BufferView[T]:
+    fn slice(self, range: Range[Int]) -> Span[T] from self
 
-## Borrow checker direction
+fn foreign_pick(a: Str, b: Str, flag: Bool) -> Str from a, b
+```
 
-Kero should explicitly require flow-sensitive loan/dependency analysis on the CFG.
+`from` means the result dependency set is a subset of the listed parameters/`self`.
 
-The checker should track:
+Properties:
 
-- projection introduction;
+- names source parameters or `self`, not abstract lifetime variables;
+- verified against bodies when a body exists;
+- emitted in API metadata regardless of source omission/inference;
+- no runtime representation;
+- may later support field paths if whole-parameter anchoring rejects real programs unnecessarily.
+
+Avoid generic `'a`, `'b` lifetime parameters unless evidence shows dependency sets cannot express a required safe abstraction.
+
+## Flow-sensitive checker
+
+The checker should be designed for flow sensitivity from the start rather than intentionally reproducing earlier borrow-checker limitations.
+
+Track at least:
+
+- loan/access introduction;
 - source dependency set;
-- shared versus exclusive access;
-- field/place disjointness;
-- last use on each path;
-- reborrows;
-- move/drop of owners;
-- escape of dependent values;
-- invalidation/conflicting mutation;
-- joins across branches and loops.
+- shared versus exclusive mode;
+- path-sensitive last use;
+- control-flow joins;
+- reborrowing;
+- field/tuple disjointness;
+- checked dynamic splitting;
+- moves/drops of owners;
+- mutation that invalidates interior storage;
+- escape through first-class dependent values;
+- closure capture/escape;
+- loop-carried dependencies.
 
-A source-level lifetime annotation is not a substitute for this analysis.
+A source annotation must never be used as a substitute for a proof the checker could reasonably perform.
 
-Diagnostics should continue to name:
+Diagnostics should identify:
 
-1. the source/projection origin;
-2. the last live use;
-3. the conflicting move/mutation/drop;
-4. the dependency path when nested through an aggregate;
-5. one local repair when possible.
+1. where the access/reference originated;
+2. which owner/storage it depends on;
+3. its final live use on the relevant path;
+4. the conflicting move, mutation, drop, or second exclusive access;
+5. the dependency path through an aggregate when relevant;
+6. one local repair when possible.
 
-## Interior storage
+## Interior storage and invalidation
 
-The first implementation may conservatively treat a view into container-owned interior storage as depending on the owning storage field as a whole. Last-use analysis already permits mutation after the view's final use.
-
-Example:
+A view into container interior storage initially depends on the owning storage as a whole unless the compiler/library contract proves finer stability.
 
 ```text
 let first = list.get(0)?
 use(first)
-list.push(value)  # valid: first's dependency ended at use(first)
+list.push(value)  # valid after first's last use
 ```
 
-Kero should not immediately copy Mojo's full interior-origin algebra into source. If real workloads show excessive rejection, the compiler can later add finer interior dependency domains and selective invalidation while keeping the ordinary source contract unchanged.
+For APIs with stable-address or segmented storage, the library may eventually expose a more precise projection/stability contract. Do not put a complex interior-origin algebra into everyday source before workloads require it.
+
+## Disjoint mutation
+
+Safe code needs a general way to derive multiple exclusive subviews from one exclusive access.
+
+`split_at_mut`, matrix tiling, structure-of-arrays partitioning, packet splitting, and parallel slices should all use the same primitive idea: one audited operation establishes disjoint projected places and returns affine exclusive views.
+
+The compiler must not accept overlapping mutable references merely because an unsafe library claims a type is small or copyable.
 
 ## Borrowing iteration
 
-The eventual generic iteration design should be co-designed with dependent values and associated types rather than freezing a conventional `Iterator[T]` model first.
+Do not freeze iteration around an owning `Iterator[T]` model before dependent values are implemented.
 
-A promising direction is chunk/span-oriented borrowing iteration:
+Associated types and borrowing iteration should become an early post-core priority.
+
+The language should support iterators whose yielded value depends on:
+
+- the original collection;
+- the iterator's own scratch/storage until the next advance;
+- a disjoint mutable partition.
+
+Chunk/span-oriented iteration is especially valuable:
 
 ```text
 protocol Iterable:
     type Element
     type Iterator
-
     fn iter(self) -> Iterator
 ```
 
-Conceptually, a borrowing iterator may yield a `Span[Element]`/`MutSpan[Element]` chunk whose dependency is tied either to the source collection or to the mutable iterator until its next advance.
+A low-level iterator may expose `Span[Element]` or `MutSpan[Element]` batches while ordinary `for` syntax still presents element-level access.
 
-Benefits:
+Benefits include zero-copy iteration of affine values, fewer bounds checks, better vectorization, and natural accelerator/data-parallel lowering.
 
-- non-`Copy` elements need not move or clone;
-- contiguous containers can expose direct spans;
-- generated sequences can store temporary output in the iterator;
-- bounds/borrow checks can be amortized across chunks;
-- vectorization and accelerator lowering have a natural data unit;
-- ordinary `for` syntax can still iterate elements rather than exposing chunks to application code.
+## Shared ownership
 
-This raises associated types from a low-priority abstraction feature to an important post-v0 dependency of generic zero-copy iteration.
+A future explicit `Shared[T]` can vend a dependent `Ref[T]` whose anchor includes one live shared-owner handle.
 
-## Interaction with shared ownership
+Temporary references should not increment/decrement the reference count individually. The checker extends the relevant `Shared` handle's lifetime while dependent refs remain live.
 
-A future `Shared[T]` may safely vend a `Ref[T]` tied to one live shared-owner handle. The compiler can extend that handle's lifetime while dependent refs remain live; copying a `Ref` need not increment the reference count. This preserves explicit RC at `Shared` construction/copy boundaries while keeping temporary borrows cheap.
+Copying `Shared[T]` remains an explicit ownership/runtime-cost operation; copying `Ref[T]` does not become hidden RC.
 
-Cross-task transfer of dependent values remains a later concurrency question and must respect `Send`/`Sync`, executor ownership, and the source anchors' transfer rules.
+## Raw pointers are separate
 
-## KIR and API metadata
+`Ref`/`MutRef` are safe dependent view values. `RawPtr[T]` is an unsafe pointer capability and must not be treated as a reference with checking disabled.
 
-Before borrow checking, semantic IR must represent dependency sets and projection access modes. After verification, ordinary machine lowering should not retain abstract lifetime values.
+Raw-pointer design must define provenance, initialization, alignment, bounds, address exposure, volatile access, and address spaces separately. A safe `Ref` may be constructed from raw storage only through an audited unsafe operation that re-establishes those invariants and attaches a valid dependency contract.
 
-Validated KIR/API metadata should preserve only facts needed by downstream consumers, such as:
+## KIR/compiler representation
 
-- no-alias/exclusive access conclusions;
-- source-to-result dependency contracts for callable boundaries;
-- view escape constraints needed by cross-module checking;
-- source origins for diagnostics;
-- explicit unsafe assumptions used to construct views.
+Semantic IR should represent:
 
-Dependency identities must never become a runtime ABI component by accident.
+- storage/place identities;
+- access mode;
+- dependency sets;
+- projection paths;
+- reborrows;
+- escape class;
+- disjointness facts;
+- unsafe assumptions.
+
+After verification, abstract dependency identities erase before ordinary backend lowering. Only optimization/ABI-relevant conclusions survive, such as noalias facts and explicit pointer/address-space semantics.
+
+Cross-module API metadata must preserve source-to-result dependency contracts so separate compilation cannot weaken safety.
 
 ## Acceptance corpus
 
-Do not stabilize the generalized model until all of these work without copies, RC, boxing, or arbitrary source restructuring:
+Do not stabilize this model until it handles all of these without hidden copies, RC, boxing, or arbitrary source restructuring:
 
-1. `choose(a, b)` returning a shared view from either input;
-2. a user-defined matrix view containing a `Span`;
-3. a parser cursor returning token/text projections;
-4. a `List` element borrow followed by mutation after last use;
-5. two disjoint mutable subviews from one buffer;
-6. a borrowing iterator over move-only elements;
-7. a generated iterator whose yielded span depends on iterator scratch storage;
-8. a view carried through `Optional`, `Result`, a tuple, and a user struct;
-9. a `Shared[T]` borrow whose source handle is kept alive without extra RC per borrow;
-10. an FFI/raw-pointer safe wrapper that re-establishes provenance through one audited unsafe boundary.
+1. a `Ref[T]` returned from one input;
+2. a return whose dependency is the union of two inputs;
+3. a user-defined matrix/tensor view containing spans;
+4. a parser cursor carrying source text references;
+5. a reference through `Optional`, `Result`, tuples, enums, and nested structs;
+6. list element access followed by mutation after last use;
+7. two safe disjoint `MutSpan` values;
+8. borrowing iteration over non-`Copy` values;
+9. an iterator yielding scratch-backed spans valid only until advance;
+10. a `Shared[T]` temporary borrow with no per-borrow RC;
+11. an arena reference;
+12. an FFI reference with a non-Kero owner;
+13. a pinned or nonmovable wrapper;
+14. an MMIO/register wrapper that cannot be mistaken for ordinary memory.
 
-For each case compare equivalent safe Rust, Mojo, Swift where available, and Kero on source annotations, restructuring, runtime operations, and generated code.
+For each workload compare Kero with current Rust, Mojo, Swift, and Hylo where applicable on source annotations, source restructuring, generated code, allocation/RC operations, and diagnostics.
 
-## Decisions to keep open
+## Current recommended surface direction
 
-- exact `from` syntax;
-- whether `MutSpan` is a distinct first-class type or an access-qualified span value;
-- whether direct `borrow T` values may eventually be stored as fields or whether stored relationships always use `Ref[T]`/`MutRef[T]`;
-- associated-type syntax and the final borrowing-iteration protocol;
-- field/interior selective invalidation;
-- raw-pointer provenance and external-storage attachment APIs.
+Adopt semantically now:
 
-The semantic dependency model should be settled before choosing these surface spellings.
+- temporary shared/exclusive accesses rather than general `borrow T` values;
+- `Ref[T]`, `MutRef[T]`, `Span[T]`, `MutSpan[T]` as first-class dependent values;
+- structural dependency propagation through arbitrary user types;
+- inferred multi-source dependencies for concrete bodies;
+- explicit `from ...` only for opaque/API contracts when needed;
+- flow-sensitive last-use/reborrow analysis;
+- a first-class semantic notion of places/projections.
+
+Remove from the long-term design:
+
+- compiler-exclusive `Str`/`Span` stored-view exceptions;
+- the rule that a returned view may depend on only one input;
+- `borrow T` as a public return/type constructor;
+- any assumption that owning wrappers erase nested view dependency;
+- an architecture where built-in references can project/reborrow but user abstractions can never participate.
+
+Keep syntax open until corpus testing:
+
+- `ref x` versus `Ref.of(x)`;
+- `ref mut x` versus `MutRef.of(mut x)`;
+- exact user-defined projection declaration/protocol syntax;
+- whether `MutSpan` is the final name;
+- field-sensitive `from` paths.
+
+The semantic model should be implemented and exercised before those spellings are frozen.
