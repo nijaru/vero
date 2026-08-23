@@ -1,8 +1,14 @@
-from kero.kir import execute_kir
+from kero.kir import (
+    execute_kir,
+    KirBlock,
+    KirFunction,
+    KirModule,
+    KirOperation,
+)
 from kero.kir_general import build_general_kir, build_general_kir_program
 from kero.parser import parse_source
 from kero.resolver import ModuleSource
-from kero.source import SourceFile, SourceId
+from kero.source import SourceFile, SourceId, SourceSpan
 from std.testing import assert_equal, assert_true
 
 
@@ -257,5 +263,152 @@ def main() raises:
     )
     var mixed_module = build_general_kir(mixed_tree, String("main"))
     assert_true(len(mixed_module.diagnostics.records) > 0)
+
+    # Internal KIR Span views: compiler/test-internal construction only.
+    # The view is non-owning (no drop), bounds-checks against the base, and
+    # supports load/store/len through the same handles as arrays.
+    var span_span = SourceSpan(SourceId(760), 0, 0)
+    var span_module = KirModule(SourceId(760), String("main"))
+    var span_block = KirBlock(0, span_span.copy())
+    span_block.operations.append(
+        KirOperation(
+            String("alloc"),
+            0,
+            -1,
+            -1,
+            String("[I32; 3]"),
+            String("3"),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    span_block.operations.append(
+        KirOperation(
+            String("span_view"),
+            1,
+            0,
+            -1,
+            String("Span[I32]"),
+            String(""),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    var span_seven = KirOperation(
+        String("const"),
+        2,
+        -1,
+        -1,
+        String("I32"),
+        String("7"),
+        String("7"),
+        False,
+        span_span.copy(),
+    )
+    span_block.operations.append(span_seven^)
+    span_block.operations.append(
+        KirOperation(
+            String("store"),
+            3,
+            1,
+            2,
+            String("Unit"),
+            String("2"),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    span_block.operations.append(
+        KirOperation(
+            String("load"),
+            4,
+            1,
+            -1,
+            String("I32"),
+            String("2"),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    span_block.operations.append(
+        KirOperation(
+            String("drop"),
+            5,
+            0,
+            -1,
+            String("Unit"),
+            String(""),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    span_block.terminator = String("return")
+    span_block.return_value = 4
+    var span_function = KirFunction(String("main"), 0, String("I32"), span_span.copy())
+    span_function.blocks.append(span_block^)
+    span_module.functions.append(span_function^)
+    assert_true(span_module.is_valid())
+    var span_result = execute_kir(span_module)
+    assert_true(span_result.is_valid())
+    assert_equal(span_result.value, 7)
+
+    # A view is non-owning: dropping it is invalid KIR.
+    var drop_view_module = KirModule(SourceId(761), String("main"))
+    var drop_view_block = KirBlock(0, span_span.copy())
+    drop_view_block.operations.append(
+        KirOperation(
+            String("alloc"),
+            0,
+            -1,
+            -1,
+            String("[I32; 1]"),
+            String("1"),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    drop_view_block.operations.append(
+        KirOperation(
+            String("span_view"),
+            1,
+            0,
+            -1,
+            String("Span[I32]"),
+            String(""),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    drop_view_block.operations.append(
+        KirOperation(
+            String("drop"),
+            2,
+            1,
+            -1,
+            String("Unit"),
+            String(""),
+            String(""),
+            False,
+            span_span.copy(),
+        )
+    )
+    drop_view_block.terminator = String("return")
+    drop_view_block.return_value = 0
+    var drop_view_function = KirFunction(
+        String("main"),
+        0,
+        String("I32"),
+        span_span.copy(),
+    )
+    drop_view_function.blocks.append(drop_view_block^)
+    drop_view_module.functions.append(drop_view_function^)
+    assert_true(not drop_view_module.is_valid())
 
     print("general KIR tests passed")

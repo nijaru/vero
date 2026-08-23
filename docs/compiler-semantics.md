@@ -842,8 +842,14 @@ to its existing scalar subset. A bounded multi-source KIR program now resolves
 `from module import function` against the existing module resolver, qualifies
 function identities in one deterministic function table, and carries public
 visibility failures into artifact rejection; module-qualified data and general
-imported values remain later slices. It also covers a bounded two-function
-direct call: one `I32` parameter, one integer argument, and one `I32` result.
+imported values remain later slices. KIR additionally defines a compiler-
+internal `span_view` operation: it borrows one live fixed array into a
+non-owning `Span[T]` view handle, and view loads/stores/length checks bounds
+against the base. No source-level construction syntax exists yet — Span
+creation spelling is deliberately open — so only hand-built or generated KIR
+may contain this operation, and views reject `drop`. It also covers a bounded
+two-function direct call: one `I32` parameter, one integer argument, and one
+`I32` result.
 The function table, `param`, and `call` operations are validated before
 execution or native lowering. It validates block and result IDs, branch
 targets, comparison values, call targets, and bounded execution, then lowers
