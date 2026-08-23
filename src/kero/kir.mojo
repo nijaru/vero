@@ -16,6 +16,7 @@ struct KirOperation(Movable):
     var known: String
     var known_zero: Bool
     var span: SourceSpan
+    var aux: Int
 
     def __init__(
         out self,
@@ -28,6 +29,7 @@ struct KirOperation(Movable):
         var known: String,
         known_zero: Bool,
         var span: SourceSpan,
+        var aux: Int = -1,
     ):
         self.opcode = opcode^
         self.result = result
@@ -38,6 +40,7 @@ struct KirOperation(Movable):
         self.known = known^
         self.known_zero = known_zero
         self.span = span^
+        self.aux = aux
 
     def copy(self) -> KirOperation:
         return KirOperation(
@@ -50,6 +53,7 @@ struct KirOperation(Movable):
             self.known.copy(),
             self.known_zero,
             self.span.copy(),
+            self.aux,
         )
 
 
@@ -216,6 +220,90 @@ def kir_cleanup_path_valid(
     return False
 
 
+def kir_cleanup_ownership_valid(function: KirFunction) -> Bool:
+    # Fixpoint over the CFG: one bounded allocation, dropped exactly once on
+    # every return path, never used after its drop. Cycles converge because a
+    # non-dropped collection stays non-dropped around the loop.
+    var block_count = len(function.blocks)
+    var dropped_in: List[Bool] = []
+    var computed: List[Bool] = []
+    for _ in range(block_count):
+        dropped_in.append(False)
+        computed.append(False)
+
+    var changed = True
+    var rounds = 0
+    while changed and rounds <= block_count + 2:
+        changed = False
+        rounds += 1
+        for block_index in range(block_count):
+            var entry_dropped = False
+            if block_index == 0:
+                entry_dropped = False
+            else:
+                var any_pred = False
+                for pred_index in range(block_count):
+                    var pred = function.blocks[pred_index].copy()
+                    if not computed[pred_index]:
+                        continue
+                    var reaches = False
+                    if pred.terminator == "jump" and pred.target_block == block_index:
+                        reaches = True
+                    elif (
+                        pred.terminator == "branch"
+                        and (
+                            pred.true_block == block_index
+                            or pred.false_block == block_index
+                        )
+                    ):
+                        reaches = True
+                    if reaches:
+                        any_pred = True
+                        var pred_exit = dropped_in[pred_index]
+                        for operation_index in range(len(pred.operations)):
+                            if pred.operations[operation_index].opcode == "drop":
+                                pred_exit = True
+                        entry_dropped = entry_dropped or pred_exit
+                if not any_pred:
+                    continue
+            dropped_in[block_index] = entry_dropped
+            computed[block_index] = True
+
+    # With entry states stable, verify op order per block and returns.
+    for block_index in range(block_count):
+        var block = function.blocks[block_index].copy()
+        var path_dropped = dropped_in[block_index]
+        if block_index == 0:
+            path_dropped = False
+        for operation_index in range(len(block.operations)):
+            var operation = block.operations[operation_index].copy()
+            if operation.opcode == "alloc":
+                if path_dropped:
+                    return False
+            elif (
+                operation.opcode == "load"
+                or operation.opcode == "store"
+                or operation.opcode == "len_load"
+            ):
+                if path_dropped:
+                    return False
+            elif operation.opcode == "drop":
+                if path_dropped:
+                    return False
+                path_dropped = True
+        if block.terminator == "return":
+            if not path_dropped:
+                return False
+        elif block.terminator == "branch":
+            if path_dropped:
+                return False
+        elif block.terminator == "jump":
+            pass
+        else:
+            return False
+    return True
+
+
 def kir_validate_cleanup_collection(function: KirFunction) -> Bool:
     # One bounded allocation may flow through an acyclic branch CFG. Every
     # reachable return path must perform exactly one drop, and all collection
@@ -230,7 +318,7 @@ def kir_validate_cleanup_collection(function: KirFunction) -> Bool:
                 allocation_block = block_index
                 allocation_count += 1
     if allocation_count != 1 or allocation_block != 0:
-        return False
+        print('INVALID validate-cleanup'); return False
     var visited: List[Int] = []
     return kir_cleanup_path_valid(function, 0, visited^, False)
 
@@ -484,13 +572,24 @@ struct KirModule(Movable):
                             or operation.type_name != "I32"
                             or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_ownership[operation.left] != "live"
-                            or not kir_integer_literal_is_valid(operation.literal)
                         ):
                             return False
                         operation_length = operation_lengths[operation.left]
-                        var load_index = kir_parse_integer(operation.literal)
-                        if load_index < 0 or load_index >= operation_length:
-                            return False
+                        if operation.aux >= 0:
+                            # Dynamic index: aux carries the index value id.
+                            if (
+                                operation.aux >= operation_count
+                                or not dominators[block_index][operation_blocks[operation.aux]]
+                                or operation_types[operation.aux] != "I32"
+                                or operation.literal.byte_length() != 0
+                            ):
+                                return False
+                        else:
+                            if not kir_integer_literal_is_valid(operation.literal):
+                                return False
+                            var load_index = kir_parse_integer(operation.literal)
+                            if load_index < 0 or load_index >= operation_length:
+                                return False
                         has_collection = True
                     elif operation.opcode == "store":
                         if (
@@ -504,13 +603,23 @@ struct KirModule(Movable):
                             or not kir_type_name_is_i32_array(operation_types[operation.left])
                             or operation_types[operation.right] != "I32"
                             or operation_ownership[operation.left] != "live"
-                            or not kir_integer_literal_is_valid(operation.literal)
                         ):
                             return False
                         operation_length = operation_lengths[operation.left]
-                        var store_index = kir_parse_integer(operation.literal)
-                        if store_index < 0 or store_index >= operation_length:
-                            return False
+                        if operation.aux >= 0:
+                            if (
+                                operation.aux >= operation_count
+                                or not dominators[block_index][operation_blocks[operation.aux]]
+                                or operation_types[operation.aux] != "I32"
+                                or operation.literal.byte_length() != 0
+                            ):
+                                return False
+                        else:
+                            if not kir_integer_literal_is_valid(operation.literal):
+                                return False
+                            var store_index = kir_parse_integer(operation.literal)
+                            if store_index < 0 or store_index >= operation_length:
+                                return False
                         has_collection = True
                     elif operation.opcode == "drop":
                         if (
@@ -680,6 +789,20 @@ struct KirModule(Movable):
                             or kir_parse_integer(operation.literal) < 0
                         ):
                             return False
+                    elif operation.opcode == "len_load":
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right != -1
+                            or operation.aux != -1
+                            or operation.literal.byte_length() != 0
+                            or operation.type_name != "I32"
+                            or not kir_type_name_is_i32_array(operation_types[operation.left])
+                            or operation_ownership[operation.left] != "live"
+                        ):
+                            return False
+                        has_collection = True
                     elif operation.opcode == "member_store":
                         if (
                             operation.left < 0
@@ -847,7 +970,7 @@ struct KirModule(Movable):
                     for operation_index in range(len(operation_ownership)):
                         if operation_ownership[operation_index] == "live":
                             return False
-                elif not kir_validate_cleanup_collection(function):
+                elif not kir_cleanup_ownership_valid(function):
                     return False
             if (
                 function.result_type != "I32"
@@ -878,6 +1001,8 @@ struct KirModule(Movable):
                     result += " right=" + String(operation.right)
                     result += " type=" + operation.type_name
                     result += " literal=" + operation.literal
+                    if operation.aux != -1:
+                        result += " aux=" + String(operation.aux)
                     result += " origin=" + String(operation.span.start)
                     result += ":" + String(operation.span.end) + "\n"
                 result += "terminator=" + function.blocks[block_index].terminator
@@ -3162,7 +3287,10 @@ def execute_kir_function(
                 computed = len(list_storage) - 1
             elif operation.opcode == "load":
                 var handle = values[operation.left]
-                var index = kir_parse_integer(operation.literal)
+                var index = (
+                    values[operation.aux] if operation.aux >= 0
+                    else kir_parse_integer(operation.literal)
+                )
                 if (
                     handle < 0
                     or handle >= len(list_storage)
@@ -3178,9 +3306,27 @@ def execute_kir_function(
                     )
                     return result^
                 computed = list_storage[handle][index]
+            elif operation.opcode == "len_load":
+                var len_handle = values[operation.left]
+                if (
+                    len_handle < 0
+                    or len_handle >= len(list_storage)
+                    or not list_live[len_handle]
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR length load is out of bounds or after drop"),
+                    )
+                    return result^
+                computed = len(list_storage[len_handle])
             elif operation.opcode == "store":
                 var handle = values[operation.left]
-                var index = kir_parse_integer(operation.literal)
+                var index = (
+                    values[operation.aux] if operation.aux >= 0
+                    else kir_parse_integer(operation.literal)
+                )
                 if (
                     handle < 0
                     or handle >= len(list_storage)
@@ -3663,6 +3809,8 @@ def kir_module_from_canonical(text: String) -> KirModule:
                         operation.type_name = value_text.copy()
                     elif field == String("literal"):
                         operation.literal = value_text.copy()
+                    elif field == String("aux"):
+                        operation.aux = kir_parse_canonical_int(value_text)
                     elif field == String("origin"):
                         var origin_parts = value_text.split(":")
                         if len(origin_parts) == 2:

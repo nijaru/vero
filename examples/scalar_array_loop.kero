@@ -1,0 +1,6 @@
+fn main() -> I32:
+    var items = [10, 20, 30]
+    var total = 0
+    for index in 0..items.len:
+        total = total + items[index]
+    total

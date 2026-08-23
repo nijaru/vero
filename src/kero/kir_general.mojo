@@ -878,38 +878,50 @@ def gen_compile_expression(
         if next >= 0 and tokens[next].text == "[" and next <= last:
             var bracket_close = gen_matching_bracket(tokens, next, last)
             if bracket_close == last:
-                var index_value = gen_next_significant(tokens, next + 1, bracket_close - 1)
-                if (
-                    index_value == bracket_close - 1
-                    and gen_is_number(tokens[index_value].text)
-                ):
-                    var handle = builder.lookup(name)
-                    if handle < 0:
-                        builder.add_error(
-                            String("KIR1017"),
-                            tokens[first].span.copy(),
-                            String("unknown binding '") + name + String("'"),
-                        )
-                        return -1
-                    return builder.emit(
-                        KirOperation(
-                            String("load"),
-                            builder.next_result,
-                            handle,
-                            -1,
-                            String("I32"),
-                            tokens[index_value].text.copy(),
-                            String(""),
-                            False,
-                            tokens[first].span.copy(),
-                        )
+                var handle = builder.lookup(name)
+                if handle < 0:
+                    builder.add_error(
+                        String("KIR1017"),
+                        tokens[first].span.copy(),
+                        String("unknown binding '") + name + String("'"),
                     )
-            builder.add_error(
-                String("KIR1016"),
-                tokens[next].span.copy(),
-                String("scalar KIR indexing supports a single integer literal"),
-            )
-            return -1
+                    return -1
+                var index_first = gen_next_significant(tokens, next + 1, bracket_close - 1)
+                if index_first < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[next].span.copy(),
+                        String("indexing requires an index expression"),
+                    )
+                    return -1
+                var index_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    index_first,
+                    bracket_close - 1,
+                )
+                if index_value < 0:
+                    return -1
+                # Literal indices stay in the literal slot; dynamic ones ride aux.
+                var index_is_literal = (
+                    index_first == bracket_close - 1
+                    and gen_is_number(tokens[index_first].text)
+                )
+                var load = KirOperation(
+                    String("load"),
+                    builder.next_result,
+                    handle,
+                    -1,
+                    String("I32"),
+                    tokens[index_first].text.copy() if index_is_literal else String(""),
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+                if not index_is_literal:
+                    load.aux = index_value
+                return builder.emit(load^)
+
         if (
             next >= 0
             and tokens[next].text == "{"
@@ -1097,6 +1109,35 @@ def gen_compile_expression(
                 String("call target is not a known function"),
             )
             return -1
+        if (
+            next >= 0
+            and tokens[next].text == "."
+            and next + 1 <= last
+            and next + 2 > last
+            and tokens[gen_next_significant(tokens, next + 1, last)].text == "len"
+        ):
+            # Array length: name.len
+            var len_handle = builder.lookup(name)
+            if len_handle < 0:
+                builder.add_error(
+                    String("KIR1017"),
+                    tokens[first].span.copy(),
+                    String("unknown binding '") + name + String("'"),
+                )
+                return -1
+            return builder.emit(
+                KirOperation(
+                    String("len_load"),
+                    builder.next_result,
+                    len_handle,
+                    -1,
+                    String("I32"),
+                    String(""),
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+            )
         if (
             next >= 0
             and tokens[next].text == "."
@@ -1395,28 +1436,30 @@ def gen_compile_suite(
                 and place_next <= node_end
                 and tokens[place_next].text == "["
             ):
-                # Indexed store: name[N] = expression.
+                # Indexed store: name[index] = expression.
                 var bracket_close = gen_matching_bracket(tokens, place_next, node_end)
-                var index_token = gen_next_significant(
-                    tokens,
-                    place_next + 1,
-                    bracket_close - 1,
-                )
                 var assign_at = -1
                 for index in range(bracket_close + 1, node_end + 1):
                     if tokens[index].text == "=":
                         assign_at = index
                         break
-                if (
-                    bracket_close < 0
-                    or index_token != bracket_close - 1
-                    or not gen_is_number(tokens[index_token].text)
-                    or assign_at < 0
-                ):
+                if bracket_close < 0 or assign_at < 0:
                     builder.add_error(
                         String("KIR1016"),
                         tokens[node_start].span.copy(),
-                        String("indexed stores take a literal index and a value"),
+                        String("indexed stores take an index and a value"),
+                    )
+                    continue
+                var index_first = gen_next_significant(
+                    tokens,
+                    place_next + 1,
+                    bracket_close - 1,
+                )
+                if index_first < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[place_next].span.copy(),
+                        String("indexed stores require an index expression"),
                     )
                     continue
                 var stored = gen_compile_expression(builder, tokens, assign_at + 1, node_end)
@@ -1431,19 +1474,32 @@ def gen_compile_suite(
                         String("unknown binding '") + handle_name + String("'"),
                     )
                     continue
-                builder.emit(
-                    KirOperation(
-                        String("store"),
-                        builder.next_result,
-                        handle,
-                        stored,
-                        String("Unit"),
-                        tokens[index_token].text.copy(),
-                        String(""),
-                        False,
+                var store_index_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    index_first,
+                    bracket_close - 1,
+                )
+                if store_index_value < 0:
+                    continue
+                var store_index_is_literal = (
+                    index_first == bracket_close - 1
+                    and gen_is_number(tokens[index_first].text)
+                )
+                var store_op = KirOperation(
+                    String("store"),
+                    builder.next_result,
+                    handle,
+                    stored,
+                    String("Unit"),
+                    tokens[index_first].text.copy() if store_index_is_literal else String(""),
+                    String(""),
+                    False,
                         tokens[place_next].span.copy(),
                     )
-                )
+                if not store_index_is_literal:
+                    store_op.aux = store_index_value
+                builder.emit(store_op^)
                 final_value = -1
                 continue
             var name = tokens[node_start].text.copy()
