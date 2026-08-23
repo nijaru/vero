@@ -220,32 +220,121 @@ def kir_cleanup_path_valid(
     return False
 
 
-def kir_cleanup_ownership_valid(function: KirFunction) -> Bool:
-    # Fixpoint over the CFG: one bounded allocation, dropped exactly once on
-    # every return path, never used after its drop. Cycles converge because a
-    # non-dropped collection stays non-dropped around the loop.
+def kir_cleanup_ownership_valid(
+    function: KirFunction,
+    dominators: List[List[Bool]],
+    operation_blocks: List[Int],
+) -> Bool:
+    # Sound two-lattice cleanup analysis over the CFG.
+    # may_dropped[b][k]  (union merge): handle k may be dropped on entry to b;
+    #   uses of a possibly-dropped handle are rejected.
+    # must_dropped[b][k] (intersection merge): handle k is definitely dropped
+    #   on every path into b; returns require this for every handle.
+    var alloc_count = 0
+    var alloc_value_ids: List[Int] = []
+    for block_index in range(len(function.blocks)):
+        var block = function.blocks[block_index].copy()
+        for operation_index in range(len(block.operations)):
+            if block.operations[operation_index].opcode == "alloc":
+                alloc_value_ids.append(
+                    block.operations[operation_index].result
+                )
+                alloc_count += 1
+
+    # Map each op's left operand (handle value id) to its alloc slot once.
     var block_count = len(function.blocks)
-    var dropped_in: List[Bool] = []
-    var computed: List[Bool] = []
+    var op_alloc_slot: List[List[Int]] = []
+    for block_index in range(block_count):
+        var slots_row: List[Int] = []
+        var block = function.blocks[block_index].copy()
+        for operation_index in range(len(block.operations)):
+            var operation = block.operations[operation_index].copy()
+            var slot = -1
+            if (
+                operation.opcode == "load"
+                or operation.opcode == "store"
+                or operation.opcode == "fload"
+                or operation.opcode == "fstore"
+                or operation.opcode == "len_load"
+                or operation.opcode == "drop"
+            ):
+                var candidate = operation.left
+                for slot_scan in range(alloc_count):
+                    if alloc_value_ids[slot_scan] == candidate:
+                        slot = slot_scan
+                        break
+            slots_row.append(slot)
+        op_alloc_slot.append(slots_row^)
+
+    def is_use(opcode: String) -> Bool:
+        return (
+            opcode == "load"
+            or opcode == "store"
+            or opcode == "fload"
+            or opcode == "fstore"
+            or opcode == "len_load"
+            or opcode == "drop"
+        )
+
+    var may_dropped: List[List[Bool]] = []
+    var must_dropped: List[List[Bool]] = []
+    var block_known: List[Bool] = []
     for _ in range(block_count):
-        dropped_in.append(False)
-        computed.append(False)
+        var may_row: List[Bool] = []
+        var must_row: List[Bool] = []
+        for _ in range(alloc_count):
+            may_row.append(False)
+            must_row.append(True)
+        may_dropped.append(may_row^)
+        must_dropped.append(must_row^)
+        block_known.append(False)
+
+    # Entry block: nothing dropped on entry.
+    if block_count > 0:
+        block_known[0] = True
 
     var changed = True
     var rounds = 0
-    while changed and rounds <= block_count + 2:
+    while changed and rounds <= block_count * 2 + 2:
         changed = False
         rounds += 1
         for block_index in range(block_count):
-            var entry_dropped = False
-            if block_index == 0:
-                entry_dropped = False
-            else:
-                var any_pred = False
+            # Process the entry block and any block with a known predecessor.
+            var schedulable = block_index == 0
+            if not schedulable:
+                for pred_scan in range(block_count):
+                    if block_known[pred_scan]:
+                        var pred_probe = function.blocks[pred_scan].copy()
+                        var pred_reaches = (
+                            pred_probe.terminator == "jump"
+                            and pred_probe.target_block == block_index
+                        ) or (
+                            pred_probe.terminator == "branch"
+                            and (
+                                pred_probe.true_block == block_index
+                                or pred_probe.false_block == block_index
+                            )
+                        )
+                        if pred_reaches:
+                            schedulable = True
+                            break
+            if not schedulable:
+                continue
+            var entry_may: List[Bool] = []
+            var entry_must: List[Bool] = []
+            var entry_initialized = block_index == 0
+            for k in range(alloc_count):
+                if block_index == 0:
+                    entry_may.append(False)
+                    entry_must.append(False)
+                else:
+                    entry_may.append(may_dropped[block_index][k])
+                    entry_must.append(must_dropped[block_index][k])
+            if block_index != 0:
                 for pred_index in range(block_count):
-                    var pred = function.blocks[pred_index].copy()
-                    if not computed[pred_index]:
+                    if not block_known[pred_index]:
                         continue
+                    var pred = function.blocks[pred_index].copy()
                     var reaches = False
                     if pred.terminator == "jump" and pred.target_block == block_index:
                         reaches = True
@@ -257,51 +346,113 @@ def kir_cleanup_ownership_valid(function: KirFunction) -> Bool:
                         )
                     ):
                         reaches = True
-                    if reaches:
-                        any_pred = True
-                        var pred_exit = dropped_in[pred_index]
-                        for operation_index in range(len(pred.operations)):
-                            if pred.operations[operation_index].opcode == "drop":
-                                pred_exit = True
-                        entry_dropped = entry_dropped or pred_exit
-                if not any_pred:
-                    continue
-            dropped_in[block_index] = entry_dropped
-            computed[block_index] = True
+                    if not reaches:
+                        continue
+                    var pred_may_exit: List[Bool] = []
+                    var pred_must_exit: List[Bool] = []
+                    for k in range(alloc_count):
+                        pred_may_exit.append(may_dropped[pred_index][k])
+                        pred_must_exit.append(must_dropped[pred_index][k])
+                    for operation_index in range(len(pred.operations)):
+                        var slot = op_alloc_slot[pred_index][operation_index]
+                        if slot >= 0 and pred.operations[operation_index].opcode == "drop":
+                            pred_may_exit[slot] = True
+                            pred_must_exit[slot] = True
+                    for k in range(alloc_count):
+                        if pred_may_exit[k]:
+                            entry_may[k] = True
+                        if not pred_must_exit[k]:
+                            entry_must[k] = False
+                    entry_initialized = True
+            if not entry_initialized:
+                continue
 
-    # With entry states stable, verify op order per block and returns.
+            # Walk the block's ops against its entry state.
+            var seq_may: List[Bool] = []
+            var seq_must: List[Bool] = []
+            for k in range(alloc_count):
+                seq_may.append(entry_may[k])
+                seq_must.append(entry_must[k])
+            var block = function.blocks[block_index].copy()
+            var valid = True
+            for operation_index in range(len(block.operations)):
+                var operation = block.operations[operation_index].copy()
+                var slot = op_alloc_slot[block_index][operation_index]
+                if slot < 0:
+                    continue
+                if is_use(operation.opcode):
+                    if seq_may[slot]:
+                        valid = False
+                if operation.opcode == "drop":
+                    if seq_may[slot]:
+                        valid = False
+                    seq_may[slot] = True
+                    seq_must[slot] = True
+            if not valid:
+                return False
+
+            # Converge stored entry states.
+            for k in range(alloc_count):
+                if entry_may[k] != may_dropped[block_index][k]:
+                    may_dropped[block_index][k] = entry_may[k]
+                    changed = True
+                if entry_must[k] != must_dropped[block_index][k]:
+                    must_dropped[block_index][k] = entry_must[k]
+                    changed = True
+            if not block_known[block_index]:
+                block_known[block_index] = True
+                changed = True
+
+    # Returns: every handle definitely dropped on exit.
     for block_index in range(block_count):
         var block = function.blocks[block_index].copy()
-        var path_dropped = dropped_in[block_index]
-        if block_index == 0:
-            path_dropped = False
+        if block.terminator != "return" or not block_known[block_index]:
+            continue
+        var exit_must: List[Bool] = []
+        for k in range(alloc_count):
+            exit_must.append(must_dropped[block_index][k])
         for operation_index in range(len(block.operations)):
-            var operation = block.operations[operation_index].copy()
-            if operation.opcode == "alloc":
-                if path_dropped:
-                    return False
-            elif (
-                operation.opcode == "load"
-                or operation.opcode == "store"
-                or operation.opcode == "len_load"
-            ):
-                if path_dropped:
-                    return False
-            elif operation.opcode == "drop":
-                if path_dropped:
-                    return False
-                path_dropped = True
-        if block.terminator == "return":
-            if not path_dropped:
+            var slot = op_alloc_slot[block_index][operation_index]
+            if slot >= 0 and block.operations[operation_index].opcode == "drop":
+                exit_must[slot] = True
+        for k in range(alloc_count):
+            if not exit_must[k]:
                 return False
-        elif block.terminator == "branch":
-            if path_dropped:
-                return False
-        elif block.terminator == "jump":
-            pass
-        else:
-            return False
     return True
+
+
+
+def values_of_handle(function: KirFunction, operand: Int) -> Int:
+    return operand
+
+
+def computed_block(row: List[Bool], target: Int) -> Bool:
+    return target < len(row) and row[target]
+
+
+def computed_pred_state(
+    may_dropped: List[List[Bool]],
+    must_dropped: List[List[Bool]],
+    pred_index: Int,
+    alloc_count: Int,
+) -> Bool:
+    if pred_index >= len(may_dropped):
+        return False
+    var seen = False
+    for k in range(alloc_count):
+        if may_dropped[pred_index][k]:
+            seen = True
+        if not must_dropped[pred_index][k]:
+            seen = True
+    return seen or pred_index == 0 or True
+
+
+def exit_state(state: List[Bool], block: KirBlock) -> List[Bool]:
+    var result = state.copy()
+    for operation_index in range(len(block.operations)):
+        if block.operations[operation_index].opcode == "drop":
+            result[operation_index] = True
+    return result
 
 
 def kir_validate_cleanup_collection(function: KirFunction) -> Bool:
@@ -757,7 +908,6 @@ struct KirModule(Movable):
                                 and operation.type_name != "F64"
                             )
                         ):
-                            print("INVALID line 727")
                             return False
                     elif operation.opcode == "block_arg":
                         block_argument_count += 1
@@ -1141,14 +1291,39 @@ struct KirModule(Movable):
                     if incoming_edges == 0:
                         print("INVALID line 1069")
                         return False
+            # Param ops must enumerate per-kind ordinals consistently.
+            var expected_int_ordinal = 0
+            var expected_float_ordinal = 0
+            var seen_param_ops = 0
+            for pb_index in range(len(function.blocks)):
+                for po_index in range(len(function.blocks[pb_index].operations)):
+                    var p_op = function.blocks[pb_index].operations[po_index].copy()
+                    if p_op.opcode != "param":
+                        continue
+                    seen_param_ops += 1
+                    var p_literal = kir_parse_integer(p_op.literal)
+                    if p_op.type_name == "F64" or p_op.type_name == "F32":
+                        if p_literal != expected_float_ordinal:
+                            return False
+                        expected_float_ordinal += 1
+                    else:
+                        if p_literal != expected_int_ordinal:
+                            return False
+                        expected_int_ordinal += 1
+            if seen_param_ops != function.parameter_count:
+                return False
+
             if has_collection:
                 if len(function.blocks) == 1:
                     for operation_index in range(len(operation_ownership)):
                         if operation_ownership[operation_index] == "live":
                             print("INVALID line 1074")
                             return False
-                elif not kir_cleanup_ownership_valid(function):
-                    print("INVALID line 1076")
+                elif not kir_cleanup_ownership_valid(
+                    function,
+                    dominators,
+                    operation_blocks,
+                ):
                     return False
             if (
                 function.result_type != "I32"
@@ -3438,6 +3613,11 @@ def execute_kir_function(
     var float_values: List[Float64] = []
     var float_list_storage: List[List[Float64]] = []
     var float_list_handles: List[Int] = []
+    # Unified handle registry: every allocation appends its kind and storage
+    # slot so handles from different collections can never alias numerically.
+    var handle_kinds: List[String] = []
+    var handle_slots: List[Int] = []
+    var handle_dropped: List[Bool] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -3465,8 +3645,10 @@ def execute_kir_function(
                     for _ in range(kir_parse_integer(operation.literal)):
                         fslots.append(0.0)
                     float_list_storage.append(fslots^)
-                    float_list_handles.append(len(float_list_storage) - 1)
-                    computed = len(float_list_storage) - 1
+                    handle_kinds.append(String("float-array"))
+                    handle_slots.append(len(float_list_storage) - 1)
+                    handle_dropped.append(False)
+                    computed = len(handle_kinds) - 1
                 else:
                     var length = kir_parse_integer(operation.literal)
                     var elements: List[Int] = []
@@ -3474,7 +3656,10 @@ def execute_kir_function(
                         elements.append(0)
                     list_storage.append(elements^)
                     list_live.append(True)
-                    computed = len(list_storage) - 1
+                    handle_kinds.append(String("int-array"))
+                    handle_slots.append(len(list_storage) - 1)
+                    handle_dropped.append(False)
+                    computed = len(handle_kinds) - 1
             elif operation.opcode == "load":
                 var handle = values[operation.left]
                 var index = (
@@ -3483,10 +3668,9 @@ def execute_kir_function(
                 )
                 if (
                     handle < 0
-                    or handle >= len(list_storage)
-                    or not list_live[handle]
-                    or index < 0
-                    or index >= len(list_storage[handle])
+                    or handle >= len(handle_kinds)
+                    or handle_kinds[handle] != "int-array"
+                    or handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3495,22 +3679,22 @@ def execute_kir_function(
                         String("KIR collection load is out of bounds or after drop"),
                     )
                     return result^
-                computed = list_storage[handle][index]
+                var load_slot = handle_slots[handle]
+                if index < 0 or index >= len(list_storage[load_slot]):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR collection load is out of bounds or after drop"),
+                    )
+                    return result^
+                computed = list_storage[load_slot][index]
             elif operation.opcode == "len_load":
                 var len_handle = values[operation.left]
-                var len_is_float = False
-                var len_float_slot = -1
-                for float_scan in range(len(float_list_handles)):
-                    if float_list_handles[float_scan] == len_handle:
-                        len_is_float = True
-                        len_float_slot = float_scan
-                        break
-                if len_is_float:
-                    computed = len(float_list_storage[len_float_slot])
-                elif (
+                if (
                     len_handle < 0
-                    or len_handle >= len(list_storage)
-                    or not list_live[len_handle]
+                    or len_handle >= len(handle_kinds)
+                    or handle_dropped[len_handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3519,8 +3703,19 @@ def execute_kir_function(
                         String("KIR length load is out of bounds or after drop"),
                     )
                     return result^
+                var len_kind = handle_kinds[len_handle]
+                if len_kind == "float-array":
+                    computed = len(float_list_storage[handle_slots[len_handle]])
+                elif len_kind == "int-array":
+                    computed = len(list_storage[handle_slots[len_handle]])
                 else:
-                    computed = len(list_storage[len_handle])
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR length load requires an array"),
+                    )
+                    return result^
             elif operation.opcode == "store":
                 var handle = values[operation.left]
                 var index = (
@@ -3529,10 +3724,9 @@ def execute_kir_function(
                 )
                 if (
                     handle < 0
-                    or handle >= len(list_storage)
-                    or not list_live[handle]
-                    or index < 0
-                    or index >= len(list_storage[handle])
+                    or handle >= len(handle_kinds)
+                    or handle_kinds[handle] != "int-array"
+                    or handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3541,7 +3735,16 @@ def execute_kir_function(
                         String("KIR collection store is out of bounds or after drop"),
                     )
                     return result^
-                list_storage[handle][index] = values[operation.right]
+                var store_slot = handle_slots[handle]
+                if index < 0 or index >= len(list_storage[store_slot]):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR collection store is out of bounds or after drop"),
+                    )
+                    return result^
+                list_storage[store_slot][index] = values[operation.right]
                 computed = 0
             elif operation.opcode == "fload":
                 var fload_handle = values[operation.left]
@@ -3551,9 +3754,10 @@ def execute_kir_function(
                 )
                 if (
                     fload_handle < 0
-                    or fload_handle >= len(float_list_storage)
+                    or fload_handle >= len(handle_kinds)
+                    or handle_kinds[fload_handle] != "float-array"
+                    or handle_dropped[fload_handle]
                     or fload_index < 0
-                    or fload_index >= len(float_list_storage[fload_handle])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3562,7 +3766,23 @@ def execute_kir_function(
                         String("KIR float load is out of bounds"),
                     )
                     return result^
-                float_values[operation.result] = float_list_storage[fload_handle][fload_index]
+                var fload_slot = handle_slots[fload_handle]
+                if fload_index >= len(float_list_storage[fload_slot]):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float load is out of bounds"),
+                    )
+                    return result^
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float load is out of bounds"),
+                    )
+                    return result^
+                float_values[operation.result] = float_list_storage[fload_slot][fload_index]
                 computed = 0
             elif operation.opcode == "fstore":
                 var fst_handle = values[operation.left]
@@ -3572,9 +3792,10 @@ def execute_kir_function(
                 )
                 if (
                     fst_handle < 0
-                    or fst_handle >= len(float_list_storage)
+                    or fst_handle >= len(handle_kinds)
+                    or handle_kinds[fst_handle] != "float-array"
+                    or handle_dropped[fst_handle]
                     or fst_index < 0
-                    or fst_index >= len(float_list_storage[fst_handle])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3583,14 +3804,33 @@ def execute_kir_function(
                         String("KIR float store is out of bounds"),
                     )
                     return result^
-                float_list_storage[fst_handle][fst_index] = float_values[operation.right]
+                var fst_slot = handle_slots[fst_handle]
+                if fst_index >= len(float_list_storage[fst_slot]):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float store is out of bounds"),
+                    )
+                    return result^
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR float store is out of bounds"),
+                    )
+                    return result^
+                float_list_storage[fst_slot][fst_index] = float_values[operation.right]
                 computed = 0
             elif operation.opcode == "struct_new":
                 var fields: List[Int] = []
                 for _ in range(operation.right):
                     fields.append(0)
                 struct_storage.append(fields^)
-                computed = len(struct_storage) - 1
+                handle_kinds.append(String("struct"))
+                handle_slots.append(len(struct_storage) - 1)
+                handle_dropped.append(False)
+                computed = len(handle_kinds) - 1
             elif operation.opcode == "member_load":
                 var struct_handle = values[operation.left]
                 var member_index = kir_parse_integer(operation.literal)
@@ -3628,22 +3868,10 @@ def execute_kir_function(
                 computed = 0
             elif operation.opcode == "drop":
                 var handle = values[operation.left]
-                var drop_is_float = False
-                var drop_float_slot = -1
-                for float_scan in range(len(float_list_handles)):
-                    if float_list_handles[float_scan] == handle:
-                        drop_is_float = True
-                        drop_float_slot = float_scan
-                        break
-                if drop_is_float:
-                    # Float arrays are region-freed with the frame; dropping
-                    # records the cleanup event only.
-                    result.cleanup_events.append(String("drop"))
-                    computed = 0
-                elif (
+                if (
                     handle < 0
-                    or handle >= len(list_storage)
-                    or not list_live[handle]
+                    or handle >= len(handle_kinds)
+                    or handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -3652,8 +3880,9 @@ def execute_kir_function(
                         String("KIR collection was dropped more than once"),
                     )
                     return result^
-                else:
-                    list_live[handle] = False
+                handle_dropped[handle] = True
+                if handle_kinds[handle] == "int-array":
+                    list_live[handle_slots[handle]] = False
                 result.cleanup_events.append(String("drop"))
                 computed = 0
             elif operation.opcode == "cleanup":
@@ -4153,12 +4382,14 @@ def kir_module_from_canonical(text: String) -> KirModule:
                         kir_parse_canonical_int(value_text)
                     )
                 elif field == String("argument") or field == String("arguments"):
-                    var raw_values = value_text.split(",")
-                    var values: List[String] = List[String]()
-                    for raw_index in range(len(raw_values)):
-                        values.append(String(raw_values[raw_index]))
-                    for value_index in range(len(values)):
-                        module.functions[current_function].blocks[current_block].target_values.append(
-                            kir_parse_canonical_int(values[value_index])
-                        )
+                    # An empty value means zero arguments (bare jump).
+                    if value_text.byte_length() > 0:
+                        var raw_values = value_text.split(",")
+                        var values: List[String] = List[String]()
+                        for raw_index in range(len(raw_values)):
+                            values.append(String(raw_values[raw_index]))
+                        for value_index in range(len(values)):
+                            module.functions[current_function].blocks[current_block].target_values.append(
+                                kir_parse_canonical_int(values[value_index])
+                            )
     return module^

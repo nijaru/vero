@@ -70,4 +70,67 @@ def main() raises:
     assert_true(not actions_error.success)
     assert_equal(actions_error.error, 7)
     assert_equal(len(actions_error.cleanup_events), 2)
+
+    # Review-fix regressions: equality, handle namespaces, typed calls,
+    # dynamic index expressions, nested control flow, match ownership.
+    var fix_probes: List[String] = [
+        "fn main() -> I32:\n"
+        "    if 1 == 1:\n"
+        "        5\n"
+        "    else:\n"
+        "        6\n",
+        "fn main() -> I32:\n"
+        "    var ints = [1, 2]\n"
+        "    var floats = [9.0]\n"
+        "    ints.len\n",
+        "fn mix(a: Int, b: F64) -> F64:\n"
+        "    b * 2.0\n"
+        "fn main() -> I32:\n"
+        "    var x = mix(1, 2.5)\n"
+        "    if x > 4.0:\n"
+        "        1\n"
+        "    else:\n"
+        "        0\n",
+        "fn main() -> I32:\n"
+        "    var items = [10, 20, 30]\n"
+        "    var offset = 1\n"
+        "    items[offset + 1]\n",
+        "fn main() -> I32:\n"
+        "    var items = [10, 20, 30]\n"
+        "    var total = 0\n"
+        "    if items.len == 3:\n"
+        "        for index in 0..items.len:\n"
+        "            total = total + items[index]\n"
+        "    total\n",
+        "enum Mode:\n"
+        "    Fast\n"
+        "    Slow\n"
+        "fn main() -> I32:\n"
+        "    var items = [5, 6]\n"
+        "    var mode = Mode.Slow\n"
+        "    match mode:\n"
+        "        Mode.Fast => items[0]\n"
+        "        Mode.Slow => items[1]\n",
+    ]
+    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6]
+    for probe_index in range(len(fix_probes)):
+        var probe_tree = parse_source(
+            SourceFile(SourceId(740 + probe_index), fix_probes[probe_index])
+        )
+        var probe_module = build_general_kir(probe_tree, String("main"))
+        assert_true(probe_module.is_valid())
+        var probe_execution = execute_kir(probe_module)
+        assert_true(probe_execution.is_valid())
+        assert_equal(probe_execution.value, fix_expected[probe_index])
+
+    # Mixed numeric domains are a lowering diagnostic, not silent breakage.
+    var mixed_tree = parse_source(
+        SourceFile(
+            SourceId(750),
+            String("fn main() -> I32:\n    1.5 + 2\n"),
+        )
+    )
+    var mixed_module = build_general_kir(mixed_tree, String("main"))
+    assert_true(len(mixed_module.diagnostics.records) > 0)
+
     print("general KIR tests passed")

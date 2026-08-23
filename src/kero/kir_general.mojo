@@ -211,6 +211,16 @@ struct GeneralBuilder(Movable):
         var left_type = self.value_type_of(left)
         var right_type = self.value_type_of(right)
         if self.is_float_type(left_type) or self.is_float_type(right_type):
+            var left_is_float = self.is_float_type(left_type)
+            var right_is_float = self.is_float_type(right_type)
+            if left_is_float != right_is_float:
+                # v0 has no implicit widening; mixed domains are an error.
+                self.add_error(
+                    String("KIR1016"),
+                    span.copy(),
+                    String("mixed numeric domains require an explicit conversion"),
+                )
+                return -1
             var float_type = left_type if self.is_float_type(left_type) else right_type
             if opcode_text == "add":
                 resolved = String("fadd")
@@ -469,9 +479,9 @@ def gen_split_binary3(
     var current = end
     while current >= start:
         var text = tokens[current].text
-        if text == ")":
+        if text == ")" or text == "]" or text == "}":
             depth += 1
-        elif text == "(":
+        elif text == "(" or text == "[" or text == "{":
             depth -= 1
         elif depth == 0 and (text == op_a or text == op_b or text == op_c):
             var previous = gen_prev_significant(tokens, current - 1, start)
@@ -505,9 +515,9 @@ def gen_split_binary(
     var current = end
     while current >= start:
         var text = tokens[current].text
-        if text == ")":
+        if text == ")" or text == "]" or text == "}":
             depth += 1
-        elif text == "(":
+        elif text == "(" or text == "[" or text == "{":
             depth -= 1
         elif depth == 0 and (text == op_a or text == op_b):
             var previous = gen_prev_significant(tokens, current - 1, start)
@@ -754,7 +764,7 @@ def gen_compile_expression(
             eq_depth == 0
             and text == "="
             and eq_scan + 1 <= last
-            and tokens[eq_scan + 1].text == ">"
+            and tokens[eq_scan + 1].text == "="
         ):
             equality = eq_scan
             break
@@ -997,6 +1007,9 @@ def gen_compile_expression(
                     String("struct expression braces must close at the end"),
                 )
                 return -1
+            var written_fields: List[Bool] = []
+            for field_scan in range(len(fields)):
+                written_fields.append(False)
             var field_start = next + 1
             var field_depth = 0
             var field_scan = next + 1
@@ -1014,6 +1027,7 @@ def gen_compile_expression(
                         field_scan - 1,
                         handle,
                         fields,
+                        written_fields,
                     ):
                         return -1
                     field_start = field_scan + 1
@@ -1025,8 +1039,19 @@ def gen_compile_expression(
                 last - 1,
                 handle,
                 fields,
+                written_fields,
             ):
                 return -1
+            for written_scan in range(len(written_fields)):
+                if not written_fields[written_scan]:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[next].span.copy(),
+                        String("struct expression is missing field '")
+                        + fields[written_scan]
+                        + String("'"),
+                    )
+                    return -1
             return handle
         if next >= 0 and tokens[next].text == "(" and next <= last:
             if name == "Ok" or name == "Err":
@@ -1721,6 +1746,7 @@ def gen_emit_struct_field(
     end: Int,
     handle: Int,
     fields: List[String],
+    mut written_fields: List[Bool],
 ) -> Bool:
     # Skip empty groups (trailing commas).
     var significant = gen_next_significant(tokens, start, end)
@@ -1747,13 +1773,14 @@ def gen_emit_struct_field(
         if fields[field_scan] == tokens[name_token].text:
             field_index = field_scan
             break
-    if field_index < 0:
+    if field_index < 0 or written_fields[field_index]:
         builder.add_error(
             String("KIR1016"),
             tokens[name_token].span.copy(),
-            String("unknown field '") + tokens[name_token].text + String("'"),
+            String("unknown or duplicate field '") + tokens[name_token].text + String("'"),
         )
         return False
+    written_fields[field_index] = True
     var value = gen_compile_expression(builder, tokens, colon + 1, end)
     if value < 0:
         return False
@@ -1928,26 +1955,64 @@ def gen_compile_match(
             )
         if arm_value < 0:
             return -1
-        builder.emit_scope_exit(tokens[pattern_first].span.copy())
+        # Fallthrough preserves ownership; scope exit happens at return edges.
         arm_body_blocks.append(body)
         arm_values.append(arm_value)
 
         builder.current = otherwise
         builder.ended = False
 
-    # Exhaustiveness: every variant must appear exactly once across arms.
-    if len(builder.enum_variants) > 0:
-        var covered: List[String] = []
-        for arm_order in range(len(arm_nodes)):
-            var arm_node = arm_nodes[arm_order]
-            var arm_first = gen_node_range(tree, arm_node)
-            covered.append(tokens[arm_first + 2].text.copy())
-        var first_enum_variants = builder.enum_variants[0].copy()
-        if len(covered) != len(first_enum_variants):
+    # Exhaustiveness: all arms on one enum, every variant exactly once.
+    var subject_enum = -1
+    var subject_variants: List[String] = []
+    for arm_order in range(len(arm_nodes)):
+        var arm_node = arm_nodes[arm_order]
+        var arm_first = gen_node_range(tree, arm_node)
+        var arm_enum = tokens[arm_first].text.copy()
+        var arm_enum_index = builder.enum_index_of(arm_enum)
+        if arm_enum_index < 0:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[arm_first].span.copy(),
+                String("match patterns must name a declared enum"),
+            )
+            return -1
+        if subject_enum < 0:
+            subject_enum = arm_enum_index
+            subject_variants = builder.enum_variants[arm_enum_index].copy()
+        elif arm_enum_index != subject_enum:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[arm_first].span.copy(),
+                String("match arms must use one enum"),
+            )
+            return -1
+        var variant_name = tokens[arm_first + 2].text
+        var matched_at = -1
+        for covered_scan in range(len(subject_variants)):
+            if (
+                subject_variants[covered_scan] == variant_name
+                and subject_variants[covered_scan].byte_length() > 0
+            ):
+                matched_at = covered_scan
+                break
+        if matched_at < 0:
+            builder.add_error(
+                String("KIR1016"),
+                tokens[arm_first + 2].span.copy(),
+                String("unknown or duplicate variant '") + variant_name + String("' in match"),
+            )
+            return -1
+        else:
+            subject_variants[matched_at] = String("")
+    for remaining_scan in range(len(subject_variants)):
+        if subject_variants[remaining_scan].byte_length() > 0:
             builder.add_error(
                 String("KIR1016"),
                 tokens[node_first].span.copy(),
-                String("match must cover every variant"),
+                String("match must cover variant '")
+                + subject_variants[remaining_scan]
+                + String("'"),
             )
             return -1
 
@@ -2215,22 +2280,17 @@ def gen_compile_for_range(
     builder.current = body
     builder.ended = False
     _ = gen_compile_suite(builder, tree, suite_index, tokens)
+    var body_exit = builder.current
     if not builder.ended:
-        var stepped_value = builder.emit(
-            KirOperation(
-                String("add"),
-                builder.next_result,
-                index_argument,
-                one_constant,
-                String("I32"),
-                String(""),
-                String(""),
-                False,
-                tokens[node_first].span.copy(),
-            )
+        var stepped_value = builder.emit_binary(
+            String("add"),
+            index_argument,
+            one_constant,
+            String("I32"),
+            tokens[node_first].span.copy(),
         )
-        builder.blocks[body].terminator = String("jump")
-        builder.blocks[body].target_block = header
+        builder.blocks[body_exit].terminator = String("jump")
+        builder.blocks[body_exit].target_block = header
         builder.blocks[body].target_values.append(stepped_value)
         for carried_index in range(len(carried_names)):
             builder.blocks[body].target_values.append(
@@ -2331,11 +2391,12 @@ def gen_compile_while(
     builder.current = body
     builder.ended = False
     _ = gen_compile_suite(builder, tree, suite_index, tokens)
+    var body_exit = builder.current
     if not builder.ended:
-        builder.blocks[body].terminator = String("jump")
-        builder.blocks[body].target_block = header
+        builder.blocks[body_exit].terminator = String("jump")
+        builder.blocks[body_exit].target_block = header
         for carried_index in range(len(carried_names)):
-            builder.blocks[body].target_values.append(
+            builder.blocks[body_exit].target_values.append(
                 builder.lookup(carried_names[carried_index])
             )
 
@@ -2399,6 +2460,8 @@ def gen_compile_if(
     if builder.ended:
         true_value = -1
     var true_ended = builder.ended
+    # Nested control flow moves current; fallthrough wires from the exit.
+    var true_exit = builder.current
     var true_names = builder.names.copy()
     var true_values = gen_copy_values(builder.values)
 
@@ -2427,6 +2490,7 @@ def gen_compile_if(
                 if builder.ended:
                     false_value = -1
     false_ended = builder.ended
+    var false_exit = builder.current
 
     builder.blocks[header_block].terminator = String("branch")
     builder.blocks[header_block].condition = condition
@@ -2464,28 +2528,31 @@ def gen_compile_if(
 
     # Wire each fallthrough branch to the merge before rebinding.
     if not true_ended:
-        builder.blocks[true_block].terminator = String("jump")
-        builder.blocks[true_block].target_block = merge_block
+        builder.blocks[true_exit].terminator = String("jump")
+        builder.blocks[true_exit].target_block = merge_block
         for position in range(len(changed)):
             var index = changed[position]
             var value = gen_state_lookup(true_names, true_values, snapshot_names[index])
-            builder.blocks[true_block].target_values.append(value)
+            builder.blocks[true_exit].target_values.append(value)
     if not false_ended:
-        builder.blocks[false_block].terminator = String("jump")
-        builder.blocks[false_block].target_block = merge_block
+        builder.blocks[false_exit].terminator = String("jump")
+        builder.blocks[false_exit].target_block = merge_block
         for position in range(len(changed)):
             var index = changed[position]
             var value = gen_state_lookup(builder.names, builder.values, snapshot_names[index])
-            builder.blocks[false_block].target_values.append(value)
+            builder.blocks[false_exit].target_values.append(value)
     if merges_value:
-        builder.blocks[true_block].target_values.append(true_value)
-        builder.blocks[false_block].target_values.append(false_value)
+        builder.blocks[true_exit].target_values.append(true_value)
+        builder.blocks[false_exit].target_values.append(false_value)
 
     builder.current = merge_block
     builder.ended = False
     for position in range(len(changed)):
         var index = changed[position]
-        var argument = builder.emit_block_arg(tokens[node_first].span.copy())
+        var argument = builder.emit_typed_block_arg(
+            builder.value_type_of(snapshot_values[index]),
+            tokens[node_first].span.copy(),
+        )
         builder.bind(snapshot_names[index], argument)
     var merged_value = -1
     if merges_value:
@@ -2890,6 +2957,8 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
                 String("function parameter types are not scalar KIR types"),
             )
             continue
+        var int_params_seen = 0
+        var float_params_seen = 0
         for parameter_index in range(len(parameter_names)):
             var parameter_type = parameter_types[parameter_index].copy()
             if parameter_type.byte_length() == 0:
@@ -2904,12 +2973,19 @@ def build_general_kir(tree: SyntaxTree, var entry_name: String) -> KirModule:
                 parameter_type.copy(),
                 tree.lexed.tokens[first].span.copy(),
             )
-            # The param op's literal carries its positional index.
+            # The param op's literal carries its per-kind ordinal: calls
+            # partition arguments into separate int/float lists positionally.
+            var kind_ordinal = int_params_seen
+            if parameter_type == "F64" or parameter_type == "F32":
+                kind_ordinal = float_params_seen
+                float_params_seen += 1
+            else:
+                int_params_seen += 1
             var last_operation_index = (
                 len(builder.blocks[builder.current].operations) - 1
             )
             builder.blocks[builder.current].operations[last_operation_index]
-                .literal = String(parameter_index)
+                .literal = String(kind_ordinal)
             builder.value_types[parameter_op] = parameter_type
             builder.bind(parameter_names[parameter_index].copy(), parameter_op)
 
