@@ -242,8 +242,22 @@ def main() raises:
         "    match mode:\n"
         "        Mode.Fast => items[0]\n"
         "        Mode.Slow => items[1]\n",
+        "struct Sample:\n"
+        "    count: I32\n"
+        "    ratio: F64\n"
+        "    scale: F32\n"
+        "fn main() -> I32:\n"
+        "    var sample = Sample { count: 3, ratio: 2.5, scale: 1.5F32 }\n"
+        "    sample.count = sample.count + 1\n"
+        "    if sample.ratio > 2.0:\n"
+        "        if sample.scale > 1.0F32:\n"
+        "            sample.count\n"
+        "        else:\n"
+        "            0\n"
+        "    else:\n"
+        "        0\n",
     ]
-    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6]
+    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4]
     for probe_index in range(len(fix_probes)):
         var probe_tree = parse_source(
             SourceFile(SourceId(740 + probe_index), fix_probes[probe_index])

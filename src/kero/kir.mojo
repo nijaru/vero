@@ -1099,7 +1099,12 @@ struct KirModule(Movable):
                             operation.left < 0
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
-                            or operation.type_name != "I32"
+                            or (
+                                operation.type_name != "I32"
+                                and operation.type_name != "F32"
+                                and operation.type_name != "F64"
+                            )
+                            or operation.aux != -1
                         ):
                             print("INVALID line 823")
                             return False
@@ -1270,7 +1275,15 @@ struct KirModule(Movable):
                             or operation.right >= operation_count
                             or not dominators[block_index][operation_blocks[operation.right]]
                             or operation.type_name != "Unit"
-                            or operation_types[operation.right] != "I32"
+                            or (
+                                operation.aux == -1
+                                and operation_types[operation.right] != "I32"
+                            )
+                            or (
+                                operation.aux >= 0
+                                and operation_types[operation.right] != "F32"
+                                and operation_types[operation.right] != "F64"
+                            )
                         ):
                             print("INVALID line 918")
                             return False
@@ -3760,6 +3773,7 @@ def execute_kir_function(
     var list_storage: List[List[Int]] = []
     var list_live: List[Bool] = []
     var struct_storage: List[List[Int]] = []
+    var struct_float_storage: List[List[Float64]] = []
     var float_values: List[Float64] = []
     var float_list_storage: List[List[Float64]] = []
     var float_list_handles: List[Int] = []
@@ -4093,6 +4107,10 @@ def execute_kir_function(
                 for _ in range(operation.right):
                     fields.append(0)
                 struct_storage.append(fields^)
+                var float_fields: List[Float64] = []
+                for _ in range(operation.right):
+                    float_fields.append(0.0)
+                struct_float_storage.append(float_fields^)
                 handle_kinds.append(String("struct"))
                 handle_slots.append(len(struct_storage) - 1)
                 handle_bases.append(-1)
@@ -4116,7 +4134,16 @@ def execute_kir_function(
                         String("KIR member load is out of bounds"),
                     )
                     return result^
-                computed = struct_storage[struct_handle][member_index]
+                if (
+                    operation.type_name == "F32"
+                    or operation.type_name == "F64"
+                ):
+                    float_values[operation.result] = struct_float_storage[
+                        struct_handle
+                    ][member_index]
+                    computed = 0
+                else:
+                    computed = struct_storage[struct_handle][member_index]
             elif operation.opcode == "member_store":
                 var store_struct_handle = values[operation.left]
                 var store_member_index = kir_parse_integer(operation.literal)
@@ -4133,7 +4160,14 @@ def execute_kir_function(
                         String("KIR member store is out of bounds"),
                     )
                     return result^
-                struct_storage[store_struct_handle][store_member_index] = values[operation.right]
+                if operation.aux >= 0:
+                    struct_float_storage[store_struct_handle][store_member_index] = (
+                        float_values[operation.right]
+                    )
+                else:
+                    struct_storage[store_struct_handle][store_member_index] = values[
+                        operation.right
+                    ]
                 computed = 0
             elif operation.opcode == "drop":
                 var handle = values[operation.left]

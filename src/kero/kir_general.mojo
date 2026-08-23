@@ -39,6 +39,7 @@ struct GeneralBuilder(Movable):
     var defers: List[String]
     var struct_names: List[String]
     var struct_fields: List[List[String]]
+    var struct_field_types: List[List[String]]
     var value_structs: List[Int]
     var enum_names: List[String]
     var enum_variants: List[List[String]]
@@ -63,6 +64,7 @@ struct GeneralBuilder(Movable):
         self.defers = []
         self.struct_names = []
         self.struct_fields = []
+        self.struct_field_types = []
         self.value_structs = []
         self.enum_names = []
         self.value_types = []
@@ -1322,6 +1324,7 @@ def gen_compile_expression(
                 )
                 return -1
             var member_fields = builder.struct_fields[owner_index].copy()
+            var member_field_types = builder.struct_field_types[owner_index].copy()
             var field_index = -1
             for field_scan in range(len(member_fields)):
                 if member_fields[field_scan] == tokens[field_token].text:
@@ -1336,13 +1339,19 @@ def gen_compile_expression(
                     + String("'"),
                 )
                 return -1
+            var load_field_type = String("I32")
+            if (
+                field_index < len(member_field_types)
+                and member_field_types[field_index].byte_length() > 0
+            ):
+                load_field_type = member_field_types[field_index].copy()
             return builder.emit(
                 KirOperation(
                     String("member_load"),
                     builder.next_result,
                     lookup_value,
                     -1,
-                    String("I32"),
+                    load_field_type^,
                     String(field_index),
                     String(""),
                     False,
@@ -1521,6 +1530,9 @@ def gen_compile_suite(
                     final_value = -1
                     continue
                 var member_fields = builder.struct_fields[member_owner].copy()
+                var member_field_types = builder.struct_field_types[
+                    member_owner
+                ].copy()
                 var member_index = -1
                 for field_scan in range(len(member_fields)):
                     if member_fields[field_scan] == tokens[field_token].text:
@@ -1531,6 +1543,22 @@ def gen_compile_suite(
                         String("KIR1016"),
                         tokens[field_token].span.copy(),
                         String("unknown field '") + tokens[field_token].text + String("'"),
+                    )
+                    final_value = -1
+                    continue
+                var assign_aux = gen_member_store_aux(
+                    builder,
+                    member_owner,
+                    member_index,
+                    member_value,
+                )
+                if assign_aux == -2:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[field_token].span.copy(),
+                        String("field '")
+                        + tokens[field_token].text
+                        + String("' requires a value of its declared type"),
                     )
                     final_value = -1
                     continue
@@ -1545,6 +1573,7 @@ def gen_compile_suite(
                         String(""),
                         False,
                         tokens[place_next].span.copy(),
+                        assign_aux,
                     )
                 )
                 final_value = -1
@@ -1787,6 +1816,30 @@ def self_is_float(builder: GeneralBuilder, value: Int) -> Bool:
     return value_type == "F64" or value_type == "F32"
 
 
+def gen_member_store_aux(
+    mut builder: GeneralBuilder,
+    owner_index: Int,
+    field_index: Int,
+    value: Int,
+) -> Int:
+    # Returns 1 when the stored value rides the float registers; -1 for
+    # the integer domain. Type mismatches against the declared field type
+    # are lowering diagnostics.
+    var value_is_float = self_is_float(builder, value)
+    var expected_type = String("I32")
+    if (
+        owner_index >= 0
+        and owner_index < len(builder.struct_field_types)
+        and field_index < len(builder.struct_field_types[owner_index])
+        and builder.struct_field_types[owner_index][field_index].byte_length() > 0
+    ):
+        expected_type = builder.struct_field_types[owner_index][field_index].copy()
+    var expected_is_float = expected_type == "F32" or expected_type == "F64"
+    if value_is_float != expected_is_float:
+        return -2
+    return 1 if value_is_float else -1
+
+
 def gen_emit_struct_field(
     mut builder: GeneralBuilder,
     tokens: List[SyntaxToken],
@@ -1832,6 +1885,21 @@ def gen_emit_struct_field(
     var value = gen_compile_expression(builder, tokens, colon + 1, end)
     if value < 0:
         return False
+    var store_aux = gen_member_store_aux(
+        builder,
+        builder.value_structs[handle],
+        field_index,
+        value,
+    )
+    if store_aux == -2:
+        builder.add_error(
+            String("KIR1016"),
+            tokens[name_token].span.copy(),
+            String("field '")
+            + fields[field_index]
+            + String("' requires a value of its declared type"),
+        )
+        return False
     builder.emit(
         KirOperation(
             String("member_store"),
@@ -1843,6 +1911,7 @@ def gen_emit_struct_field(
             String(""),
             False,
             tokens[name_token].span.copy(),
+            store_aux,
         )
     )
     return True
@@ -2784,6 +2853,35 @@ def gen_normalize_value_type(var text: String) -> String:
     return String("")
 
 
+def gen_struct_field_type(
+    tokens: List[SyntaxToken],
+    name_token: Int,
+    last_token: Int,
+) -> String:
+    # Field declarations are `name: Type`; take the significant tokens
+    # after the colon as one type spelling and normalize it.
+    var colon = -1
+    for index in range(name_token + 1, last_token + 1):
+        if tokens[index].text == ":":
+            colon = index
+            break
+    if colon < 0:
+        return String("")
+    var type_text = String("")
+    for index in range(colon + 1, last_token + 1):
+        var kind = tokens[index].kind
+        if (
+            kind == "WHITESPACE"
+            or kind == "COMMENT"
+            or kind == "NEWLINE"
+            or kind == "INDENT"
+            or kind == "DEDENT"
+        ):
+            continue
+        type_text += tokens[index].text
+    return gen_normalize_value_type(type_text)
+
+
 def gen_append_parameter_name(
     tokens: List[SyntaxToken],
     start: Int,
@@ -2842,6 +2940,7 @@ def build_general_kir_with_context(
     # Struct signature pass: name + ordered field names per top-level decl.
     var struct_names: List[String] = []
     var struct_fields: List[List[String]] = []
+    var struct_field_types: List[List[String]] = []
     for node_index in range(1, len(tree.nodes)):
         if (
             tree.nodes[node_index].parent != 0
@@ -2876,6 +2975,7 @@ def build_general_kir_with_context(
         if struct_suite < 0:
             continue
         var fields: List[String] = []
+        var field_types: List[String] = []
         for child_index in range(1, len(tree.nodes)):
             if (
                 tree.nodes[child_index].parent != struct_suite
@@ -2893,8 +2993,16 @@ def build_general_kir_with_context(
                 and gen_is_identifier(tree.lexed.tokens[member_first].text)
             ):
                 fields.append(tree.lexed.tokens[member_first].text.copy())
+                field_types.append(
+                    gen_struct_field_type(
+                        tree.lexed.tokens,
+                        member_first,
+                        tree.nodes[child_index].last_token,
+                    )
+                )
         struct_names.append(struct_name.copy())
         struct_fields.append(fields^)
+        struct_field_types.append(field_types^)
 
     # Enum signature pass: name + ordered variant names per top-level decl.
     var enum_names: List[String] = []
@@ -2990,6 +3098,7 @@ def build_general_kir_with_context(
         var builder = GeneralBuilder(source.copy(), builder_name^)
         builder.struct_names = struct_names.copy()
         builder.struct_fields = struct_fields.copy()
+        builder.struct_field_types = struct_field_types.copy()
         builder.enum_names = enum_names.copy()
         builder.enum_variants = enum_variants.copy()
         var function_result_type = result_type.copy()

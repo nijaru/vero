@@ -99,6 +99,35 @@ def main() raises:
         String("kero-0.0.1"),
     )
     assert_true(kir_verify_envelope(unit_envelope))
+
+    # Typed struct fields survive the serialized roundtrip: float member
+    # stores carry their domain marker and float loads keep their type.
+    var typed_struct_envelope = kir_envelope_from_source(
+        String(
+            "struct Sample:\n"
+            "    count: I32\n"
+            "    ratio: F64\n"
+            "fn main() -> I32:\n"
+            "    var sample = Sample { count: 2, ratio: 1.5 }\n"
+            "    if sample.ratio > 1.0:\n"
+            "        sample.count\n"
+            "    else:\n"
+            "        0\n"
+        ),
+        String("main"),
+        String("demo"),
+        String("general-v0"),
+        String("arm64-apple-macosx"),
+        String("kero-0.0.1"),
+    )
+    assert_true(kir_verify_envelope(typed_struct_envelope))
+    var typed_consumed = kir_module_from_canonical(
+        kir_canonical_from_envelope(typed_struct_envelope)
+    )
+    assert_true(typed_consumed.is_valid())
+    var typed_result = execute_kir(typed_consumed)
+    assert_true(typed_result.is_valid())
+    assert_equal(typed_result.value, 2)
     var unit_consumed = kir_module_from_canonical(
         kir_canonical_from_envelope(unit_envelope)
     )

@@ -847,9 +847,12 @@ internal `span_view` operation: it borrows one live fixed array into a
 non-owning `Span[T]` view handle, and view loads/stores/length checks bounds
 against the base. No source-level construction syntax exists yet — Span
 creation spelling is deliberately open — so only hand-built or generated KIR
-may contain this operation, and views reject `drop`. It also covers a bounded
-two-function direct call: one `I32` parameter, one integer argument, and one
-`I32` result.
+may contain this operation, and views reject `drop`. Struct fields now carry
+their declared `I32`/`F32`/`F64` types through construction, member stores,
+and loads; float field values ride the float registers via an explicit domain
+marker on each store. Array-typed struct fields remain later slices. It also
+covers a bounded two-function direct call: one `I32` parameter, one integer
+argument, and one `I32` result.
 The function table, `param`, and `call` operations are validated before
 execution or native lowering. It validates block and result IDs, branch
 targets, comparison values, call targets, and bounded execution, then lowers
