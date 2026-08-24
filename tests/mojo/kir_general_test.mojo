@@ -270,8 +270,29 @@ def main() raises:
         "        buffer.counters[0]\n"
         "    else:\n"
         "        0\n",
+        "struct Counter:\n"
+        "    count: I32\n"
+        "extend Counter:\n"
+        "    fn bumped(self) -> I32:\n"
+        "        return self.count + 1\n"
+        "fn main() -> I32:\n"
+        "    var counter = Counter { count: 41 }\n"
+        "    counter.bumped()\n",
+        "struct Acc:\n"
+        "    total: F64\n"
+        "    ticks: I32\n"
+        "extend Acc:\n"
+        "    fn add(self, amount: F64) -> F64:\n"
+        "        return self.total + amount\n"
+        "    fn score(self, amount: F64) -> I32:\n"
+        "        if self.add(amount) > 3.0:\n"
+        "            return self.ticks + 10\n"
+        "        return self.ticks\n"
+        "fn main() -> I32:\n"
+        "    var acc = Acc { total: 1.5, ticks: 2 }\n"
+        "    acc.score(2.0)\n",
     ]
-    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4, 15]
+    var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4, 15, 42, 12]
     for probe_index in range(len(fix_probes)):
         var probe_tree = parse_source(
             SourceFile(SourceId(740 + probe_index), fix_probes[probe_index])

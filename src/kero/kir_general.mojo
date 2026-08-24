@@ -654,6 +654,61 @@ def gen_propagate_through(
     return merged
 
 
+def gen_split_call_arguments(
+    mut builder: GeneralBuilder,
+    tokens: List[SyntaxToken],
+    open_index: Int,
+    close_index: Int,
+    mut out: List[Int],
+) -> Bool:
+    # Splits a call argument list on depth-zero commas and compiles each
+    # argument into `out`; returns False when any argument fails to lower.
+    var argument_depth = 0
+    var argument_start = open_index + 1
+    var scan_index = open_index + 1
+    while scan_index <= close_index - 1:
+        var scan_text = tokens[scan_index].text
+        if scan_text == "(" or scan_text == "[":
+            argument_depth += 1
+        elif scan_text == ")" or scan_text == "]":
+            argument_depth -= 1
+        elif scan_text == "," and argument_depth == 0:
+            var part_value = gen_compile_expression(
+                builder,
+                tokens,
+                argument_start,
+                scan_index - 1,
+            )
+            if part_value < 0:
+                return False
+            out.append(part_value)
+            argument_start = scan_index + 1
+        scan_index += 1
+    var has_significant_tail = False
+    var tail_scan = argument_start
+    while tail_scan <= close_index - 1:
+        var tail_kind = tokens[tail_scan].kind
+        if (
+            tail_kind != "WHITESPACE"
+            and tail_kind != "COMMENT"
+            and tail_kind != "NEWLINE"
+        ):
+            has_significant_tail = True
+            break
+        tail_scan += 1
+    if has_significant_tail:
+        var tail_value = gen_compile_expression(
+            builder,
+            tokens,
+            argument_start,
+            close_index - 1,
+        )
+        if tail_value < 0:
+            return False
+        out.append(tail_value)
+    return True
+
+
 def gen_compile_expression(
     mut builder: GeneralBuilder,
     tokens: List[SyntaxToken],
@@ -1105,6 +1160,118 @@ def gen_compile_expression(
                     )
                     return -1
             return handle
+        # Method call: receiver.method(args) lowers to a call whose first
+        # argument is the receiver (implicit self).
+        if (
+            next >= 0
+            and tokens[next].text == "."
+            and next + 1 <= last
+            and gen_is_identifier(tokens[gen_next_significant(tokens, next + 1, last)].text)
+        ):
+            var method_field = gen_next_significant(tokens, next + 1, last)
+            var call_open = gen_next_significant(tokens, method_field + 1, last)
+            if (
+                call_open == method_field + 1
+                and call_open <= last
+                and tokens[call_open].text == "("
+            ):
+                var receiver = builder.lookup(name)
+                if receiver < 0:
+                    builder.add_error(
+                        String("KIR1017"),
+                        tokens[first].span.copy(),
+                        String("unknown binding '") + name + String("'"),
+                    )
+                    return -1
+                var receiver_owner = builder.value_structs[receiver]
+                if receiver_owner < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[next].span.copy(),
+                        String("method calls require a struct value"),
+                    )
+                    return -1
+                var method_key = (
+                    builder.struct_names[receiver_owner]
+                    + String("::")
+                    + tokens[method_field].text
+                )
+                var method_index = -1
+                for signature_index in range(len(builder.callee_names)):
+                    if builder.callee_names[signature_index] == method_key:
+                        method_index = signature_index
+                        break
+                if method_index < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[method_field].span.copy(),
+                        String("unknown method '")
+                        + tokens[method_field].text
+                        + String("' on '")
+                        + builder.struct_names[receiver_owner]
+                        + String("'"),
+                    )
+                    return -1
+                var method_close = gen_matching_close(tokens, call_open, last)
+                if method_close != last:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[call_open].span.copy(),
+                        String("method call parentheses must close at the end"),
+                    )
+                    return -1
+                var method_args: List[Int] = []
+                if not gen_split_call_arguments(
+                    builder,
+                    tokens,
+                    call_open,
+                    method_close,
+                    method_args,
+                ):
+                    return -1
+                _ = builder.emit(
+                    KirOperation(
+                        String("arg"),
+                        builder.next_result,
+                        receiver,
+                        -1,
+                        String("Unit"),
+                        String("i"),
+                        String(""),
+                        False,
+                        tokens[first].span.copy(),
+                    )
+                )
+                for call_argument_index in range(len(method_args)):
+                    var argument_kind = String("i")
+                    if self_is_float(builder, method_args[call_argument_index]):
+                        argument_kind = String("f")
+                    _ = builder.emit(
+                        KirOperation(
+                            String("arg"),
+                            builder.next_result,
+                            method_args[call_argument_index],
+                            -1,
+                            String("Unit"),
+                            argument_kind^,
+                            String(""),
+                            False,
+                            tokens[first].span.copy(),
+                        )
+                    )
+                return builder.emit(
+                    KirOperation(
+                        String("call"),
+                        builder.next_result,
+                        -1,
+                        len(method_args) + 1,
+                        builder.callee_results[method_index].copy(),
+                        method_key^,
+                        String(""),
+                        False,
+                        tokens[first].span.copy(),
+                    )
+                )
         if next >= 0 and tokens[next].text == "(" and next <= last:
             if name == "Ok" or name == "Err":
                 var close = gen_matching_close(tokens, next, last)
@@ -3180,12 +3347,57 @@ def build_general_kir_with_context(
 
     # Signature pass.
     var function_nodes: List[Int] = []
+    var function_owners: List[String] = []
     for index in range(1, len(tree.nodes)):
-        if (
-            tree.nodes[index].parent == 0
-            and tree.nodes[index].kind == "function_decl"
-        ):
+        if tree.nodes[index].parent != 0:
+            continue
+        if tree.nodes[index].kind == "function_decl":
             function_nodes.append(index)
+            function_owners.append(String(""))
+        elif tree.nodes[index].kind == "extension_decl":
+            # extend Type: suites hold methods; they register as
+            # Type::method with an implicit leading self parameter.
+            var extend_first = gen_node_range(tree, index)
+            var extend_header_end = gen_header_range(tree, index)
+            var owner_token = gen_next_significant(
+                tree.lexed.tokens,
+                extend_first + 1,
+                extend_header_end,
+            )
+            if owner_token < 0:
+                continue
+            var owner = tree.lexed.tokens[owner_token].text.copy()
+            var extend_suite = gen_find_child_of_kind(tree, index, String("suite"))
+            if extend_suite < 0:
+                continue
+            for child_index in range(1, len(tree.nodes)):
+                if (
+                    tree.nodes[child_index].parent != extend_suite
+                    or tree.nodes[child_index].kind != "expression"
+                ):
+                    continue
+                # Method declarations appear as expression nodes whose
+                # first significant token is `fn` (optionally after pub).
+                var member_first = gen_next_significant(
+                    tree.lexed.tokens,
+                    tree.nodes[child_index].first_token,
+                    tree.nodes[child_index].last_token,
+                )
+                if member_first < 0:
+                    continue
+                if tree.lexed.tokens[member_first].text == "pub":
+                    member_first = gen_next_significant(
+                        tree.lexed.tokens,
+                        member_first + 1,
+                        tree.nodes[child_index].last_token,
+                    )
+                if (
+                    member_first < 0
+                    or tree.lexed.tokens[member_first].text != "fn"
+                ):
+                    continue
+                function_nodes.append(child_index)
+                function_owners.append(owner.copy())
     if len(function_nodes) == 0:
         kir_add_diagnostic(
             module.diagnostics,
@@ -3338,7 +3550,13 @@ def build_general_kir_with_context(
     var function_names: List[String] = []
     for name_index in range(len(names)):
         var function_name = names[name_index].copy()
-        if function_prefix.byte_length() > 0:
+        if function_owners[name_index].byte_length() > 0:
+            function_name = (
+                function_owners[name_index]
+                + String("::")
+                + function_name
+            )
+        elif function_prefix.byte_length() > 0:
             function_name = function_prefix + String("::") + function_name
         function_names.append(function_name^)
 
@@ -3349,8 +3567,22 @@ def build_general_kir_with_context(
         var first = gen_node_range(tree, node)
         var source_name = names[node_index].copy()
         var function_name = function_names[node_index].copy()
+        var is_method = function_owners[node_index].byte_length() > 0
         var parameter_count = param_counts[node_index]
         var result_type = result_types[node_index].copy()
+        if (
+            result_type != "I32"
+            and result_type != "F32"
+            and result_type != "F64"
+            and result_type != "Result[I32,I32]"
+        ):
+            kir_add_diagnostic(
+                module.diagnostics,
+                String("KIR1016"),
+                tree.lexed.tokens[first].span.copy(),
+                String("function result type is not supported in scalar KIR"),
+            )
+            continue
 
         var builder_name = source_name.copy()
         var builder = GeneralBuilder(source.copy(), builder_name^)
@@ -3362,7 +3594,12 @@ def build_general_kir_with_context(
         var function_result_type = result_type.copy()
         builder.result_type = result_type^
         for signature_index in range(len(names)):
-            builder.callee_names.append(names[signature_index].copy())
+            # Methods are keyed by their qualified name so same-named
+            # methods on different structs never shadow each other.
+            if function_owners[signature_index].byte_length() > 0:
+                builder.callee_names.append(function_names[signature_index].copy())
+            else:
+                builder.callee_names.append(names[signature_index].copy())
             builder.callee_targets.append(function_names[signature_index].copy())
             builder.callee_results.append(result_types[signature_index].copy())
         if len(external_names) != len(external_targets) or len(external_names) != len(external_results):
@@ -3381,6 +3618,21 @@ def build_general_kir_with_context(
         var entry_block = builder.add_block(tree.lexed.tokens[first].span.copy())
         builder.current = entry_block
         var parameter_names = gen_parameter_names(tree.lexed.tokens, first, header_end)
+        var parameter_types = gen_parameter_types(
+            tree.lexed.tokens,
+            first,
+            header_end,
+        )
+        if is_method:
+            # An untyped `self` parameter takes the owning struct's type.
+            for self_scan in range(len(parameter_names)):
+                if (
+                    parameter_names[self_scan] == "self"
+                    and parameter_types[self_scan].byte_length() == 0
+                ):
+                    parameter_types[self_scan] = function_owners[
+                        node_index
+                    ].copy()
         if len(parameter_names) != parameter_count:
             kir_add_diagnostic(
                 module.diagnostics,
@@ -3389,11 +3641,6 @@ def build_general_kir_with_context(
                 String("function parameters could not be read from the header"),
             )
             continue
-        var parameter_types = gen_parameter_types(
-            tree.lexed.tokens,
-            first,
-            header_end,
-        )
         if len(parameter_types) != parameter_count:
             kir_add_diagnostic(
                 module.diagnostics,
@@ -3406,7 +3653,16 @@ def build_general_kir_with_context(
         var float_params_seen = 0
         for parameter_index in range(len(parameter_names)):
             var parameter_type = parameter_types[parameter_index].copy()
-            if parameter_type.byte_length() == 0:
+            if (
+                parameter_type.byte_length() == 0
+                or (
+                    parameter_type != "I32"
+                    and parameter_type != "F32"
+                    and parameter_type != "F64"
+                    and parameter_type != "Result[I32,I32]"
+                    and builder.struct_index_of(parameter_type) < 0
+                )
+            ):
                 kir_add_diagnostic(
                     module.diagnostics,
                     String("KIR1016"),
@@ -3432,6 +3688,9 @@ def build_general_kir_with_context(
             builder.blocks[builder.current].operations[last_operation_index]
                 .literal = String(kind_ordinal)
             builder.value_types[parameter_op] = parameter_type
+            var owner_struct_index = builder.struct_index_of(parameter_type)
+            if owner_struct_index >= 0:
+                builder.value_structs[parameter_op] = owner_struct_index
             builder.bind(parameter_names[parameter_index].copy(), parameter_op)
 
         var suite = gen_find_child_of_kind(tree, node, String("suite"))

@@ -680,6 +680,36 @@ struct KirModule(Movable):
             print("INVALID line 473")
             return False
         var entry_found = False
+        # Struct labels declared anywhere in the module: legal parameter
+        # and receiver types ride the integer domain as handles. Field
+        # counts come from the widest construction site per label.
+        var struct_labels: List[String] = []
+        var struct_label_fields: List[Int] = []
+        for label_function_index in range(len(self.functions)):
+            for label_block_index in range(len(self.functions[label_function_index].blocks)):
+                for label_operation_index in range(
+                    len(
+                        self.functions[label_function_index].blocks[
+                            label_block_index
+                        ].operations
+                    )
+                ):
+                    var label_op = (
+                        self.functions[label_function_index].blocks[
+                            label_block_index
+                        ].operations[label_operation_index].copy()
+                    )
+                    if label_op.opcode != "struct_new":
+                        continue
+                    var label_slot = -1
+                    for label_index in range(len(struct_labels)):
+                        if struct_labels[label_index] == label_op.literal:
+                            label_slot = label_index
+                    if label_slot < 0:
+                        struct_labels.append(label_op.literal.copy())
+                        struct_label_fields.append(label_op.right)
+                    elif struct_label_fields[label_slot] < label_op.right:
+                        struct_label_fields[label_slot] = label_op.right
         for function_index in range(len(self.functions)):
             var function = self.functions[function_index].copy()
             if function.name == self.entry_function:
@@ -1053,6 +1083,10 @@ struct KirModule(Movable):
                             return False
                     elif operation.opcode == "param":
                         var parameter_index = kir_parse_integer(operation.literal)
+                        var parameter_is_struct = False
+                        for label_index in range(len(struct_labels)):
+                            if struct_labels[label_index] == operation.type_name:
+                                parameter_is_struct = True
                         if (
                             operation.left != -1
                             or operation.right != -1
@@ -1062,6 +1096,7 @@ struct KirModule(Movable):
                                 operation.type_name != "I32"
                                 and operation.type_name != "F32"
                                 and operation.type_name != "F64"
+                                and not parameter_is_struct
                             )
                         ):
                             return False
@@ -1092,9 +1127,26 @@ struct KirModule(Movable):
                         ):
                             print("INVALID line 749")
                             return False
-                        if operation.literal == "i" and operation_types[operation.left] != "I32":
-                            print("INVALID line 751")
-                            return False
+                        if operation.literal == "i":
+                            var argument_label_op = kir_struct_owner_function(
+                                function,
+                                operation.left,
+                            )
+                            var argument_label = String("")
+                            if argument_label_op.opcode == "struct_new":
+                                argument_label = argument_label_op.literal.copy()
+                            elif argument_label_op.opcode == "param":
+                                argument_label = argument_label_op.type_name.copy()
+                            var argument_is_struct = False
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == argument_label:
+                                    argument_is_struct = True
+                            if (
+                                operation_types[operation.left] != "I32"
+                                and not argument_is_struct
+                            ):
+                                print("INVALID line 751")
+                                return False
                         if (
                             operation.literal == "f"
                             and operation_types[operation.left] != "F64"
@@ -1188,9 +1240,18 @@ struct KirModule(Movable):
                         if load_field_is_array:
                             operation_ownership_state = String("view")
                         var load_owner = kir_struct_owner_function(function, operation.left)
+                        var load_owner_valid = load_owner.opcode == "struct_new"
+                        var load_field_bound = 0
+                        if load_owner.opcode == "struct_new":
+                            load_field_bound = load_owner.right
+                        elif load_owner.opcode == "param":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == load_owner.type_name:
+                                    load_owner_valid = True
+                                    load_field_bound = struct_label_fields[label_index]
                         if (
-                            load_owner.opcode != "struct_new"
-                            or kir_parse_integer(operation.literal) >= load_owner.right
+                            not load_owner_valid
+                            or kir_parse_integer(operation.literal) >= load_field_bound
                             or kir_parse_integer(operation.literal) < 0
                         ):
                             print("INVALID line 830")
@@ -1437,9 +1498,18 @@ struct KirModule(Movable):
                             print("INVALID line 918")
                             return False
                         var store_owner = kir_struct_owner_function(function, operation.left)
+                        var store_owner_valid = store_owner.opcode == "struct_new"
+                        var store_field_bound = 0
+                        if store_owner.opcode == "struct_new":
+                            store_field_bound = store_owner.right
+                        elif store_owner.opcode == "param":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == store_owner.type_name:
+                                    store_owner_valid = True
+                                    store_field_bound = struct_label_fields[label_index]
                         if (
-                            store_owner.opcode != "struct_new"
-                            or kir_parse_integer(operation.literal) >= store_owner.right
+                            not store_owner_valid
+                            or kir_parse_integer(operation.literal) >= store_field_bound
                             or kir_parse_integer(operation.literal) < 0
                         ):
                             print("INVALID line 925")
@@ -3888,12 +3958,46 @@ def kir_function_index(module: KirModule, name: String) -> Int:
     return -1
 
 
+struct KirHeap(Movable):
+    # Execution-wide storage shared across call frames: collection and
+    # struct handles stay valid when a receiver crosses a call boundary.
+    var handle_kinds: List[String]
+    var handle_slots: List[Int]
+    var handle_bases: List[Int]
+    var handle_offsets: List[Int]
+    var handle_lengths: List[Int]
+    var handle_dropped: List[Bool]
+    var list_storage: List[List[Int]]
+    var list_live: List[Bool]
+    var float_list_storage: List[List[Float64]]
+    var struct_storage: List[List[Int]]
+    var struct_float_storage: List[List[Float64]]
+    var struct_array_int_storage: List[List[List[Int]]]
+    var struct_array_float_storage: List[List[List[Float64]]]
+
+    def __init__(out self):
+        self.handle_kinds = []
+        self.handle_slots = []
+        self.handle_bases = []
+        self.handle_offsets = []
+        self.handle_lengths = []
+        self.handle_dropped = []
+        self.list_storage = []
+        self.list_live = []
+        self.float_list_storage = []
+        self.struct_storage = []
+        self.struct_float_storage = []
+        self.struct_array_int_storage = []
+        self.struct_array_float_storage = []
+
+
 def execute_kir_function(
     module: KirModule,
     function_index: Int,
     arguments: List[Int],
     float_arguments: List[Float64],
     depth: Int,
+    mut heap: KirHeap,
 ) -> KirExecutionResult:
     var result = KirExecutionResult()
     if depth > 64:
@@ -3919,23 +4023,7 @@ def execute_kir_function(
     var value_result_error: List[Int] = []
     var pending_call_values: List[Int] = []
     var pending_call_kinds: List[String] = []
-    var list_storage: List[List[Int]] = []
-    var list_live: List[Bool] = []
-    var struct_storage: List[List[Int]] = []
-    var struct_float_storage: List[List[Float64]] = []
-    var struct_array_int_storage: List[List[List[Int]]] = []
-    var struct_array_float_storage: List[List[List[Float64]]] = []
     var float_values: List[Float64] = []
-    var float_list_storage: List[List[Float64]] = []
-    var float_list_handles: List[Int] = []
-    # Unified handle registry: every allocation appends its kind and storage
-    # slot so handles from different collections can never alias numerically.
-    var handle_kinds: List[String] = []
-    var handle_slots: List[Int] = []
-    var handle_bases: List[Int] = []
-    var handle_offsets: List[Int] = []
-    var handle_lengths: List[Int] = []
-    var handle_dropped: List[Bool] = []
     var operation_count = 0
     for block_index in range(len(function.blocks)):
         operation_count += len(function.blocks[block_index].operations)
@@ -3962,45 +4050,45 @@ def execute_kir_function(
                     var fslots: List[Float64] = []
                     for _ in range(kir_parse_integer(operation.literal)):
                         fslots.append(0.0)
-                    float_list_storage.append(fslots^)
-                    handle_kinds.append(String("float-array"))
-                    handle_slots.append(len(float_list_storage) - 1)
-                    handle_bases.append(-1)
-                    handle_offsets.append(0)
-                    handle_lengths.append(kir_parse_integer(operation.literal))
-                    handle_dropped.append(False)
-                    computed = len(handle_kinds) - 1
+                    heap.float_list_storage.append(fslots^)
+                    heap.handle_kinds.append(String("float-array"))
+                    heap.handle_slots.append(len(heap.float_list_storage) - 1)
+                    heap.handle_bases.append(-1)
+                    heap.handle_offsets.append(0)
+                    heap.handle_lengths.append(kir_parse_integer(operation.literal))
+                    heap.handle_dropped.append(False)
+                    computed = len(heap.handle_kinds) - 1
                 else:
                     var length = kir_parse_integer(operation.literal)
                     var elements: List[Int] = []
                     for _ in range(length):
                         elements.append(0)
-                    list_storage.append(elements^)
-                    list_live.append(True)
-                    handle_kinds.append(String("int-array"))
-                    handle_slots.append(len(list_storage) - 1)
-                    handle_bases.append(-1)
-                    handle_offsets.append(0)
-                    handle_lengths.append(length)
-                    handle_dropped.append(False)
-                    computed = len(handle_kinds) - 1
+                    heap.list_storage.append(elements^)
+                    heap.list_live.append(True)
+                    heap.handle_kinds.append(String("int-array"))
+                    heap.handle_slots.append(len(heap.list_storage) - 1)
+                    heap.handle_bases.append(-1)
+                    heap.handle_offsets.append(0)
+                    heap.handle_lengths.append(length)
+                    heap.handle_dropped.append(False)
+                    computed = len(heap.handle_kinds) - 1
             elif operation.opcode == "span_view":
                 var base_handle = values[operation.left]
                 var base_is_int = (
                     operation.type_name == "Span[I32]"
                     and base_handle >= 0
-                    and base_handle < len(handle_kinds)
-                    and handle_kinds[base_handle] == "int-array"
+                    and base_handle < len(heap.handle_kinds)
+                    and heap.handle_kinds[base_handle] == "int-array"
                 )
                 var base_is_float = (
                     (operation.type_name == "Span[F32]" or operation.type_name == "Span[F64]")
                     and base_handle >= 0
-                    and base_handle < len(handle_kinds)
-                    and handle_kinds[base_handle] == "float-array"
+                    and base_handle < len(heap.handle_kinds)
+                    and heap.handle_kinds[base_handle] == "float-array"
                 )
                 if (
                     (not base_is_int and not base_is_float)
-                    or handle_dropped[base_handle]
+                    or heap.handle_dropped[base_handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4010,15 +4098,15 @@ def execute_kir_function(
                     )
                     return result^
                 if base_is_int:
-                    handle_kinds.append(String("int-view"))
+                    heap.handle_kinds.append(String("int-view"))
                 else:
-                    handle_kinds.append(String("float-view"))
-                handle_slots.append(-1)
-                handle_bases.append(base_handle)
-                handle_offsets.append(0)
-                handle_lengths.append(handle_lengths[base_handle])
-                handle_dropped.append(False)
-                computed = len(handle_kinds) - 1
+                    heap.handle_kinds.append(String("float-view"))
+                heap.handle_slots.append(-1)
+                heap.handle_bases.append(base_handle)
+                heap.handle_offsets.append(0)
+                heap.handle_lengths.append(heap.handle_lengths[base_handle])
+                heap.handle_dropped.append(False)
+                computed = len(heap.handle_kinds) - 1
             elif operation.opcode == "load":
                 var handle = values[operation.left]
                 var index = (
@@ -4027,13 +4115,13 @@ def execute_kir_function(
                 )
                 if (
                     handle < 0
-                    or handle >= len(handle_kinds)
+                    or handle >= len(heap.handle_kinds)
                     or (
-                        handle_kinds[handle] != "int-array"
-                        and handle_kinds[handle] != "int-view"
-                        and handle_kinds[handle] != "struct-int-field"
+                        heap.handle_kinds[handle] != "int-array"
+                        and heap.handle_kinds[handle] != "int-view"
+                        and heap.handle_kinds[handle] != "struct-int-field"
                     )
-                    or handle_dropped[handle]
+                    or heap.handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4043,15 +4131,15 @@ def execute_kir_function(
                     )
                     return result^
                 var load_handle = handle
-                if handle_kinds[handle] == "int-view":
-                    load_handle = handle_bases[handle]
-                    index += handle_offsets[handle]
+                if heap.handle_kinds[handle] == "int-view":
+                    load_handle = heap.handle_bases[handle]
+                    index += heap.handle_offsets[handle]
                     if (
                         load_handle < 0
-                        or load_handle >= len(handle_kinds)
-                        or handle_dropped[load_handle]
-                        or index < handle_offsets[handle]
-                        or index >= handle_offsets[handle] + handle_lengths[handle]
+                        or load_handle >= len(heap.handle_kinds)
+                        or heap.handle_dropped[load_handle]
+                        or index < heap.handle_offsets[handle]
+                        or index >= heap.handle_offsets[handle] + heap.handle_lengths[handle]
                     ):
                         kir_add_diagnostic(
                             result.diagnostics,
@@ -4060,8 +4148,8 @@ def execute_kir_function(
                             String("KIR Span load is out of bounds or after drop"),
                         )
                         return result^
-                if handle_kinds[handle] == "struct-int-field":
-                    if index < 0 or index >= handle_lengths[handle]:
+                if heap.handle_kinds[handle] == "struct-int-field":
+                    if index < 0 or index >= heap.handle_lengths[handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4069,12 +4157,12 @@ def execute_kir_function(
                             String("KIR field element load is out of bounds"),
                         )
                         return result^
-                    computed = struct_array_int_storage[
-                        handle_bases[handle]
-                    ][handle_offsets[handle]][index]
+                    computed = heap.struct_array_int_storage[
+                        heap.handle_bases[handle]
+                    ][heap.handle_offsets[handle]][index]
                 else:
-                    var load_slot = handle_slots[load_handle]
-                    if index < 0 or index >= len(list_storage[load_slot]):
+                    var load_slot = heap.handle_slots[load_handle]
+                    if index < 0 or index >= len(heap.list_storage[load_slot]):
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4082,13 +4170,13 @@ def execute_kir_function(
                             String("KIR collection load is out of bounds or after drop"),
                         )
                         return result^
-                    computed = list_storage[load_slot][index]
+                    computed = heap.list_storage[load_slot][index]
             elif operation.opcode == "len_load":
                 var len_handle = values[operation.left]
                 if (
                     len_handle < 0
-                    or len_handle >= len(handle_kinds)
-                    or handle_dropped[len_handle]
+                    or len_handle >= len(heap.handle_kinds)
+                    or heap.handle_dropped[len_handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4097,15 +4185,15 @@ def execute_kir_function(
                         String("KIR length load is out of bounds or after drop"),
                     )
                     return result^
-                var len_kind = handle_kinds[len_handle]
+                var len_kind = heap.handle_kinds[len_handle]
                 if len_kind == "struct-int-field" or len_kind == "struct-float-field":
-                    computed = handle_lengths[len_handle]
+                    computed = heap.handle_lengths[len_handle]
                 elif len_kind == "float-array":
-                    computed = len(float_list_storage[handle_slots[len_handle]])
+                    computed = len(heap.float_list_storage[heap.handle_slots[len_handle]])
                 elif len_kind == "int-array":
-                    computed = len(list_storage[handle_slots[len_handle]])
+                    computed = len(heap.list_storage[heap.handle_slots[len_handle]])
                 elif len_kind == "float-view" or len_kind == "int-view":
-                    computed = handle_lengths[len_handle]
+                    computed = heap.handle_lengths[len_handle]
                 else:
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4122,13 +4210,13 @@ def execute_kir_function(
                 )
                 if (
                     handle < 0
-                    or handle >= len(handle_kinds)
+                    or handle >= len(heap.handle_kinds)
                     or (
-                        handle_kinds[handle] != "int-array"
-                        and handle_kinds[handle] != "int-view"
-                        and handle_kinds[handle] != "struct-int-field"
+                        heap.handle_kinds[handle] != "int-array"
+                        and heap.handle_kinds[handle] != "int-view"
+                        and heap.handle_kinds[handle] != "struct-int-field"
                     )
-                    or handle_dropped[handle]
+                    or heap.handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4138,15 +4226,15 @@ def execute_kir_function(
                     )
                     return result^
                 var store_handle = handle
-                if handle_kinds[handle] == "int-view":
-                    store_handle = handle_bases[handle]
-                    index += handle_offsets[handle]
+                if heap.handle_kinds[handle] == "int-view":
+                    store_handle = heap.handle_bases[handle]
+                    index += heap.handle_offsets[handle]
                     if (
                         store_handle < 0
-                        or store_handle >= len(handle_kinds)
-                        or handle_dropped[store_handle]
-                        or index < handle_offsets[handle]
-                        or index >= handle_offsets[handle] + handle_lengths[handle]
+                        or store_handle >= len(heap.handle_kinds)
+                        or heap.handle_dropped[store_handle]
+                        or index < heap.handle_offsets[handle]
+                        or index >= heap.handle_offsets[handle] + heap.handle_lengths[handle]
                     ):
                         kir_add_diagnostic(
                             result.diagnostics,
@@ -4155,8 +4243,8 @@ def execute_kir_function(
                             String("KIR Span store is out of bounds or after drop"),
                         )
                         return result^
-                if handle_kinds[handle] == "struct-int-field":
-                    if index < 0 or index >= handle_lengths[handle]:
+                if heap.handle_kinds[handle] == "struct-int-field":
+                    if index < 0 or index >= heap.handle_lengths[handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4164,12 +4252,12 @@ def execute_kir_function(
                             String("KIR field element store is out of bounds"),
                         )
                         return result^
-                    struct_array_int_storage[handle_bases[handle]][
-                        handle_offsets[handle]
+                    heap.struct_array_int_storage[heap.handle_bases[handle]][
+                        heap.handle_offsets[handle]
                     ][index] = values[operation.right]
                 else:
-                    var store_slot = handle_slots[store_handle]
-                    if index < 0 or index >= len(list_storage[store_slot]):
+                    var store_slot = heap.handle_slots[store_handle]
+                    if index < 0 or index >= len(heap.list_storage[store_slot]):
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4177,7 +4265,7 @@ def execute_kir_function(
                             String("KIR collection store is out of bounds or after drop"),
                         )
                         return result^
-                    list_storage[store_slot][index] = values[operation.right]
+                    heap.list_storage[store_slot][index] = values[operation.right]
                 computed = 0
             elif operation.opcode == "fload":
                 var fload_handle = values[operation.left]
@@ -4187,13 +4275,13 @@ def execute_kir_function(
                 )
                 if (
                     fload_handle < 0
-                    or fload_handle >= len(handle_kinds)
+                    or fload_handle >= len(heap.handle_kinds)
                     or (
-                        handle_kinds[fload_handle] != "float-array"
-                        and handle_kinds[fload_handle] != "float-view"
-                        and handle_kinds[fload_handle] != "struct-float-field"
+                        heap.handle_kinds[fload_handle] != "float-array"
+                        and heap.handle_kinds[fload_handle] != "float-view"
+                        and heap.handle_kinds[fload_handle] != "struct-float-field"
                     )
-                    or handle_dropped[fload_handle]
+                    or heap.handle_dropped[fload_handle]
                     or fload_index < 0
                 ):
                     kir_add_diagnostic(
@@ -4204,15 +4292,15 @@ def execute_kir_function(
                     )
                     return result^
                 var fload_handle_slot = fload_handle
-                if handle_kinds[fload_handle] == "float-view":
-                    fload_handle_slot = handle_bases[fload_handle]
-                    fload_index += handle_offsets[fload_handle]
+                if heap.handle_kinds[fload_handle] == "float-view":
+                    fload_handle_slot = heap.handle_bases[fload_handle]
+                    fload_index += heap.handle_offsets[fload_handle]
                     if (
                         fload_handle_slot < 0
-                        or fload_handle_slot >= len(handle_kinds)
-                        or handle_dropped[fload_handle_slot]
-                        or fload_index < handle_offsets[fload_handle]
-                        or fload_index >= handle_offsets[fload_handle] + handle_lengths[fload_handle]
+                        or fload_handle_slot >= len(heap.handle_kinds)
+                        or heap.handle_dropped[fload_handle_slot]
+                        or fload_index < heap.handle_offsets[fload_handle]
+                        or fload_index >= heap.handle_offsets[fload_handle] + heap.handle_lengths[fload_handle]
                     ):
                         kir_add_diagnostic(
                             result.diagnostics,
@@ -4221,8 +4309,8 @@ def execute_kir_function(
                             String("KIR Span load is out of bounds or after drop"),
                         )
                         return result^
-                if handle_kinds[fload_handle] == "struct-float-field":
-                    if fload_index >= handle_lengths[fload_handle]:
+                if heap.handle_kinds[fload_handle] == "struct-float-field":
+                    if fload_index >= heap.handle_lengths[fload_handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4230,13 +4318,13 @@ def execute_kir_function(
                             String("KIR field element load is out of bounds"),
                         )
                         return result^
-                    float_values[operation.result] = struct_array_float_storage[
-                        handle_bases[fload_handle]
-                    ][handle_offsets[fload_handle]][fload_index]
+                    float_values[operation.result] = heap.struct_array_float_storage[
+                        heap.handle_bases[fload_handle]
+                    ][heap.handle_offsets[fload_handle]][fload_index]
                     computed = 0
                 else:
-                    var fload_slot = handle_slots[fload_handle_slot]
-                    if fload_index >= len(float_list_storage[fload_slot]):
+                    var fload_slot = heap.handle_slots[fload_handle_slot]
+                    if fload_index >= len(heap.float_list_storage[fload_slot]):
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4244,7 +4332,7 @@ def execute_kir_function(
                             String("KIR float load is out of bounds"),
                         )
                         return result^
-                    float_values[operation.result] = float_list_storage[
+                    float_values[operation.result] = heap.float_list_storage[
                         fload_slot
                     ][fload_index]
                     computed = 0
@@ -4256,13 +4344,13 @@ def execute_kir_function(
                 )
                 if (
                     fst_handle < 0
-                    or fst_handle >= len(handle_kinds)
+                    or fst_handle >= len(heap.handle_kinds)
                     or (
-                        handle_kinds[fst_handle] != "float-array"
-                        and handle_kinds[fst_handle] != "float-view"
-                        and handle_kinds[fst_handle] != "struct-float-field"
+                        heap.handle_kinds[fst_handle] != "float-array"
+                        and heap.handle_kinds[fst_handle] != "float-view"
+                        and heap.handle_kinds[fst_handle] != "struct-float-field"
                     )
-                    or handle_dropped[fst_handle]
+                    or heap.handle_dropped[fst_handle]
                     or fst_index < 0
                 ):
                     kir_add_diagnostic(
@@ -4273,15 +4361,15 @@ def execute_kir_function(
                     )
                     return result^
                 var fst_handle_slot = fst_handle
-                if handle_kinds[fst_handle] == "float-view":
-                    fst_handle_slot = handle_bases[fst_handle]
-                    fst_index += handle_offsets[fst_handle]
+                if heap.handle_kinds[fst_handle] == "float-view":
+                    fst_handle_slot = heap.handle_bases[fst_handle]
+                    fst_index += heap.handle_offsets[fst_handle]
                     if (
                         fst_handle_slot < 0
-                        or fst_handle_slot >= len(handle_kinds)
-                        or handle_dropped[fst_handle_slot]
-                        or fst_index < handle_offsets[fst_handle]
-                        or fst_index >= handle_offsets[fst_handle] + handle_lengths[fst_handle]
+                        or fst_handle_slot >= len(heap.handle_kinds)
+                        or heap.handle_dropped[fst_handle_slot]
+                        or fst_index < heap.handle_offsets[fst_handle]
+                        or fst_index >= heap.handle_offsets[fst_handle] + heap.handle_lengths[fst_handle]
                     ):
                         kir_add_diagnostic(
                             result.diagnostics,
@@ -4290,8 +4378,8 @@ def execute_kir_function(
                             String("KIR Span store is out of bounds or after drop"),
                         )
                         return result^
-                if handle_kinds[fst_handle] == "struct-float-field":
-                    if fst_index >= handle_lengths[fst_handle]:
+                if heap.handle_kinds[fst_handle] == "struct-float-field":
+                    if fst_index >= heap.handle_lengths[fst_handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4299,12 +4387,12 @@ def execute_kir_function(
                             String("KIR field element store is out of bounds"),
                         )
                         return result^
-                    struct_array_float_storage[handle_bases[fst_handle]][
-                        handle_offsets[fst_handle]
+                    heap.struct_array_float_storage[heap.handle_bases[fst_handle]][
+                        heap.handle_offsets[fst_handle]
                     ][fst_index] = float_values[operation.right]
                 else:
-                    var fst_slot = handle_slots[fst_handle_slot]
-                    if fst_index >= len(float_list_storage[fst_slot]):
+                    var fst_slot = heap.handle_slots[fst_handle_slot]
+                    if fst_index >= len(heap.float_list_storage[fst_slot]):
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4312,7 +4400,7 @@ def execute_kir_function(
                             String("KIR float store is out of bounds"),
                         )
                         return result^
-                    float_list_storage[fst_slot][fst_index] = float_values[
+                    heap.float_list_storage[fst_slot][fst_index] = float_values[
                         operation.right
                     ]
                 computed = 0
@@ -4320,34 +4408,34 @@ def execute_kir_function(
                 var fields: List[Int] = []
                 for _ in range(operation.right):
                     fields.append(0)
-                struct_storage.append(fields^)
+                heap.struct_storage.append(fields^)
                 var float_fields: List[Float64] = []
                 for _ in range(operation.right):
                     float_fields.append(0.0)
-                struct_float_storage.append(float_fields^)
+                heap.struct_float_storage.append(float_fields^)
                 var field_arrays: List[List[Int]] = []
                 for _ in range(operation.right):
                     field_arrays.append(List[Int]())
-                struct_array_int_storage.append(field_arrays^)
+                heap.struct_array_int_storage.append(field_arrays^)
                 var field_float_arrays: List[List[Float64]] = []
                 for _ in range(operation.right):
                     field_float_arrays.append(List[Float64]())
-                struct_array_float_storage.append(field_float_arrays^)
-                handle_kinds.append(String("struct"))
-                handle_slots.append(len(struct_storage) - 1)
-                handle_bases.append(-1)
-                handle_offsets.append(0)
-                handle_lengths.append(0)
-                handle_dropped.append(False)
-                computed = len(handle_kinds) - 1
+                heap.struct_array_float_storage.append(field_float_arrays^)
+                heap.handle_kinds.append(String("struct"))
+                heap.handle_slots.append(len(heap.struct_storage) - 1)
+                heap.handle_bases.append(-1)
+                heap.handle_offsets.append(0)
+                heap.handle_lengths.append(0)
+                heap.handle_dropped.append(False)
+                computed = len(heap.handle_kinds) - 1
             elif operation.opcode == "member_load":
                 var struct_handle = values[operation.left]
                 var member_index = kir_parse_integer(operation.literal)
                 if (
                     struct_handle < 0
-                    or struct_handle >= len(struct_storage)
+                    or struct_handle >= len(heap.struct_storage)
                     or member_index < 0
-                    or member_index >= len(struct_storage[struct_handle])
+                    or member_index >= len(heap.struct_storage[struct_handle])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4360,31 +4448,31 @@ def execute_kir_function(
                     operation.type_name == "F32"
                     or operation.type_name == "F64"
                 ):
-                    float_values[operation.result] = struct_float_storage[
+                    float_values[operation.result] = heap.struct_float_storage[
                         struct_handle
                     ][member_index]
                     computed = 0
                 elif kir_array_type_length(operation.type_name) >= 0:
                     if operation.type_name.startswith("[I32"):
-                        handle_kinds.append(String("struct-int-field"))
+                        heap.handle_kinds.append(String("struct-int-field"))
                     else:
-                        handle_kinds.append(String("struct-float-field"))
-                    handle_slots.append(-1)
-                    handle_bases.append(struct_handle)
-                    handle_offsets.append(member_index)
-                    handle_lengths.append(kir_array_type_length(operation.type_name))
-                    handle_dropped.append(False)
-                    computed = len(handle_kinds) - 1
+                        heap.handle_kinds.append(String("struct-float-field"))
+                    heap.handle_slots.append(-1)
+                    heap.handle_bases.append(struct_handle)
+                    heap.handle_offsets.append(member_index)
+                    heap.handle_lengths.append(kir_array_type_length(operation.type_name))
+                    heap.handle_dropped.append(False)
+                    computed = len(heap.handle_kinds) - 1
                 else:
-                    computed = struct_storage[struct_handle][member_index]
+                    computed = heap.struct_storage[struct_handle][member_index]
             elif operation.opcode == "member_store":
                 var store_struct_handle = values[operation.left]
                 var store_member_index = kir_parse_integer(operation.literal)
                 if (
                     store_struct_handle < 0
-                    or store_struct_handle >= len(struct_storage)
+                    or store_struct_handle >= len(heap.struct_storage)
                     or store_member_index < 0
-                    or store_member_index >= len(struct_storage[store_struct_handle])
+                    or store_member_index >= len(heap.struct_storage[store_struct_handle])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4397,39 +4485,39 @@ def execute_kir_function(
                 var store_value_kind = String("")
                 if (
                     store_value_handle >= 0
-                    and store_value_handle < len(handle_kinds)
+                    and store_value_handle < len(heap.handle_kinds)
                 ):
-                    store_value_kind = handle_kinds[store_value_handle].copy()
+                    store_value_kind = heap.handle_kinds[store_value_handle].copy()
                 if store_value_kind == "int-array":
                     var copied_ints: List[Int] = []
                     for element_index in range(
-                        len(list_storage[handle_slots[store_value_handle]])
+                        len(heap.list_storage[heap.handle_slots[store_value_handle]])
                     ):
                         copied_ints.append(
-                            list_storage[handle_slots[store_value_handle]][element_index]
+                            heap.list_storage[heap.handle_slots[store_value_handle]][element_index]
                         )
-                    struct_array_int_storage[store_struct_handle][
+                    heap.struct_array_int_storage[store_struct_handle][
                         store_member_index
                     ] = copied_ints^
                 elif store_value_kind == "float-array":
                     var copied_floats: List[Float64] = []
                     for element_index in range(
-                        len(float_list_storage[handle_slots[store_value_handle]])
+                        len(heap.float_list_storage[heap.handle_slots[store_value_handle]])
                     ):
                         copied_floats.append(
-                            float_list_storage[handle_slots[store_value_handle]][
+                            heap.float_list_storage[heap.handle_slots[store_value_handle]][
                                 element_index
                             ]
                         )
-                    struct_array_float_storage[store_struct_handle][
+                    heap.struct_array_float_storage[store_struct_handle][
                         store_member_index
                     ] = copied_floats^
                 elif operation.aux >= 0:
-                    struct_float_storage[store_struct_handle][store_member_index] = (
+                    heap.struct_float_storage[store_struct_handle][store_member_index] = (
                         float_values[operation.right]
                     )
                 else:
-                    struct_storage[store_struct_handle][store_member_index] = values[
+                    heap.struct_storage[store_struct_handle][store_member_index] = values[
                         operation.right
                     ]
                 computed = 0
@@ -4437,8 +4525,8 @@ def execute_kir_function(
                 var handle = values[operation.left]
                 if (
                     handle < 0
-                    or handle >= len(handle_kinds)
-                    or handle_dropped[handle]
+                    or handle >= len(heap.handle_kinds)
+                    or heap.handle_dropped[handle]
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4448,8 +4536,8 @@ def execute_kir_function(
                     )
                     return result^
                 if (
-                    handle_kinds[handle] == "int-view"
-                    or handle_kinds[handle] == "float-view"
+                    heap.handle_kinds[handle] == "int-view"
+                    or heap.handle_kinds[handle] == "float-view"
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4458,9 +4546,9 @@ def execute_kir_function(
                         String("KIR non-owning Span view cannot be dropped"),
                     )
                     return result^
-                handle_dropped[handle] = True
-                if handle_kinds[handle] == "int-array":
-                    list_live[handle_slots[handle]] = False
+                heap.handle_dropped[handle] = True
+                if heap.handle_kinds[handle] == "int-array":
+                    heap.list_live[heap.handle_slots[handle]] = False
                 result.cleanup_events.append(String("drop"))
                 computed = 0
             elif operation.opcode == "cleanup":
@@ -4573,6 +4661,7 @@ def execute_kir_function(
                     call_ints^,
                     call_floats^,
                     depth + 1,
+                    heap
                 )
                 if not call_result.is_valid():
                     for diagnostic_index in range(len(call_result.diagnostics.records)):
@@ -4753,7 +4842,15 @@ def execute_kir(module: KirModule) -> KirExecutionResult:
         return result^
     var arguments: List[Int] = []
     var entry_floats: List[Float64] = []
-    return execute_kir_function(module, entry_index, arguments^, entry_floats^, 0)
+    var heap = KirHeap()
+    return execute_kir_function(
+        module,
+        entry_index,
+        arguments^,
+        entry_floats^,
+        0,
+        heap
+    )
 
 
 def execute_scalar_kir(module: KirModule) -> KirExecutionResult:
