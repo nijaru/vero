@@ -9,9 +9,11 @@ from kero.kir import (
     kir_integer_literal_is_valid,
     kir_operation,
     kir_type_name_is_float_array,
+    kir_type_name_is_float_list,
     kir_type_name_is_float_span,
     kir_type_name_is_i32_array,
     kir_type_name_is_i32_span,
+    kir_type_name_is_int_list,
 )
 from kero.resolver import ModuleSource, normalized_module_path, resolve_modules
 from kero.parser import parse_source
@@ -1091,10 +1093,16 @@ def gen_compile_expression(
                     handle_type.startswith("[F")
                     or handle_type == "Span[F32]"
                     or handle_type == "Span[F64]"
+                    or handle_type == "List[F32]"
+                    or handle_type == "List[F64]"
                 ):
                     load_opcode = String("fload")
                     load_result_type = String("F64")
-                    if handle_type.startswith("[F32") or handle_type == "Span[F32]":
+                    if (
+                        handle_type.startswith("[F32")
+                        or handle_type == "Span[F32]"
+                        or handle_type == "List[F32]"
+                    ):
                         load_result_type = String("F32")
                 var load = KirOperation(
                     load_opcode^,
@@ -1187,6 +1195,61 @@ def gen_compile_expression(
                     )
                     return -1
             return handle
+        # Growable list constructor: List[T].new() with an explicit element
+        # type; element types ride I32/F32/F64 like other v0 collections.
+        if (
+            next >= 0
+            and tokens[next].text == "["
+            and name == "List"
+        ):
+            var list_bracket_close = gen_matching_bracket(tokens, next, last)
+            var elem_index = gen_next_significant(tokens, next + 1, last)
+            var dot_index = gen_next_significant(tokens, list_bracket_close + 1, last)
+            var new_index = gen_next_significant(tokens, dot_index + 1, last)
+            var open_index = gen_next_significant(tokens, new_index + 1, last)
+            var close_index = gen_next_significant(tokens, open_index + 1, last)
+            if (
+                list_bracket_close < 0
+                or list_bracket_close >= last
+                or elem_index < 0
+                or elem_index > list_bracket_close - 1
+                or not gen_is_identifier(tokens[elem_index].text)
+                or dot_index != list_bracket_close + 1
+                or tokens[dot_index].text != "."
+                or new_index != dot_index + 1
+                or tokens[new_index].text != "new"
+                or open_index != new_index + 1
+                or tokens[open_index].text != "("
+                or close_index != open_index + 1
+                or tokens[close_index].text != ")"
+            ):
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[first].span.copy(),
+                    String("list construction requires List[T].new()"),
+                )
+                return -1
+            var list_element_type = gen_normalize_value_type(tokens[elem_index].text)
+            if list_element_type.byte_length() == 0:
+                builder.add_error(
+                    String("KIR1016"),
+                    tokens[elem_index].span.copy(),
+                    String("list element types must be I32, F32, or F64"),
+                )
+                return -1
+            return builder.emit(
+                KirOperation(
+                    String("list_new"),
+                    builder.next_result,
+                    -1,
+                    -1,
+                    String("List[") + list_element_type + String("]"),
+                    String(""),
+                    String(""),
+                    False,
+                    tokens[first].span.copy(),
+                )
+            )
         # Method call: receiver.method(args) lowers to a call whose first
         # argument is the receiver (implicit self).
         if (
@@ -1211,6 +1274,53 @@ def gen_compile_expression(
                     )
                     return -1
                 var receiver_owner = builder.value_structs[receiver]
+                if (
+                    receiver_owner < 0
+                    and builder.value_type_of(receiver).startswith("List[")
+                    and tokens[method_field].text == "push"
+                ):
+                    # List.push(value): the list rides the integer domain as
+                    # a heap handle; the element picks its numeric domain.
+                    var push_close = gen_matching_close(tokens, call_open, last)
+                    if push_close != last:
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[next].span.copy(),
+                            String("list push parentheses must close at the end"),
+                        )
+                        return -1
+                    var push_args: List[Int] = []
+                    if not gen_split_call_arguments(
+                        builder,
+                        tokens,
+                        call_open,
+                        push_close,
+                        push_args,
+                    ):
+                        return -1
+                    if len(push_args) != 1:
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[next].span.copy(),
+                            String("list push takes exactly one element"),
+                        )
+                        return -1
+                    var push_domain = String("i")
+                    if builder.is_float_type(builder.value_type_of(push_args[0])):
+                        push_domain = String("f")
+                    return builder.emit(
+                        KirOperation(
+                            String("list_push"),
+                            builder.next_result,
+                            receiver,
+                            push_args[0],
+                            String("Unit"),
+                            push_domain^,
+                            String(""),
+                            False,
+                            tokens[first].span.copy(),
+                        )
+                    )
                 if receiver_owner < 0:
                     builder.add_error(
                         String("KIR1016"),
@@ -2070,6 +2180,7 @@ def gen_compile_suite(
                     store_handle_type.startswith("[F")
                     or store_handle_type == "Span[F32]"
                     or store_handle_type == "Span[F64]"
+                    or store_handle_type.startswith("List[F")
                 ):
                     store_opcode = String("fstore")
                 var store_op = KirOperation(
@@ -2298,6 +2409,8 @@ def gen_value_supports_len(builder: GeneralBuilder, value: Int) -> Bool:
         or kir_type_name_is_float_array(value_type)
         or kir_type_name_is_i32_span(value_type)
         or kir_type_name_is_float_span(value_type)
+        or kir_type_name_is_int_list(value_type)
+        or kir_type_name_is_float_list(value_type)
     )
 
 
@@ -2747,6 +2860,13 @@ def gen_parameter_group_type(
         type_text == "Span[I32]"
         or type_text == "Span[F32]"
         or type_text == "Span[F64]"
+    ):
+        return type_text.copy()
+    # Growable lists ride the integer domain as heap handles.
+    if (
+        type_text == "List[I32]"
+        or type_text == "List[F32]"
+        or type_text == "List[F64]"
     ):
         return type_text.copy()
     return String("")
@@ -3813,6 +3933,11 @@ def build_general_kir_with_context(
                         parameter_type == "Span[I32]"
                         or parameter_type == "Span[F32]"
                         or parameter_type == "Span[F64]"
+                    )
+                    and not (
+                        parameter_type == "List[I32]"
+                        or parameter_type == "List[F32]"
+                        or parameter_type == "List[F64]"
                     )
                     and builder.struct_index_of(parameter_type) < 0
                 )

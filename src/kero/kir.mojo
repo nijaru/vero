@@ -623,6 +623,18 @@ def kir_type_name_is_span(text: String) -> Bool:
     return kir_type_name_is_i32_span(text) or kir_type_name_is_float_span(text)
 
 
+def kir_type_name_is_int_list(text: String) -> Bool:
+    return text == "List[I32]"
+
+
+def kir_type_name_is_float_list(text: String) -> Bool:
+    return text == "List[F64]" or text == "List[F32]"
+
+
+def kir_type_name_is_list(text: String) -> Bool:
+    return kir_type_name_is_int_list(text) or kir_type_name_is_float_list(text)
+
+
 def kir_type_name_is_i32_array_old(text: String) -> Bool:
     # Fixed array labels have the shape [I32; N] with a non-negative length.
     var prefix = String("[I32; ")
@@ -884,10 +896,15 @@ struct KirModule(Movable):
                             and operation.left < operation_count
                             and kir_type_name_is_i32_array(operation_types[operation.left])
                         )
-                        var load_is_span = (
+                        load_is_span = (
                             operation.left >= 0
                             and operation.left < operation_count
                             and kir_type_name_is_i32_span(operation_types[operation.left])
+                        )
+                        var load_is_list = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_int_list(operation_types[operation.left])
                         )
                         var load_field_view = kir_member_array_owner(
                             function,
@@ -903,6 +920,7 @@ struct KirModule(Movable):
                             or (
                                 not load_is_array
                                 and not load_is_span
+                                and not load_is_list
                                 and load_field_view.opcode != "member_load"
                             )
                             or (
@@ -926,6 +944,9 @@ struct KirModule(Movable):
                             return False
                         if load_field_view.opcode == "member_load":
                             operation_length = kir_array_type_length(load_field_view.type_name)
+                        elif load_is_list:
+                            # List lengths are dynamic; the executor bounds-checks.
+                            operation_length = KIR_MAX_COLLECTION_ELEMENTS
                         else:
                             operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -953,10 +974,15 @@ struct KirModule(Movable):
                             and operation.left < operation_count
                             and kir_type_name_is_i32_array(operation_types[operation.left])
                         )
-                        var store_is_span = (
+                        store_is_span = (
                             operation.left >= 0
                             and operation.left < operation_count
                             and kir_type_name_is_i32_span(operation_types[operation.left])
+                        )
+                        var store_is_list = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_int_list(operation_types[operation.left])
                         )
                         var store_field_view = kir_member_array_owner(
                             function,
@@ -974,6 +1000,7 @@ struct KirModule(Movable):
                             or (
                                 not store_is_array
                                 and not store_is_span
+                                and not store_is_list
                                 and store_field_view.opcode != "member_load"
                             )
                             or operation_types[operation.right] != "I32"
@@ -1009,6 +1036,9 @@ struct KirModule(Movable):
                             return False
                         if store_field_view.opcode == "member_load":
                             operation_length = kir_array_type_length(store_field_view.type_name)
+                        elif store_is_list:
+                            # List lengths are dynamic; the executor bounds-checks.
+                            operation_length = KIR_MAX_COLLECTION_ELEMENTS
                         else:
                             operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -1083,6 +1113,69 @@ struct KirModule(Movable):
                             return False
                         operation_length = operation_lengths[span_base]
                         operation_ownership_state = String("view")
+                    elif operation.opcode == "list_new":
+                        var list_is_int = kir_type_name_is_int_list(
+                            operation.type_name,
+                        )
+                        var list_is_float = kir_type_name_is_float_list(
+                            operation.type_name,
+                        )
+                        if (
+                            operation.left != -1
+                            or operation.right != -1
+                            or operation.aux != -1
+                            or operation.literal.byte_length() != 0
+                            or (not list_is_int and not list_is_float)
+                        ):
+                            print("INVALID line 705")
+                            return False
+                        has_collection = True
+                        operation_ownership_state = String("live")
+                    elif operation.opcode == "list_push":
+                        var push_list_is_int = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_int_list(
+                                operation_types[operation.left],
+                            )
+                        )
+                        var push_list_is_float = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_float_list(
+                                operation_types[operation.left],
+                            )
+                        )
+                        if (
+                            operation.left < 0
+                            or operation.left >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.left]]
+                            or operation.right < 0
+                            or operation.right >= operation_count
+                            or not dominators[block_index][operation_blocks[operation.right]]
+                            or operation.aux != -1
+                            or operation.type_name != "Unit"
+                            or operation_ownership[operation.left] != "live"
+                            or (
+                                push_list_is_int
+                                and (
+                                    operation.literal != "i"
+                                    or operation_types[operation.right] != "I32"
+                                )
+                            )
+                            or (
+                                push_list_is_float
+                                and (
+                                    operation.literal == "f"
+                                    and operation_types[operation.right] != "F32"
+                                    and operation_types[operation.right] != "F64"
+                                )
+                            )
+                            or (not push_list_is_int and not push_list_is_float)
+                        ):
+                            print("INVALID line 709")
+                            return False
+                        has_collection = True
                     elif operation.opcode == "cleanup":
                         if (
                             operation.left != -1
@@ -1135,6 +1228,9 @@ struct KirModule(Movable):
                             kir_type_name_is_i32_span(operation.type_name)
                             or kir_type_name_is_float_span(operation.type_name)
                         )
+                        var parameter_is_list = kir_type_name_is_list(
+                            operation.type_name,
+                        )
                         if (
                             operation.left != -1
                             or operation.right != -1
@@ -1146,6 +1242,7 @@ struct KirModule(Movable):
                                 and operation.type_name != "F64"
                                 and not parameter_is_struct
                                 and not parameter_is_span
+                                and not parameter_is_list
                             )
                         ):
                             return False
@@ -1196,10 +1293,14 @@ struct KirModule(Movable):
                                 kir_type_name_is_i32_span(argument_type)
                                 or kir_type_name_is_float_span(argument_type)
                             )
+                            var argument_is_list = kir_type_name_is_list(
+                                argument_type,
+                            )
                             if (
                                 argument_type != "I32"
                                 and not argument_is_struct
                                 and not argument_is_span
+                                and not argument_is_list
                             ):
                                 print("INVALID line 751")
                                 return False
@@ -1323,10 +1424,15 @@ struct KirModule(Movable):
                             and operation.left < operation_count
                             and kir_type_name_is_float_array(operation_types[operation.left])
                         )
-                        var fload_is_span = (
+                        fload_is_span = (
                             operation.left >= 0
                             and operation.left < operation_count
                             and kir_type_name_is_float_span(operation_types[operation.left])
+                        )
+                        var fload_is_list = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_float_list(operation_types[operation.left])
                         )
                         var fload_field_view = kir_member_array_owner(
                             function,
@@ -1345,6 +1451,7 @@ struct KirModule(Movable):
                             or (
                                 not fload_is_array
                                 and not fload_is_span
+                                and not fload_is_list
                                 and (
                                     fload_field_view.opcode != "member_load"
                                     or operation.type_name
@@ -1385,6 +1492,9 @@ struct KirModule(Movable):
                             return False
                         if fload_field_view.opcode == "member_load":
                             operation_length = kir_array_type_length(fload_field_view.type_name)
+                        elif fload_is_list:
+                            # List lengths are dynamic; the executor bounds-checks.
+                            operation_length = KIR_MAX_COLLECTION_ELEMENTS
                         else:
                             operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -1411,10 +1521,15 @@ struct KirModule(Movable):
                             and operation.left < operation_count
                             and kir_type_name_is_float_array(operation_types[operation.left])
                         )
-                        var fstore_is_span = (
+                        fstore_is_span = (
                             operation.left >= 0
                             and operation.left < operation_count
                             and kir_type_name_is_float_span(operation_types[operation.left])
+                        )
+                        var fstore_is_list = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_float_list(operation_types[operation.left])
                         )
                         var fstore_field_view = kir_member_array_owner(
                             function,
@@ -1432,6 +1547,7 @@ struct KirModule(Movable):
                             or (
                                 not fstore_is_array
                                 and not fstore_is_span
+                                and not fstore_is_list
                                 and (
                                     fstore_field_view.opcode != "member_load"
                                     or operation.type_name
@@ -1476,6 +1592,9 @@ struct KirModule(Movable):
                             return False
                         if fstore_field_view.opcode == "member_load":
                             operation_length = kir_array_type_length(fstore_field_view.type_name)
+                        elif fstore_is_list:
+                            # List lengths are dynamic; the executor bounds-checks.
+                            operation_length = KIR_MAX_COLLECTION_ELEMENTS
                         else:
                             operation_length = operation_lengths[operation.left]
                         if operation.aux >= 0:
@@ -1510,6 +1629,11 @@ struct KirModule(Movable):
                             and operation.left < operation_count
                             and kir_type_name_is_span(operation_types[operation.left])
                         )
+                        var len_is_list = (
+                            operation.left >= 0
+                            and operation.left < operation_count
+                            and kir_type_name_is_list(operation_types[operation.left])
+                        )
                         var len_field_view = kir_member_array_owner(
                             function,
                             operation.left,
@@ -1526,6 +1650,7 @@ struct KirModule(Movable):
                             or (
                                 not len_is_array
                                 and not len_is_span
+                                and not len_is_list
                                 and len_field_view.opcode != "member_load"
                             )
                             or (
@@ -4202,6 +4327,50 @@ def execute_kir_function(
                 heap.handle_lengths.append(heap.handle_lengths[base_handle])
                 heap.handle_dropped.append(False)
                 computed = len(heap.handle_kinds) - 1
+            elif operation.opcode == "list_new":
+                if operation.type_name == "List[I32]":
+                    var list_elements: List[Int] = []
+                    heap.list_storage.append(list_elements^)
+                    heap.handle_kinds.append(String("int-list"))
+                    heap.handle_slots.append(len(heap.list_storage) - 1)
+                else:
+                    var float_list_elements: List[Float64] = []
+                    heap.float_list_storage.append(float_list_elements^)
+                    heap.handle_kinds.append(String("float-list"))
+                    heap.handle_slots.append(len(heap.float_list_storage) - 1)
+                heap.handle_bases.append(-1)
+                heap.handle_offsets.append(0)
+                heap.handle_lengths.append(0)
+                heap.handle_dropped.append(False)
+                computed = len(heap.handle_kinds) - 1
+            elif operation.opcode == "list_push":
+                var push_handle = values[operation.left]
+                if (
+                    push_handle < 0
+                    or push_handle >= len(heap.handle_kinds)
+                    or heap.handle_dropped[push_handle]
+                    or (
+                        heap.handle_kinds[push_handle] != "int-list"
+                        and heap.handle_kinds[push_handle] != "float-list"
+                    )
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1014"),
+                        operation.span.copy(),
+                        String("KIR list push target is invalid or dropped"),
+                    )
+                    return result^
+                if heap.handle_kinds[push_handle] == "int-list":
+                    heap.list_storage[heap.handle_slots[push_handle]].append(
+                        values[operation.right],
+                    )
+                else:
+                    heap.float_list_storage[heap.handle_slots[push_handle]].append(
+                        float_values[operation.right],
+                    )
+                heap.handle_lengths[push_handle] += 1
+                computed = 0
             elif operation.opcode == "load":
                 var handle = values[operation.left]
                 var index = (
@@ -4215,6 +4384,7 @@ def execute_kir_function(
                         heap.handle_kinds[handle] != "int-array"
                         and heap.handle_kinds[handle] != "int-view"
                         and heap.handle_kinds[handle] != "struct-int-field"
+                        and heap.handle_kinds[handle] != "int-list"
                     )
                     or heap.handle_dropped[handle]
                 ):
@@ -4287,6 +4457,10 @@ def execute_kir_function(
                     computed = len(heap.float_list_storage[heap.handle_slots[len_handle]])
                 elif len_kind == "int-array":
                     computed = len(heap.list_storage[heap.handle_slots[len_handle]])
+                elif len_kind == "float-list":
+                    computed = len(heap.float_list_storage[heap.handle_slots[len_handle]])
+                elif len_kind == "int-list":
+                    computed = len(heap.list_storage[heap.handle_slots[len_handle]])
                 elif len_kind == "float-view" or len_kind == "int-view":
                     computed = heap.handle_lengths[len_handle]
                 else:
@@ -4310,6 +4484,7 @@ def execute_kir_function(
                         heap.handle_kinds[handle] != "int-array"
                         and heap.handle_kinds[handle] != "int-view"
                         and heap.handle_kinds[handle] != "struct-int-field"
+                        and heap.handle_kinds[handle] != "int-list"
                     )
                     or heap.handle_dropped[handle]
                 ):
@@ -4375,6 +4550,7 @@ def execute_kir_function(
                         heap.handle_kinds[fload_handle] != "float-array"
                         and heap.handle_kinds[fload_handle] != "float-view"
                         and heap.handle_kinds[fload_handle] != "struct-float-field"
+                        and heap.handle_kinds[fload_handle] != "float-list"
                     )
                     or heap.handle_dropped[fload_handle]
                     or fload_index < 0
@@ -4444,6 +4620,7 @@ def execute_kir_function(
                         heap.handle_kinds[fst_handle] != "float-array"
                         and heap.handle_kinds[fst_handle] != "float-view"
                         and heap.handle_kinds[fst_handle] != "struct-float-field"
+                        and heap.handle_kinds[fst_handle] != "float-list"
                     )
                     or heap.handle_dropped[fst_handle]
                     or fst_index < 0

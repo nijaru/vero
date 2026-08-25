@@ -321,6 +321,46 @@ def main() raises:
         assert_true(ne_execution.is_valid())
         assert_equal(ne_execution.value, ne_expected[probe_index])
 
+    # Growable lists ride the integer domain as heap handles: List[T].new(),
+    # push in both numeric domains, dynamic .len, indexed load/store, and
+    # transport across call boundaries.
+    var list_probes: List[String] = [
+        "fn total(items: List[I32]) -> I32:\n"
+        "    var sum = 0\n"
+        "    for index in 0..items.len:\n"
+        "        sum = sum + items[index]\n"
+        "    sum\n"
+        "fn main() -> I32:\n"
+        "    var ys = List[I32].new()\n"
+        "    ys.push(3)\n"
+        "    ys.push(4)\n"
+        "    ys.push(5)\n"
+        "    ys[0] = 10\n"
+        "    if ys.len != 3:\n"
+        "        return 0\n"
+        "    total(ys)\n",
+        "fn main() -> I32:\n"
+        "    var xs = List[F32].new()\n"
+        "    xs.push(1.5F32)\n"
+        "    xs.push(2.5F32)\n"
+        "    if xs[0] + xs[1] != 4.0F32:\n"
+        "        return 1\n"
+        "    if xs.len != 2:\n"
+        "        return 2\n"
+        "    7\n",
+    ]
+    var list_expected: List[Int] = [19, 7]
+    for probe_index in range(len(list_probes)):
+        var list_tree = parse_source(
+            SourceFile(SourceId(800 + probe_index), list_probes[probe_index])
+        )
+        var list_module = build_general_kir(list_tree, String("main"))
+        assert_true(list_module.is_valid())
+        assert_equal(len(list_module.diagnostics.records), 0)
+        var list_run = execute_kir(list_module)
+        assert_true(list_run.is_valid())
+        assert_equal(list_run.value, list_expected[probe_index])
+
     # Span transport at call boundaries: fixed-array arguments borrow as
     # call-scoped Span[T] views with no source creation syntax. The driver
     # mirrors the numeric_image workload shape end to end.
