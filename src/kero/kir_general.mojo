@@ -8,6 +8,10 @@ from kero.kir import (
     kir_array_element_type,
     kir_integer_literal_is_valid,
     kir_operation,
+    kir_type_name_is_float_array,
+    kir_type_name_is_float_span,
+    kir_type_name_is_i32_array,
+    kir_type_name_is_i32_span,
 )
 from kero.resolver import ModuleSource, normalized_module_path, resolve_modules
 from kero.parser import parse_source
@@ -36,6 +40,7 @@ struct GeneralBuilder(Movable):
     var callee_names: List[String]
     var callee_targets: List[String]
     var callee_results: List[String]
+    var callee_params: List[List[String]]
     var alloc_values: List[Int]
     var owned_collections: List[String]
     var defers: List[String]
@@ -61,6 +66,7 @@ struct GeneralBuilder(Movable):
         self.callee_names = []
         self.callee_targets = []
         self.callee_results = []
+        self.callee_params = []
         self.alloc_values = []
         self.owned_collections = []
         self.defers = []
@@ -242,6 +248,10 @@ struct GeneralBuilder(Movable):
                 resolved = String("fcmp_gt")
             elif opcode_text == "cmp_lt":
                 resolved = String("fcmp_lt")
+            elif opcode_text == "cmp_eq":
+                resolved = String("fcmp_eq")
+            elif opcode_text == "cmp_ne":
+                resolved = String("fcmp_ne")
             if opcode_text.startswith("cmp_"):
                 resolved_type = String("Bool")
             else:
@@ -825,9 +835,18 @@ def gen_compile_expression(
             eq_depth -= 1
         elif (
             eq_depth == 0
-            and text == "="
-            and eq_scan + 1 <= last
-            and tokens[eq_scan + 1].text == "="
+            and (
+                (
+                    text == "="
+                    and eq_scan + 1 <= last
+                    and tokens[eq_scan + 1].text == "="
+                )
+                or (
+                    text == "!"
+                    and eq_scan + 1 <= last
+                    and tokens[eq_scan + 1].text == "="
+                )
+            )
         ):
             equality = eq_scan
             break
@@ -839,8 +858,12 @@ def gen_compile_expression(
         var eq_right = gen_compile_expression(builder, tokens, equality + 2, last)
         if eq_right < 0:
             return -1
+        # '!=' lexes as two tokens ('!' '='), '==' as ('=' '=').
+        var eq_opcode = String("cmp_eq")
+        if tokens[equality].text == "!":
+            eq_opcode = String("cmp_ne")
         return builder.emit_binary(
-            String("cmp_eq"),
+            eq_opcode^,
             eq_left,
             eq_right,
             String("Bool"),
@@ -1064,10 +1087,14 @@ def gen_compile_expression(
                 var load_opcode = String("load")
                 var load_result_type = String("I32")
                 var handle_type = builder.value_type_of(handle)
-                if handle_type.startswith("[F"):
+                if (
+                    handle_type.startswith("[F")
+                    or handle_type == "Span[F32]"
+                    or handle_type == "Span[F64]"
+                ):
                     load_opcode = String("fload")
                     load_result_type = String("F64")
-                    if handle_type.startswith("[F32"):
+                    if handle_type.startswith("[F32") or handle_type == "Span[F32]":
                         load_result_type = String("F32")
                 var load = KirOperation(
                     load_opcode^,
@@ -1242,15 +1269,33 @@ def gen_compile_expression(
                         tokens[first].span.copy(),
                     )
                 )
+                var method_call_args: List[Int] = []
                 for call_argument_index in range(len(method_args)):
+                    var method_argument = method_args[call_argument_index]
+                    if method_index < len(builder.callee_params):
+                        var method_param_types = builder.callee_params[
+                            method_index
+                        ].copy()
+                        # Method parameter lists include self at index 0.
+                        if call_argument_index + 1 < len(method_param_types):
+                            method_argument = gen_span_argument_view(
+                                builder,
+                                method_param_types[call_argument_index + 1],
+                                method_argument,
+                                tokens[first].span.copy(),
+                            )
+                            if method_argument < 0:
+                                return -1
+                    method_call_args.append(method_argument)
+                for call_argument_index in range(len(method_call_args)):
                     var argument_kind = String("i")
-                    if self_is_float(builder, method_args[call_argument_index]):
+                    if self_is_float(builder, method_call_args[call_argument_index]):
                         argument_kind = String("f")
                     _ = builder.emit(
                         KirOperation(
                             String("arg"),
                             builder.next_result,
-                            method_args[call_argument_index],
+                            method_call_args[call_argument_index],
                             -1,
                             String("Unit"),
                             argument_kind^,
@@ -1362,15 +1407,32 @@ def gen_compile_expression(
                 argument_values.append(tail_value)
             for signature_index in range(len(builder.callee_names)):
                 if builder.callee_names[signature_index] == name:
+                    var call_arguments: List[Int] = []
                     for call_argument_index in range(len(argument_values)):
+                        var call_argument = argument_values[call_argument_index]
+                        if signature_index < len(builder.callee_params):
+                            var param_types = builder.callee_params[
+                                signature_index
+                            ].copy()
+                            if call_argument_index < len(param_types):
+                                call_argument = gen_span_argument_view(
+                                    builder,
+                                    param_types[call_argument_index],
+                                    call_argument,
+                                    tokens[first].span.copy(),
+                                )
+                                if call_argument < 0:
+                                    return -1
+                        call_arguments.append(call_argument)
+                    for call_argument_index in range(len(call_arguments)):
                         var argument_kind = String("i")
-                        if self_is_float(builder, argument_values[call_argument_index]):
+                        if self_is_float(builder, call_arguments[call_argument_index]):
                             argument_kind = String("f")
                         _ = builder.emit(
                             KirOperation(
                                 String("arg"),
                                 builder.next_result,
-                                argument_values[call_argument_index],
+                                call_arguments[call_argument_index],
                                 -1,
                                 String("Unit"),
                                 argument_kind^,
@@ -1483,6 +1545,23 @@ def gen_compile_expression(
                     String("unknown binding '") + name + String("'"),
                 )
                 return -1
+            if (
+                tokens[field_token].text == "len"
+                and gen_value_supports_len(builder, lookup_value)
+            ):
+                return builder.emit(
+                    KirOperation(
+                        String("len_load"),
+                        builder.next_result,
+                        lookup_value,
+                        -1,
+                        String("I32"),
+                        String(""),
+                        String(""),
+                        False,
+                        tokens[first].span.copy(),
+                    )
+                )
             var owner_index = builder.value_structs[lookup_value]
             if owner_index < 0:
                 builder.add_error(
@@ -1986,7 +2065,12 @@ def gen_compile_suite(
                     and gen_is_number(tokens[index_first].text)
                 )
                 var store_opcode = String("store")
-                if builder.value_type_of(handle).startswith("[F"):
+                var store_handle_type = builder.value_type_of(handle)
+                if (
+                    store_handle_type.startswith("[F")
+                    or store_handle_type == "Span[F32]"
+                    or store_handle_type == "Span[F64]"
+                ):
                     store_opcode = String("fstore")
                 var store_op = KirOperation(
                     store_opcode^,
@@ -2166,6 +2250,55 @@ def gen_scan_carried_bindings(
 def self_is_float(builder: GeneralBuilder, value: Int) -> Bool:
     var value_type = builder.value_type_of(value)
     return value_type == "F64" or value_type == "F32"
+
+
+def gen_span_argument_view(
+    mut builder: GeneralBuilder,
+    param_type: String,
+    argument_value: Int,
+    span: SourceSpan,
+) -> Int:
+    # A fixed-array argument bound to a Span[T] parameter borrows as a
+    # call-scoped view. No source creation syntax exists; the compiler
+    # proves the borrow from the argument expression.
+    if (
+        param_type != "Span[I32]"
+        and param_type != "Span[F32]"
+        and param_type != "Span[F64]"
+    ):
+        return argument_value
+    var value_type = builder.value_type_of(argument_value)
+    var element = kir_array_element_type(value_type)
+    if element != "I32" and element != "F32" and element != "F64":
+        builder.add_error(
+            String("KIR1016"),
+            span.copy(),
+            String("call argument is not a fixed array of the Span element type"),
+        )
+        return -1
+    return builder.emit(
+        KirOperation(
+            String("span_view"),
+            builder.next_result,
+            argument_value,
+            -1,
+            param_type.copy(),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        ),
+    )
+
+
+def gen_value_supports_len(builder: GeneralBuilder, value: Int) -> Bool:
+    var value_type = builder.value_type_of(value)
+    return (
+        kir_type_name_is_i32_array(value_type)
+        or kir_type_name_is_float_array(value_type)
+        or kir_type_name_is_i32_span(value_type)
+        or kir_type_name_is_float_span(value_type)
+    )
 
 
 def gen_member_store_aux(
@@ -2606,7 +2739,17 @@ def gen_parameter_group_type(
         ):
             continue
         type_text += tokens[index].text
-    return gen_normalize_value_type(type_text)
+    var normalized = gen_normalize_value_type(type_text)
+    if normalized.byte_length() > 0:
+        return normalized
+    # Span views ride the integer domain as borrowed parameters.
+    if (
+        type_text == "Span[I32]"
+        or type_text == "Span[F32]"
+        or type_text == "Span[F64]"
+    ):
+        return type_text.copy()
+    return String("")
 
 
 def gen_compile_for_range(
@@ -3532,6 +3675,7 @@ def build_general_kir_with_context(
     var names: List[String] = []
     var param_counts: List[Int] = []
     var result_types: List[String] = []
+    var param_type_lists: List[List[String]] = []
     for node_index in range(len(function_nodes)):
         var node = function_nodes[node_index]
         var header_end = gen_header_range(tree, node)
@@ -3539,6 +3683,9 @@ def build_general_kir_with_context(
         var name = gen_function_name(tree.lexed.tokens, first, header_end)
         names.append(name^)
         param_counts.append(gen_parameter_count(tree.lexed.tokens, first, header_end))
+        param_type_lists.append(
+            gen_parameter_types(tree.lexed.tokens, first, header_end)
+        )
         var declared_result = gen_result_type(tree.lexed.tokens, first, header_end)
         # Enum-typed results ride the KIR integer domain.
         for enum_scan in range(len(enum_names)):
@@ -3602,6 +3749,7 @@ def build_general_kir_with_context(
                 builder.callee_names.append(names[signature_index].copy())
             builder.callee_targets.append(function_names[signature_index].copy())
             builder.callee_results.append(result_types[signature_index].copy())
+            builder.callee_params.append(param_type_lists[signature_index].copy())
         if len(external_names) != len(external_targets) or len(external_names) != len(external_results):
             kir_add_diagnostic(
                 module.diagnostics,
@@ -3614,6 +3762,7 @@ def build_general_kir_with_context(
                 builder.callee_names.append(external_names[external_index].copy())
                 builder.callee_targets.append(external_targets[external_index].copy())
                 builder.callee_results.append(external_results[external_index].copy())
+                builder.callee_params.append(List[String]())
 
         var entry_block = builder.add_block(tree.lexed.tokens[first].span.copy())
         builder.current = entry_block
@@ -3660,6 +3809,11 @@ def build_general_kir_with_context(
                     and parameter_type != "F32"
                     and parameter_type != "F64"
                     and parameter_type != "Result[I32,I32]"
+                    and not (
+                        parameter_type == "Span[I32]"
+                        or parameter_type == "Span[F32]"
+                        or parameter_type == "Span[F64]"
+                    )
                     and builder.struct_index_of(parameter_type) < 0
                 )
             ):

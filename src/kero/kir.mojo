@@ -507,6 +507,32 @@ def kir_member_array_owner(
     return KirOperation(String(""), -1, -1, -1, String(""), String(""), String(""), False, SourceSpan(SourceId(0), 0, 0))
 
 
+def kir_span_base_is_field_view(
+    function: KirFunction,
+    span_base: Int,
+    operation_ownership: List[String],
+) -> Bool:
+    # True when a span's base is a live array-typed struct field view;
+    # such bases are never dropped because structs stay frame-local.
+    if span_base < 0 or span_base >= len(operation_ownership):
+        return False
+    if operation_ownership[span_base] != "view":
+        return False
+    return kir_member_array_owner(function, span_base).opcode == "member_load"
+
+
+def kir_span_typed_param(function: KirFunction, value: Int) -> Bool:
+    # True when the value is a parameter declared as a Span view; such
+    # spans have no defining span_view op inside the function body.
+    var owner = kir_struct_owner_function(function, value)
+    if owner.opcode != "param":
+        return False
+    return (
+        kir_type_name_is_i32_span(owner.type_name)
+        or kir_type_name_is_float_span(owner.type_name)
+    )
+
+
 def kir_float_literal_is_valid(text: String) -> Bool:
     var seen_dot = False
     var seen_digit = False
@@ -961,10 +987,21 @@ struct KirModule(Movable):
                             )
                             or (
                                 store_is_span
+                                and not kir_span_typed_param(
+                                    function,
+                                    operation.left,
+                                )
                                 and (
                                     store_base < 0
                                     or store_base >= operation_count
-                                    or operation_ownership[store_base] != "live"
+                                    or (
+                                        operation_ownership[store_base] != "live"
+                                        and not kir_span_base_is_field_view(
+                                            function,
+                                            store_base,
+                                            operation_ownership,
+                                        )
+                                    )
                                 )
                             )
                         ):
@@ -1033,7 +1070,14 @@ struct KirModule(Movable):
                             or (not span_is_int and not span_is_float)
                             or (span_is_int and not span_base_is_int)
                             or (span_is_float and not span_base_is_float)
-                            or operation_ownership[span_base] != "live"
+                            or (
+                                operation_ownership[span_base] != "live"
+                                and not kir_span_base_is_field_view(
+                                    function,
+                                    span_base,
+                                    operation_ownership,
+                                )
+                            )
                         ):
                             print("INVALID span_view")
                             return False
@@ -1087,6 +1131,10 @@ struct KirModule(Movable):
                         for label_index in range(len(struct_labels)):
                             if struct_labels[label_index] == operation.type_name:
                                 parameter_is_struct = True
+                        var parameter_is_span = (
+                            kir_type_name_is_i32_span(operation.type_name)
+                            or kir_type_name_is_float_span(operation.type_name)
+                        )
                         if (
                             operation.left != -1
                             or operation.right != -1
@@ -1097,6 +1145,7 @@ struct KirModule(Movable):
                                 and operation.type_name != "F32"
                                 and operation.type_name != "F64"
                                 and not parameter_is_struct
+                                and not parameter_is_span
                             )
                         ):
                             return False
@@ -1112,6 +1161,7 @@ struct KirModule(Movable):
                                 operation.type_name != "I32"
                                 and operation.type_name != "F32"
                                 and operation.type_name != "F64"
+                                and operation.type_name != "Result[I32,I32]"
                             )
                         ):
                             return False
@@ -1141,9 +1191,15 @@ struct KirModule(Movable):
                             for label_index in range(len(struct_labels)):
                                 if struct_labels[label_index] == argument_label:
                                     argument_is_struct = True
+                            var argument_type = operation_types[operation.left].copy()
+                            var argument_is_span = (
+                                kir_type_name_is_i32_span(argument_type)
+                                or kir_type_name_is_float_span(argument_type)
+                            )
                             if (
-                                operation_types[operation.left] != "I32"
+                                argument_type != "I32"
                                 and not argument_is_struct
+                                and not argument_is_span
                             ):
                                 print("INVALID line 751")
                                 return False
@@ -1193,6 +1249,8 @@ struct KirModule(Movable):
                     elif (
                         operation.opcode == "fcmp_gt"
                         or operation.opcode == "fcmp_lt"
+                        or operation.opcode == "fcmp_eq"
+                        or operation.opcode == "fcmp_ne"
                     ):
                         if (
                             operation.left < 0
@@ -1239,6 +1297,9 @@ struct KirModule(Movable):
                             return False
                         if load_field_is_array:
                             operation_ownership_state = String("view")
+                            operation_length = kir_array_type_length(
+                                operation.type_name
+                            )
                         var load_owner = kir_struct_owner_function(function, operation.left)
                         var load_owner_valid = load_owner.opcode == "struct_new"
                         var load_field_bound = 0
@@ -1302,10 +1363,21 @@ struct KirModule(Movable):
                             )
                             or (
                                 fload_is_span
+                                and not kir_span_typed_param(
+                                    function,
+                                    operation.left,
+                                )
                                 and (
                                     fload_base < 0
                                     or fload_base >= operation_count
-                                    or operation_ownership[fload_base] != "live"
+                                    or (
+                                        operation_ownership[fload_base] != "live"
+                                        and not kir_span_base_is_field_view(
+                                            function,
+                                            fload_base,
+                                            operation_ownership,
+                                        )
+                                    )
                                 )
                             )
                         ):
@@ -1382,10 +1454,21 @@ struct KirModule(Movable):
                             )
                             or (
                                 fstore_is_span
+                                and not kir_span_typed_param(
+                                    function,
+                                    operation.left,
+                                )
                                 and (
                                     fstore_base < 0
                                     or fstore_base >= operation_count
-                                    or operation_ownership[fstore_base] != "live"
+                                    or (
+                                        operation_ownership[fstore_base] != "live"
+                                        and not kir_span_base_is_field_view(
+                                            function,
+                                            fstore_base,
+                                            operation_ownership,
+                                        )
+                                    )
                                 )
                             )
                         ):
@@ -1455,10 +1538,21 @@ struct KirModule(Movable):
                             )
                             or (
                                 len_is_span
+                                and not kir_span_typed_param(
+                                    function,
+                                    operation.left,
+                                )
                                 and (
                                     len_base < 0
                                     or len_base >= operation_count
-                                    or operation_ownership[len_base] != "live"
+                                    or (
+                                        operation_ownership[len_base] != "live"
+                                        and not kir_span_base_is_field_view(
+                                            function,
+                                            len_base,
+                                            operation_ownership,
+                                        )
+                                    )
                                 )
                             )
                         ):
@@ -1541,6 +1635,7 @@ struct KirModule(Movable):
                         or operation.opcode == "cmp_gt"
                         or operation.opcode == "cmp_lt"
                         or operation.opcode == "cmp_eq"
+                        or operation.opcode == "cmp_ne"
                     ):
                         if (
                             operation.left < 0
@@ -1558,6 +1653,7 @@ struct KirModule(Movable):
                             operation.opcode == "cmp_gt"
                             or operation.opcode == "cmp_lt"
                             or operation.opcode == "cmp_eq"
+                            or operation.opcode == "cmp_ne"
                         ):
                             if operation.type_name != "Bool":
                                 print("INVALID line 969")
@@ -4074,17 +4170,16 @@ def execute_kir_function(
                     computed = len(heap.handle_kinds) - 1
             elif operation.opcode == "span_view":
                 var base_handle = values[operation.left]
+                var base_kind = String("")
+                if base_handle >= 0 and base_handle < len(heap.handle_kinds):
+                    base_kind = heap.handle_kinds[base_handle].copy()
                 var base_is_int = (
                     operation.type_name == "Span[I32]"
-                    and base_handle >= 0
-                    and base_handle < len(heap.handle_kinds)
-                    and heap.handle_kinds[base_handle] == "int-array"
+                    and (base_kind == "int-array" or base_kind == "struct-int-field")
                 )
                 var base_is_float = (
                     (operation.type_name == "Span[F32]" or operation.type_name == "Span[F64]")
-                    and base_handle >= 0
-                    and base_handle < len(heap.handle_kinds)
-                    and heap.handle_kinds[base_handle] == "float-array"
+                    and (base_kind == "float-array" or base_kind == "struct-float-field")
                 )
                 if (
                     (not base_is_int and not base_is_float)
@@ -4148,8 +4243,8 @@ def execute_kir_function(
                             String("KIR Span load is out of bounds or after drop"),
                         )
                         return result^
-                if heap.handle_kinds[handle] == "struct-int-field":
-                    if index < 0 or index >= heap.handle_lengths[handle]:
+                if heap.handle_kinds[load_handle] == "struct-int-field":
+                    if index < 0 or index >= heap.handle_lengths[load_handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4158,8 +4253,8 @@ def execute_kir_function(
                         )
                         return result^
                     computed = heap.struct_array_int_storage[
-                        heap.handle_bases[handle]
-                    ][heap.handle_offsets[handle]][index]
+                        heap.handle_bases[load_handle]
+                    ][heap.handle_offsets[load_handle]][index]
                 else:
                     var load_slot = heap.handle_slots[load_handle]
                     if index < 0 or index >= len(heap.list_storage[load_slot]):
@@ -4243,8 +4338,8 @@ def execute_kir_function(
                             String("KIR Span store is out of bounds or after drop"),
                         )
                         return result^
-                if heap.handle_kinds[handle] == "struct-int-field":
-                    if index < 0 or index >= heap.handle_lengths[handle]:
+                if heap.handle_kinds[store_handle] == "struct-int-field":
+                    if index < 0 or index >= heap.handle_lengths[store_handle]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4252,8 +4347,8 @@ def execute_kir_function(
                             String("KIR field element store is out of bounds"),
                         )
                         return result^
-                    heap.struct_array_int_storage[heap.handle_bases[handle]][
-                        heap.handle_offsets[handle]
+                    heap.struct_array_int_storage[heap.handle_bases[store_handle]][
+                        heap.handle_offsets[store_handle]
                     ][index] = values[operation.right]
                 else:
                     var store_slot = heap.handle_slots[store_handle]
@@ -4309,8 +4404,8 @@ def execute_kir_function(
                             String("KIR Span load is out of bounds or after drop"),
                         )
                         return result^
-                if heap.handle_kinds[fload_handle] == "struct-float-field":
-                    if fload_index >= heap.handle_lengths[fload_handle]:
+                if heap.handle_kinds[fload_handle_slot] == "struct-float-field":
+                    if fload_index >= heap.handle_lengths[fload_handle_slot]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4319,8 +4414,8 @@ def execute_kir_function(
                         )
                         return result^
                     float_values[operation.result] = heap.struct_array_float_storage[
-                        heap.handle_bases[fload_handle]
-                    ][heap.handle_offsets[fload_handle]][fload_index]
+                        heap.handle_bases[fload_handle_slot]
+                    ][heap.handle_offsets[fload_handle_slot]][fload_index]
                     computed = 0
                 else:
                     var fload_slot = heap.handle_slots[fload_handle_slot]
@@ -4378,8 +4473,8 @@ def execute_kir_function(
                             String("KIR Span store is out of bounds or after drop"),
                         )
                         return result^
-                if heap.handle_kinds[fst_handle] == "struct-float-field":
-                    if fst_index >= heap.handle_lengths[fst_handle]:
+                if heap.handle_kinds[fst_handle_slot] == "struct-float-field":
+                    if fst_index >= heap.handle_lengths[fst_handle_slot]:
                         kir_add_diagnostic(
                             result.diagnostics,
                             String("KIR1014"),
@@ -4387,8 +4482,8 @@ def execute_kir_function(
                             String("KIR field element store is out of bounds"),
                         )
                         return result^
-                    heap.struct_array_float_storage[heap.handle_bases[fst_handle]][
-                        heap.handle_offsets[fst_handle]
+                    heap.struct_array_float_storage[heap.handle_bases[fst_handle_slot]][
+                        heap.handle_offsets[fst_handle_slot]
                     ][fst_index] = float_values[operation.right]
                 else:
                     var fst_slot = heap.handle_slots[fst_handle_slot]
@@ -4429,13 +4524,27 @@ def execute_kir_function(
                 heap.handle_dropped.append(False)
                 computed = len(heap.handle_kinds) - 1
             elif operation.opcode == "member_load":
-                var struct_handle = values[operation.left]
+                var load_struct_handle = values[operation.left]
                 var member_index = kir_parse_integer(operation.literal)
                 if (
-                    struct_handle < 0
-                    or struct_handle >= len(heap.struct_storage)
-                    or member_index < 0
-                    or member_index >= len(heap.struct_storage[struct_handle])
+                    load_struct_handle < 0
+                    or load_struct_handle >= len(heap.handle_kinds)
+                    or heap.handle_kinds[load_struct_handle] != "struct"
+                    or heap.handle_slots[load_struct_handle] < 0
+                    or heap.handle_slots[load_struct_handle]
+                    >= len(heap.struct_storage)
+                ):
+                    kir_add_diagnostic(
+                        result.diagnostics,
+                        String("KIR1020"),
+                        operation.span.copy(),
+                        String("KIR member load is out of bounds"),
+                    )
+                    return result^
+                var struct_slot = heap.handle_slots[load_struct_handle]
+                if (
+                    member_index < 0
+                    or member_index >= len(heap.struct_storage[struct_slot])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4449,7 +4558,7 @@ def execute_kir_function(
                     or operation.type_name == "F64"
                 ):
                     float_values[operation.result] = heap.struct_float_storage[
-                        struct_handle
+                        struct_slot
                     ][member_index]
                     computed = 0
                 elif kir_array_type_length(operation.type_name) >= 0:
@@ -4458,21 +4567,31 @@ def execute_kir_function(
                     else:
                         heap.handle_kinds.append(String("struct-float-field"))
                     heap.handle_slots.append(-1)
-                    heap.handle_bases.append(struct_handle)
+                    heap.handle_bases.append(struct_slot)
                     heap.handle_offsets.append(member_index)
                     heap.handle_lengths.append(kir_array_type_length(operation.type_name))
                     heap.handle_dropped.append(False)
                     computed = len(heap.handle_kinds) - 1
                 else:
-                    computed = heap.struct_storage[struct_handle][member_index]
+                    computed = heap.struct_storage[struct_slot][member_index]
             elif operation.opcode == "member_store":
                 var store_struct_handle = values[operation.left]
                 var store_member_index = kir_parse_integer(operation.literal)
+                var store_struct_slot = -1
                 if (
-                    store_struct_handle < 0
-                    or store_struct_handle >= len(heap.struct_storage)
+                    store_struct_handle >= 0
+                    and store_struct_handle < len(heap.handle_kinds)
+                    and heap.handle_kinds[store_struct_handle] == "struct"
+                    and heap.handle_slots[store_struct_handle] >= 0
+                    and heap.handle_slots[store_struct_handle]
+                    < len(heap.struct_storage)
+                ):
+                    store_struct_slot = heap.handle_slots[store_struct_handle]
+                if (
+                    store_struct_slot < 0
                     or store_member_index < 0
-                    or store_member_index >= len(heap.struct_storage[store_struct_handle])
+                    or store_member_index
+                    >= len(heap.struct_storage[store_struct_slot])
                 ):
                     kir_add_diagnostic(
                         result.diagnostics,
@@ -4496,7 +4615,7 @@ def execute_kir_function(
                         copied_ints.append(
                             heap.list_storage[heap.handle_slots[store_value_handle]][element_index]
                         )
-                    heap.struct_array_int_storage[store_struct_handle][
+                    heap.struct_array_int_storage[store_struct_slot][
                         store_member_index
                     ] = copied_ints^
                 elif store_value_kind == "float-array":
@@ -4509,15 +4628,15 @@ def execute_kir_function(
                                 element_index
                             ]
                         )
-                    heap.struct_array_float_storage[store_struct_handle][
+                    heap.struct_array_float_storage[store_struct_slot][
                         store_member_index
                     ] = copied_floats^
                 elif operation.aux >= 0:
-                    heap.struct_float_storage[store_struct_handle][store_member_index] = (
+                    heap.struct_float_storage[store_struct_slot][store_member_index] = (
                         float_values[operation.right]
                     )
                 else:
-                    heap.struct_storage[store_struct_handle][store_member_index] = values[
+                    heap.struct_storage[store_struct_slot][store_member_index] = values[
                         operation.right
                     ]
                 computed = 0
@@ -4685,6 +4804,8 @@ def execute_kir_function(
                 or operation.opcode == "fdiv"
                 or operation.opcode == "fcmp_gt"
                 or operation.opcode == "fcmp_lt"
+                or operation.opcode == "fcmp_eq"
+                or operation.opcode == "fcmp_ne"
             ):
                 computed = 0
                 if operation.opcode == "fconst":
@@ -4705,6 +4826,10 @@ def execute_kir_function(
                         computed = 1 if left_f > right_f else 0
                     elif operation.opcode == "fcmp_lt":
                         computed = 1 if left_f < right_f else 0
+                    elif operation.opcode == "fcmp_eq":
+                        computed = 1 if left_f == right_f else 0
+                    elif operation.opcode == "fcmp_ne":
+                        computed = 1 if left_f != right_f else 0
             else:
                 var left = values[operation.left]
                 var right = values[operation.right]
@@ -4746,6 +4871,11 @@ def execute_kir_function(
                         computed = 0
                 elif operation.opcode == "cmp_eq":
                     if left == right:
+                        computed = 1
+                    else:
+                        computed = 0
+                elif operation.opcode == "cmp_ne":
+                    if left != right:
                         computed = 1
                     else:
                         computed = 0

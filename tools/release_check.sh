@@ -445,6 +445,16 @@ for workload_source in "$root_dir"/examples/scalar_*.kero; do
     workload_failures=$((workload_failures + 1))
   fi
 done
+# Library-shaped workloads with driver mains run through the same artifact path.
+for workload_source in "$root_dir"/tests/conformance/workloads/numeric_image.kero; do
+  workload_name="$(basename "$workload_source")"
+  kir_workload_status=0
+  kir_workload_output="$("$kero_bin" run --backend=kir "$workload_source" 2>&1)" || kir_workload_status=$?
+  if [[ $kir_workload_status -ne 0 ]] || ! grep -qE '^digest=[0-9a-f]{64}$' <<<"$kir_workload_output"; then
+    echo "workload artifact-path failure ($workload_name): $kir_workload_output" >&2
+    workload_failures=$((workload_failures + 1))
+  fi
+done
 if ((workload_failures > 0)); then
   echo "$workload_failures workload(s) failed the canonical KIR artifact path" >&2
   exit 1

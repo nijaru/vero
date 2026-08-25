@@ -293,6 +293,71 @@ def main() raises:
         "    acc.score(2.0)\n",
     ]
     var fix_expected: List[Int] = [5, 2, 1, 30, 60, 6, 4, 15, 42, 12]
+
+    # Inequality conditions lower to cmp_ne (both int and float domains).
+    var ne_probes: List[String] = [
+        "fn main() -> I32:\n"
+        "    var xs = [1, 2]\n"
+        "    var ys = [1, 2, 3]\n"
+        "    if xs.len != ys.len:\n"
+        "        7\n"
+        "    else:\n"
+        "        8\n",
+        "fn main() -> I32:\n"
+        "    var xs = [1.0F32, 2.0F32]\n"
+        "    if xs[0] != 1.0F32:\n"
+        "        1\n"
+        "    else:\n"
+        "        2\n",
+    ]
+    var ne_expected: List[Int] = [7, 2]
+    for probe_index in range(len(ne_probes)):
+        var ne_tree = parse_source(
+            SourceFile(SourceId(780 + probe_index), ne_probes[probe_index])
+        )
+        var ne_module = build_general_kir(ne_tree, String("main"))
+        assert_true(ne_module.is_valid())
+        var ne_execution = execute_kir(ne_module)
+        assert_true(ne_execution.is_valid())
+        assert_equal(ne_execution.value, ne_expected[probe_index])
+
+    # Span transport at call boundaries: fixed-array arguments borrow as
+    # call-scoped Span[T] views with no source creation syntax. The driver
+    # mirrors the numeric_image workload shape end to end.
+    var span_transport = String(
+        "struct Image:\n"
+        "    width: Int\n"
+        "    height: Int\n"
+        "    pixels: [F32; 4]\n"
+        "enum MathError:\n"
+        "    SizeMismatch\n"
+        "    OutputSizeMismatch\n"
+        "fn blend(left: Span[F32], right: Span[F32], mut output: Span[F32]) -> ()!MathError:\n"
+        "    if left.len != right.len:\n"
+        "        return Err(MathError.SizeMismatch)\n"
+        "    if output.len != left.len:\n"
+        "        return Err(MathError.OutputSizeMismatch)\n"
+        "    for index in 0..left.len:\n"
+        "        output[index] = (left[index] + right[index]) / 2.0F32\n"
+        "    Ok(())\n"
+        "fn main() -> I32!MathError:\n"
+        "    var image = Image { width: 2, height: 2, pixels: [1.0F32, 3.0F32, 5.0F32, 7.0F32] }\n"
+        "    var layer = Image { width: 2, height: 2, pixels: [1.0F32, 1.0F32, 1.0F32, 1.0F32] }\n"
+        "    var blended = Image { width: 2, height: 2, pixels: [0.0F32, 0.0F32, 0.0F32, 0.0F32] }\n"
+        "    blend(image.pixels, layer.pixels, blended.pixels)?\n"
+        "    if blended.pixels[0] > 0.5F32:\n"
+        "        Ok(7)\n"
+        "    else:\n"
+        "        Ok(0)\n"
+    )
+    var transport_tree = parse_source(SourceFile(SourceId(790), span_transport))
+    var transport_module = build_general_kir(transport_tree, String("main"))
+    assert_true(transport_module.is_valid())
+    assert_equal(len(transport_module.diagnostics.records), 0)
+    var transport_run = execute_kir(transport_module)
+    assert_true(transport_run.is_valid())
+    assert_true(transport_run.success)
+    assert_equal(transport_run.value, 7)
     for probe_index in range(len(fix_probes)):
         var probe_tree = parse_source(
             SourceFile(SourceId(740 + probe_index), fix_probes[probe_index])

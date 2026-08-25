@@ -17,3 +17,13 @@ fn blend(left: Span[F32], right: Span[F32], mut output: Span[F32]) -> ()!MathErr
 enum MathError:
     SizeMismatch
     OutputSizeMismatch
+
+fn main() -> I32!MathError:
+    var image = Image { width: 2, height: 2, pixels: [1.0F32, 3.0F32, 5.0F32, 7.0F32] }
+    var layer = Image { width: 2, height: 2, pixels: [1.0F32, 1.0F32, 1.0F32, 1.0F32] }
+    var blended = Image { width: 2, height: 2, pixels: [0.0F32, 0.0F32, 0.0F32, 0.0F32] }
+    blend(image.pixels, layer.pixels, blended.pixels)?
+    if blended.pixels[0] > 0.5F32:
+        Ok(7)
+    else:
+        Ok(0)
