@@ -85,11 +85,11 @@ child must be non-blocking. `TaskGroup.spawn` never treats a parent `blocking`
 annotation as permission to run a blocking child on an ordinary executor
 worker; blocking work crosses the explicit offload boundary described below.
 
-The child result type `T` must be `Send`, because an owned result may move from
-a worker back into group-owned storage. A result that contains dependent views
-also remains subject to Kero's dependency/provenance rules: its anchors must
-remain live, satisfy the required cross-thread sharing contract, and remain
-representable after transfer to the parent. An initial concurrency
+Both `T` and `E` must be `Send`: successful values and non-cancellation errors
+may move from a worker back into group-owned storage. A result that contains
+dependent views also remains subject to Kero's dependency/provenance rules: its
+anchors must remain live, satisfy the required cross-thread sharing contract,
+and remain representable after transfer to the parent. An initial concurrency
 implementation may conservatively require dependency-free child results until
 the generalized dependent-values model is implemented; it must not erase
 provenance or silently copy a view to make a result transferable.
@@ -134,7 +134,10 @@ runtime contract violations otherwise.
 `collect()` transfers all successful child results to the parent in **creation
 order**, not completion order. Each `spawn` receives a monotonically increasing
 creation index from the lexical owner of the group, so the collection order is
-independent of scheduler completion order.
+independent of scheduler completion order. Each `T` is moved exactly once; the
+operation never implicitly clones a result. Its allocation behavior remains
+visible in the callable effect summary, and an implementation may transfer or
+reuse group-owned result storage when that preserves the `List[T]` contract.
 
 A resultful `TaskGroup[T, E]` where `T != ()` has no result-discarding `join()`.
 If a workload does not need child values, its child callable should return `()`
