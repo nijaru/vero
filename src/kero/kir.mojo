@@ -1130,7 +1130,6 @@ struct KirModule(Movable):
                             print("INVALID line 705")
                             return False
                         has_collection = True
-                        operation_ownership_state = String("live")
                     elif operation.opcode == "list_push":
                         var push_list_is_int = (
                             operation.left >= 0
@@ -1155,7 +1154,6 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.right]]
                             or operation.aux != -1
                             or operation.type_name != "Unit"
-                            or operation_ownership[operation.left] != "live"
                             or (
                                 push_list_is_int
                                 and (
@@ -1382,12 +1380,16 @@ struct KirModule(Movable):
                         var load_field_is_array = (
                             kir_array_type_length(operation.type_name) >= 0
                         )
+                        var load_field_is_list = kir_type_name_is_list(
+                            operation.type_name,
+                        )
                         if (
                             operation.left < 0
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or (
                                 not load_field_is_array
+                                and not load_field_is_list
                                 and operation.type_name != "I32"
                                 and operation.type_name != "F32"
                                 and operation.type_name != "F64"
@@ -1692,6 +1694,11 @@ struct KirModule(Movable):
                                 or kir_type_name_is_float_array(operation_types[operation.right])
                             )
                         )
+                        var member_value_is_list = (
+                            operation.right >= 0
+                            and operation.right < operation_count
+                            and kir_type_name_is_list(operation_types[operation.right])
+                        )
                         if (
                             operation.left < 0
                             or not dominators[block_index][operation_blocks[operation.left]]
@@ -1701,6 +1708,7 @@ struct KirModule(Movable):
                             or operation.type_name != "Unit"
                             or (
                                 not member_value_is_array
+                                and not member_value_is_list
                                 and (
                                     (
                                         operation.aux == -1

@@ -361,6 +361,51 @@ def main() raises:
         assert_true(list_run.is_valid())
         assert_equal(list_run.value, list_expected[probe_index])
 
+    # List-typed struct fields: construction, push through member access,
+    # element stores, dynamic len, and cross-frame mutation via methods.
+    var list_field_probes: List[String] = [
+        "struct Bag:\n"
+        "    marks: List[I32]\n"
+        "    ratios: List[F32]\n"
+        "fn main() -> I32:\n"
+        "    var bag = Bag { marks: List[I32].new(), ratios: List[F32].new() }\n"
+        "    bag.marks.push(4)\n"
+        "    bag.marks.push(6)\n"
+        "    bag.ratios.push(0.5F32)\n"
+        "    bag.marks[1] = 40\n"
+        "    if bag.marks.len != 2:\n"
+        "        return 0\n"
+        "    if bag.ratios[0] != 0.5F32:\n"
+        "        return 1\n"
+        "    if bag.marks[1] != 40:\n"
+        "        return 2\n"
+        "    bag.marks[0]\n",
+        "struct Bag:\n"
+        "    marks: List[I32]\n"
+        "extend Bag:\n"
+        "    fn fill(self, count: Int) -> I32:\n"
+        "        for index in 0..count:\n"
+        "            self.marks.push(index * 2)\n"
+        "        return self.marks.len\n"
+        "fn main() -> I32:\n"
+        "    var bag = Bag { marks: List[I32].new() }\n"
+        "    var size = bag.fill(3)\n"
+        "    if bag.marks[2] != 4:\n"
+        "        return 0\n"
+        "    size\n",
+    ]
+    var list_field_expected: List[Int] = [4, 3]
+    for probe_index in range(len(list_field_probes)):
+        var lf_tree = parse_source(
+            SourceFile(SourceId(820 + probe_index), list_field_probes[probe_index])
+        )
+        var lf_module = build_general_kir(lf_tree, String("main"))
+        assert_true(lf_module.is_valid())
+        assert_equal(len(lf_module.diagnostics.records), 0)
+        var lf_run = execute_kir(lf_module)
+        assert_true(lf_run.is_valid())
+        assert_equal(lf_run.value, list_field_expected[probe_index])
+
     # Span transport at call boundaries: fixed-array arguments borrow as
     # call-scoped Span[T] views with no source creation syntax. The driver
     # mirrors the numeric_image workload shape end to end.

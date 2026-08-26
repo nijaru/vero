@@ -1716,9 +1716,151 @@ def gen_compile_expression(
                 )
             )
             var field_is_array = kir_array_element_type(load_field_type).byte_length() > 0
+            var field_is_list = (
+                load_field_type == "List[I32]"
+                or load_field_type == "List[F32]"
+                or load_field_type == "List[F64]"
+            )
             var suffix_token = gen_next_significant(tokens, field_token + 1, last)
             if suffix_token < 0:
                 return member_handle
+            if (
+                field_is_list
+                and tokens[suffix_token].text == "."
+                and gen_next_significant(tokens, suffix_token + 1, last) > 0
+                and tokens[
+                    gen_next_significant(tokens, suffix_token + 1, last)
+                ].text == "push"
+            ):
+                # List field push: m.data.push(value).
+                var push_open = gen_next_significant(
+                    tokens,
+                    gen_next_significant(tokens, suffix_token + 1, last) + 1,
+                    last,
+                )
+                if push_open < 0 or tokens[push_open].text != "(":
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("list push requires call parentheses"),
+                    )
+                    return -1
+                var push_close = gen_matching_close(tokens, push_open, last)
+                if push_close != last:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[push_open].span.copy(),
+                        String("list push must close at the end of the expression"),
+                    )
+                    return -1
+                var push_args: List[Int] = []
+                if not gen_split_call_arguments(
+                    builder,
+                    tokens,
+                    push_open,
+                    push_close,
+                    push_args,
+                ):
+                    return -1
+                if len(push_args) != 1:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("list push takes exactly one element"),
+                    )
+                    return -1
+                var lpush_domain = String("i")
+                if builder.is_float_type(builder.value_type_of(push_args[0])):
+                    lpush_domain = String("f")
+                return builder.emit(
+                    KirOperation(
+                        String("list_push"),
+                        builder.next_result,
+                        member_handle,
+                        push_args[0],
+                        String("Unit"),
+                        lpush_domain^,
+                        String(""),
+                        False,
+                        tokens[suffix_token].span.copy(),
+                    )
+                )
+            if (
+                field_is_list
+                and tokens[suffix_token].text == "["
+            ):
+                # Element access through a list field: m.data[index].
+                var list_bracket_close = gen_matching_bracket(tokens, suffix_token, last)
+                if list_bracket_close != last:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("field indexing must close at the end of the expression"),
+                    )
+                    return -1
+                var list_index_first = gen_next_significant(
+                    tokens,
+                    suffix_token + 1,
+                    list_bracket_close - 1,
+                )
+                if list_index_first < 0:
+                    builder.add_error(
+                        String("KIR1016"),
+                        tokens[suffix_token].span.copy(),
+                        String("field indexing requires an index expression"),
+                    )
+                    return -1
+                var list_index_value = gen_compile_expression(
+                    builder,
+                    tokens,
+                    list_index_first,
+                    list_bracket_close - 1,
+                )
+                if list_index_value < 0:
+                    return -1
+                var list_index_is_literal = (
+                    list_index_first == list_bracket_close - 1
+                    and gen_is_number(tokens[list_index_first].text)
+                )
+                var list_element_load = KirOperation(
+                    String("load") if load_field_type == "List[I32]" else String("fload"),
+                    builder.next_result,
+                    member_handle,
+                    -1,
+                    String("I32") if load_field_type == "List[I32]" else String(
+                        "F32" if load_field_type == "List[F32]" else "F64",
+                    ),
+                    tokens[list_index_first].text.copy() if list_index_is_literal else String(""),
+                    String(""),
+                    False,
+                    tokens[suffix_token].span.copy(),
+                )
+                if not list_index_is_literal:
+                    list_element_load.aux = list_index_value
+                return builder.emit(list_element_load^)
+            if (
+                field_is_list
+                and tokens[suffix_token].text == "."
+                and gen_next_significant(tokens, suffix_token + 1, last) > 0
+                and tokens[
+                    gen_next_significant(tokens, suffix_token + 1, last)
+                ].text == "len"
+                and gen_next_significant(tokens, suffix_token + 1, last)
+                    == gen_prev_significant(tokens, last, 0)
+            ):
+                return builder.emit(
+                    KirOperation(
+                        String("len_load"),
+                        builder.next_result,
+                        member_handle,
+                        -1,
+                        String("I32"),
+                        String(""),
+                        String(""),
+                        False,
+                        tokens[suffix_token].span.copy(),
+                    )
+                )
             if (
                 field_is_array
                 and tokens[suffix_token].text == "["
@@ -1985,6 +2127,11 @@ def gen_compile_suite(
                 ):
                     field_type_text = member_field_types[member_index].copy()
                 var field_element_kind = kir_array_element_type(field_type_text)
+                var field_is_list = (
+                    field_type_text == "List[I32]"
+                    or field_type_text == "List[F32]"
+                    or field_type_text == "List[F64]"
+                )
                 var element_bracket = gen_next_significant(
                     tokens,
                     field_token + 1,
@@ -2082,6 +2229,100 @@ def gen_compile_suite(
                     if not index_is_literal:
                         element_store.aux = element_index_value
                     _ = builder.emit(element_store^)
+                    final_value = -1
+                    continue
+                if (
+                    field_is_list
+                    and element_bracket > 0
+                    and element_bracket < member_assign
+                    and tokens[element_bracket].text == "["
+                ):
+                    # Element store through a list-typed field:
+                    # name.field[index] = expression.
+                    var lfield_bracket_close = gen_matching_bracket(
+                        tokens,
+                        element_bracket,
+                        node_end,
+                    )
+                    var lfield_assign = -1
+                    if lfield_bracket_close > 0:
+                        for index in range(lfield_bracket_close + 1, node_end + 1):
+                            if tokens[index].text == "=":
+                                lfield_assign = index
+                                break
+                    if (
+                        lfield_bracket_close < 0
+                        or lfield_assign != member_assign
+                    ):
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[element_bracket].span.copy(),
+                            String("field element stores take name.field[index] = expression"),
+                        )
+                        final_value = -1
+                        continue
+                    var lindex_first = gen_next_significant(
+                        tokens,
+                        element_bracket + 1,
+                        lfield_bracket_close - 1,
+                    )
+                    if lindex_first < 0:
+                        builder.add_error(
+                            String("KIR1016"),
+                            tokens[element_bracket].span.copy(),
+                            String("field element stores require an index"),
+                        )
+                        final_value = -1
+                        continue
+                    var lindex_value = gen_compile_expression(
+                        builder,
+                        tokens,
+                        lindex_first,
+                        lfield_bracket_close - 1,
+                    )
+                    if lindex_value < 0:
+                        final_value = -1
+                        continue
+                    var lstored = gen_compile_expression(
+                        builder,
+                        tokens,
+                        member_assign + 1,
+                        node_end,
+                    )
+                    if lstored < 0:
+                        final_value = -1
+                        continue
+                    var lview = builder.emit(
+                        KirOperation(
+                            String("member_load"),
+                            builder.next_result,
+                            member_handle,
+                            -1,
+                            field_type_text.copy(),
+                            String(member_index),
+                            String(""),
+                            False,
+                            tokens[field_token].span.copy(),
+                        )
+                    )
+                    var lindex_is_literal = (
+                        lindex_first == lfield_bracket_close - 1
+                        and gen_is_number(tokens[lindex_first].text)
+                    )
+                    var lstore_op = KirOperation(
+                        String("store") if field_type_text == "List[I32]" else String("fstore"),
+                        builder.next_result,
+                        lview,
+                        lstored,
+                        String("Unit"),
+                        tokens[lindex_first].text.copy() if lindex_is_literal else String(""),
+                        String(""),
+                        False,
+                        tokens[element_bracket].span.copy(),
+                    )
+                    if not lindex_is_literal:
+                        lstore_op.aux = lindex_value
+                    _ = builder.emit(lstore_op^)
                     final_value = -1
                     continue
                 var member_value = gen_compile_expression(
@@ -2433,6 +2674,17 @@ def gen_member_store_aux(
     ):
         expected_type = builder.struct_field_types[owner_index][field_index].copy()
     var value_type_text = builder.value_type_of(value)
+    var value_is_list = kir_type_name_is_int_list(value_type_text) or kir_type_name_is_float_list(value_type_text)
+    var expected_is_list = (
+        expected_type == "List[I32]"
+        or expected_type == "List[F32]"
+        or expected_type == "List[F64]"
+    )
+    if value_is_list or expected_is_list:
+        # Whole-list stores move the handle: int domain, exact label.
+        if value_is_list and expected_is_list and value_type_text == expected_type:
+            return -1
+        return -2
     var value_is_array = kir_array_element_type(value_type_text).byte_length() > 0
     var expected_is_array = kir_array_element_type(expected_type).byte_length() > 0
     if value_is_array or expected_is_array:
@@ -3503,6 +3755,13 @@ def gen_normalize_field_type(var text: String) -> String:
     var scalar = gen_normalize_value_type(text)
     if scalar.byte_length() > 0:
         return scalar
+    # Growable-list labels: List[T] with a scalar element.
+    if (
+        text == "List[I32]"
+        or text == "List[F32]"
+        or text == "List[F64]"
+    ):
+        return text.copy()
     # Fixed-array labels: [T; N] with a normalized scalar element.
     if (
         text.byte_length() < 5
