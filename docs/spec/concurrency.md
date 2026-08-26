@@ -10,22 +10,24 @@ later-profile proposal unless a future profile specification promotes it;
 prototype references below to “v0” mean the first concurrency design, not the
 general-program-v0 language profile.
 
-Kero separates suspension, concurrency, and parallel execution.
+Kero separates suspension, concurrency, parallel execution, and host-thread
+blocking.
 
 - `async` means a function may suspend and must be awaited.
 - a task is concurrent work scheduled by an executor.
 - parallel execution is an executor decision, not a promise made by `async`.
+- `blocking` means a callable may synchronously occupy the execution thread that
+  invokes it in a way that can delay unrelated executor progress.
 
-This prevents a common performance mistake: I/O concurrency and multi-core
-data parallelism are related, but they are not the same abstraction.
+These properties are independent. An async caller may suspend while work runs
+in another execution domain without itself being `blocking`.
 
 ## Async values and runtime boundary
 
 Calling an `async` function creates a cold affine `Task[T, E]`: it has not
 started work merely because it was constructed. `await` drives that task on the
 current executor. `async let` and `TaskGroup.spawn` are the proposed profile's
-only forms that start a concurrent child immediately. This makes sequential suspension and
-concurrent execution distinguishable in source.
+forms that start ordinary concurrent children immediately.
 
 ```text
 let report = build_report()        # cold Task[Report, ReportError]
@@ -36,80 +38,61 @@ async let users = fetch_users()    # starts one scoped child now
 
 A `Task` is affine. A cold task may be explicitly discarded with
 `consume(task)`, which consumes it without starting work. A started task must be
-awaited; `async let` tasks must be awaited exactly once, and a `TaskGroup` owns
-its children until `await group.join()?`. Dropping an unfinished task is a
-compile error; there is no safe detached-task escape hatch. A task is `Send`
-only when its frame and captures are `Send`; it is never implicitly `Sync`.
-Before it starts, a cold task may move like any other affine value. Once
-`await`, `async let`, or a structured primitive starts it, the runtime owns an
-address-stable frame until completion. Frame pinning is a compiler/runtime
-contract and is not exposed as a general user-visible `Pin` type.
+awaited or remain owned by a structured concurrency primitive until that
+primitive joins it. Dropping an unfinished task is a compile error; there is no
+safe detached-task escape hatch.
+
+A task is `Send` only when its frame and captures are `Send`; it is never
+implicitly `Sync`. Before it starts, a cold task may move like any other affine
+value. Once `await`, `async let`, or a structured primitive starts it, the
+runtime owns an address-stable frame until completion. Frame pinning is a
+compiler/runtime contract and is not exposed as a general user-visible `Pin`
+type.
 
 `consume(task)` is rejected for a started task because cancellation and joining
 may suspend; use `await` or let its structured owner perform the cancellation
 epilogue instead.
 
-The proposed concurrency runtime supplies the current executor, timers, and I/O
-integration, but user-defined executors and scheduler selection are not
-language semantics.
+The proposed concurrency runtime supplies the current executor, timers, I/O
+integration, and the checked boundary used for blocking offload. User-defined
+executors and scheduler selection are not language semantics.
+
 `await` and `async let` remain in the current executor domain. Their task frames
 need not be `Send` unless a later operation explicitly transfers them.
 `TaskGroup.spawn`, by contrast, creates work that the runtime may move to
-another worker thread. Its capture rules therefore enforce the transfer
-requirements independently of the chosen executor implementation.
+another worker thread. Its capture and result rules therefore enforce transfer
+requirements independently of one executor implementation.
 
 ## Task groups
 
-`TaskGroup[E]` is the proposed profile's only multi-child nursery. Together
-with single-child `async let`, it covers safe child creation. Every child
-completes before its lexical scope exits; the proposal has no unscoped safe
-`spawn`.
+`TaskGroup[T, E]` is the proposed profile's only dynamic multi-child nursery.
+`T` is the successful child result type and `E` is the group error type. The
+resultless case is `TaskGroup[(), E]`; it is not a second concurrency primitive.
+Together with single-child `async let`, task groups cover safe child creation.
+Every child completes before its lexical scope exits; the proposal has no
+unscoped safe `spawn`.
 
 The nursery scope uses a dedicated statement:
-`async with TaskGroup[E]() as group:`. The expression must construct a
-`TaskGroup[E]`; `group` is an affine binding owned by the lexical scope. The
+`async with TaskGroup[T, E]() as group:`. The expression must construct a
+`TaskGroup[T, E]`; `group` is an affine binding owned by the lexical scope. The
 `async` prefix is semantic, not decorative: cancellation and joining on an
-error path may suspend. Normal exit still requires the visible
-`await group.join()?`.
-This is not a general async context-manager protocol.
-
-The join operation is an ordinary suspending callable with signature
-`TaskGroup[E].join(self: mut) async -> ()!E` (shown schematically with its body
-omitted), so its task and error propagation remain visible.
-
-Joining closes the group after all started children have completed; the
-structured scope still performs the cancellation/join epilogue on abnormal
-exit.
-
-```text
-fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
-    async with TaskGroup[ProcessError]() as group:
-        for item in items:
-            group.spawn(fn[borrow item](_cancel: Cancellation) async -> ()!ProcessError:
-                process(item)?
-                Ok(())
-            )
-        await group.join()?
-    Ok(())
-```
+error path may suspend. This is not a general async context-manager protocol.
 
 `spawn` accepts a non-escaping compiler-supplied
-`AsyncCallableOnce[(), (), E]`, starts the cold task immediately, and takes
-ownership of its closure environment until join. It does not accept a
-synchronous callable or infer whether a returned value should become concurrent
-work. CPU-parallel synchronous work belongs to the separate bulk-parallel
-layer. A child marked `blocking` is permitted only when the enclosing callable
-also declares `blocking`; otherwise the checker rejects the spawn because the
-child could hide a host-thread block behind the task boundary. The enclosing
-`blocking` effect is the conservative contract even when the runtime schedules
-the child on another worker.
+`AsyncCallableOnce[(), T, E]`, starts the cold task immediately, and takes
+ownership of its closure environment until the child completes. A task-group
+child must be non-blocking. `TaskGroup.spawn` never treats a parent `blocking`
+annotation as permission to run a blocking child on an ordinary executor
+worker; blocking work crosses the explicit offload boundary described below.
 
-`AsyncCallableOnce[Input, Output, E]` is a compiler-supplied callable family;
-source cannot implement it by declaring an ordinary protocol. Conceptually its
-call operation is `fn call_once(self: owned, cancel: Cancellation, input: Input)
--> Task[Output, E]`. The group passes the child token as an ordinary explicit
-argument. Other dependencies are ordinary parameters or captures and satisfy
-the same ownership and `Send`/`Sync` rules as any other task-frame input.
+The child result type `T` must be `Send`, because an owned result may move from
+a worker back into group-owned storage. `AsyncCallableOnce[Input, Output, E]`
+is a compiler-supplied callable family; source cannot implement it by declaring
+an ordinary protocol. Conceptually its call operation is
+`fn call_once(self: owned, cancel: Cancellation, input: Input) -> Task[Output, E]`.
+The group passes the child cancellation token as an ordinary explicit argument.
+Other dependencies are ordinary parameters or captures and satisfy the same
+ownership and `Send`/`Sync` rules as any other task-frame input.
 
 `spawn` may allocate child storage through the runtime allocator and aborts on
 exhaustion like other ordinary allocating operations. `try_spawn(work)` is the
@@ -117,38 +100,100 @@ recoverable form; allocation failure returns the unstarted owned callable in
 `TrySpawnError[F]`, so retry or synchronous fallback remains possible. Neither
 form is allowed in `@no_alloc` code in the proposed concurrency profile.
 
-The group error type is explicit. Every child task must produce `()!E` for the
-group's `E`. If any child returns a non-cancellation error, the group retains
-that causal error and requests cooperative cancellation of its siblings.
-Errors produced by observing that cancellation request are teardown outcomes;
-they never replace the retained causal error. `await group.join()?` is required
-on every normal path after a child has been started; it waits for teardown and
-returns the retained error. If several children independently return
-non-cancellation errors before observing the request, `join` selects the one
-with the lowest creation index. Each `spawn` receives that monotonically
-increasing index from the lexical owner of the group, so arbitration stays
-deterministic inside loops. The runtime preserves cancellation provenance
+### Result ownership and completion
+
+A successful child transfers its `T` into the group. The group owns that value
+until the parent explicitly collects it or closes the group by joining and
+discarding results. Completion timing never changes ownership.
+
+The proposed group exposes two completion operations:
+
+```text
+TaskGroup[T, E].collect(self: mut) async -> List[T]!E
+TaskGroup[T, E].join(self: mut) async -> ()!E
+```
+
+Both operations wait until every started child has completed or finished its
+cooperative cancellation path, then close the group. Subsequent `spawn`,
+`collect`, or `join` calls are compile errors when statically visible and
+runtime contract violations otherwise.
+
+`collect()` transfers all successful child results to the parent in **creation
+order**, not completion order. Each `spawn` receives a monotonically increasing
+creation index from the lexical owner of the group, so identical parent control
+flow produces the same result order independent of scheduler timing.
+
+`join()` intentionally discards successful results after waiting. This is the
+normal operation for `TaskGroup[(), E]` and an explicit result-discarding choice
+for other result types. If `T` is a fixed `@must_use` type, `join()` is rejected;
+the caller must use `collect()` or make the child return a non-must-use wrapper
+whose discard semantics are intentional.
+
+The first concurrency profile does not add completion-order iteration or a
+`next()` API. Workloads that need a producer/consumer stream, incremental
+backpressure, or partial-result delivery should use channels. A later
+completion-order API may be added only with explicit nondeterminism, failure,
+and cancellation semantics.
+
+### Errors and deterministic teardown
+
+The group error type is explicit. If any child returns a non-cancellation error,
+the group records the failure and requests cooperative cancellation of its
+siblings. Errors produced only by observing that cancellation request are
+teardown outcomes and never replace the causal error.
+
+If several children independently return non-cancellation errors before
+observing the cancellation request, the group selects the error with the lowest
+creation index. This preserves deterministic arbitration even when completion
+order differs between runs. The runtime retains cancellation provenance
 separately from the child's converted `E`; `From[Cancelled]` does not erase the
 distinction used for group arbitration.
 
-If the enclosing scope exits through an existing error, `None` propagation, or
-cancellation before `join`, the runtime cancels and joins every child as cleanup
-and preserves that original exit result. A normal scope exit with unfinished
-children is a compile error. This makes the only normal child-error propagation
-site the visible `await group.join()?`, rather than an implicit error at block exit.
-`join` closes the group; subsequent `spawn` or `join` calls are compile errors.
+On group failure, `collect()` and `join()` both wait for all children to settle,
+drop any successful results still owned by the group in reverse creation order,
+and return the retained causal `Err(E)`. `collect()` never returns a partial
+`List[T]` together with an error. If an application wants per-child failures as
+ordinary data, the child should handle its domain error and return an owning
+result value as `T`; if it wants streaming partial results, it should use a
+channel.
 
-This implicit error-path join is a structured async scope epilogue, not a
-`defer` or `Drop` action. Scope exit first requests cancellation
-and asynchronously joins child tasks, then runs ordinary synchronous cleanup
-and destruction for the enclosing scope. Children therefore finish before any
-captured parent value is dropped. If the process traps, no teardown
-phase is guaranteed.
+If the enclosing scope exits through an existing error, `None` propagation, or
+cancellation before `collect`/`join`, the runtime cancels and joins every child,
+drops retained child results, and preserves the original exit result. A normal
+scope exit with unfinished children is a compile error.
+
+This implicit abnormal-exit join is a structured async scope epilogue, not a
+`defer` or `Drop` action. Scope exit first requests cancellation and
+asynchronously joins child tasks, then releases group-owned child results, then
+runs ordinary synchronous cleanup and destruction for the enclosing scope.
+Children therefore finish before any captured parent value is dropped. If the
+process traps, no teardown phase is guaranteed.
+
+```text
+fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
+    async with TaskGroup[(), ProcessError]() as group:
+        for item in items:
+            group.spawn(fn[item](_cancel: Cancellation) async -> ()!ProcessError:
+                process(item)?
+                Ok(())
+            )
+        await group.join()?
+    Ok(())
+
+fn load_all(paths: Span[Str]) async -> List[Document]!LoadError:
+    async with TaskGroup[Document, LoadError]() as group:
+        for path in paths:
+            group.spawn(fn[path](_cancel: Cancellation) async -> Document!LoadError:
+                load_document(path)
+            )
+        let documents = await group.collect()?
+    Ok(documents)
+```
 
 `TaskGroup` is neither `Send` nor `Sync` and may not be captured by a child.
 Only its lexical owner creates children. This keeps creation order,
-cancellation, and the join boundary explicit rather than turning a group into a
-general shared task registry.
+cancellation, and the completion boundary explicit rather than turning a group
+into a general shared task registry.
 
 ### Scoped captures
 
@@ -159,8 +204,9 @@ A task-group closure may capture:
 - `Copy` values.
 
 It may not capture a mutable borrow, a value with non-thread-safe interior
-mutation, or a borrow that the child can store, return, or send. The parent
-cannot use an immutable capture in a conflicting way until the group joins.
+mutation, or a borrow that the child can store, return, or send beyond the
+structured group lifetime. The parent cannot use an immutable capture in a
+conflicting way until the group closes.
 
 Dependencies used by a child are ordinary closure captures or callable
 parameters. A borrowed dependency captured by `TaskGroup.spawn` must be named
@@ -187,7 +233,63 @@ thread. Kero does not make the legality of a capture depend on whether one
 runtime happens to schedule that child locally. Executor-local non-`Send` work
 uses ordinary `await` or `async let`, not `TaskGroup.spawn`.
 
-### Scoped synchronization
+## Blocking effects and offload
+
+`blocking` is a callable property meaning that direct execution may
+synchronously occupy the current execution thread long enough to impede an
+async executor. It is distinct from suspension.
+
+An ordinary async callable that directly invokes a `blocking` operation is
+itself `blocking` unless the call occurs across a compiler-known execution-domain
+boundary. `async let` is executor-local, so starting a blocking async child with
+`async let` does not erase that property. The enclosing callable remains
+`blocking`.
+
+`TaskGroup.spawn` is stricter: ordinary task-group children must be non-blocking
+regardless of whether the parent is marked `blocking`, because the standard task
+group may schedule them on executor workers whose progress must not be stalled.
+A blocking child must instead cross an explicit blocking-offload runtime/provider
+boundary.
+
+The concurrency profile must provide such a boundary; the exact public spelling
+is still provisional. Conceptually:
+
+```text
+let result = await offload_blocking(work)?
+```
+
+Its checked contract is:
+
+- `work` is a synchronous `blocking` callable;
+- the runtime never executes started work on the caller's ordinary async
+  executor thread;
+- arguments/captures and returned values satisfy the required `Send`/`Sync`
+  transfer rules;
+- the call is structured: it does not return while started work still owns
+  borrowed parent storage or affine inputs whose lifetime depends on the call;
+- admission is bounded; saturation suspends or uses an explicit recoverable
+  admission result rather than spawning unbounded threads;
+- allocation/admission effects are part of the provider contract;
+- waiting for correctly offloaded work is a suspension effect on the caller,
+  **not** a `blocking` effect;
+- once synchronous work has started, cancellation never force-kills its thread
+  or skips cleanup.
+
+If cancellation is requested before queued work starts, the runtime may remove
+the work from the queue and dispose of or return its owned inputs according to
+the offload API's declared cancellation contract. Once work starts, a
+non-cooperative blocking callable runs to completion; the awaiting parent remains
+suspended until that work returns and ownership can be reconciled safely. A
+blocking callable that accepts an explicit `Cancellation` value may return early
+cooperatively.
+
+The offload facility is for bounded blocking calls that eventually finish.
+Long-lived blocking loops, dedicated device threads, and persistent foreign
+workers require a separate managed service/thread lifecycle with explicit
+shutdown and join semantics; they must not consume the bounded offload pool
+indefinitely.
+
+## Scoped synchronization
 
 Shared mutation uses ordinary library synchronization types, not a second
 language ownership rule. The standard `Mutex[T]` exposes a scoped operation:
@@ -201,18 +303,16 @@ the call. Its effect summary must be non-suspending, so a lock can never be
 held across `await`. `Mutex[T]` is `Sync` only when `T` is `Send`. This provides
 the common shared-state escape hatch without creating accidental async lock
 lifetimes. Acquiring a `Mutex` may block the calling thread, so latency-critical
-async code must use a non-blocking design or a later `AsyncMutex`; that type is
-deferred until a real cancellation, fairness, and lock-order contract is
-specified.
+async code must use a non-blocking design, an explicit blocking offload where
+appropriate, or a later `AsyncMutex`; that type is deferred until a real
+cancellation, fairness, and lock-order contract is specified.
 
 In this proposal, `CallableOnce` is the ordinary synchronous, nonblocking
-callback family and carries no implicit provider lookup. Therefore the callback itself cannot
-call a `blocking` operation, even though `with_lock` may block while acquiring
-the mutex and consequently has a `blocking` effect on its caller. This is the proposed critical-section rule; a separate `noblocking:` lexical
-assertion is not
-needed for this API. If a future synchronization primitive accepts an
-arbitrary suite rather than an effect-safe callable, that design must revisit
-the local assertion before it is admitted.
+callback family and carries no implicit provider lookup. Therefore the callback
+itself cannot call a `blocking` operation, even though `with_lock` may block
+while acquiring the mutex and consequently has a `blocking` effect on its
+caller. This is the proposed critical-section rule; a separate `noblocking:`
+lexical assertion is not needed for this API.
 
 ### Atomics and memory order
 
@@ -258,22 +358,24 @@ invalid; protocols needing rollback encode it explicitly.
 
 The callback is checked as if enclosed by `nosuspend:`. A `nosuspend:` block
 rejects `await`, `async let`, `async with`, and calls whose public effect may
-suspend. It does not reject a `blocking` call; host-thread blocking and task
-suspension remain separate effects.
+suspend. It does not by itself reject a `blocking` call; host-thread blocking
+and task suspension remain separate properties. A callable contract that also
+requires non-blocking execution checks that property independently.
 
 ## Cancellation
 
 Cancellation is cooperative. Safe Kero never asynchronously kills a stack or
-skips destructors. Every running task owns a cancellation token. An async function that observes
-cancellation receives `cancel: Cancellation` as an ordinary explicit parameter.
+skips destructors. Every running task owns a cancellation token. An async
+function that observes cancellation receives `cancel: Cancellation` as an
+ordinary explicit parameter.
 
 Starting a cold task installs the token for that execution: ordinary `await`
 receives the token passed by its caller, `async let` receives an explicitly
 created linked child token, and `TaskGroup.spawn` creates a token linked to both
 the parent and group and passes it to the child callable. A caller may pass a
-narrower linked token with the same lifetime and transfer guarantees. Cancellation-aware operations and
-`cancel.check()` return a typed `Cancelled` error that callers may convert with
-`From`.
+narrower linked token with the same lifetime and transfer guarantees.
+Cancellation-aware operations and `cancel.check()` return a typed `Cancelled`
+error that callers may convert with `From`.
 
 ```text
 fn copy_stream(cancel: Cancellation) async -> ()!CopyError:
@@ -288,11 +390,12 @@ fn copy_stream(cancel: Cancellation) async -> ()!CopyError:
 ```
 
 On parent error, cancellation, or group failure, the runtime requests
-cancellation and waits for all children. A non-cooperative foreign call can
-delay group exit; safe Kero offers no force-kill escape hatch. Such calls must
-be isolated behind an explicit foreign/runtime boundary.
+cancellation and waits for all structured children. A non-cooperative foreign
+or blocking call can delay scope exit; safe Kero offers no force-kill escape
+hatch. Such work must cross a provider/runtime boundary whose cancellation and
+shutdown behavior is explicit.
 
-A cancellation request does not silently widen `TaskGroup[E]` or an async
+A cancellation request does not silently widen `TaskGroup[T, E]` or an async
 function's declared error type. It is a signal. A child that observes it via
 `cancel.check()` or a cancellation-aware operation returns `Cancelled`, which
 must fit its declared `E` directly or through `From[Cancelled]`; a child that
@@ -321,14 +424,16 @@ fn build_report() async -> Report!ReportError:
 ```
 
 Every `async let` task must be awaited exactly once on every normal path. It may
-not be discarded with `consume`. If a
-scope exits by error, `None` propagation, or cancellation first, its unfinished
-children receive cooperative cancellation and are joined during the structured
-async epilogue while
-the original exit result is preserved. A normal scope exit with an unawaited
-`async let` is a compile error, so child failures never become hidden errors.
-An `async let` child marked `blocking` likewise requires the enclosing callable
-to declare `blocking`; starting a child is not an effect-erasing escape hatch.
+not be discarded with `consume`. If a scope exits by error, `None` propagation,
+or cancellation first, its unfinished children receive cooperative cancellation
+and are joined during the structured async epilogue while the original exit
+result is preserved. A normal scope exit with an unawaited `async let` is a
+compile error, so child failures never become hidden errors.
+
+Because `async let` stays in the current executor domain, a child callable that
+may block the executor propagates `blocking` to the enclosing callable. Use the
+checked blocking-offload boundary when the intent is to suspend the parent while
+synchronous work executes elsewhere.
 
 ## Channels
 
@@ -356,7 +461,7 @@ fn consumer(owned rx: Receiver[String]) async -> ()!ChannelError:
 
 fn main() async -> ()!ChannelError:
     let (tx, rx) = Channel[String].new()
-    async with TaskGroup[ChannelError]() as group:
+    async with TaskGroup[(), ChannelError]() as group:
         group.spawn(fn[owned tx](_cancel: Cancellation) async -> ()!ChannelError:
             await producer(consume(tx))
         )
@@ -368,14 +473,13 @@ fn main() async -> ()!ChannelError:
 ```
 
 `send(owned value: T)` is async. It waits for capacity and returns
-`()!SendError[T]`; a
-closed receiver returns the unsent value inside `SendError`, so ownership is
-never lost. `try_send(owned value: T)` is the non-suspending form and returns
-`()!TrySendError[T]`, whose `Full(value)` and `Closed(value)` cases likewise
-return ownership. `recv()` is async and yields `(T?)!RecvError`; a closed, drained
-channel yields `None`. Capacity, including a zero-capacity rendezvous channel,
-is an explicit constructor option. No channel operation silently blocks an
-executor thread.
+`()!SendError[T]`; a closed receiver returns the unsent value inside
+`SendError`, so ownership is never lost. `try_send(owned value: T)` is the
+non-suspending form and returns `()!TrySendError[T]`, whose `Full(value)` and
+`Closed(value)` cases likewise return ownership. `recv()` is async and yields
+`(T?)!RecvError`; a closed, drained channel yields `None`. Capacity, including
+a zero-capacity rendezvous channel, is an explicit constructor option. No
+channel operation silently blocks an executor thread.
 
 `Sender[T].clone()` explicitly creates another producer handle; sender handles
 are `Send` and `Sync` when `T: Send`. The channel becomes sender-closed when the
@@ -407,17 +511,20 @@ run inside kernels.
 ## Deferred
 
 Actors, supervision trees, detached tasks, distributed tasks, automatic
-parallelization, and a general blocking offload pool (`spawn_blocking` /
-`block_in_place`) are deferred. The `blocking` effect remains caller-visible
-and propagates through task boundaries; the proposal does not pretend that a
-task group
-isolates host-thread blocking from an executor. Offload admission needs a
-runtime capacity, shutdown, cancellation, and ownership contract.
+parallelization, completion-order task-group iteration, `select`, MPMC channels,
+and the final public spelling/configuration surface for blocking offload remain
+deferred.
+
+The semantic distinction between blocking the current executor thread and
+suspending while work runs in a blocking-capable domain is not deferred: later
+runtime APIs must preserve it. Blocking offload must have bounded admission,
+structured ownership, cancellation, and shutdown semantics. Long-lived blocking
+services need a separate managed lifecycle rather than an unbounded or
+indefinitely occupied offload pool.
 
 Channels are deliberately MPSC with one receiver in the proposed concurrency
-profile. There is no implicit
-`select` or MPMC endpoint: `select` needs a deterministic winner, cancellation
-commit points, and a starvation/fairness contract, while MPMC needs explicit
-receiver ownership and wake-up semantics. A future channel design may add
-these only after a workload corpus demonstrates that the contracts reduce more
-complexity than explicit task coordination.
+profile. There is no implicit `select` or MPMC endpoint: `select` needs a
+deterministic winner, cancellation commit points, and a starvation/fairness
+contract, while MPMC needs explicit receiver ownership and wake-up semantics. A
+future channel design may add these only after a workload corpus demonstrates
+that the contracts reduce more complexity than explicit task coordination.
