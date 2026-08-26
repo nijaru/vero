@@ -446,7 +446,7 @@ for workload_source in "$root_dir"/examples/scalar_*.kero; do
   fi
 done
 # Library-shaped workloads with driver mains run through the same artifact path.
-for workload_source in "$root_dir"/tests/conformance/workloads/numeric_image.kero; do
+for workload_source in "$root_dir"/tests/conformance/workloads/numeric_image.kero "$root_dir"/tests/conformance/workloads/matrix_math.kero; do
   workload_name="$(basename "$workload_source")"
   kir_workload_status=0
   kir_workload_output="$("$kero_bin" run --backend=kir "$workload_source" 2>&1)" || kir_workload_status=$?

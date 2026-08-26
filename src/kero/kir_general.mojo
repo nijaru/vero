@@ -4,6 +4,7 @@ from kero.kir import (
     KirFunction,
     KirModule,
     KirOperation,
+    kir_normalize_block_order,
     kir_add_diagnostic,
     kir_array_element_type,
     kir_integer_literal_is_valid,
@@ -1327,6 +1328,86 @@ def gen_compile_expression(
                 and tokens[call_open].text == "("
             ):
                 var receiver = builder.lookup(name)
+                if (
+                    receiver < 0
+                    and builder.struct_index_of(name) >= 0
+                ):
+                    # Associated call: Type.name(args) where Type is a
+                    # declared struct and the qualified signature takes no
+                    # receiver. Arguments compile once; a matching qualified
+                    # signature must take exactly this many parameters.
+                    var assoc_args: List[Int] = []
+                    var assoc_close = gen_matching_close(tokens, call_open, last)
+                    if (
+                        assoc_close != last
+                        or not gen_split_call_arguments(
+                            builder,
+                            tokens,
+                            call_open,
+                            assoc_close,
+                            assoc_args,
+                        )
+                    ):
+                        return -1
+                    var assoc_key = name + String("::") + tokens[method_field].text
+                    var assoc_index = -1
+                    for signature_scan in range(len(builder.callee_names)):
+                        if builder.callee_names[signature_scan] == assoc_key:
+                            if (
+                                signature_scan < len(builder.callee_params)
+                                and len(builder.callee_params[signature_scan]) == len(
+                                    assoc_args,
+                                )
+                            ):
+                                assoc_index = signature_scan
+                            break
+                    if assoc_index < 0:
+                        builder.add_error(
+                            String("KIR1017"),
+                            tokens[method_field].span.copy(),
+                            String("unknown function '")
+                            + name
+                            + String(".")
+                            + tokens[method_field].text
+                            + String("'"),
+                        )
+                        return -1
+                    for assoc_emit_scan in range(len(assoc_args)):
+                        var assoc_kind = String("i")
+                        if self_is_float(builder, assoc_args[assoc_emit_scan]):
+                            assoc_kind = String("f")
+                        _ = builder.emit(
+                            KirOperation(
+                                String("arg"),
+                                builder.next_result,
+                                assoc_args[assoc_emit_scan],
+                                -1,
+                                String("Unit"),
+                                assoc_kind^,
+                                String(""),
+                                False,
+                                tokens[first].span.copy(),
+                            )
+                        )
+                    var assoc_call = builder.emit(
+                        KirOperation(
+                            String("call"),
+                            builder.next_result,
+                            -1,
+                            len(assoc_args),
+                            builder.callee_results[assoc_index].copy(),
+                            assoc_key^,
+                            String(""),
+                            False,
+                            tokens[first].span.copy(),
+                        )
+                    )
+                    var assoc_result_struct = builder.struct_index_of(
+                        builder.callee_results[assoc_index],
+                    )
+                    if assoc_result_struct >= 0:
+                        builder.value_structs[assoc_call] = assoc_result_struct
+                    return assoc_call
                 if receiver < 0:
                     builder.add_error(
                         String("KIR1017"),
@@ -3403,9 +3484,12 @@ def gen_compile_for_range(
         )
         builder.blocks[body_exit].terminator = String("jump")
         builder.blocks[body_exit].target_block = header
-        builder.blocks[body].target_values.append(stepped_value)
+        # The latch values ride the block that actually jumps: when the
+        # body ends with a nested loop, body_exit is that loop's exit block,
+        # not the original body.
+        builder.blocks[body_exit].target_values.append(stepped_value)
         for carried_index in range(len(carried_names)):
-            builder.blocks[body].target_values.append(
+            builder.blocks[body_exit].target_values.append(
                 builder.lookup(carried_names[carried_index])
             )
 
@@ -4385,7 +4469,7 @@ def build_general_kir_with_context(
         )
         for block_index in range(len(builder.blocks)):
             function.blocks.append(builder.blocks[block_index].copy())
-        module.functions.append(function^)
+        module.functions.append(kir_normalize_block_order(function^).copy())
         for diagnostic_index in range(len(builder.diagnostics.records)):
             module.diagnostics.add(
                 Diagnostic(

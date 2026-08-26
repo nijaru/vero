@@ -1,0 +1,48 @@
+# W-MATRIX-001: owned matrices over growable lists, fallible multiply.
+# Driver-shaped general-v0 workload derived from examples/matrix_math.kero;
+# test blocks, f-string print, assert, pub, and @derive stay at the example.
+struct Matrix:
+    rows: Int
+    cols: Int
+    data: List[F32]
+
+enum MathError:
+    DimensionMismatch
+
+extend Matrix:
+
+    fn filled(rows: Int, cols: Int) -> Matrix:
+        var m = Matrix { rows: rows, cols: cols, data: List[F32].new() }
+        for index in 0..(rows * cols):
+            m.data.push(0.0F32)
+        m
+
+    fn multiply(self, other: Matrix) -> Matrix!MathError:
+        if self.cols != other.rows:
+            return Err(MathError.DimensionMismatch)
+        var result = Matrix.filled(self.rows, other.cols)
+        for i in 0..self.rows:
+            for j in 0..other.cols:
+                var sum = 0.0F32
+                for k in 0..self.cols:
+                    sum = sum + self.data[i * self.cols + k] * other.data[k * other.cols + j]
+                result.data[i * other.cols + j] = sum
+        Ok(result)
+
+fn main() -> I32!MathError:
+    var a = Matrix.filled(2, 2)
+    a.data[0] = 1.0F32
+    a.data[1] = 2.0F32
+    a.data[2] = 3.0F32
+    a.data[3] = 4.0F32
+    var b = Matrix.filled(2, 2)
+    b.data[0] = 5.0F32
+    b.data[1] = 6.0F32
+    b.data[2] = 7.0F32
+    b.data[3] = 8.0F32
+    var c = a.multiply(b)?
+    if c.data[0] != 19.0F32:
+        return Err(MathError.DimensionMismatch)
+    if c.data[3] != 50.0F32:
+        return Err(MathError.DimensionMismatch)
+    Ok(7)

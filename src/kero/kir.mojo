@@ -4356,6 +4356,51 @@ struct KirHeap(Movable):
         self.struct_array_float_storage = []
 
 
+def kir_normalize_block_order(var function: KirFunction) -> KirFunction:
+    # Operation ids are dense across a function; reordering blocks by their
+    # first operation id keeps the canonical layout contiguous even when a
+    # nested construct emits its latch after inner blocks exist.
+    var count = len(function.blocks)
+    if count <= 1:
+        return function^
+    var keys: List[Int] = []
+    var order: List[Int] = []
+    for block_index in range(count):
+        keys.append(KIR_MAX_COLLECTION_ELEMENTS * KIR_MAX_COLLECTION_ELEMENTS)
+        order.append(block_index)
+    for block_index in range(count):
+        var block = function.blocks[block_index].copy()
+        if len(block.operations) > 0:
+            keys[block_index] = block.operations[0].result
+    for scan_index in range(1, count):
+        var probe = order[scan_index]
+        var probe_key = keys[probe]
+        var place = scan_index - 1
+        while place >= 0 and keys[order[place]] > probe_key:
+            order[place + 1] = order[place]
+            place -= 1
+        order[place + 1] = probe
+    var remap: List[Int] = []
+    for new_index in range(count):
+        remap.append(-1)
+    for new_index in range(count):
+        remap[order[new_index]] = new_index
+    var normalized_blocks: List[KirBlock] = []
+    for new_index in range(count):
+        var source_index = order[new_index]
+        var moved = function.blocks[source_index].copy()
+        moved.id = new_index
+        if moved.terminator == "jump":
+            moved.target_block = remap[moved.target_block]
+        elif moved.terminator == "branch":
+            moved.true_block = remap[moved.true_block]
+            moved.false_block = remap[moved.false_block]
+        normalized_blocks.append(moved^)
+    var normalized = function.copy()
+    normalized.blocks = normalized_blocks^
+    return normalized.copy()
+
+
 def execute_kir_function(
     module: KirModule,
     function_index: Int,
@@ -5224,6 +5269,9 @@ def execute_kir_function(
                     result.value = 0
             return result^
         if block.terminator == "jump":
+            # Incoming lists stay position-aligned with the target block's
+            # block args: each edge value lands at its global ordinal in
+            # both lists, so mixed int/float headers read by ordinal.
             incoming_values = []
             incoming_floats = []
             for argument_index in range(len(block.target_values)):
@@ -5237,18 +5285,10 @@ def execute_kir_function(
                 )
                 if target_is_float:
                     incoming_floats.append(float_values[source_value])
+                    incoming_values.append(0)
                 else:
                     incoming_values.append(values[source_value])
-            for argument_index in range(len(block.target_values)):
-                var source_value = block.target_values[argument_index]
-                var target_is_float = (
-                    function.blocks[block.target_block].operations[argument_index].type_name == "F64"
-                    or function.blocks[block.target_block].operations[argument_index].type_name == "F32"
-                )
-                if target_is_float:
-                    incoming_floats.append(float_values[source_value])
-                else:
-                    incoming_values.append(values[source_value])
+                    incoming_floats.append(0.0)
             has_incoming_values = (
                 len(incoming_values) > 0 or len(incoming_floats) > 0
             )

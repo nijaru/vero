@@ -698,6 +698,22 @@ artifacts = ["tree", "run"]
 rules = ["source_file", "struct_decl", "function_decl", "array_type", "range_expression", "for_stmt", "if_expression", "enum_decl"]
 
 [[case]]
+id = "W-MATRIX-001"
+profile = "general-v0"
+gate = "general-v0"
+family = "data"
+ownership = "owned matrices over growable lists, fallible multiply"
+provider = "none"
+diagnostic = []
+confirms = []
+evidence = ["parse", "check", "kir-digest", "run"]
+source = "workloads/matrix_math.kero"
+phase = "parse"
+expect = "pass"
+artifacts = ["tree", "run"]
+rules = ["source_file", "enum_decl", "struct_decl", "extension_decl", "function_decl", "for_stmt", "range_expression", "if_expression"]
+
+[[case]]
 id = "W-FFI-001"
 profile = "prototype-superset"
 gate = "hosted-preview"
