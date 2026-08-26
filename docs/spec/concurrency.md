@@ -111,31 +111,37 @@ form is allowed in `@no_alloc` code in the proposed concurrency profile.
 ### Result ownership and completion
 
 A successful child transfers its `T` into the group. The group owns that value
-until the parent explicitly collects it or closes the group by joining and
-discarding results. Completion timing never changes ownership.
+until the parent explicitly collects it. Completion timing never changes
+ownership.
 
-The proposed group exposes two completion operations:
+The proposed resultful completion operation is:
 
 ```text
 TaskGroup[T, E].collect(self: mut) async -> List[T]!E
-TaskGroup[T, E].join(self: mut) async -> ()!E
 ```
 
-Both operations wait until every started child has completed or finished its
+The resultless specialization additionally provides:
+
+```text
+TaskGroup[(), E].join(self: mut) async -> ()!E
+```
+
+Both forms wait until every started child has completed or finished its
 cooperative cancellation path, then close the group. Subsequent `spawn`,
 `collect`, or `join` calls are compile errors when statically visible and
 runtime contract violations otherwise.
 
 `collect()` transfers all successful child results to the parent in **creation
 order**, not completion order. Each `spawn` receives a monotonically increasing
-creation index from the lexical owner of the group, so identical parent control
-flow produces the same result order independent of scheduler timing.
+creation index from the lexical owner of the group, so the collection order is
+independent of scheduler completion order.
 
-`join()` intentionally discards successful results after waiting. This is the
-normal operation for `TaskGroup[(), E]` and an explicit result-discarding choice
-for other result types. If `T` is a fixed `@must_use` type, `join()` is rejected;
-the caller must use `collect()` or make the child return a non-must-use wrapper
-whose discard semantics are intentional.
+A resultful `TaskGroup[T, E]` where `T != ()` has no result-discarding `join()`.
+If a workload does not need child values, its child callable should return `()`
+and use `TaskGroup[(), E]`. This keeps ownership intent visible and avoids
+buffering or destroying values that the API declared as meaningful results. An
+intentional discard after collection uses Kero's ordinary explicit discard
+mechanism (`let _ = ...`) rather than a task-specific must-use exception.
 
 The first concurrency profile does not add completion-order iteration or a
 `next()` API. Workloads that need a producer/consumer stream, incremental
@@ -145,25 +151,36 @@ and cancellation semantics.
 
 ### Errors and deterministic teardown
 
-The group error type is explicit. If any child returns a non-cancellation error,
-the group records the failure and requests cooperative cancellation of its
+The group error type is explicit. When a child returns a non-cancellation error,
+the group records that failure and requests cooperative cancellation of its
 siblings. Errors produced only by observing that cancellation request are
-teardown outcomes and never replace the causal error.
+teardown outcomes and never replace a non-cancellation failure.
 
-If several children independently return non-cancellation errors before
-observing the cancellation request, the group selects the error with the lowest
-creation index. This preserves deterministic arbitration even when completion
-order differs between runs. The runtime retains cancellation provenance
-separately from the child's converted `E`; `From[Cancelled]` does not erase the
-distinction used for group arbitration.
+If more than one child ultimately returns a non-cancellation error, the group
+selects the one with the lowest creation index among those returned errors.
+This gives a deterministic arbitration rule for a fixed set of observed
+failures. It does **not** claim that the set itself is schedule-independent:
+cooperative cancellation can cause one execution to observe a domain failure
+that another execution turns into cancellation before that failure occurs.
+Kero must not describe inherently cancellation-sensitive concurrent failure as
+globally deterministic.
 
-On group failure, `collect()` and `join()` both wait for all children to settle,
-drop any successful results still owned by the group in reverse creation order,
-and return the retained causal `Err(E)`. `collect()` never returns a partial
-`List[T]` together with an error. If an application wants per-child failures as
-ordinary data, the child should handle its domain error and return an owning
-result value as `T`; if it wants streaming partial results, it should use a
-channel.
+Applications that require deterministic per-child error identity or aggregation
+should make domain failure part of the successful child result—for example,
+return an owning `Result[U, DomainError]` as `T`—and reserve group-level `E` for
+failures that should cancel the nursery. `collect()` then orders those child
+results by creation index and the parent can apply an explicitly deterministic
+aggregation policy.
+
+The runtime retains cancellation provenance separately from the child's
+converted `E`; `From[Cancelled]` does not erase the distinction used to classify
+teardown cancellation versus a non-cancellation error.
+
+On group failure, `collect()` and resultless `join()` wait for all children to
+settle, drop any successful results still owned by the group in reverse creation
+order, and return the selected `Err(E)`. `collect()` never returns a partial
+`List[T]` together with an error. If an application wants streaming partial
+results, it should use a channel.
 
 If the enclosing scope exits through an existing error, `None` propagation, or
 cancellation before `collect`/`join`, the runtime cancels and joins every child,
