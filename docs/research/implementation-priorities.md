@@ -131,6 +131,40 @@ Prepare KIR and unsafe-operation classification so future implementation can dis
 
 Do not invent final API names during unrelated pointer lowering work.
 
+## P2c — concurrency semantics before implementation
+
+The deferred concurrency proposal now has two accepted semantic corrections that must be treated as part of the target design rather than optional research:
+
+1. dynamic nurseries are resultful `TaskGroup[T, E]`, not resultless-only `TaskGroup[E]`;
+2. host-thread blocking and task suspension are independent properties, and correctly offloaded blocking work does not make the awaiting async caller `blocking`.
+
+The current proposal in `docs/spec/concurrency.md` therefore uses:
+
+- `TaskGroup[T, E]` with `T = ()` for resultless children;
+- `collect()` for deterministic creation-order result transfer;
+- `join()` for explicit result discard/waiting;
+- deterministic causal-error arbitration plus deterministic retained-result teardown;
+- non-blocking ordinary task-group children;
+- an explicit checked blocking-offload boundary with bounded admission and structured ownership/cancellation.
+
+Before implementation, validate those rules with focused fixtures for:
+
+1. dynamic fan-out returning affine child results;
+2. creation-order collection under intentionally randomized completion timing;
+3. child failure after some successful results have completed;
+4. deterministic dropping of retained successful results on failure;
+5. `@must_use` child results and rejection of accidental result-discarding `join()`;
+6. cancellation while a child owns affine resources;
+7. bounded channel backpressure and ownership return at cancellation commit points;
+8. rejection of a blocking child passed directly to an ordinary task group;
+9. explicit offload of a synchronous blocking provider call without propagating `blocking` to the async caller;
+10. non-cooperative blocking work during cancellation/shutdown;
+11. long-lived blocking service work that must not occupy the bounded offload pool indefinitely.
+
+Do not implement completion-order task-group iteration, detached tasks, actors,
+`select`, MPMC channels, or long-lived service-thread syntax merely to satisfy
+these fixtures. Those remain separate workload-gated features.
+
 ## P3 — systems/freestanding validation
 
 Run this as a parallel validation track, not as a general-v0 expansion project.
@@ -159,7 +193,7 @@ Do not commit spelling yet. First answer:
 - what diagnostics show the shortest violating path;
 - whether the contract remains usable without a broad effect calculus.
 
-`no_block` and `no_suspend` belong to later concurrency/provider work and should follow the same evidence standard.
+`no_block` and `no_suspend` belong to later concurrency/provider work and should follow the same evidence standard. They must remain distinct guarantees: a callable may suspend without blocking a worker, and a synchronous callable may block without suspending.
 
 ## Explicitly not on the current implementation critical path
 
@@ -192,6 +226,8 @@ Codex/implementers should not settle these incidentally:
 - associated-type syntax;
 - final borrowing-iteration protocol;
 - mutation call-site marker (`sort(items)` versus a hypothetical `sort(mut items)`);
+- final public name/namespace for the blocking-offload operation;
+- whether completion-order task-group retrieval is ever added and, if so, its explicit nondeterminism/failure contract;
 - `no_trap` spelling and whether it becomes an attribute;
 - raw-pointer provenance API names;
 - exposed-address representation;
