@@ -86,9 +86,17 @@ annotation as permission to run a blocking child on an ordinary executor
 worker; blocking work crosses the explicit offload boundary described below.
 
 The child result type `T` must be `Send`, because an owned result may move from
-a worker back into group-owned storage. `AsyncCallableOnce[Input, Output, E]`
-is a compiler-supplied callable family; source cannot implement it by declaring
-an ordinary protocol. Conceptually its call operation is
+a worker back into group-owned storage. A result that contains dependent views
+also remains subject to Kero's dependency/provenance rules: its anchors must
+remain live, satisfy the required cross-thread sharing contract, and remain
+representable after transfer to the parent. An initial concurrency
+implementation may conservatively require dependency-free child results until
+the generalized dependent-values model is implemented; it must not erase
+provenance or silently copy a view to make a result transferable.
+
+`AsyncCallableOnce[Input, Output, E]` is a compiler-supplied callable family;
+source cannot implement it by declaring an ordinary protocol. Conceptually its
+call operation is
 `fn call_once(self: owned, cancel: Cancellation, input: Input) -> Task[Output, E]`.
 The group passes the child cancellation token as an ordinary explicit argument.
 Other dependencies are ordinary parameters or captures and satisfy the same
@@ -172,9 +180,9 @@ process traps, no teardown phase is guaranteed.
 ```text
 fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
     async with TaskGroup[(), ProcessError]() as group:
-        for item in items:
-            group.spawn(fn[item](_cancel: Cancellation) async -> ()!ProcessError:
-                process(item)?
+        for index in 0..items.len:
+            group.spawn(fn[borrow items, copy index](_cancel: Cancellation) async -> ()!ProcessError:
+                process(items[index])?
                 Ok(())
             )
         await group.join()?
@@ -182,9 +190,9 @@ fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
 
 fn load_all(paths: Span[Str]) async -> List[Document]!LoadError:
     async with TaskGroup[Document, LoadError]() as group:
-        for path in paths:
-            group.spawn(fn[path](_cancel: Cancellation) async -> Document!LoadError:
-                load_document(path)
+        for index in 0..paths.len:
+            group.spawn(fn[borrow paths, copy index](_cancel: Cancellation) async -> Document!LoadError:
+                load_document(paths[index])
             )
         let documents = await group.collect()?
     Ok(documents)
@@ -201,12 +209,21 @@ A task-group closure may capture:
 
 - an immutable borrow of `T: Sync` for the group lifetime;
 - an `owned` value of `T: Send`, transferring it into the child;
-- `Copy` values.
+- a `copy` value whose type is `Copy` and satisfies transfer requirements.
 
 It may not capture a mutable borrow, a value with non-thread-safe interior
 mutation, or a borrow that the child can store, return, or send beyond the
 structured group lifetime. The parent cannot use an immutable capture in a
 conflicting way until the group closes.
+
+Structured concurrency does not extend an ordinary lexical borrow bound. In
+particular, a child started inside a loop may not borrow an iteration-local
+binding past the end of that iteration merely because the task group itself
+lives longer. A per-iteration value may be copied or moved into the child when
+its type permits that. Otherwise the child should borrow a stable outer source
+and capture a `Copy` index/key, as in the examples above. This preserves the
+ordinary closure rule that each iteration binding is fresh without inventing a
+hidden lifetime extension for tasks.
 
 Dependencies used by a child are ordinary closure captures or callable
 parameters. A borrowed dependency captured by `TaskGroup.spawn` must be named
