@@ -1,6 +1,6 @@
 # Kero language design review — 2026-08-26
 
-Status: design-review record. This document does not widen `general-program-v0`. The concurrency corrections identified by this review are now incorporated into the later-profile proposal in `docs/spec/concurrency.md`.
+Status: design-review record. This document does not widen `general-program-v0`. The concurrency corrections identified by this review are incorporated into the later-profile proposal in `docs/spec/concurrency.md`.
 
 ## Verdict
 
@@ -25,7 +25,7 @@ The strongest weaknesses found were in the deferred concurrency proposal rather 
 
 ### Ownership and dependent values
 
-The current ownership UX is still the best working balance found for Kero:
+The current ownership UX remains the best working balance found for Kero:
 
 - ordinary parameters borrow;
 - `mut` means exclusive access;
@@ -46,11 +46,7 @@ Recent language work reinforces this direction rather than contradicting it:
 
 The lesson is not to copy any one language's syntax. It is to keep proof machinery in the compiler when the public relationship is unambiguous.
 
-### Stored ownership
-
-Stored ownership remains simple enough for v0. Fields own by default; compiler-known views are the current narrow exception. The dependent-values work already provides the correct path to user-defined stored views without turning every aggregate into a lifetime-parameterized type.
-
-Do not broaden stored `borrow` syntax now. Validate `Ref`/`MutRef`-style first-class views and dependency propagation first.
+Stored ownership also remains simple enough for v0. Fields own by default; compiler-known views are the current narrow exception. Do not broaden stored `borrow` syntax now. Validate `Ref`/`MutRef`-style first-class views and dependency propagation first.
 
 ### Errors and cleanup
 
@@ -72,7 +68,7 @@ The current raw-pointer research is also sound: an integer address is not access
 
 For interoperability, prefer stable C-compatible ABI/layout contracts and versioned provider/generated bridges. Kero should not promise native Rust ABI stability or let Mojo/KGEN semantics leak into the portable language contract.
 
-## Corrected concurrency decision 1: resultful deterministic task groups
+## Corrected concurrency decision 1: resultful task groups
 
 The previous proposal modeled the only dynamic nursery as `TaskGroup[E]` with every child returning `()!E`. That was too narrow: normal structured fan-out must be able to return owned results without requiring a channel or shared mutable collection solely as a transport workaround.
 
@@ -84,22 +80,33 @@ The corrected proposal uses `TaskGroup[T, E]`:
 - `E` is the group error type;
 - `TaskGroup[(), E]` is the resultless case;
 - the group owns each successful `T` when a child completes;
-- `collect()` waits for all children and transfers results in deterministic **creation order**;
-- `join()` waits and intentionally discards successful results, which is the natural resultless path;
-- `join()` is rejected when `T` itself is a fixed `@must_use` type;
+- `collect()` waits for all children and transfers results in deterministic creation order;
+- `join()` exists only for `TaskGroup[(), E]`;
 - no completion-order `next()`/iterator is included in the first profile.
 
-If a child returns a causal error, the group requests cooperative cancellation of siblings. If several children independently fail before observing cancellation, the lowest creation index remains the deterministic causal error. `collect()` returns no partial result list on group failure; retained successful values are dropped deterministically in reverse creation order after children settle.
+A resultful group deliberately has no generic result-discarding `join()`. If values are not needed, the child should return `()`. If a caller later chooses to discard collected values, Kero's ordinary explicit discard rule already expresses that. This avoids a concurrency-specific must-use exception and avoids making ownership destruction look like an ordinary wait operation.
 
-This preserves three useful properties at once:
+Child results preserve normal ownership and provenance. `T` must be transferable (`Send`), and a dependent result must preserve its source anchors across the worker-to-parent boundary. A first concurrency implementation may conservatively require dependency-free results until generalized dependent values are implemented; it may not erase provenance or insert a copy to make a result transferable.
 
-1. ordinary dynamic fan-out can return affine values without extra synchronization machinery;
-2. default collection and error behavior are reproducible rather than scheduler ordered;
-3. channels remain reserved for workloads that actually need streaming, bounded buffering, producer/consumer ownership transfer, or backpressure.
+## Corrected concurrency decision 2: group failure is precise, not falsely deterministic
 
-A future completion-order API may still be useful for latency-sensitive reductions, but it must make scheduler-dependent ordering, error observation, and cancellation semantics explicit rather than becoming the default task-group contract.
+A child domain error requests cooperative cancellation of siblings. If multiple children ultimately return non-cancellation errors, the group chooses the lowest creation index among those returned errors.
 
-## Corrected concurrency decision 2: blocking is not suspension
+That is a deterministic arbitration rule for a fixed set of observed failures, but cooperative cancellation means the set itself can depend on scheduling: one execution may reach a domain failure before cancellation while another observes cancellation first. Kero should state that explicitly rather than claim schedule-independent error identity.
+
+When an application needs deterministic per-child error aggregation, domain failure should be returned as ordinary child data—for example `Result[U, DomainError]` as `T`—and collected in creation order. Group-level `E` is then reserved for failures that should cancel the nursery.
+
+On group failure, retained successful results are dropped deterministically after all children settle; `collect()` never returns a partial list alongside `Err(E)`. Streaming partial results remain a channel use case.
+
+## Corrected concurrency decision 3: structured tasks do not extend lexical borrows
+
+A task group's lifetime does not silently extend the lexical lifetime of a local binding captured by a child.
+
+In particular, a child started inside a loop may not borrow an iteration-local binding past the end of that iteration merely because the group joins later. The child may copy or move the per-iteration value if its type permits that. Otherwise it should borrow a stable outer source and copy an index/key into the child.
+
+This keeps structured concurrency consistent with the existing closure rule: every loop iteration has a fresh binding, but ordinary borrow escape bounds still apply. No task-specific lifetime extension is introduced.
+
+## Corrected concurrency decision 4: blocking is not suspension
 
 The previous proposal propagated `blocking` from a task-group child to its async parent even when the runtime might schedule that child elsewhere. That conflated two independent properties:
 
@@ -114,39 +121,27 @@ The corrected Kero rule is:
 - ordinary `TaskGroup.spawn` accepts only non-blocking children;
 - `async let` remains executor-local, so a blocking child propagates `blocking` to its enclosing callable;
 - synchronous blocking work may cross an explicit compiler-known runtime/provider offload boundary;
-- correctly offloaded work executes in a blocking-capable domain, so waiting for it is suspension for the caller and does **not** propagate the worker's `blocking` effect to that caller;
-- the boundary must provide checked execution-domain, admission, ownership, cancellation, and shutdown guarantees.
+- correctly offloaded work executes in a blocking-capable domain, so waiting for it is suspension for the caller and does not propagate the worker's `blocking` effect to that caller;
+- the boundary must provide checked execution-domain, bounded-admission, ownership, cancellation, and shutdown guarantees.
 
-Offload admission must be bounded. Once synchronous work starts, safe Kero never force-kills the worker or skips cleanup. A non-cooperative blocking operation can therefore delay structured cancellation and shutdown until it returns. Long-lived blocking loops or persistent foreign workers must use a separate managed thread/service lifecycle rather than occupy the bounded offload facility indefinitely.
+Once synchronous offloaded work starts, safe Kero never force-kills the worker or skips cleanup. A non-cooperative operation can therefore delay structured cancellation and shutdown until it returns. Long-lived blocking loops or persistent foreign workers need a separate managed thread/service lifecycle rather than occupying the bounded offload facility indefinitely.
 
 The exact public spelling/namespace of the offload operation remains open because that is an API-design choice, not a semantic gap.
 
-## Cancellation: keep observation explicit
+## Cancellation and negative guarantees
 
-The current cooperative-cancellation direction remains good. A cancellation request must never asynchronously destroy a stack or skip affine cleanup.
-
-Structural propagation may be runtime-managed, but portable user code should not gain a hidden ambient cancellation dependency by accident. Cancellation observation occurs through an explicit `Cancellation` value or through a narrowly specified runtime primitive whose contract is visible in the API.
+The cooperative-cancellation direction remains good. A cancellation request must never asynchronously destroy a stack or skip affine cleanup. Structural propagation may be runtime-managed, but user-visible cancellation observation remains explicit through a `Cancellation` value or another narrowly specified API contract.
 
 Cancellation-aware operations must document ownership outcomes: untouched input, returned uncommitted input, or a visible completed prefix. No cancellation path may silently lose an affine value.
 
-The blocking-offload correction strengthens this rule: if queued work is canceled before it starts, the API must define ownership of the captured inputs; if work has started and is not cooperative, the parent stays suspended until the worker finishes and ownership can be reconciled safely.
-
-## Negative guarantees: one internal framework, not a broad effect language
-
-`@no_alloc` remains the correct precedent for later `no_trap`, `no_block`, and `no_suspend` guarantees.
-
-Internally, the compiler should represent these as independent callable properties rather than one source-level algebraic effect row. A useful analysis state for each property is conceptually:
+`@no_alloc` remains the correct precedent for later `no_trap`, `no_block`, and `no_suspend` guarantees. These should be independent compiler properties, not one source-level effect row. A useful analysis state for each property is conceptually:
 
 - proven absent;
 - may occur;
 - conditional on generic/callee/provider facts;
 - unknown because a boundary lacks a checked contract.
 
-Only guarantees callers need as stable API promises should require source spelling. Ordinary code should receive inferred/queryable summaries.
-
-For `no_trap`, frontend/KIR proof must be authoritative. A bounds check, overflow operation, cast, assertion, or provider call is potentially trapping unless Kero's semantic analysis proves the trap impossible or the boundary supplies a checked guarantee. Backend optimism alone must not satisfy a source-level `no_trap` contract.
-
-`no_block` and `no_suspend` must remain distinct. Correct blocking offload is an important witness: an async caller may suspend while being proven not to block its executor thread.
+Only guarantees callers need as stable API promises should require source spelling. Ordinary code should receive inferred/queryable summaries. `no_block` and `no_suspend` must remain distinct: correct blocking offload is a direct example of a caller that may suspend while being proven not to block its executor thread.
 
 ## Human and agent ergonomics
 
@@ -154,14 +149,7 @@ No separate agent syntax is warranted.
 
 Keep the current experiment open on whether mutable calls should carry a call-site `mut` marker. The recurring source cost is real, and compiler/LSP semantic queries may already make mutation sufficiently visible. Decide from matched human/agent repair and review tasks rather than taste.
 
-The higher-value ergonomic work remains:
-
-- deterministic formatting;
-- stable structured diagnostic codes and related spans;
-- machine-applicable fix-its where the repair is unambiguous;
-- ownership/dependency/effect queries;
-- source-to-KIR inspection;
-- executable normative examples and a repair corpus.
+The higher-value ergonomic work remains deterministic formatting, stable structured diagnostics, machine-applicable fix-its, ownership/dependency/effect queries, source-to-KIR inspection, executable normative examples, and a repair corpus.
 
 ## Archon and kernel impact
 
@@ -187,19 +175,7 @@ Continue dependency-set/projection research and prepare compiler data structures
 
 ### P2c — concurrency fixtures before implementation
 
-Before implementing the deferred concurrency profile, validate:
-
-1. dynamic fan-out returning affine child results;
-2. creation-order collection despite randomized completion order;
-3. child failure after successful results are already retained;
-4. deterministic retained-result teardown;
-5. cancellation while a child owns affine resources;
-6. bounded channel backpressure and ownership-return commit points;
-7. rejection of blocking ordinary task-group children;
-8. explicit offload of a synchronous blocking provider call;
-9. proof that offload suspends without making the caller `blocking`;
-10. non-cooperative blocking work during cancellation/shutdown;
-11. long-lived service work kept out of the bounded offload pool.
+Before implementing the deferred concurrency profile, validate resultful fan-out, creation-order collection, unit-only join, dependent-result transfer, cancellation-sensitive group failure, deterministic per-child error aggregation, lexical loop capture bounds, retained-result teardown, channel commit points/backpressure, blocking-child rejection, bounded blocking offload, and non-cooperative shutdown.
 
 Completion-order task-group iteration, detached tasks, actors, `select`, MPMC channels, and long-lived service-thread syntax remain separate evidence-gated features.
 
@@ -207,13 +183,15 @@ Completion-order task-group iteration, detached tasks, actors, `select`, MPMC ch
 
 Continue the existing validation track. Add `no_trap` only after its operation set, provider contract, generic composition, and diagnostics are demonstrated. Stabilize C ABI/foreign ownership before promising richer direct interop.
 
-## Public documentation actions from this review
+## Documentation actions from this review
 
 Completed on the review branch:
 
-- `docs/spec/concurrency.md` now uses resultful `TaskGroup[T, E]`, deterministic collection, explicit result discard, deterministic retained-result teardown, and non-blocking ordinary task groups;
+- `docs/spec/concurrency.md` now uses resultful `TaskGroup[T, E]`, creation-order collection, unit-only `join()`, explicit result/provenance transfer, precise cancellation-sensitive error arbitration, lexical capture bounds, and non-blocking ordinary task groups;
 - `docs/spec/concurrency.md` now specifies the semantic contract for checked blocking offload and separates it from long-lived blocking services;
 - `docs/spec/errors-and-effects.md` now defines blocking and suspension as independent later-profile properties and states that checked offload does not erase an unknown provider contract;
-- `docs/research/implementation-priorities.md` now includes the focused concurrency validation lane and keeps implementation deferred behind general-v0 work.
+- `docs/research/implementation-priorities.md` now includes focused concurrency validation fixtures and keeps implementation deferred behind general-v0 work.
+
+Two pre-existing stale empty-postfix-dereference references remain in large older documents (`docs/spec/syntax.md` example and `docs/design-review.md` composition row). They contradict the canonical rule already present in `docs/spec/syntax.md` and are documentation drift, not open semantics. They should be mechanically corrected when those documents are next rewritten and covered by doc-example validation.
 
 No private coordination update is required: the existing private brief/plan already keep general-v0/KIR first and concurrency/FFI/systems work evidence-gated.
