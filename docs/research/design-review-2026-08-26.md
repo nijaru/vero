@@ -1,6 +1,6 @@
 # Kero language design review — 2026-08-26
 
-Status: design-review record. This document does not widen `general-program-v0` or commit deferred surface syntax.
+Status: design-review record. This document does not widen `general-program-v0`. The concurrency corrections identified by this review are now incorporated into the later-profile proposal in `docs/spec/concurrency.md`.
 
 ## Verdict
 
@@ -19,7 +19,7 @@ Keep the current general-program-v0 contract:
 - narrow unsafe/provider boundaries;
 - one frontend-produced validated Kero-owned KIR artifact consumed by downstream execution/backend paths.
 
-The strongest unresolved issues are in deferred profiles rather than the v0 core. Two parts of the current concurrency proposal should remain explicitly unsettled before that profile is promoted: dynamic task-group results and blocking-work isolation.
+The strongest weaknesses found were in the deferred concurrency proposal rather than the v0 core. They have now been corrected semantically without adding concurrency to the current implementation critical path.
 
 ## What remains strong
 
@@ -72,76 +72,68 @@ The current raw-pointer research is also sound: an integer address is not access
 
 For interoperability, prefer stable C-compatible ABI/layout contracts and versioned provider/generated bridges. Kero should not promise native Rust ABI stability or let Mojo/KGEN semantics leak into the portable language contract.
 
-## Deferred design correction 1: task groups must not be resultless-only
+## Corrected concurrency decision 1: resultful deterministic task groups
 
-The current concurrency proposal models the dynamic nursery as `TaskGroup[E]` and requires every child to return `()!E`.
+The previous proposal modeled the only dynamic nursery as `TaskGroup[E]` with every child returning `()!E`. That was too narrow: normal structured fan-out must be able to return owned results without requiring a channel or shared mutable collection solely as a transport workaround.
 
-That is sufficient for side-effect-only fan-out but too narrow as the only dynamic structured-concurrency primitive. A normal workload needs to launch a runtime-determined number of children and recover their owned results without introducing a channel or shared mutable collection solely as a result transport mechanism.
+Swift's task group is parameterized by a child result type and demonstrates the underlying need: <https://developer.apple.com/documentation/swift/taskgroup>. Kero does not copy Swift's completion-order API because scheduler-dependent ordering is not needed for the first profile.
 
-Swift's task group is parameterized by a child result type and can retrieve completed child results while preserving structured lifetime: <https://developer.apple.com/documentation/swift/taskgroup>.
+The corrected proposal uses `TaskGroup[T, E]`:
 
-### Required semantic direction
+- `T` is the homogeneous successful child result type;
+- `E` is the group error type;
+- `TaskGroup[(), E]` is the resultless case;
+- the group owns each successful `T` when a child completes;
+- `collect()` waits for all children and transfers results in deterministic **creation order**;
+- `join()` waits and intentionally discards successful results, which is the natural resultless path;
+- `join()` is rejected when `T` itself is a fixed `@must_use` type;
+- no completion-order `next()`/iterator is included in the first profile.
 
-Before Kero's concurrency profile stabilizes, generalize the task-group model so a child may produce an owned result type `T` as well as error `E`.
+If a child returns a causal error, the group requests cooperative cancellation of siblings. If several children independently fail before observing cancellation, the lowest creation index remains the deterministic causal error. `collect()` returns no partial result list on group failure; retained successful values are dropped deterministically in reverse creation order after children settle.
 
-The exact source API remains open. Candidate shapes include a result-parameterized `TaskGroup[T, E]` with one or both of:
+This preserves three useful properties at once:
 
-- completion-order retrieval for streaming/incremental reduction;
-- an explicit collect operation, potentially with a deterministic order contract.
+1. ordinary dynamic fan-out can return affine values without extra synchronization machinery;
+2. default collection and error behavior are reproducible rather than scheduler ordered;
+3. channels remain reserved for workloads that actually need streaming, bounded buffering, producer/consumer ownership transfer, or backpressure.
 
-Do not choose `next`, `collect`, iterator syntax, or ordering rules incidentally during implementation.
+A future completion-order API may still be useful for latency-sensitive reductions, but it must make scheduler-dependent ordering, error observation, and cancellation semantics explicit rather than becoming the default task-group contract.
 
-The design must answer explicitly:
+## Corrected concurrency decision 2: blocking is not suspension
 
-1. who owns a successful child result before the parent retrieves it;
-2. what happens to buffered successful results if another child fails;
-3. whether retrieval order is completion order, creation order, or API-specific;
-4. how affine/non-`Copy` results transfer to the parent;
-5. how cancellation and result teardown interact;
-6. how the existing deterministic causal-error rule composes with result retrieval;
-7. whether a resultless group is simply `T = ()` rather than a separate primitive.
+The previous proposal propagated `blocking` from a task-group child to its async parent even when the runtime might schedule that child elsewhere. That conflated two independent properties:
 
-A channel remains the right abstraction when the workload actually needs a producer/consumer stream, bounded buffering, or backpressure. It should not be mandatory just to return values from structured children.
+- direct code can block the execution thread currently running it;
+- an async caller can suspend while work runs in another execution domain.
 
-## Deferred design correction 2: isolate blocking work instead of infecting the parent effect
+Tokio's `spawn_blocking` is useful prior art for the distinction: blocking work runs on a thread where blocking is acceptable rather than occupying an ordinary async executor worker: <https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html>.
 
-The current concurrency proposal says a blocking child may be spawned only if the enclosing callable also declares `blocking`, even when the runtime schedules that child on another worker.
+The corrected Kero rule is:
 
-That conflates two different properties:
+- `blocking` means direct execution may synchronously occupy the current execution thread in a way that can impede executor progress;
+- ordinary `TaskGroup.spawn` accepts only non-blocking children;
+- `async let` remains executor-local, so a blocking child propagates `blocking` to its enclosing callable;
+- synchronous blocking work may cross an explicit compiler-known runtime/provider offload boundary;
+- correctly offloaded work executes in a blocking-capable domain, so waiting for it is suspension for the caller and does **not** propagate the worker's `blocking` effect to that caller;
+- the boundary must provide checked execution-domain, admission, ownership, cancellation, and shutdown guarantees.
 
-- code that can block the executor thread currently running it; and
-- an async caller that suspends while work executes in a domain where blocking is explicitly permitted.
+Offload admission must be bounded. Once synchronous work starts, safe Kero never force-kills the worker or skips cleanup. A non-cooperative blocking operation can therefore delay structured cancellation and shutdown until it returns. Long-lived blocking loops or persistent foreign workers must use a separate managed thread/service lifecycle rather than occupy the bounded offload facility indefinitely.
 
-Tokio makes this distinction directly: `spawn_blocking` runs the closure on a thread where blocking is acceptable because executing such blocking work in an ordinary async future can prevent executor progress: <https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html>.
-
-### Required semantic direction
-
-Ordinary async/task-group children should remain non-blocking unless the selected executor contract explicitly permits blocking there.
-
-Blocking work should cross an explicit runtime/provider boundary into a blocking-capable execution domain. From the async caller's perspective, waiting for that offloaded work is suspension, not host-thread blocking, so a correct offload should not force the enclosing async callable to acquire a `blocking` effect merely because the worker operation itself is blocking.
-
-Do not commit the spelling or scheduler API yet. The profile should first define:
-
-- the semantic distinction between `may_block_current_executor_thread` and `may_suspend`;
-- ownership transfer into and out of blocking work;
-- cancellation behavior for work that cannot be force-killed safely;
-- boundedness/admission control for blocking workers;
-- provider guarantees needed for a checked non-blocking caller contract;
-- treatment of long-lived blocking work versus bounded blocking calls.
-
-This matters directly for servers, databases, infrastructure daemons, and foreign libraries with synchronous APIs, but it is a general concurrency requirement rather than an Archon-specific feature.
+The exact public spelling/namespace of the offload operation remains open because that is an API-design choice, not a semantic gap.
 
 ## Cancellation: keep observation explicit
 
 The current cooperative-cancellation direction remains good. A cancellation request must never asynchronously destroy a stack or skip affine cleanup.
 
-Preserve one additional rule during concurrency design: structural propagation may be runtime-managed, but portable user code should not gain a hidden ambient cancellation dependency by accident. Cancellation observation should occur through an explicit `Cancellation` value or through a narrowly specified runtime primitive whose contract is visible in the API.
+Structural propagation may be runtime-managed, but portable user code should not gain a hidden ambient cancellation dependency by accident. Cancellation observation occurs through an explicit `Cancellation` value or through a narrowly specified runtime primitive whose contract is visible in the API.
 
 Cancellation-aware operations must document ownership outcomes: untouched input, returned uncommitted input, or a visible completed prefix. No cancellation path may silently lose an affine value.
 
-## Negative guarantees: use one internal framework, not a broad effect language
+The blocking-offload correction strengthens this rule: if queued work is canceled before it starts, the API must define ownership of the captured inputs; if work has started and is not cooperative, the parent stays suspended until the worker finishes and ownership can be reconciled safely.
 
-`@no_alloc` is the correct precedent for later `no_trap`, `no_block`, and `no_suspend` guarantees.
+## Negative guarantees: one internal framework, not a broad effect language
+
+`@no_alloc` remains the correct precedent for later `no_trap`, `no_block`, and `no_suspend` guarantees.
 
 Internally, the compiler should represent these as independent callable properties rather than one source-level algebraic effect row. A useful analysis state for each property is conceptually:
 
@@ -153,6 +145,8 @@ Internally, the compiler should represent these as independent callable properti
 Only guarantees callers need as stable API promises should require source spelling. Ordinary code should receive inferred/queryable summaries.
 
 For `no_trap`, frontend/KIR proof must be authoritative. A bounds check, overflow operation, cast, assertion, or provider call is potentially trapping unless Kero's semantic analysis proves the trap impossible or the boundary supplies a checked guarantee. Backend optimism alone must not satisfy a source-level `no_trap` contract.
+
+`no_block` and `no_suspend` must remain distinct. Correct blocking offload is an important witness: an async caller may suspend while being proven not to block its executor thread.
 
 ## Human and agent ergonomics
 
@@ -173,7 +167,7 @@ The higher-value ergonomic work remains:
 
 Nothing in the current Archon or kernel work materially changes Kero's core language design.
 
-Archon strengthens the need to eventually validate structured concurrency, cancellation, bounded queues/backpressure, stable provider/FFI boundaries, long-running resource ownership, and observability. It does not justify Archon-specific language concepts.
+Archon strengthens the need to eventually validate structured concurrency, cancellation, bounded queues/backpressure, blocking-provider isolation, stable provider/FFI boundaries, long-running resource ownership, and observability. It does not justify Archon-specific language concepts.
 
 The kernel strengthens the need to validate freestanding output, raw-pointer provenance, initialization state, volatile/MMIO, atomics/fences, ABI/layout, narrow assembly/intrinsics, and critical-context negative guarantees. It does not justify a kernel dialect or putting Kero on the kernel critical path.
 
@@ -181,7 +175,7 @@ The kernel strengthens the need to validate freestanding output, raw-pointer pro
 
 ### P0 — unchanged
 
-Finish general-program-v0 canonical semantic convergence through one validated KIR artifact. Do not widen source syntax for this review.
+Finish general-program-v0 canonical semantic convergence through one validated KIR artifact. Do not widen v0 source syntax for this review.
 
 ### P1 — unchanged
 
@@ -191,21 +185,23 @@ Improve canonical formatting, diagnostics, fix-its, semantic queries, source ori
 
 Continue dependency-set/projection research and prepare compiler data structures without committing public multi-source syntax. Co-design borrowing iteration and associated types with the acceptance corpus already in `dependent-values.md`.
 
-### P2c — concurrency semantics before implementation
+### P2c — concurrency fixtures before implementation
 
-Before implementing the deferred concurrency profile, run focused design fixtures for:
+Before implementing the deferred concurrency profile, validate:
 
 1. dynamic fan-out returning affine child results;
-2. completion-order reduction versus deterministic collection;
-3. child failure after some successful results exist;
-4. cancellation while a child owns affine resources;
-5. bounded channel backpressure;
-6. ordinary non-blocking task-group work;
-7. explicit offload of a synchronous blocking provider call;
-8. non-cooperative blocking work during cancellation/shutdown;
-9. long-lived service/supervisor scopes without detached safe tasks.
+2. creation-order collection despite randomized completion order;
+3. child failure after successful results are already retained;
+4. deterministic retained-result teardown;
+5. cancellation while a child owns affine resources;
+6. bounded channel backpressure and ownership-return commit points;
+7. rejection of blocking ordinary task-group children;
+8. explicit offload of a synchronous blocking provider call;
+9. proof that offload suspends without making the caller `blocking`;
+10. non-cooperative blocking work during cancellation/shutdown;
+11. long-lived service work kept out of the bounded offload pool.
 
-Do not implement the current resultless-only/blocking-propagation details merely because they are already written in the proposal.
+Completion-order task-group iteration, detached tasks, actors, `select`, MPMC channels, and long-lived service-thread syntax remain separate evidence-gated features.
 
 ### P3 — systems/freestanding and FFI
 
@@ -213,13 +209,11 @@ Continue the existing validation track. Add `no_trap` only after its operation s
 
 ## Public documentation actions from this review
 
-No general-v0 normative syntax change is justified.
+Completed on the review branch:
 
-The current public concurrency specification remains a later-profile proposal, but these two details should be treated as unresolved until the focused fixtures settle them:
-
-- `TaskGroup[E]` / `()!E` as the only dynamic nursery shape;
-- transitive `blocking` on an async parent merely because correctly offloaded child work blocks elsewhere.
-
-Future edits to `docs/spec/concurrency.md` should incorporate the semantic conclusions above before that profile is promoted.
+- `docs/spec/concurrency.md` now uses resultful `TaskGroup[T, E]`, deterministic collection, explicit result discard, deterministic retained-result teardown, and non-blocking ordinary task groups;
+- `docs/spec/concurrency.md` now specifies the semantic contract for checked blocking offload and separates it from long-lived blocking services;
+- `docs/spec/errors-and-effects.md` now defines blocking and suspension as independent later-profile properties and states that checked offload does not erase an unknown provider contract;
+- `docs/research/implementation-priorities.md` now includes the focused concurrency validation lane and keeps implementation deferred behind general-v0 work.
 
 No private coordination update is required: the existing private brief/plan already keep general-v0/KIR first and concurrency/FFI/systems work evidence-gated.
