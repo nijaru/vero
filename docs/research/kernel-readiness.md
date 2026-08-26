@@ -4,23 +4,48 @@ Status: research/validation plan. This document does not make the kernel a Kero 
 
 ## Purpose
 
-The kernel is one demanding systems workload for Kero. It should answer an empirical question before the OS commits to Kero at its lowest layers:
+The kernel is one demanding systems workload for Kero. It should answer an empirical question before Kero is considered for the OS's lowest layers:
 
 > Can Kero express and lower the required freestanding, ABI, memory, CPU-control, and debugging operations cleanly without hidden runtime assumptions or extensive backend patching?
 
-The answer should come from a small reproducible probe suite, not from building and maintaining multiple complete kernels.
+The kernel itself is **not waiting for this answer**. As of August 2026 it has selected Mojo as its current implementation vehicle after completing project-specific Mojo K0-K7 readiness evidence and beginning Phase-2 UEFI kernel bring-up. Rust remains its mature fallback/reference.
 
-Run the same bounded suite in Kero, Rust, and current Mojo where practical. Compare source contract, required unsafe surface, emitted code, toolchain friction, diagnostics, and backend/runtime dependencies.
+Kero therefore uses the kernel's existing Mojo evidence as a comparison baseline. This is now a **Kero qualification suite**, not a three-language pre-implementation bakeoff and not a reason to maintain parallel kernels.
+
+The comparison should record source contract, required unsafe surface, emitted code, toolchain friction, diagnostics, backend/runtime dependencies, and any place where Kero can prove stronger semantics or instead requires extra machinery.
 
 ## Decision gate
 
-After K0-K7:
+After Kero K0-K7:
 
-- **Kero passes cleanly:** use Kero for increasing portions of the real kernel, retaining only unavoidable startup/assembly and narrow compatibility code.
-- **Kero semantics are sound but tooling remains fragile:** use a tiny Rust or C substrate behind a stable C/Kero ABI and migrate downward as Kero matures.
-- **Basic correctness requires extensive backend/runtime patching:** bootstrap more low-level kernel code in Rust while Kero continues independently.
+- **Kero passes cleanly and offers a material maintenance/safety/clarity advantage:** Kero becomes a credible candidate for increasing portions of future kernel work behind language-neutral boundaries.
+- **Kero semantics are sound but tooling remains fragile:** keep the kernel on Mojo/Rust while Kero matures; optionally validate bounded kernel libraries/components through stable C/machine ABIs.
+- **Basic correctness requires extensive backend/runtime patching or unclear unsafe semantics:** keep Kero independent and fix the general systems-language problems only when they matter beyond the kernel.
 
-Do not fork two full OS implementations.
+Passing this suite is necessary but not sufficient to migrate an existing kernel. Migration would also need a concrete advantage over the working Mojo path, acceptable compiler/toolchain risk, and a bounded transition plan.
+
+Do not fork or maintain two complete OS implementations.
+
+## Current comparison baseline
+
+The kernel's current Mojo evidence already includes:
+
+- freestanding object generation and explicit linking;
+- UEFI/firmware handoff into Mojo code;
+- serial/MMIO output;
+- low-level address and page-table-shaped storage;
+- custom bounded allocation;
+- atomics/fences with inspected target lowering;
+- per-CPU storage;
+- context-switch and interrupt/trap experiments;
+- C ABI calls/callbacks;
+- x86-64 and AArch64 representative builds;
+- generated-code/runtime-reference inspection;
+- DWARF/source mapping and reproducibility checks;
+- cross-core weak-memory queue stress;
+- resource, mapping-transaction, queue and revocation mechanism prototypes.
+
+Kero does not need to reproduce the kernel implementation. It should reproduce enough of these bounded requirements to make the language/toolchain comparison meaningful.
 
 ## K0 — freestanding object
 
@@ -35,7 +60,7 @@ Required probes:
 - use no libc;
 - inspect symbols and relocations;
 - reject accidental hosted/platform-provider use;
-- inspect LLVM IR/assembly for unexpected runtime calls.
+- inspect KIR/MLIR/LLVM/assembly for unexpected runtime calls.
 
 Pass condition: the artifact's dependencies are explainable entirely by the declared target/runtime contract.
 
@@ -45,7 +70,7 @@ Goal: prove startup-to-observable-output with only explicit low-level facilities
 
 Required probes:
 
-- UEFI entry or a similarly minimal boot path;
+- UEFI entry or the same bounded firmware-handoff shape used by the kernel baseline;
 - static data;
 - stack use;
 - raw-address construction through audited unsafe code;
@@ -54,6 +79,8 @@ Required probes:
 - source-level and debugger-visible symbol mapping.
 
 Pass condition: output works without importing hosted console/runtime semantics, and volatile operations survive optimization exactly as specified.
+
+The purpose is not to make firmware APIs part of Kero. A thin language-neutral trampoline is acceptable if the boundary is explicit and reproducible.
 
 ## K2 — memory and provenance
 
@@ -167,11 +194,11 @@ Require:
 
 A language that can emit correct code but cannot be debugged at this layer is not kernel-ready.
 
-## Cross-language comparison
+## Comparison report
 
 For each probe, record at least:
 
-| Dimension | Kero | Rust | Mojo |
+| Dimension | Kero | Current kernel Mojo baseline | Rust reference |
 |---|---|---|---|
 | Safe source annotations | | | |
 | Unsafe operations | | | |
@@ -181,7 +208,7 @@ For each probe, record at least:
 | Diagnostics | | | |
 | Reproducibility | | | |
 
-The purpose is not to win a syntax contest. Prefer the language/toolchain that most cleanly preserves correctness, performance, and maintenance properties for the actual workload.
+Do not require exact source or implementation symmetry. Compare the properties that matter for a real privileged systems workload.
 
 ## Relationship to general-v0
 
@@ -199,15 +226,30 @@ In particular, do not pull these features into general-v0 merely because the ker
 
 General-v0 should continue to mature while the systems probes narrow uncertainty in parallel.
 
+## What kernel work may legitimately teach Kero
+
+Promote a finding into language design only when it generalizes to other low-level systems software. Likely examples include:
+
+- raw-pointer provenance rules;
+- explicit initialization state;
+- stable ABI/layout contracts;
+- transitive no-allocation/no-trap guarantees;
+- address-space-aware typed libraries;
+- diagnostics for forbidden runtime/provider dependencies;
+- architecture-correct atomics and volatile semantics.
+
+Do **not** encode kernel objects such as tasks, page tables, IRQs, resource handles, IOMMU domains, or scheduler concepts as language semantics merely because the kernel uses them.
+
 ## Exit artifact
 
-When K0-K7 are executable, produce one short decision report containing:
+When Kero K0-K7 are executable, produce one short decision report containing:
 
 1. pass/fail status per probe and target;
 2. remaining compiler/runtime patches;
 3. unsoundness or semantic ambiguity found;
-4. generated-code regressions relative to Rust/Mojo where material;
+4. generated-code regressions or advantages relative to the current Mojo kernel baseline where material;
 5. debugging/tooling gaps;
-6. recommendation: Kero kernel, thin substrate + Kero, or Rust bootstrap.
+6. maintenance/toolchain risk;
+7. recommendation: keep Kero as validation-only, use it for bounded kernel components, or evaluate a larger migration.
 
-That report, not optimism about eventual language capability, should trigger the kernel-language decision.
+That report, not optimism about eventual language capability, should trigger any kernel-language reconsideration.
