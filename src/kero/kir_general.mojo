@@ -583,7 +583,18 @@ def gen_propagate_through(
     var span: SourceSpan,
 ) -> Int:
     # `expr?`: discriminant test, early Err return on failure, unwrapped
-    # value on the merge edge.
+    # value on the merge edge. The payload type comes from the value's
+    # Result label so struct payloads keep their identity across the merge.
+    var base_type = builder.value_type_of(value)
+    var payload_type = String("I32")
+    if base_type.startswith("Result[") and base_type.byte_length() > 8:
+        var payload_end = -1
+        for scan_index in range(7, base_type.byte_length()):
+            if String(base_type[byte=scan_index]) == ",":
+                payload_end = scan_index
+                break
+        if payload_end > 7:
+            payload_type = String(base_type[byte=7 : payload_end])
     var tag = builder.emit(
         KirOperation(
             String("result_tag"),
@@ -614,7 +625,7 @@ def gen_propagate_through(
             builder.next_result,
             value,
             -1,
-            String("I32"),
+            payload_type.copy(),
             String(""),
             String(""),
             False,
@@ -641,13 +652,18 @@ def gen_propagate_through(
             span.copy(),
         )
     )
+    # Propagation re-wraps the error tag with the ENCLOSING function's
+    # result label: the tag rides I32 across payload boundaries.
+    var propagated_label = String("Result[") + payload_type.copy() + String(",I32]")
+    if builder.result_type.startswith("Result["):
+        propagated_label = builder.result_type.copy()
     var propagated = builder.emit(
         KirOperation(
             String("result_err"),
             builder.next_result,
             error_value,
             -1,
-            String("Result[I32,I32]"),
+            propagated_label^,
             String(""),
             String(""),
             False,
@@ -662,8 +678,53 @@ def gen_propagate_through(
 
     builder.current = merge_block
     builder.ended = False
-    var merged = builder.emit_block_arg(span.copy())
+    var merged = builder.emit_typed_block_arg(payload_type.copy(), span.copy())
+    var merge_struct_index = builder.struct_index_of(payload_type.copy())
+    if merge_struct_index >= 0:
+        builder.value_structs[merged] = merge_struct_index
     return merged
+
+
+def gen_result_payload_type(builder: GeneralBuilder) -> String:
+    # Payload label of the enclosing function's Result result; "" when the
+    # function does not return a result or the label is malformed.
+    if not builder.result_type.startswith("Result["):
+        return String("")
+    var payload_end = -1
+    for scan_index in range(7, builder.result_type.byte_length()):
+        if String(builder.result_type[byte=scan_index]) == ",":
+            payload_end = scan_index
+            break
+    if payload_end <= 7:
+        return String("")
+    return String(builder.result_type[byte=7 : payload_end])
+
+
+def gen_wrap_result(mut builder: GeneralBuilder, value: Int, var span: SourceSpan) -> Int:
+    # A bare trailing value or plain return on a Result-typed function is
+    # the Ok payload; emit the discriminant wrapper when it is not already
+    # a result constructor.
+    var payload = gen_result_payload_type(builder)
+    if payload.byte_length() == 0:
+        return value
+    var value_type = builder.value_type_of(value)
+    if builder.value_structs[value] >= 0:
+        value_type = builder.struct_names[builder.value_structs[value]].copy()
+    if value_type != payload:
+        return value
+    return builder.emit(
+        KirOperation(
+            String("result_ok"),
+            builder.next_result,
+            value,
+            -1,
+            builder.result_type.copy(),
+            String(""),
+            String(""),
+            False,
+            span.copy(),
+        )
+    )
 
 
 def gen_split_call_arguments(
@@ -1414,7 +1475,7 @@ def gen_compile_expression(
                             tokens[first].span.copy(),
                         )
                     )
-                return builder.emit(
+                var method_call = builder.emit(
                     KirOperation(
                         String("call"),
                         builder.next_result,
@@ -1427,6 +1488,12 @@ def gen_compile_expression(
                         tokens[first].span.copy(),
                     )
                 )
+                var method_result_struct = builder.struct_index_of(
+                    builder.callee_results[method_index],
+                )
+                if method_result_struct >= 0:
+                    builder.value_structs[method_call] = method_result_struct
+                return method_call
         if next >= 0 and tokens[next].text == "(" and next <= last:
             if name == "Ok" or name == "Err":
                 var close = gen_matching_close(tokens, next, last)
@@ -1443,13 +1510,18 @@ def gen_compile_expression(
                 var opcode = String("result_ok")
                 if name == "Err":
                     opcode = String("result_err")
+                # Ok/Err wrap with the enclosing function's result label so
+                # struct payloads keep their identity.
+                var result_label = String("Result[I32,I32]")
+                if builder.result_type.startswith("Result["):
+                    result_label = builder.result_type.copy()
                 return builder.emit(
                     KirOperation(
                         opcode^,
                         builder.next_result,
                         operand,
                         -1,
-                        String("Result[I32,I32]"),
+                        result_label^,
                         String(""),
                         String(""),
                         False,
@@ -1551,7 +1623,7 @@ def gen_compile_expression(
                                 tokens[first].span.copy(),
                             )
                         )
-                    return builder.emit(
+                    var plain_call = builder.emit(
                         KirOperation(
                             String("call"),
                             builder.next_result,
@@ -1564,6 +1636,12 @@ def gen_compile_expression(
                             tokens[first].span.copy(),
                         )
                     )
+                    var plain_result_struct = builder.struct_index_of(
+                        builder.callee_results[signature_index],
+                    )
+                    if plain_result_struct >= 0:
+                        builder.value_structs[plain_call] = plain_result_struct
+                    return plain_call
             builder.add_error(
                 String("KIR1016"),
                 tokens[first].span.copy(),
@@ -2497,6 +2575,11 @@ def gen_compile_suite(
             else:
                 value = builder.emit_const(String("0"), tokens[node_start].span.copy())
             if value >= 0:
+                value = gen_wrap_result(
+                    builder,
+                    value,
+                    tokens[node_start].span.copy(),
+                )
                 builder.emit_scope_exit(tokens[node_start].span.copy())
                 builder.blocks[builder.current].terminator = String("return")
                 builder.blocks[builder.current].return_value = value
@@ -3121,6 +3204,20 @@ def gen_parameter_group_type(
         or type_text == "List[F64]"
     ):
         return type_text.copy()
+    # Struct labels pass through verbatim; the per-function semantic pass
+    # rejects spellings that name no declared struct.
+    var label_is_identifier = type_text.byte_length() > 0
+    var label_scan = 0
+    while label_scan < type_text.byte_length():
+        var ch = type_text.unsafe_ptr()[unsafe_offset=label_scan]
+        var is_alpha = (ch >= 65 and ch <= 90) or (ch >= 97 and ch <= 122)
+        var is_digit = ch >= 48 and ch <= 57
+        if not (is_alpha or is_digit or ch == 95):
+            label_is_identifier = False
+            break
+        label_scan += 1
+    if label_is_identifier:
+        return type_text.copy()
     return String("")
 
 
@@ -3652,8 +3749,23 @@ def gen_result_type(
             bang = index
             break
     if bang >= 0:
-        # T!E with I32 in both positions maps to the validated KIR result.
-        return String("Result[I32,I32]")
+        # T!E: the payload rides the value slot; errors ride I32.
+        var payload = String("")
+        var payload_scan = arrow + 1
+        while payload_scan < bang:
+            var payload_kind = tokens[payload_scan].kind
+            if (
+                payload_kind != "WHITESPACE"
+                and payload_kind != "COMMENT"
+                and payload_kind != "NEWLINE"
+                and payload_kind != "INDENT"
+                and payload_kind != "DEDENT"
+            ):
+                payload += tokens[payload_scan].text
+            payload_scan += 1
+        if payload == "()" or payload == "Int" or payload == "I32":
+            payload = String("I32")
+        return String("Result[") + payload + String(",I32]")
     var result = String("")
     var current = arrow + 1
     while current <= end:
@@ -4096,11 +4208,19 @@ def build_general_kir_with_context(
         var is_method = function_owners[node_index].byte_length() > 0
         var parameter_count = param_counts[node_index]
         var result_type = result_types[node_index].copy()
+        var result_is_struct = False
+        for struct_scan in range(len(struct_names)):
+            if (
+                struct_names[struct_scan] == result_type
+                or result_type == String("Result[") + struct_names[struct_scan] + String(",I32]")
+            ):
+                result_is_struct = True
         if (
             result_type != "I32"
             and result_type != "F32"
             and result_type != "F64"
             and result_type != "Result[I32,I32]"
+            and not result_is_struct
         ):
             kir_add_diagnostic(
                 module.diagnostics,
@@ -4237,6 +4357,13 @@ def build_general_kir_with_context(
             final_value = gen_compile_suite(builder, tree, suite, tree.lexed.tokens)
         if not builder.ended:
             if final_value >= 0:
+                # A bare trailing value on a Result-typed function is the
+                # Ok payload; wrap it so the discriminant slot is defined.
+                final_value = gen_wrap_result(
+                    builder,
+                    final_value,
+                    tree.lexed.tokens[first].span.copy(),
+                )
                 builder.emit_scope_exit(tree.lexed.tokens[first].span.copy())
                 builder.blocks[builder.current].terminator = String("return")
                 builder.blocks[builder.current].return_value = final_value

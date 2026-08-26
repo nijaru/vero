@@ -553,6 +553,48 @@ def kir_is_result_type(type_name: String) -> Bool:
     return type_name == "Result[I32,I32]"
 
 
+def kir_is_result_label(text: String) -> Bool:
+    # Result[...] with an I32-trailing error slot; payloads may be scalars
+    # or integer-domain handles such as struct labels.
+    var prefix = String("Result[")
+    if text.byte_length() < prefix.byte_length() + 4:
+        return False
+    for index in range(prefix.byte_length()):
+        if String(text[byte=index]) != String(prefix[byte=index]):
+            return False
+    if String(text[byte=text.byte_length() - 1]) != "]":
+        return False
+    var comma = -1
+    for index in range(prefix.byte_length(), text.byte_length()):
+        if String(text[byte=index]) == ",":
+            comma = index
+            break
+    if comma < 0:
+        return False
+    var error_text = String(text[byte=comma + 1 : text.byte_length() - 1])
+    # Trim one leading space from the error slot spelling.
+    if error_text.byte_length() > 0 and String(error_text[byte=0]) == " ":
+        var trimmed = String("")
+        for index in range(1, error_text.byte_length()):
+            trimmed += String(error_text[byte=index : index + 1])
+        error_text = trimmed^
+    return error_text == "I32"
+
+
+def kir_result_payload_type(text: String) -> String:
+    # Result[X, I32] -> X; "" when the label is not a well-formed result.
+    if not kir_is_result_label(text):
+        return String("")
+    var comma = -1
+    for index in range(7, text.byte_length()):
+        if String(text[byte=index]) == ",":
+            comma = index
+            break
+    if comma < 7:
+        return String("")
+    return String(text[byte=7 : comma])
+
+
 def kir_array_element_type(text: String) -> String:
     # [T; N] -> T when the label is well-formed, else "".
     if (
@@ -1183,14 +1225,43 @@ struct KirModule(Movable):
                         ):
                             print("INVALID line 684")
                             return False
-                    elif operation.opcode == "result_ok" or operation.opcode == "result_err":
+                    elif (
+                        operation.opcode == "result_ok"
+                        or operation.opcode == "result_err"
+                    ):
+                        var result_payload = kir_result_payload_type(
+                            operation.type_name,
+                        )
+                        # Ok carries the payload; Err carries the I32 tag.
+                        var ok_operand_matches = (
+                            operation_types[operation.left] == result_payload
+                        ) or (
+                            operation.opcode == "result_ok"
+                            and kir_struct_owner_function(
+                                function,
+                                operation.left,
+                            ).opcode
+                            == "struct_new"
+                            and kir_struct_owner_function(
+                                function,
+                                operation.left,
+                            ).literal
+                            == result_payload
+                        )
                         if (
                             operation.left < 0
                             or operation.left >= operation_count
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
-                            or operation.type_name != "Result[I32,I32]"
-                            or operation_types[operation.left] != "I32"
+                            or result_payload.byte_length() == 0
+                            or (
+                                operation.opcode == "result_ok"
+                                and not ok_operand_matches
+                            )
+                            or (
+                                operation.opcode == "result_err"
+                                and operation_types[operation.left] != "I32"
+                            )
                         ):
                             print("INVALID line 694")
                             return False
@@ -1201,18 +1272,28 @@ struct KirModule(Movable):
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
                             or operation.type_name != "Bool"
-                            or operation_types[operation.left] != "Result[I32,I32]"
+                            or not kir_is_result_label(operation_types[operation.left])
                         ):
                             print("INVALID line 704")
                             return False
                     elif operation.opcode == "result_value" or operation.opcode == "result_error":
+                        var unwrap_payload = kir_result_payload_type(
+                            operation_types[operation.left],
+                        )
                         if (
                             operation.left < 0
                             or operation.left >= operation_count
                             or not dominators[block_index][operation_blocks[operation.left]]
                             or operation.right != -1
-                            or operation.type_name != "I32"
-                            or operation_types[operation.left] != "Result[I32,I32]"
+                            or unwrap_payload.byte_length() == 0
+                            or (
+                                operation.opcode == "result_error"
+                                and operation.type_name != "I32"
+                            )
+                            or (
+                                operation.opcode == "result_value"
+                                and operation.type_name != unwrap_payload
+                            )
                         ):
                             print("INVALID line 714")
                             return False
@@ -1246,6 +1327,13 @@ struct KirModule(Movable):
                             return False
                     elif operation.opcode == "block_arg":
                         block_argument_count += 1
+                        var block_arg_is_struct = False
+                        for label_index in range(len(struct_labels)):
+                            if struct_labels[label_index] == operation.type_name:
+                                block_arg_is_struct = True
+                        var block_arg_is_result = kir_is_result_label(
+                            operation.type_name,
+                        )
                         if (
                             block_index == 0
                             or operation_index != block_argument_count - 1
@@ -1256,7 +1344,8 @@ struct KirModule(Movable):
                                 operation.type_name != "I32"
                                 and operation.type_name != "F32"
                                 and operation.type_name != "F64"
-                                and operation.type_name != "Result[I32,I32]"
+                                and not block_arg_is_struct
+                                and not block_arg_is_result
                             )
                         ):
                             return False
@@ -1281,6 +1370,12 @@ struct KirModule(Movable):
                             if argument_label_op.opcode == "struct_new":
                                 argument_label = argument_label_op.literal.copy()
                             elif argument_label_op.opcode == "param":
+                                argument_label = argument_label_op.type_name.copy()
+                            elif (
+                                argument_label_op.opcode == "call"
+                                or argument_label_op.opcode == "block_arg"
+                                or argument_label_op.opcode == "result_value"
+                            ):
                                 argument_label = argument_label_op.type_name.copy()
                             var argument_is_struct = False
                             for label_index in range(len(struct_labels)):
@@ -1409,6 +1504,16 @@ struct KirModule(Movable):
                         if load_owner.opcode == "struct_new":
                             load_field_bound = load_owner.right
                         elif load_owner.opcode == "param":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == load_owner.type_name:
+                                    load_owner_valid = True
+                                    load_field_bound = struct_label_fields[label_index]
+                        elif load_owner.opcode == "block_arg":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == load_owner.type_name:
+                                    load_owner_valid = True
+                                    load_field_bound = struct_label_fields[label_index]
+                        elif load_owner.opcode == "call":
                             for label_index in range(len(struct_labels)):
                                 if struct_labels[label_index] == load_owner.type_name:
                                     load_owner_valid = True
@@ -1734,6 +1839,16 @@ struct KirModule(Movable):
                                 if struct_labels[label_index] == store_owner.type_name:
                                     store_owner_valid = True
                                     store_field_bound = struct_label_fields[label_index]
+                        elif store_owner.opcode == "block_arg":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == store_owner.type_name:
+                                    store_owner_valid = True
+                                    store_field_bound = struct_label_fields[label_index]
+                        elif store_owner.opcode == "call":
+                            for label_index in range(len(struct_labels)):
+                                if struct_labels[label_index] == store_owner.type_name:
+                                    store_owner_valid = True
+                                    store_field_bound = struct_label_fields[label_index]
                         if (
                             not store_owner_valid
                             or kir_parse_integer(operation.literal) >= store_field_bound
@@ -1803,13 +1918,28 @@ struct KirModule(Movable):
                     operation_lengths.append(operation_length)
                     operation_count += 1
                 if block.terminator == "return":
+                    var return_matches = (
+                        operation_types[block.return_value] == function.result_type
+                    )
+                    if not return_matches:
+                        # Struct expressions are typed by their label in the
+                        # source; the defining struct_new op carries it.
+                        var return_def = kir_struct_owner_function(
+                            function,
+                            block.return_value,
+                        )
+                        if (
+                            return_def.opcode == "struct_new"
+                            and return_def.literal == function.result_type
+                        ):
+                            return_matches = True
                     if (
                         block.return_value < 0
                         or block.return_value >= operation_count
                         or not dominators[block_index][operation_blocks[block.return_value]]
-                        or operation_types[block.return_value] != function.result_type
+                        or not return_matches
                     ):
-                        print("INVALID line 986")
+                        print("INVALID line 986 fn=" + function.name + " res=" + function.result_type + " rv=" + String(block.return_value) + " ocount=" + String(operation_count) + " optype=" + operation_types[block.return_value])
                         return False
                 elif block.terminator == "jump":
                     if (
@@ -1936,12 +2066,18 @@ struct KirModule(Movable):
                     operation_blocks,
                 ):
                     return False
-            if (
-                function.result_type != "I32"
-                and not kir_is_result_type(function.result_type)
-                and function.result_type != "F32"
-                and function.result_type != "F64"
-            ):
+            var result_label_known = (
+                function.result_type == "I32"
+                or function.result_type == "F32"
+                or function.result_type == "F64"
+                or kir_is_result_type(function.result_type)
+                or kir_is_result_label(function.result_type)
+            )
+            if not result_label_known:
+                for label_index in range(len(struct_labels)):
+                    if struct_labels[label_index] == function.result_type:
+                        result_label_known = True
+            if not result_label_known:
                 print("INVALID line 1083")
                 return False
         return entry_found
@@ -5081,7 +5217,7 @@ def execute_kir_function(
                 or function.result_type == "F64"
             ):
                 result.float_value = float_values[block.return_value]
-            if function.result_type == "Result[I32,I32]":
+            if kir_is_result_label(function.result_type):
                 result.success = value_result_ok[block.return_value]
                 result.error = value_result_error[block.return_value]
                 if not result.success:

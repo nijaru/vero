@@ -406,6 +406,63 @@ def main() raises:
         assert_true(lf_run.is_valid())
         assert_equal(lf_run.value, list_field_expected[probe_index])
 
+    # Struct-valued returns: plain struct results keep their identity for
+    # member access, and Result-of-struct propagates errors through ? while
+    # the Ok payload crosses the merge edge typed as the struct.
+    var struct_return_probes: List[String] = [
+        "struct Vec:\n"
+        "    x: I32\n"
+        "    y: I32\n"
+        "fn make(x: Int, y: Int) -> Vec:\n"
+        "    Vec { x: x, y: y }\n"
+        "fn main() -> I32:\n"
+        "    var v = make(2, 3)\n"
+        "    if v.y != 3:\n"
+        "        return 0\n"
+        "    v.x\n",
+        "struct Vec:\n"
+        "    x: I32\n"
+        "enum MathError:\n"
+        "    DimensionMismatch\n"
+        "fn add(a: Vec, b: Vec) -> Vec!MathError:\n"
+        "    if a.x > 100:\n"
+        "        return Err(MathError.DimensionMismatch)\n"
+        "    Vec { x: a.x + b.x }\n"
+        "fn main() -> I32!MathError:\n"
+        "    var w = add(Vec { x: 2 }, Vec { x: 3 })?\n"
+        "    if w.x != 5:\n"
+        "        return 0\n"
+        "    w.x\n",
+        "struct Vec:\n"
+        "    x: I32\n"
+        "enum MathError:\n"
+        "    DimensionMismatch\n"
+        "fn add(a: Vec, b: Vec) -> Vec!MathError:\n"
+        "    if a.x > 100:\n"
+        "        return Err(MathError.DimensionMismatch)\n"
+        "    Vec { x: a.x + b.x }\n"
+        "fn main() -> I32!MathError:\n"
+        "    var w = add(Vec { x: 200 }, Vec { x: 3 })?\n"
+        "    w.x\n",
+    ]
+    # Probe 3 propagates Err; execute_kir reports not-ok with error tag 0.
+    var struct_return_expected: List[Int] = [2, 5]
+    for probe_index in range(len(struct_return_probes)):
+        var sr_tree = parse_source(
+            SourceFile(SourceId(840 + probe_index), struct_return_probes[probe_index])
+        )
+        var sr_module = build_general_kir(sr_tree, String("main"))
+        assert_true(sr_module.is_valid())
+        assert_equal(len(sr_module.diagnostics.records), 0)
+        var sr_run = execute_kir(sr_module)
+        assert_true(sr_run.is_valid())
+        if probe_index < len(struct_return_expected):
+            assert_true(sr_run.success)
+            assert_equal(sr_run.value, struct_return_expected[probe_index])
+        else:
+            assert_true(not sr_run.success)
+            assert_equal(sr_run.error, 0)
+
     # Span transport at call boundaries: fixed-array arguments borrow as
     # call-scoped Span[T] views with no source creation syntax. The driver
     # mirrors the numeric_image workload shape end to end.
