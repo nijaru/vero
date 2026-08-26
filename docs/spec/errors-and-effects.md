@@ -164,8 +164,24 @@ Synchronous Kero calls may wait on the operating system. In the single-threaded
 profile there is no scheduler whose progress a `blocking` type effect could
 protect, so `blocking`, `nosuspend`, and suspension summaries are not portable
 v0 source concepts. APIs should still document latency and cancellation
-behavior. Those properties become checked callable effects only if a later
-concurrency profile demonstrates the need and specifies their composition.
+behavior. Those properties become checked callable effects only when a later
+concurrency profile specifies their composition.
+
+That later profile keeps **blocking** and **suspension** separate. `blocking`
+means direct execution may synchronously occupy the current execution thread in
+a way that can impede executor progress. Suspension means the current task can
+yield while another operation makes progress. A checked provider/runtime
+boundary may move a blocking synchronous callable to a blocking-capable
+execution domain; waiting for that correctly offloaded work is suspending for
+the caller and does not by itself make the caller `blocking`. The boundary must
+carry its own checked admission, ownership, cancellation, and execution-domain
+contract rather than erase an unknown blocking effect.
+
+The same policy applies to future negative guarantees: allocation, trap,
+blocking, and suspension are independent callable properties. The compiler may
+infer each property internally; a source-level promise is justified only when a
+caller needs a stable transitive guarantee. One property must not be used as a
+proxy for another.
 
 The summary powers diagnostics, API metadata, `@no_alloc` checking, and KIR
 validation. It never authorizes a backend to infer behavior by scanning source
@@ -193,15 +209,20 @@ cannot contain such behavior does not satisfy the adapter contract.
 Provider imports may not silently satisfy Kero's allocation, ownership,
 thread-safety, or `@no_alloc` guarantees. The adapter either supplies a checked
 contract preserved in KIR or the frontend rejects use under that guarantee.
+The same rule applies to later concurrency facts: an unknown foreign call
+cannot be treated as non-blocking or non-suspending merely because one backend
+happens to dispatch it away from the caller thread.
 
 ## Deferred effects
 
 Concurrency may later add `async`, `await`, structured tasks, cancellation,
-`blocking`, and local no-suspension checks. A provider/FFI profile may add
-audited foreign declarations. Neither domain changes v0's `Result` semantics,
-ordinary dependency parameters, or normal-exit cleanup order.
+`blocking`, explicit blocking offload, and local no-suspension checks. A
+provider/FFI profile may add audited foreign declarations. Neither domain
+changes v0's `Result` semantics, ordinary dependency parameters, or normal-exit
+cleanup order.
 
 Algebraic effect handlers, effect rows, `pure`, and `total` annotations remain
-deferred. Allocation, mutation, waiting, unsafe behavior, foreign behavior, and
-termination are independent properties; a future contract must define and
-justify each one rather than treating one effect bit as a functional proof.
+deferred. Allocation, mutation, trapping, blocking, suspension, unsafe behavior,
+foreign behavior, and termination are independent properties; a future contract
+must define and justify each one rather than treating one effect bit as a
+functional proof.
