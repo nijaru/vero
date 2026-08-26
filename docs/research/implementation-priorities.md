@@ -133,33 +133,42 @@ Do not invent final API names during unrelated pointer lowering work.
 
 ## P2c — concurrency semantics before implementation
 
-The deferred concurrency proposal now has two accepted semantic corrections that must be treated as part of the target design rather than optional research:
+The deferred concurrency proposal now has accepted semantic corrections that must be treated as part of the target design rather than optional research:
 
 1. dynamic nurseries are resultful `TaskGroup[T, E]`, not resultless-only `TaskGroup[E]`;
-2. host-thread blocking and task suspension are independent properties, and correctly offloaded blocking work does not make the awaiting async caller `blocking`.
+2. resultful groups collect owned results explicitly instead of providing a generic result-discarding join;
+3. host-thread blocking and task suspension are independent properties, and correctly offloaded blocking work does not make the awaiting async caller `blocking`;
+4. structured tasks do not silently extend iteration-local borrow lifetimes.
 
 The current proposal in `docs/spec/concurrency.md` therefore uses:
 
 - `TaskGroup[T, E]` with `T = ()` for resultless children;
 - `collect()` for deterministic creation-order result transfer;
-- `join()` for explicit result discard/waiting;
-- deterministic causal-error arbitration plus deterministic retained-result teardown;
+- `join()` only on `TaskGroup[(), E]`;
+- group-owned child results with explicit dependency/provenance preservation;
+- a precise group-error arbitration rule without claiming cancellation-sensitive failures are globally deterministic;
 - non-blocking ordinary task-group children;
-- an explicit checked blocking-offload boundary with bounded admission and structured ownership/cancellation.
+- an explicit checked blocking-offload boundary with bounded admission and structured ownership/cancellation;
+- ordinary lexical capture bounds inside structured concurrency.
 
 Before implementation, validate those rules with focused fixtures for:
 
 1. dynamic fan-out returning affine child results;
 2. creation-order collection under intentionally randomized completion timing;
-3. child failure after some successful results have completed;
-4. deterministic dropping of retained successful results on failure;
-5. `@must_use` child results and rejection of accidental result-discarding `join()`;
-6. cancellation while a child owns affine resources;
-7. bounded channel backpressure and ownership return at cancellation commit points;
-8. rejection of a blocking child passed directly to an ordinary task group;
-9. explicit offload of a synchronous blocking provider call without propagating `blocking` to the async caller;
-10. non-cooperative blocking work during cancellation/shutdown;
-11. long-lived blocking service work that must not occupy the bounded offload pool indefinitely.
+3. rejection of a result-discarding `join()` on `TaskGroup[T, E]` when `T != ()`;
+4. child failure after some successful results have completed;
+5. deterministic dropping of retained successful results on failure;
+6. two cancellation schedules that expose different subsets of domain failures, proving the spec does not overclaim deterministic error identity;
+7. deterministic error aggregation by returning per-child domain `Result` values as `T` and collecting in creation order;
+8. cancellation while a child owns affine resources;
+9. rejection of a task that borrow-captures an iteration-local binding beyond that iteration;
+10. acceptance of a stable outer borrow plus copied iteration index/key;
+11. transfer of a dependency-free affine child result and, once dependent values exist, a checked dependent result whose anchors remain live and `Sync`;
+12. bounded channel backpressure and ownership return at cancellation commit points;
+13. rejection of a blocking child passed directly to an ordinary task group;
+14. explicit offload of a synchronous blocking provider call without propagating `blocking` to the async caller;
+15. non-cooperative blocking work during cancellation/shutdown;
+16. long-lived blocking service work that must not occupy the bounded offload pool indefinitely.
 
 Do not implement completion-order task-group iteration, detached tasks, actors,
 `select`, MPMC channels, or long-lived service-thread syntax merely to satisfy
@@ -240,17 +249,14 @@ If implementation reaches one of these boundaries, add a focused design fixture 
 
 Normative and later-profile examples must match current canonical syntax.
 
-One known stale later-profile example currently calls:
+Two stale references remain in older broad review material:
 
-```text
-emit(logger[], "started")
-```
+- `docs/spec/syntax.md` has a later-profile dynamic-dispatch example that calls `emit(logger[], "started")` even though that same file defines `.value`/explicit APIs and rejects empty postfix dereference;
+- `docs/design-review.md` still contains an older composition-matrix row describing empty `[]` as a compiler-known dereference.
 
-although the same syntax specification states that empty postfix `[]` is not a dereference form and `Box` access uses `.value`/explicit APIs.
+These are documentation drift, not open semantics. When those large documents are next rewritten, make both references match the canonical rule in `docs/spec/syntax.md`: empty postfix `[]` is not dereference syntax. Add documentation/example validation so removed syntax cannot remain as training material for humans or agents.
 
-Fix this example when touching `docs/spec/syntax.md`, and add a documentation/example validation check so removed syntax cannot remain as training material for humans or agents.
-
-Do not use this minor doc fix as a reason to reopen the already-settled removal of empty-postfix dereference.
+Do not use this doc fix as a reason to reopen the settled removal of empty-postfix dereference.
 
 ## Recommended first Codex work sequence
 
