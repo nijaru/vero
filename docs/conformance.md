@@ -369,7 +369,7 @@ two unmatched precedence nodes as explicit non-attachments.
 The `kero.syntax.expression-operator-edges.v0` record then agrees across seed
 and generated stage 2: arithmetic emits 10 precedence nodes and 14 structural
 edges, including four operator-child edges and four atom-child range/member
-edges; logical expressions preserve the `> -> && -> || -> ??` child-to-parent
+edges; logical expressions preserve the `> -> and -> or -> ??` child-to-parent
 chain; postfix expressions attach the `.`/`?.` chain to receiver/member atoms;
 and closure `=>` nodes remain explicit unsupported delimiters.
 The `kero.syntax.expression-precedence-tree.v0` record also agrees between the

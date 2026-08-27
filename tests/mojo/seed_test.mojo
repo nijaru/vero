@@ -45,7 +45,7 @@ def main() raises:
         String("debug"),
         [String("tests/conformance/syntax/pass/protocols.kero")],
     )
-    assert_true(not invalid.is_valid())
-    assert_true(invalid.summary().find("N3003") >= 0)
-    assert_true(invalid.canonical().find("\"valid\": false") >= 0)
+    assert_true(invalid.is_valid())
+    assert_true(invalid.summary().find("diagnostics=0") >= 0)
+    assert_true(invalid.canonical().find("\"valid\": true") >= 0)
     print("seed compiler tests passed")

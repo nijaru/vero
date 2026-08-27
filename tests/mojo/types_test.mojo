@@ -63,7 +63,7 @@ def main() raises:
         SourceSpan(SourceId(800), 0, 0),
     )
     assert_true(unit.raw < 0)
-    var never_source = SourceFile(SourceId(801), String("type N = !\n"))
+    var never_source = SourceFile(SourceId(801), String("type N = Never\n"))
     var never_tree = parse_source(never_source)
     var never_equals = -1
     for token_index in range(len(never_tree.lexed.tokens)):

@@ -29,7 +29,7 @@ def main() raises:
         ModuleId(0),
         resolution,
     )
-    assert_true(has_code(checker, String("N3003")))
+    assert_true(not has_code(checker, String("N3003")))
     var candidates = checker.candidates_for(String("render"))
     assert_true(len(candidates) >= 1)
     assert_equal(operator_protocol(String("==")), String("PartialEq"))

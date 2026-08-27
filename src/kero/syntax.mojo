@@ -117,6 +117,8 @@ def is_punctuation(var codepoint: String) -> Bool:
         or codepoint == ">"
         or codepoint == "|"
         or codepoint == "&"
+        or codepoint == "~"
+        or codepoint == "^"
         or codepoint == ";"
     )
 

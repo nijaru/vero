@@ -122,7 +122,7 @@ struct TypeChecker(Movable):
                 origin.copy(),
             )
 
-        if tokens[first].text == "!" and first == last:
+        if tokens[first].text == "Never" and first == last:
             var args: List[TypeId] = []
             return self.interner.intern(
                 String("never"),

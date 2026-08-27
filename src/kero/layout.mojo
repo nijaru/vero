@@ -65,6 +65,42 @@ def count_triple_quotes(line: String, quote: String) -> Int:
     return count
 
 
+def is_layout_word_boundary(codepoint: String) -> Bool:
+    return (
+        codepoint == " "
+        or codepoint == "\t"
+        or codepoint == "\r"
+        or codepoint == "\n"
+        or codepoint == "("
+        or codepoint == ")"
+        or codepoint == "["
+        or codepoint == "]"
+        or codepoint == "{"
+        or codepoint == "}"
+        or codepoint == ":"
+        or codepoint == ","
+        or codepoint == "."
+        or codepoint == "@"
+        or codepoint == "?"
+        or codepoint == "!"
+        or codepoint == "="
+        or codepoint == "+"
+        or codepoint == "-"
+        or codepoint == "*"
+        or codepoint == "/"
+        or codepoint == "%"
+        or codepoint == "<"
+        or codepoint == ">"
+        or codepoint == "|"
+        or codepoint == "&"
+        or codepoint == "~"
+        or codepoint == "^"
+        or codepoint == ";"
+        or codepoint == "\""
+        or codepoint == "'"
+    )
+
+
 def lex_layout(source: SourceFile) -> LayoutResult:
     var tokens: List[LayoutToken] = []
     var diagnostics = DiagnosticBag()
@@ -94,6 +130,8 @@ def lex_layout(source: SourceFile) -> LayoutResult:
         var has_code = False
         var first = String("")
         var last = String("")
+        var trailing_word = String("")
+        var current_word = String("")
         var in_string = False
         var quote = String("")
         var escaped = False
@@ -137,7 +175,17 @@ def lex_layout(source: SourceFile) -> LayoutResult:
                 last = String(codepoint)
                 continue
 
+            if is_layout_word_boundary(String(codepoint)):
+                if current_word != "":
+                    trailing_word = current_word.copy()
+                    current_word = String("")
+            else:
+                current_word += String(codepoint)
+
             if codepoint == "\"" or codepoint == "'":
+                if current_word != "":
+                    trailing_word = current_word.copy()
+                    current_word = String("")
                 in_string = True
                 quote = String(codepoint)
             elif codepoint == "(":
@@ -159,6 +207,9 @@ def lex_layout(source: SourceFile) -> LayoutResult:
                 else:
                     local_depth -= 1
             last = String(codepoint)
+
+        if current_word != "":
+            trailing_word = current_word.copy()
 
         if not has_code:
             line_start += line_length + 1
@@ -267,7 +318,15 @@ def lex_layout(source: SourceFile) -> LayoutResult:
             or last == "*"
             or last == "/"
             or last == "%"
+            or last == "<"
             or last == ">"
+            or last == "|"
+            or last == "&"
+            or last == "^"
+            or last == "~"
+            or trailing_word == "and"
+            or trailing_word == "or"
+            or trailing_word == "not"
         )
         previous_is_comma = last == ","
         if (

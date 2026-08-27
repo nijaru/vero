@@ -330,12 +330,22 @@ def has_float_marker(text: String) -> Bool:
 
 def has_boolean_operator(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     for index in range(start, end + 1):
-        if tokens[index].text == "&&" or tokens[index].text == "||":
+        if (
+            tokens[index].kind == "WORD"
+            and (
+                tokens[index].text == "and"
+                or tokens[index].text == "or"
+                or tokens[index].text == "not"
+            )
+        ):
             return True
+        var next = next_nontrivia(tokens, index + 1, end)
         if tokens[index].text == "=" or tokens[index].text == "!":
-            if index + 1 <= end and tokens[index + 1].text == "=":
+            if next <= end and tokens[next].text == "=":
                 return True
         if tokens[index].text == "<" or tokens[index].text == ">":
+            if next <= end and tokens[next].text == tokens[index].text:
+                continue
             return True
     return False
 
@@ -347,8 +357,33 @@ def has_range_operator(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     return False
 
 
+def next_nontrivia(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> Int:
+    var index = start
+    while index <= end and is_trivia(tokens[index]):
+        index += 1
+    return index
+
+
 def has_arithmetic_operator(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
     for index in range(start, end + 1):
-        if tokens[index].text == "+" or tokens[index].text == "*" or tokens[index].text == "/" or tokens[index].text == "%":
+        if (
+            tokens[index].text == "+"
+            or tokens[index].text == "-"
+            or tokens[index].text == "*"
+            or tokens[index].text == "/"
+            or tokens[index].text == "%"
+            or tokens[index].text == "~"
+            or tokens[index].text == "&"
+            or tokens[index].text == "|"
+            or tokens[index].text == "^"
+        ):
             return True
+        if tokens[index].text == "<" or tokens[index].text == ">":
+            var next = next_nontrivia(tokens, index + 1, end)
+            if next <= end and tokens[next].text == tokens[index].text:
+                return True
     return False

@@ -56,9 +56,8 @@ Platform-native types:
   `U8`, `U16`, `U32`, `U64`, `U128`; floating-point types are `F32` and `F64`.
   `Byte` is a prelude alias for `U8`, so byte-oriented APIs have one canonical
   spelling while fixed-width arithmetic remains explicit.
-- `()` — unit type (the empty tuple). Functions with no return value return `()`. `-> ()` (or `Void`) may be omitted.
-- `Void` — readable alias for `()`. Use `Void` in signatures where it reads better; use `()` as a value (`Ok(())`).
-- `Never` (written `!`) — the bottom type, for computations that do not return (see [The `Never` type](#the-never-type)).
+- `()` — unit type (the empty tuple). Functions with no return value return `()`. `-> ()` may be omitted.
+- `Never` — the bottom type, for computations that do not return (see [The `Never` type](#the-never-type)).
 - Use `I32`/`I64` when a specific bit width is required.
 
 ## Modules and imports
@@ -136,7 +135,7 @@ fn find(items: List[I32], target: I32) -> I32?:
             return Some(items[i])   # early exit still allowed
     None                             # trailing value
 
-# Void functions: the trailing expression is a side-effecting call (no value)
+# Unit-returning functions: the trailing expression is a side-effecting call (no value)
 fn log(logger: Logger, msg: Str):
     logger.write(msg)
 ```
@@ -174,7 +173,7 @@ under these semantics.
 
 ## The `Never` type
 
-`Never` (aliased as `!`) is the bottom type. Expressions that do not return
+`Never` is the bottom type. Expressions that do not return
 normally have type `Never`: `return`, `break`, `continue`, `abort()`, and
 infinite loops. Later provider profiles may add explicitly non-returning adapter
 calls without changing this rule.
@@ -316,9 +315,9 @@ position:
   unsafe pointer operations. Formatting and recovery operate on the neutral
   node and never need a symbol table. Array literals begin a primary
   expression and cannot occupy postfix position without a separator.
-- `!` is prefix logical negation in expression grammar, the standalone `Never`
-  alias in atomic type grammar, and the infix `Result` constructor only between
-  complete type expressions. `T!E` is not a special lexer token.
+- `not`, `and`, and `or` are strict-`Bool` logical operators. `!` is only the
+  infix `Result` constructor between complete type expressions. `T!E` is not a
+  special lexer token. `Never` is the named bottom type.
 - `r"…"`, `'…'`, `b'…'`, and `f"…"` are distinct literal prefixes recognized
   before identifier tokenization; whitespace separates an identifier from a
   following literal.
@@ -351,7 +350,7 @@ The general-program-v0 header is:
 
 `fn name(params) [-> RetType] [where constraints]:` + indented body.
 
-If a function has no return value, the `-> ()` (or `-> Void`) may be omitted. `fn foo():` is equivalent to `fn foo() -> ()`.
+If a function has no return value, the `-> ()` may be omitted. `fn foo():` is equivalent to `fn foo() -> ()`.
 
 ```text
 fn dot(a: List[F32], b: List[F32]) -> F32:
@@ -717,7 +716,7 @@ let s = pair.1     # "hello"
 let one: (I32,) = (42,)  # trailing comma distinguishes a one-tuple from grouping
 ```
 
-Tuples follow the same move/copy semantics as structs. A tuple is `Copy` if all its element types are `Copy`. The empty tuple `()` is the unit type (alias `Void`).
+Tuples follow the same move/copy semantics as structs. A tuple is `Copy` if all its element types are `Copy`. The empty tuple `()` is the unit type.
 
 ## Destructuring
 
@@ -1536,18 +1535,25 @@ operator may appear without parentheses.
 | Precedence | Operator | Associativity |
 |-----------|----------|--------------|
 | 1 (tightest) | `.` `[]` `()` `?.` | left |
-| 2 | `-` (unary) `!` (logical NOT) | right |
+| 2 | `+` `-` `~` (unary) | right |
 | 3 | `as` cast; `?` propagation | cast left; postfix on completed operand |
 | 4 | `*` `/` `%` | left |
 | 5 | `+` `-` | left |
-| 6 | `..` `..=` | — |
-| 7 | `==` `!=` `<` `>` `<=` `>=` `is` | non-associative |
-| 8 | `&&` | left |
-| 9 | `\|\|` | left |
-| 10 | `??` | right |
+| 6 | `<<` `>>` | left |
+| 7 | `..` `..=` | — |
+| 8 | `==` `!=` `<` `>` `<=` `>=` `is` | non-associative |
+| 9 | `&` | left |
+| 10 | `^` | left |
+| 11 | `\|` | left |
+| 12 | `and` | left |
+| 13 | `or` | left |
+| 14 | `??` | right |
 
-`&&` and `||` short-circuit and are not overloadable; they always operate on `Bool`.
-Assignment is statement-only and therefore has no expression precedence. A
+`and` and `or` short-circuit and are not overloadable; they always operate on
+`Bool`. `not` is also strict-`Bool` and is not overloadable. The bitwise and
+shift operators operate on integer types and dispatch only to their fixed
+protocol vocabulary. Assignment is statement-only and therefore has no
+expression precedence. A
 compound assignment evaluates its destination place once, evaluates the right
 side once, applies the corresponding operator, and writes the result back; it
 does not require a separate `AddAssign`-style protocol in v0.
@@ -1568,13 +1574,13 @@ Operators are syntactic sugar for protocol methods. No new operators can be defi
 | `/` | `Div` | `fn div(self, other: Self) -> Self` |
 | `%` | `Rem` | `fn rem(self, other: Self) -> Self` |
 | `-` (unary) | `Neg` | `fn neg(self) -> Self` |
-| `!` | `Not` | `fn not(self) -> Self` |
+| `~` | `BitNot` | `fn bit_not(self) -> Self` |
 | `==` | `PartialEq` | `fn eq(self, other: Self) -> Bool` |
 | `<`, `>`, `<=`, `>=` | `PartialOrd` | `fn partial_cmp(self, other: Self) -> Ordering?` |
 | `[]` | `Index` | `fn index(self, at: I) -> borrow T` |
 | `[]=` | `IndexMut` | `fn index_set(self: mut, at: I, owned value: T)` |
 
-Not overloadable: `&&`, `||`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
+Not overloadable: `not`, `and`, `or`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
 
 For `PartialOrd`, a missing comparison (`None`, as with `NaN`) makes each
 ordered operator false. Generic code that requires a total ordering must bound
@@ -1698,7 +1704,7 @@ fn emit(logger: borrow dyn Logger, message: Str):
     logger.write(message)             # virtual call
 
 let logger: Box[dyn Logger] = Box[dyn Logger].new(FileLogger.open("app.log")?)
-emit(logger[], "started")
+emit(logger.value, "started")
 ```
 
 `dyn Logger` is dynamically sized and may appear only behind `borrow`, `Box`,

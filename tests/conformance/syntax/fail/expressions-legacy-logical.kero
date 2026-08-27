@@ -1,0 +1,4 @@
+fn legacy(a: Bool, b: Bool):
+    let conjunction = a && b
+    let disjunction = a || b
+    conjunction

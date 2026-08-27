@@ -80,6 +80,9 @@ def is_binary_operator(text: String) -> Bool:
         or text == "->"
         or text == "|"
         or text == "&"
+        or text == "^"
+        or text == "<<"
+        or text == ">>"
     )
 
 
@@ -119,6 +122,9 @@ def is_unary_context(previous: String) -> Bool:
         or previous == "->"
         or previous == "|"
         or previous == "&"
+        or previous == "^"
+        or previous == "<<"
+        or previous == ">>"
         or ends_with_exponent_marker(previous)
         or is_binary_operator(previous)
     )
@@ -156,9 +162,14 @@ def needs_space(
     if previous == ".." or previous == "..=":
         return False
 
-    if current == "-" or current == "+":
+    if current == "-" or current == "+" or current == "~":
         if is_unary_context(previous):
-            return False
+            return (
+                previous != "("
+                and previous != "["
+                and previous != "{"
+                and not ends_with_exponent_marker(previous)
+            )
         return True
     if current == "!":
         return False
@@ -223,6 +234,13 @@ def format_line(tokens: List[SyntaxToken]) -> String:
                 or pair == "*="
                 or pair == "/="
                 or pair == "%="
+                or pair == "&="
+                or pair == "|="
+                or pair == "^="
+                or pair == "<<"
+                or pair == ">>"
+                or pair == "&&"
+                or pair == "||"
                 or pair == "?."
                 or pair == ".."
                 or pair == "??"
@@ -248,7 +266,8 @@ def format_line(tokens: List[SyntaxToken]) -> String:
         result += current
 
         previous_unary = (
-            (current == "-" or current == "+") and is_unary_context(previous)
+            (current == "-" or current == "+" or current == "~")
+            and is_unary_context(previous)
         ) or current == "!"
         previous = current.copy()
         index += consumed

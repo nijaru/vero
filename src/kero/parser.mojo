@@ -636,6 +636,8 @@ def add_statement_diagnostics(
     if (
         count_pair(tokens, first, end, "=", "=") >= 2
         and not has_pair(tokens, first, end, "|", "|")
+        and not has_text(tokens, first, end, "and")
+        and not has_text(tokens, first, end, "or")
     ):
         add_error(
             diagnostics,
@@ -773,6 +775,79 @@ def add_statement_diagnostics(
             )
             break
         numeric += 1
+
+    add_legacy_operator_diagnostic(
+        tokens,
+        source,
+        diagnostics,
+        first,
+        end,
+    )
+
+
+def add_legacy_operator_diagnostic(
+    tokens: List[SyntaxToken],
+    source: SourceFile,
+    mut diagnostics: DiagnosticBag,
+    start: Int,
+    end: Int,
+):
+    var current = start
+    while current <= end:
+        if tokens[current].text == "&" or tokens[current].text == "|":
+            var next = next_in_line(tokens, current + 1, end)
+            if next <= end and tokens[next].text == tokens[current].text:
+                var spelling = tokens[current].text + tokens[next].text
+                var replacement = String("and")
+                if tokens[current].text == "|":
+                    replacement = String("or")
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1015"),
+                    tokens[current].span.start,
+                    tokens[next].span.end,
+                    String("'") + spelling + String("' is not canonical; use '")
+                        + replacement + String("' for Boolean logic"),
+                )
+                return
+        if tokens[current].text == "!":
+            var next = next_in_line(tokens, current + 1, end)
+            if next <= end and tokens[next].text == "=":
+                current += 1
+                continue
+            var previous = previous_nontrivia(tokens, current)
+            var prefix = previous < start
+            if not prefix and tokens[previous].text == "=":
+                prefix = True
+            if not prefix and tokens[previous].text == ":":
+                prefix = True
+            if not prefix and tokens[previous].text == "(":
+                prefix = True
+            if not prefix and tokens[previous].text == "[":
+                prefix = True
+            if not prefix and tokens[previous].text == "{":
+                prefix = True
+            if not prefix and tokens[previous].text == ",":
+                prefix = True
+            if not prefix and tokens[previous].text == ">":
+                var before_previous = previous_nontrivia(tokens, previous)
+                if (
+                    before_previous >= start
+                    and tokens[before_previous].text == "-"
+                ):
+                    prefix = True
+            if prefix:
+                add_error(
+                    diagnostics,
+                    source,
+                    String("P1015"),
+                    tokens[current].span.start,
+                    tokens[current].span.end,
+                    String("expression-level '!' is not canonical; use 'not'"),
+                )
+                return
+        current += 1
 
 
 def has_assignment(tokens: List[SyntaxToken], start: Int, end: Int) -> Bool:
@@ -1565,6 +1640,14 @@ def parse_declaration(
                 tokens[line_end].span.end,
                 String("optional marker follows a type, not an ownership modifier"),
             )
+
+    add_legacy_operator_diagnostic(
+        tokens,
+        source,
+        diagnostics,
+        keyword_index,
+        line_end,
+    )
 
     if not needs_suite(keyword):
         current = skip_line(tokens, current)

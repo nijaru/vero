@@ -20,6 +20,14 @@ def count_tokens(tree: SyntaxTree, kind: String) -> Int:
     return count
 
 
+def count_text(tree: SyntaxTree, text: String) -> Int:
+    var count = 0
+    for index in range(len(tree.lexed.tokens)):
+        if tree.lexed.tokens[index].text == text:
+            count += 1
+    return count
+
+
 def first_node(tree: SyntaxTree, kind: String) -> Int:
     for index in range(len(tree.nodes)):
         if tree.nodes[index].kind == kind:
@@ -273,6 +281,62 @@ def test_expression_arrows_are_not_assignments() raises:
     assert_equal(count_nodes(tree, String("assignment")), 0)
 
 
+def test_canonical_operator_spellings() raises:
+    var source = SourceFile(
+        SourceId(26),
+        String(
+            "fn operators(a: Bool, b: Bool, value: Int):\n"
+            "    let logical = not a and b or a\n"
+            "    let bits = ~value & value | value ^ value << 1 >> 1\n"
+            "    let comparison = a != b\n"
+            "    logical\n"
+        ),
+    )
+    var tree = parse_source(source)
+    assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_text(tree, String("and")), 1)
+    assert_equal(count_text(tree, String("or")), 1)
+    assert_equal(count_text(tree, String("not")), 1)
+    assert_equal(count_text(tree, String("~")), 1)
+    assert_equal(count_text(tree, String("^")), 1)
+    assert_equal(count_text(tree, String("<")), 2)
+    assert_equal(count_text(tree, String(">")), 2)
+
+    var multiline = parse_source(
+        SourceFile(
+            SourceId(29),
+            String(
+                "fn multiline(a: Bool, b: Bool):\n"
+                "    let value = a and\n"
+                "        b or a\n"
+                "    value\n"
+            ),
+        )
+    )
+    assert_equal(len(multiline.lexed.layout.diagnostics.records), 0)
+
+    var legacy = parse_source(
+        SourceFile(
+            SourceId(27),
+            String("fn legacy(a: Bool, b: Bool):\n    a && b\n"),
+        )
+    )
+    var found_legacy = False
+    for index in range(len(legacy.lexed.layout.diagnostics.records)):
+        if legacy.lexed.layout.diagnostics.records[index].code == String("P1015"):
+            found_legacy = True
+    assert_true(found_legacy)
+
+    var legacy_never = parse_source(
+        SourceFile(SourceId(28), String("type OldNever = !\n"))
+    )
+    var found_legacy_never = False
+    for index in range(len(legacy_never.lexed.layout.diagnostics.records)):
+        if legacy_never.lexed.layout.diagnostics.records[index].code == String("P1015"):
+            found_legacy_never = True
+    assert_true(found_legacy_never)
+
+
 def test_prefixed_and_multiline_strings() raises:
     var source = SourceFile(
         SourceId(22),
@@ -359,5 +423,6 @@ def main() raises:
     test_suite_colon_after_capabilities_and_constraints()
     test_multiline_closure_suite_inside_call()
     test_expression_arrows_are_not_assignments()
+    test_canonical_operator_spellings()
     test_prefixed_and_multiline_strings()
     print("parser tests passed")

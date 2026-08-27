@@ -5,6 +5,6 @@ type OptionalResult = owned Value?!Error?
 
 fn types() -> (Int, Int)!Error:
     let unit: () = ()
-    let error: ! = error_value
+    let error: Never = error_value
     let grouped: (Int) = (1)
     (unit, grouped)

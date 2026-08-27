@@ -24,6 +24,24 @@ def main() raises:
     var tree = parse_source(SourceFile(SourceId(202), formatted))
     assert_equal(len(tree.lexed.layout.diagnostics.records), 0)
 
+    var operators = SourceFile(
+        SourceId(205),
+        String(
+            "fn operators(a: Bool, b: Bool, value: Int):\n"
+            "    let logical=not a and b or a\n"
+            "    let bits=~value&value|value^value<<1>>1\n"
+            "    logical\n"
+        ),
+    )
+    var operators_expected = String(
+        "fn operators(a: Bool, b: Bool, value: Int):\n"
+        "    let logical = not a and b or a\n"
+        "    let bits = ~value & value | value ^ value << 1 >> 1\n"
+        "    logical\n"
+    )
+    assert_equal(format_source(operators), operators_expected)
+    assert_equal(format_source(SourceFile(SourceId(206), operators_expected)), operators_expected)
+
     var exponent = SourceFile(
         SourceId(203),
         String("const value: F64 = 1_000.25e-2\n"),
@@ -31,7 +49,7 @@ def main() raises:
     assert_equal(format_source(exponent), exponent.text)
     var never = SourceFile(
         SourceId(204),
-        String("fn never():\n    let error: ! = error_value\n"),
+        String("fn never():\n    let error: Never = error_value\n"),
     )
     assert_equal(format_source(never), never.text)
     print("formatter tests passed")

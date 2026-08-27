@@ -417,7 +417,7 @@ source = "syntax/pass/expressions-logical.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["expression", "coalesce_expression", "or_expression", "and_expression", "comparison_expression", "comparison_op"]
+rules = ["expression", "coalesce_expression", "or_expression", "and_expression", "bitwise_or_expression", "bitwise_xor_expression", "bitwise_and_expression", "comparison_expression", "comparison_op"]
 
 [[case]]
 id = "G-EXPR-001-fail"
@@ -429,13 +429,22 @@ artifacts = ["diag"]
 rules = ["comparison_expression", "comparison_op"]
 
 [[case]]
+id = "G-EXPR-001-legacy-fail"
+profile = "general-v0"
+source = "syntax/fail/expressions-legacy-logical.kero"
+phase = "parse"
+expect = "fail"
+artifacts = ["diag"]
+rules = ["or_expression", "and_expression", "unary_expression"]
+
+[[case]]
 id = "G-EXPR-002-pass"
 profile = "general-v0"
 source = "syntax/pass/expressions-arithmetic.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["range_expression", "additive_expression", "multiplicative_expression", "cast_expression", "unary_expression", "consume_expression"]
+rules = ["range_expression", "shift_expression", "additive_expression", "multiplicative_expression", "cast_expression", "propagation_expression", "unary_expression", "consume_expression"]
 
 [[case]]
 id = "G-EXPR-002-fail"

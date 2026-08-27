@@ -68,6 +68,7 @@ def main() raises:
     assert_code("tests/conformance/syntax/fail/enums.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/expressions-arithmetic.kero", "P1006")
     assert_code("tests/conformance/syntax/fail/expressions-logical.kero", "P1005")
+    assert_code("tests/conformance/syntax/fail/expressions-legacy-logical.kero", "P1015")
     assert_code("tests/conformance/syntax/fail/foreign.kero", "P1002")
     assert_code("tests/conformance/syntax/fail/functions.kero", "P1012")
     assert_code("tests/conformance/syntax/fail/fields.kero", "P1013")

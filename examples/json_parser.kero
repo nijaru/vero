@@ -49,7 +49,7 @@ extend Parser:
     fn skip_whitespace(self: mut):
         while self.position < self.source.len:
             let c = self.source[self.position]
-            if c == b' ' || c == b'\n' || c == b'\t' || c == b'\r':
+            if c == b' ' or c == b'\n' or c == b'\t' or c == b'\r':
                 self.position += 1
             else:
                 break

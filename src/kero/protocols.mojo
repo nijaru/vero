@@ -261,14 +261,32 @@ struct ProtocolChecker(Movable):
 
 
 def operator_protocol(operator: String) -> String:
-    if operator == "+" or operator == "-" or operator == "*" or operator == "/" or operator == "%":
-        return String("Additive")
+    if operator == "+":
+        return String("Add")
+    if operator == "-":
+        return String("Sub")
+    if operator == "*":
+        return String("Mul")
+    if operator == "/":
+        return String("Div")
+    if operator == "%":
+        return String("Rem")
+    if operator == "~":
+        return String("BitNot")
+    if operator == "&":
+        return String("BitAnd")
+    if operator == "|":
+        return String("BitOr")
+    if operator == "^":
+        return String("BitXor")
+    if operator == "<<":
+        return String("Shl")
+    if operator == ">>":
+        return String("Shr")
     if operator == "==" or operator == "!=":
         return String("PartialEq")
     if operator == "<" or operator == ">" or operator == "<=" or operator == ">=":
         return String("PartialOrd")
-    if operator == "!":
-        return String("Not")
     if operator == "[]":
         return String("Index")
     return String("")
