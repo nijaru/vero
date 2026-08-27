@@ -42,9 +42,9 @@ indentation stack. Nested block comments do not exist in v0.
 The general-program-v0 reserved words are:
 
 ```text
-as assert borrow break const consume continue debug_assert defer else enum
-extend false fn for from if import in is let match mut owned protocol pub
-return Self self static struct test true type unsafe var where while
+and as assert borrow break const consume continue debug_assert defer else enum
+extend false fn for from if import in is let match mut Never not or owned
+protocol pub return Self self static struct test true type unsafe var where while
 ```
 
 The current prototype also recognizes the following deferred spellings in its
@@ -143,6 +143,11 @@ block_item    = statement | expression ;
 An empty source-level suite is invalid. A semantic empty block, when required
 by generated code, is represented explicitly by `()`.
 
+The suite owns its trailing layout: the newline after a suite's last item and
+the dedent that closes it belong to the suite. Continuations such as `else`
+and `else if` attach directly after the closing suite with no intervening
+newline token.
+
 ## Names, paths, and attributes
 
 ```ebnf
@@ -207,7 +212,7 @@ type_path     = identifier, [ generic_args ], { ".", identifier, [ generic_args 
 
 parameter_clause
               = "(", [ parameter, { ",", parameter }, [ "," ] ], ")" ;
-parameter     = parameter_pattern, ":", type,
+parameter     = [ prefix_ownership ], parameter_pattern, ":", type,
                 [ "=", expression ]
               | "self", [ ":", ( "mut" | "owned" ) ] ;
 parameter_pattern = identifier | tuple_pattern | struct_pattern | "_" ;
@@ -234,7 +239,8 @@ test_decl     = "test", STRING_LITERAL, [ "->", type ], ":", suite ;
 Header elements have exactly the order shown above. A multiline header
 continues only under the logical-line rules. On a named parameter, an
 ownership marker is written once, immediately before the name:
-`owned value: T`, `mut index: Index`. An unmarked parameter is borrowed by
+`owned value: T`, `mut index: Index`, `borrow value: T`. An unmarked
+parameter is borrowed by
 default. The type-position marker (`T`-adjacent `owned`/`mut`) is reserved
 for anonymous type contexts — function types and type aliases — and the
 parser rejects it on named parameters with the stable diagnostic `P1014`
@@ -331,7 +337,7 @@ optional_type = owned_type, { "?" } ;
 owned_type    = [ ownership ], atomic_type ;
 ownership     = "borrow" | "mut" | "owned" ;
 
-atomic_type   = "!" | "()" | "Self"
+atomic_type   = "Never" | "()" | "Self"
               | type_path
               | tuple_type
               | array_type
@@ -399,15 +405,23 @@ diverge and places successful bindings in the enclosing scope.
 expression    = coalesce_expression ;
 coalesce_expression
               = or_expression, [ "??", coalesce_expression ] ;
-or_expression = and_expression, { "||", and_expression } ;
-and_expression = comparison_expression, { "&&", comparison_expression } ;
+or_expression = and_expression, { "or", and_expression } ;
+and_expression = bitwise_or_expression, { "and", bitwise_or_expression } ;
+bitwise_or_expression
+              = bitwise_xor_expression, { "|", bitwise_xor_expression } ;
+bitwise_xor_expression
+              = bitwise_and_expression, { "^", bitwise_and_expression } ;
+bitwise_and_expression
+              = comparison_expression, { "&", comparison_expression } ;
 comparison_expression
               = range_expression,
                 [ comparison_op, range_expression ] ;
 comparison_op = "==" | "!=" | "<" | ">" | "<=" | ">=" | "is" ;
 range_expression
-              = additive_expression,
-                [ ( ".." | "..=" ), additive_expression ] ;
+              = shift_expression,
+                [ ( ".." | "..=" ), shift_expression ] ;
+shift_expression
+              = additive_expression, { ( "<<" | ">>" ), additive_expression } ;
 additive_expression
               = multiplicative_expression,
                 { ( "+" | "-" ), multiplicative_expression } ;
@@ -415,21 +429,26 @@ multiplicative_expression
               = cast_expression,
                 { ( "*" | "/" | "%" ), cast_expression } ;
 unary_expression
-              = ( "-" | "!" ), unary_expression
-              | postfix_expression ;
-cast_expression = unary_expression, { "as", type } ;
+              = ( "+" | "-" | "~" ), unary_expression
+              | cast_expression ;
+cast_expression = propagation_expression, { "as", type } ;
+propagation_expression
+              = postfix_expression, [ "?" ] ;
 
 postfix_expression
               = primary_expression, { postfix_part }, [ trailing_closure ] ;
 postfix_part  = call_suffix | bracket_suffix | member_suffix
-              | optional_member_suffix | "?" ;
+              | optional_member_suffix ;
 call_suffix   = "(", [ call_arguments ], ")" ;
 call_arguments = call_argument, { ",", call_argument }, [ "," ] ;
 call_argument = [ identifier, ":" ], expression ;
 bracket_suffix = "[", generic_argument,
                  { ",", generic_argument }, [ "," ], "]" ;
-member_suffix = ".", identifier ;
+member_suffix = ".", identifier | ".", integer_literal ;
 optional_member_suffix = "?.", identifier ;
+
+A numeric member suffix is a tuple projection and is valid only on a value of
+tuple type; named member suffixes never resolve to tuple elements.
 
 primary_expression
               = literal | path | tuple_expression | array_expression
@@ -443,7 +462,7 @@ consume_expression
 
 Comparison and range productions deliberately allow at most one operator.
 Chained comparisons and chained ranges are syntax errors with a fix suggesting
-`&&` or parentheses. Assignment is statement-only in v0 and is not an
+`and` or parentheses. Assignment is statement-only in v0 and is not an
 expression operand. Chained forms such as `a = b = c` are rejected; use two
 statements when sequencing updates is intended. Every left side must be a
 valid mutable place, and an assignment statement has type `()`. Compound
@@ -493,11 +512,11 @@ struct_expression
 struct_entry  = identifier, ":", expression | "..", expression ;
 
 if_expression = "if", expression, ":", suite,
-                { NEWLINE, "else", "if", expression, ":", suite },
-                [ NEWLINE, "else", ":", suite ] ;
+                { "else", "if", expression, ":", suite },
+                [ "else", ":", suite ] ;
 if_let_expression
               = "if", "let", pattern, "=", expression, ":", suite,
-                [ NEWLINE, "else", ":", suite ] ;
+                [ "else", ":", suite ] ;
 
 match_expression
               = "match", expression, ":", NEWLINE, INDENT,
@@ -565,7 +584,9 @@ prototype fixture IDs use `Lxxxx` for lexical/layout errors and `Pxxxx` for
 parser errors; exact numbers are assigned with the fixture corpus and then
 remain stable. `P1012` denotes a form that is unavailable in the active
 source profile (general-program v0); its primary span covers the rejected
-form and its recovery names the form to remove.
+form and its recovery names the form to remove. Legacy Boolean spellings `&&`,
+`||`, and expression-level `!` receive `P1015` with the canonical word
+operator in the recovery action.
 
 ## Canonical syntax-fixture map
 

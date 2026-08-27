@@ -31,6 +31,17 @@ assignment, return, struct/enum assembly, and `[owned capture]` are already
 syntactically visible transfer sites and do not add another marker. This keeps
 destructive calls readable without putting ownership sigils on every value use.
 
+Moves apply to whole places only. A projection — `record.field`, a tuple
+element, or an indexing expression — cannot be consumed or otherwise moved out
+in general-program-v0: `consume(record.field)` is rejected, and an owned use of
+a projected non-`Copy` place is rejected with it. Read a projected value by
+borrow, replace it by assignment to the projection, or move the whole aggregate
+and read the field out of the destination. Partial destruction does not exist:
+a value is dropped exactly once, whole, after its last use. Graduating partial
+moves requires specifying remaining-field liveness, reassignment of moved
+projections, and drop suppression for custom-`Drop` aggregates; none of that is
+in v0.
+
 ```text
 fn inspect(data: Buffer):              # shared borrow
     print(data.len)
