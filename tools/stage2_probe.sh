@@ -1145,11 +1145,11 @@ if ! grep -Eq '^tree=[0-9]+:let@[0-9]+:[0-9]+ lines=1 indent=[1-9][0-9]* parent=
   printf 'stage-2 logical expression ownership mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^operator=[0-9]+:\|\|@[0-9]+:[0-9]+ depth=0$' <<<"$logical_fixture"; then
+if ! grep -Eq '^operator=[0-9]+:or@[0-9]+:[0-9]+ depth=0$' <<<"$logical_fixture"; then
   printf 'stage-2 logical-or operator fact mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^operator=[0-9]+:\&\&@[0-9]+:[0-9]+ depth=0$' <<<"$logical_fixture"; then
+if ! grep -Eq '^operator=[0-9]+:and@[0-9]+:[0-9]+ depth=0$' <<<"$logical_fixture"; then
   printf 'stage-2 logical-and operator fact mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -1173,7 +1173,7 @@ if ! grep -Eq '^schema=kero.syntax.expression-operators.v0$' <<<"$logical_fixtur
   printf 'stage-2 logical expression-operator schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^operator=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$logical_fixture"; then
+if ! grep -Eq '^operator=[0-9]+:or@[0-9]+:[0-9]+ root=[0-9]+ depth=0$' <<<"$logical_fixture"; then
   printf 'stage-2 logical root-operator mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -1181,7 +1181,7 @@ if ! grep -q '^schema=kero.syntax.expression-precedence.v0$' <<<"$logical_fixtur
   printf 'stage-2 logical precedence schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^precedence=operator=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=logical-or tier=or rank=9 assoc=left context=infix$' <<<"$logical_fixture"; then
+if ! grep -Eq '^precedence=operator=[0-9]+:or@[0-9]+:[0-9]+ root=[0-9]+ depth=0 class=logical-or tier=or rank=9 assoc=left context=infix$' <<<"$logical_fixture"; then
   printf 'stage-2 logical-or precedence mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -1197,11 +1197,11 @@ if ! grep -Eq '^precedence-node=[0-9]+:\?\?@[0-9]+:[0-9]+ root=[0-9]+ parent=-1 
   printf 'stage-2 logical precedence-tree root mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^precedence-node=[0-9]+:\|\|@[0-9]+:[0-9]+ root=[0-9]+ parent=[0-9]+ depth=0 role=infix class=logical-or tier=or rank=9 assoc=left context=infix status=classified$' <<<"$logical_fixture"; then
+if ! grep -Eq '^precedence-node=[0-9]+:or@[0-9]+:[0-9]+ root=[0-9]+ parent=[0-9]+ depth=0 role=infix class=logical-or tier=or rank=9 assoc=left context=infix status=classified$' <<<"$logical_fixture"; then
   printf 'stage-2 logical precedence-tree attachment mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -Eq '^precedence-node=[0-9]+:&&@[0-9]+:[0-9]+ root=[0-9]+ parent=[0-9]+ depth=0 role=infix class=logical-and tier=and rank=8 assoc=left context=infix status=classified$' <<<"$logical_fixture"; then
+if ! grep -Eq '^precedence-node=[0-9]+:and@[0-9]+:[0-9]+ root=[0-9]+ parent=[0-9]+ depth=0 role=infix class=logical-and tier=and rank=8 assoc=left context=infix status=classified$' <<<"$logical_fixture"; then
   printf 'stage-2 logical-and precedence-tree attachment mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
@@ -1213,11 +1213,11 @@ if ! grep -q '^schema=kero.syntax.expression-operator-edges.v0$' <<<"$logical_fi
   printf 'stage-2 logical operator-edge schema mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -q '^roots=2$' <<<"$logical_fixture" || ! grep -q '^precedence-nodes=5$' <<<"$logical_fixture"; then
+if ! grep -q '^roots=3$' <<<"$logical_fixture" || ! grep -q '^precedence-nodes=7$' <<<"$logical_fixture"; then
   printf 'stage-2 logical operator-edge header mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi
-if ! grep -q '^operator-edges=10$' <<<"$logical_fixture" || ! grep -q '^operator-children=3$' <<<"$logical_fixture"; then
+if ! grep -q '^operator-edges=13$' <<<"$logical_fixture" || ! grep -q '^operator-children=3$' <<<"$logical_fixture"; then
   printf 'stage-2 logical nested-edge count mismatch:\n%s\n' "$logical_fixture" >&2
   exit 1
 fi

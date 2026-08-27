@@ -1,0 +1,5 @@
+protocol Ord: Eq:
+    fn cmp(self, other: Self) -> Ordering
+extend Point: Ord:
+    fn cmp(self, other: Self) -> Ordering:
+        Ordering.Equal

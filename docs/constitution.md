@@ -83,9 +83,9 @@ contract or material cost behind inference.
   safe.
 - An `unsafe protocol` marks a contract whose invariant may require an author
   promise. Compiler-derived structural conformances remain safe; a
-  non-derivable implementation uses `unsafe extend` to make its cross-thread
-  or representation promise explicit. Neither form disables ordinary
-  checking.
+  non-derivable implementation uses `unsafe implement Protocol for Type` to
+  make its cross-thread or representation promise explicit. Neither form
+  disables ordinary checking.
 
 ### Failure, cleanup, and dependencies
 

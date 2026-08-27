@@ -628,7 +628,7 @@ def add_generic_parameters(
 def enclosing_declaration_kind(tree: SyntaxTree, node: SyntaxNode) -> String:
     var parent = node.parent
     while parent >= 0:
-        if is_named_declaration(tree.nodes[parent].kind):
+        if is_named_declaration(tree.nodes[parent].kind) or tree.nodes[parent].kind == "implementation_decl":
             return tree.nodes[parent].kind.copy()
         parent = tree.nodes[parent].parent
     return String("")
@@ -911,6 +911,7 @@ def resolve_modules(sources: List[ModuleSource]) -> Resolution:
                     enclosing == "struct_decl"
                     or enclosing == "protocol_decl"
                     or enclosing == "extension_decl"
+                    or enclosing == "implementation_decl"
                 ):
                     if (
                         tree.lexed.tokens[node.first_token].text == "fn"

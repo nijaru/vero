@@ -626,9 +626,11 @@ fn syntax_tree_binding_expression_kind(line: Str) -> Str:
         return "consume"
     if line.find("..") >= 0:
         return "range"
-    if line.find("||") >= 0:
+    if line.find(" or ") >= 0:
         return "logical"
-    if line.find("&&") >= 0:
+    if line.find(" and ") >= 0:
+        return "logical"
+    if line.find("not ") >= 0:
         return "logical"
     if line.find("==") >= 0:
         return "comparison"
@@ -720,9 +722,11 @@ fn syntax_tree_expression_kind(line: Str, kind: Str) -> Str:
             return "consume"
         if line.find("..") >= 0:
             return "range"
-        if line.find("||") >= 0:
+        if line.find(" or ") >= 0:
             return "logical"
-        if line.find("&&") >= 0:
+        if line.find(" and ") >= 0:
+            return "logical"
+        if line.find("not ") >= 0:
             return "logical"
         if line.find("==") >= 0:
             return "comparison"
@@ -1274,6 +1278,12 @@ fn syntax_operator_word_candidate(word: Str) -> Bool:
     if word == "is":
         return true
     if word == "await":
+        return true
+    if word == "not":
+        return true
+    if word == "and":
+        return true
+    if word == "or":
         return true
     return false
 
@@ -2085,18 +2095,24 @@ fn syntax_precedence_record(line: Str) -> Str:
         rank = "7"
         assoc = "non-associative"
         context = "infix"
-    elif line.find(":&&@") >= 0:
+    elif line.find(":and@") >= 0:
         classification = "logical-and"
         tier = "and"
         rank = "8"
         assoc = "left"
         context = "infix"
-    elif line.find(":||@") >= 0:
+    elif line.find(":or@") >= 0:
         classification = "logical-or"
         tier = "or"
         rank = "9"
         assoc = "left"
         context = "infix"
+    elif line.find(":not@") >= 0:
+        classification = "logical-not"
+        tier = "unary"
+        rank = "2"
+        assoc = "right"
+        context = "prefix"
     elif line.find(":??@") >= 0:
         classification = "coalesce"
         tier = "coalesce"

@@ -293,7 +293,7 @@ implementation inventory, not general-v0 conformance.
 17. Grammar and semantic tests for `let-else`, `async let`, `async with`,
     `nosuspend`, `blocking`, explicit capture modes, final-call capability
     overrides, conditional `Copy` for `Result`/`Optional`, the closed `as`
-    cast relation, statement-only assignment, `Box[]` access, and general-v0
+    cast relation, statement-only assignment, `Box.value` access, and general-v0
     rejection of `borrow`, `mut`, and redundant `owned` on both struct fields
     and enum payloads.
 18. ABI-qualified `extern "C" fn(...)` callback fixtures proving C-layout

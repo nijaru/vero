@@ -434,26 +434,28 @@ belongs to the effect-safe `Callable*` family; it is not silently stored behind
 a function pointer or heap-allocated merely because it captures.
 
 ```text
-protocol CallableOnce[Input, Output]:
-    fn call_once(self: owned, input: Input) -> Output
+protocol CallableOnce[Input]:
+    type Output
+    fn call_once(owned self, input: Input) -> Output
 
-protocol CallableMut[Input, Output]: CallableOnce[Input, Output]:
-    fn call_mut(self: mut, input: Input) -> Output
+protocol CallableMut[Input] extends CallableOnce[Input]:
+    fn call_mut(mut self, input: Input) -> Output
 
-protocol Callable[Input, Output]: CallableMut[Input, Output]:
+protocol Callable[Input] extends CallableMut[Input]:
     fn call(self, input: Input) -> Output
 
-fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
+fn map[T, Input, F](items: Span[T], f: F) -> List[F.Callable[Input].Output] where F: Callable[Input]:
     ...
 
 type Comparator = fn(I32, I32) -> Ordering  # code pointer only
 ```
 
 The general-program-v0 `CallableOnce`, `CallableMut`, and `Callable` protocols
-are synchronous. Their bodies may allocate or contain locally audited unsafe
-code; `@no_alloc` and caller-unsafe obligations are checked independently.
-Dependencies captured by a callback remain ordinary values with explicit
-ownership.
+are synchronous. Their `Output` associated type is selected by each closure's
+conformance; it is not an additional overload parameter. Their bodies may
+allocate or contain locally audited unsafe code; `@no_alloc` and caller-unsafe
+obligations are checked independently. Dependencies captured by a callback
+remain ordinary values with explicit ownership.
 
 Ownership qualifiers in a function type are part of the pointer signature:
 `fn(T)` means a shared borrow, while `fn(mut T)` and `fn(owned T)` require the
@@ -486,9 +488,9 @@ protocols.
 
 Passing a closure to a generic `F: Callable...` parameter keeps its compiler-
 generated environment inline and does not allocate. An API that must store a
-reusable effect-safe callback accepts `F: Callable[Input, Output]` and calls
+reusable effect-safe callback accepts `F: Callable[Input]` and calls
 `Closure.new(callback)` to produce the standard-library owning wrapper
-`Closure[Input, Output]`. This explicit conversion erases a `Callable` and
+`Closure[Input, F.Callable[Input].Output]`. This explicit conversion erases a `Callable` and
 allocates its owned environment through the runtime allocator; there is no
 implicit closure-to-`Closure` coercion. One-shot callback APIs remain generic
 over `CallableOnce` in v0; an erased one-shot callback wrapper is deferred.
@@ -833,7 +835,7 @@ value after a failed test must inspect it with the default borrowed form first.
 
 ### Enum methods
 
-Enums define methods with the `fn Enum.method()` syntax, identical to structs.
+Enums define inherent methods inside an `extend Enum:` container, identical to structs.
 
 ```text
 enum Color:
@@ -842,10 +844,11 @@ enum Color:
     Blue
     Custom(r: U8, g: U8, b: U8)
 
-fn Color.is_primary(self) -> Bool:
-    match self:
-        Red | Green | Blue => true
-        Custom(_, _, _) => false
+extend Color:
+    fn is_primary(self) -> Bool:
+        match self:
+            Red | Green | Blue => true
+            Custom(_, _, _) => false
 ```
 
 ### Pattern features
@@ -1246,19 +1249,42 @@ as an optimization. General-program v0 has no runtime protocol dispatch. A later
 profile must make erasure and call cost explicit rather than changing generic
 call behavior.
 
-### Deferred associated types
+### Associated types
 
-General-program v0 uses explicit protocol type parameters:
+General-program v0 supports one minimal associated-type model. Parameters on a
+protocol describe conformance inputs and may vary between conformances;
+associated types are selected by each conformance:
 
 ```text
-protocol Container[Element]:
-    fn len(self) -> Int
-    fn get(self, index: Int) -> borrow Element?
+protocol Iterator:
+    type Item: Copy
+    fn next(self) -> Item
+
+implement Iterator for Counter:
+    type Item = I32
+    fn next(self) -> Item:
+        self.value
 ```
 
-Associated type requirements and conformance bindings remain prototype-catalog
-syntax. They require a separate inference, coherence, public-API, and borrow-
-relationship design before entering a later static-abstraction profile.
+A projection names its protocol explicitly, so a type participating in several
+conformances cannot make a bare `T.Item` ambiguous:
+
+```text
+fn first[I: Iterator](iterator: I) -> I.Iterator.Item:
+    iterator.next()
+```
+
+Associated requirements may have a protocol bound. Every concrete conformance
+must bind each required associated type exactly once; missing or duplicate
+bindings are errors. The checker normalizes a projection through the selected
+conformance before KIR emission. Equality constraints in `where` clauses may
+constrain a projection when needed, but v0 defers GATs, associated constants,
+lifetime/origin parameters, and cursor-tied borrowed associated results.
+
+`protocol From[Source]` uses `Source` as a conformance input rather than an
+associated type: multiple exact `From[Source]` conformances may be valid for
+different destination types. No dynamic erasure may leave an associated type
+unresolved.
 
 ### Higher-kinded types
 
@@ -1272,14 +1298,15 @@ struct List[T]:
     len: Int
     cap: Int
 
-fn List[T].new() -> List[T]:
-    ...
+extend List[T]:
+    fn new() -> List[T]:
+        ...
 
-fn List[T].push(self: mut, owned value: T):
-    ...
+    fn push(mut self, owned value: T):
+        ...
 
-fn List[T].get(self, index: Int) -> borrow T?:
-    ...
+    fn get(self, index: Int) -> borrow T?:
+        ...
 ```
 
 ### Copy, Clone, Drop
@@ -1331,7 +1358,7 @@ fn process[T: Copy](items: List[T]):
   the compiler checks that a `mut` argument is a mutable place. Passing a named
   non-`Copy` place to an `owned` parameter or owned receiver requires
   `consume(place)`. Fresh temporaries move directly.
-- Method receivers may use shorthand because the receiver type is named by `fn Type.method`: `self` (borrowed), `self: mut`, or `self: owned`.
+- Method receivers use the same parameter spelling inside `extend Type:`: `self` (borrowed), `mut self`, or `owned self`.
 - `consume(x)` forces a move and ends `x`'s lifetime explicitly. It is valid
   only for an affine place; using it on a `Copy` place is a redundant-use error.
 - An owned use of a `Copy` value copies and leaves the source usable. `?` and
@@ -1341,11 +1368,12 @@ fn process[T: Copy](items: List[T]):
   lifetime feature requires an evidence-gated design revision.
 
 ```text
-fn Buffer.push(self: mut, b: Byte) -> ():
-    if self.len == self.cap:
-        self.grow()
-    self.data[self.len] = b
-    self.len += 1
+extend Buffer:
+    fn push(mut self, b: Byte):
+        if self.len == self.cap:
+            self.grow()
+        self.data[self.len] = b
+        self.len += 1
 
 var buf = Buffer.with_capacity(10)
 buf.push(5)                  # no call-site annotation needed
@@ -1355,9 +1383,10 @@ fn consume_value(owned v: Buffer):     # takes ownership
 
 consume_value(consume(buf))            # buf moved here
 
-# Receiver shorthand: the receiver type is known from `Type.method`.
-fn Buffer.clear(self: mut):
-    ...
+# The containing extension supplies the receiver type.
+extend Buffer:
+    fn clear(mut self):
+        ...
 ```
 
 See [memory.md](memory.md) for the full ownership and borrow rules.
@@ -1568,17 +1597,26 @@ Operators are syntactic sugar for protocol methods. No new operators can be defi
 
 | Operator | Protocol | Method |
 |----------|----------|--------|
-| `+` | `Add` | `fn add(self, other: Self) -> Self` |
-| `-` | `Sub` | `fn sub(self, other: Self) -> Self` |
-| `*` | `Mul` | `fn mul(self, other: Self) -> Self` |
-| `/` | `Div` | `fn div(self, other: Self) -> Self` |
-| `%` | `Rem` | `fn rem(self, other: Self) -> Self` |
-| `-` (unary) | `Neg` | `fn neg(self) -> Self` |
-| `~` | `BitNot` | `fn bit_not(self) -> Self` |
-| `==` | `PartialEq` | `fn eq(self, other: Self) -> Bool` |
-| `<`, `>`, `<=`, `>=` | `PartialOrd` | `fn partial_cmp(self, other: Self) -> Ordering?` |
-| `[]` | `Index` | `fn index(self, at: I) -> borrow T` |
-| `[]=` | `IndexMut` | `fn index_set(self: mut, at: I, owned value: T)` |
+| `+` | `Add[Rhs]` | `fn add(self, other: Rhs) -> Output` |
+| `-` | `Sub[Rhs]` | `fn sub(self, other: Rhs) -> Output` |
+| `*` | `Mul[Rhs]` | `fn mul(self, other: Rhs) -> Output` |
+| `/` | `Div[Rhs]` | `fn div(self, other: Rhs) -> Output` |
+| `%` | `Rem[Rhs]` | `fn rem(self, other: Rhs) -> Output` |
+| `-` (unary) | `Neg` | `fn neg(self) -> Output` |
+| `~` | `BitNot` | `fn bit_not(self) -> Output` |
+| `&` | `BitAnd[Rhs]` | `fn bit_and(self, other: Rhs) -> Output` |
+| `|` | `BitOr[Rhs]` | `fn bit_or(self, other: Rhs) -> Output` |
+| `^` | `BitXor[Rhs]` | `fn bit_xor(self, other: Rhs) -> Output` |
+| `<<`, `>>` | `Shl[Rhs]`, `Shr[Rhs]` | `fn shift(self, other: Rhs) -> Output` |
+| `==` | `PartialEq[Rhs]` | `fn eq(self, other: Rhs) -> Bool` |
+| `<`, `>`, `<=`, `>=` | `PartialOrd[Rhs]` | `fn partial_cmp(self, other: Rhs) -> Ordering?` |
+| `[]` | `Index[I]` | `fn index(self, at: I) -> borrow Item` |
+| `[]=` | `IndexMut[I]` | `fn index_set(self: mut, at: I, owned value: Item)` |
+
+Arithmetic and bitwise binary operator protocols declare an associated
+`Output` type. `Index` and `IndexMut` declare an associated `Item` type. `Eq`
+and `Ord` refine exact self-relations; heterogeneous equality and ordering
+require the exact `PartialEq[Rhs]` or `PartialOrd[Rhs]` conformance.
 
 Not overloadable: `not`, `and`, `or`, `.`, assignment operators, `?`, `??`, `?.`, `as`.
 
@@ -1597,29 +1635,37 @@ Kero does not add ownership-overloaded operator dispatch.
 
 ## Protocols and extensions
 
-Abstraction uses `protocol`. Types conform using the `extend` keyword: `extend Type: Protocol` reads as "extend Type, conforming to Protocol"; `extend Type:` (no protocol) adds methods. A protocol declared `unsafe protocol P` requires `unsafe extend Type: P` for a user-written or otherwise non-derivable conformance; compiler-derived structural conformances remain safe and implicit. The modifier is an implementation promise, not a way to disable ordinary ownership or type checking.
+Abstraction uses `protocol`. Inheritance uses the explicit `extends` keyword;
+colon only introduces the protocol body. Types conform with a separate
+`implement Protocol for Type` declaration. `extend Type:` adds inherent methods
+only, and is valid only when the current package owns the nominal type. An
+`unsafe implement` declaration records an explicit promise for a conformance
+that cannot be structurally derived; compiler-derived conformances remain safe
+and implicit. The modifier is an implementation promise, not a way to disable
+ordinary ownership or type checking.
 
-In protocol methods, `self` follows the same rules as function parameters: borrowed by default, `mut` for mutation, `owned` for consumption.
+In protocol methods, `self` follows the same rules as function parameters:
+borrowed by default, `mut` for mutation, and `owned` for consumption.
 
 ```text
 protocol Hash:
     fn hash(self, mut state: Hasher)
 
-protocol PartialEq:
-    fn eq(self, other: Self) -> Bool
+protocol PartialEq[Rhs]:
+    fn eq(self, other: Rhs) -> Bool
 
-protocol Eq: PartialEq                 # equality is reflexive
+protocol Eq extends PartialEq[Self]                 # equality is reflexive
 
-protocol PartialOrd: PartialEq:
-    fn partial_cmp(self, other: Self) -> Ordering?
+protocol PartialOrd[Rhs]:
+    fn partial_cmp(self, other: Rhs) -> Ordering?
 
-protocol Ord: Eq, PartialOrd:
+protocol Ord extends Eq, PartialOrd[Self]:
     fn cmp(self, other: Self) -> Ordering
 
 # HashMapKey requires both a stable equivalence relation and Hash.
-protocol HashMapKey: Hash, Eq
+protocol HashMapKey extends Hash, Eq
 
-extend Expr: Hash:
+implement Hash for Expr:
     fn hash(self, mut state: Hasher):
         match self:
             Int(v) =>
@@ -1650,7 +1696,7 @@ concurrency profile.
 
 ```text
 # List[T] is only Eq when T is Eq
-extend List[T]: Eq where T: Eq:
+implement Eq for List[T] where T: Eq:
     fn eq(self, other: Self) -> Bool:
         if self.len != other.len:
             return false

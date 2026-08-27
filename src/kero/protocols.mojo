@@ -5,11 +5,44 @@ from kero.source import SourceSpan
 from kero.syntax import SyntaxNode, SyntaxToken, SyntaxTree
 
 
+struct AssociatedTypeRequirement(Movable):
+    var name: String
+    var bound: String
+    var span: SourceSpan
+
+    def __init__(
+        out self,
+        var name: String,
+        var bound: String,
+        var span: SourceSpan,
+    ):
+        self.name = name^
+        self.bound = bound^
+        self.span = span^
+
+
+struct AssociatedTypeBinding(Movable):
+    var name: String
+    var value: String
+    var span: SourceSpan
+
+    def __init__(
+        out self,
+        var name: String,
+        var value: String,
+        var span: SourceSpan,
+    ):
+        self.name = name^
+        self.value = value^
+        self.span = span^
+
+
 struct ProtocolRecord(Movable):
     var name: String
     var module: ModuleId
     var bases: List[String]
     var members: List[String]
+    var associated_types: List[AssociatedTypeRequirement]
     var object_safe: Bool
     var span: SourceSpan
 
@@ -19,6 +52,7 @@ struct ProtocolRecord(Movable):
         var module: ModuleId,
         var bases: List[String],
         var members: List[String],
+        var associated_types: List[AssociatedTypeRequirement],
         object_safe: Bool,
         var span: SourceSpan,
     ):
@@ -26,6 +60,7 @@ struct ProtocolRecord(Movable):
         self.module = module.copy()
         self.bases = bases^
         self.members = members^
+        self.associated_types = associated_types^
         self.object_safe = object_safe
         self.span = span^
 
@@ -34,6 +69,8 @@ struct ProtocolImpl(Movable):
     var type_name: String
     var protocol_name: String
     var module: ModuleId
+    var associated_bindings: List[AssociatedTypeBinding]
+    var unsafe: Bool
     var span: SourceSpan
 
     def __init__(
@@ -41,11 +78,15 @@ struct ProtocolImpl(Movable):
         var type_name: String,
         var protocol_name: String,
         var module: ModuleId,
+        var associated_bindings: List[AssociatedTypeBinding],
+        unsafe: Bool,
         var span: SourceSpan,
     ):
         self.type_name = type_name^
         self.protocol_name = protocol_name^
         self.module = module.copy()
+        self.associated_bindings = associated_bindings^
+        self.unsafe = unsafe
         self.span = span^
 
 
@@ -92,42 +133,82 @@ struct ProtocolChecker(Movable):
         for node_index in range(1, len(tree.nodes)):
             if tree.nodes[node_index].kind == "protocol_decl":
                 self.add_protocol(tree, node_index, module.copy())
-            elif tree.nodes[node_index].kind == "extension_decl":
+            elif tree.nodes[node_index].kind == "implementation_decl":
                 self.add_impl(tree, node_index, module.copy(), resolution)
 
     def add_protocol(mut self, tree: SyntaxTree, node_index: Int, module: ModuleId):
         var name = declaration_name(tree.lexed.tokens, tree.nodes[node_index])
         var bases: List[String] = []
-        var colon = -1
-        for index in range(tree.nodes[node_index].first_token, tree.nodes[node_index].last_token + 1):
-            if tree.lexed.tokens[index].text == ":":
-                colon = index
-                break
-        if colon >= 0:
-            var base = next_word(tree.lexed.tokens, colon + 1, tree.nodes[node_index].last_token)
-            if base >= 0:
-                bases.append(tree.lexed.tokens[base].text.copy())
+        var extends = first_text(
+            tree.lexed.tokens,
+            tree.nodes[node_index].first_token,
+            tree.nodes[node_index].last_token,
+            "extends",
+        )
+        if extends >= 0:
+            var base_end = extends + 1
+            while (
+                base_end <= tree.nodes[node_index].last_token
+                and tree.lexed.tokens[base_end].kind != "NEWLINE"
+                and tree.lexed.tokens[base_end].kind != "EOF"
+            ):
+                base_end += 1
+            base_end -= 1
+            var base_depth = 0
+            var base_scan = extends + 1
+            while base_scan <= base_end:
+                if tree.lexed.tokens[base_scan].text == "[":
+                    base_depth += 1
+                elif tree.lexed.tokens[base_scan].text == "]":
+                    if base_depth > 0:
+                        base_depth -= 1
+                elif (
+                    base_depth == 0
+                    and tree.lexed.tokens[base_scan].kind == "WORD"
+                ):
+                    bases.append(tree.lexed.tokens[base_scan].text.copy())
+                base_scan += 1
 
         var members: List[String] = []
+        var associated_types: List[AssociatedTypeRequirement] = []
         var object_safe = True
         for child in range(1, len(tree.nodes)):
-            if tree.nodes[child].parent < 0 or tree.nodes[child].parent >= len(tree.nodes):
-                continue
-            if tree.nodes[child].kind != "suite":
+            if (
+                tree.nodes[child].parent != node_index
+                or tree.nodes[child].kind != "suite"
+            ):
                 continue
             for member_index in range(1, len(tree.nodes)):
                 if tree.nodes[member_index].parent != child:
                     continue
                 var member = member_name(tree.lexed.tokens, tree.nodes[member_index])
                 if member != "":
-                    members.append(member^)
-                if tree.nodes[member_index].kind == "expression":
-                    if first_text(
+                    members.append(member.copy())
+                var associated = first_text(
+                    tree.lexed.tokens,
+                    tree.nodes[member_index].first_token,
+                    tree.nodes[member_index].last_token,
+                    "type",
+                )
+                if associated >= 0:
+                    var associated_name = next_word(
                         tree.lexed.tokens,
-                        tree.nodes[member_index].first_token,
+                        associated + 1,
                         tree.nodes[member_index].last_token,
-                        "type",
-                    ) >= 0:
+                    )
+                    if associated_name >= 0:
+                        var bound = type_tail(
+                            tree.lexed.tokens,
+                            associated_name + 1,
+                            tree.nodes[member_index].last_token,
+                        )
+                        associated_types.append(
+                            AssociatedTypeRequirement(
+                                tree.lexed.tokens[associated_name].text.copy(),
+                                bound^,
+                                tree.nodes[member_index].span.copy(),
+                            )
+                        )
                         object_safe = False
                         self.diagnostics.add(
                             Diagnostic(
@@ -171,6 +252,7 @@ struct ProtocolChecker(Movable):
                 module.copy(),
                 bases^,
                 members^,
+                associated_types^,
                 object_safe,
                 tree.nodes[node_index].span.copy(),
             )
@@ -183,37 +265,59 @@ struct ProtocolChecker(Movable):
         module: ModuleId,
         resolution: Resolution,
     ):
-        var type_index = next_word(
+        var implement = first_text(
             tree.lexed.tokens,
-            tree.nodes[node_index].first_token + 1,
+            tree.nodes[node_index].first_token,
             tree.nodes[node_index].last_token,
+            "implement",
         )
-        if type_index < 0:
+        if implement < 0:
             return
-        var protocol = String("")
-        var colon = first_text(
+        var protocol_index = next_word(
             tree.lexed.tokens,
-            type_index + 1,
+            implement + 1,
             tree.nodes[node_index].last_token,
-            ":",
         )
-        if colon >= 0:
-            var protocol_index = next_word(
+        var for_index = first_text(
+            tree.lexed.tokens,
+            protocol_index + 1,
+            tree.nodes[node_index].last_token,
+            "for",
+        )
+        var type_index = -1
+        if for_index >= 0:
+            type_index = next_word(
                 tree.lexed.tokens,
-                colon + 1,
+                for_index + 1,
                 tree.nodes[node_index].last_token,
             )
-            if protocol_index >= 0:
-                protocol = tree.lexed.tokens[protocol_index].text.copy()
-        if protocol == "":
+        if protocol_index < 0 or type_index < 0:
             return
 
+        var protocol = tree.lexed.tokens[protocol_index].text.copy()
         var type_name = tree.lexed.tokens[type_index].text.copy()
-        var type_defined = has_definition(resolution, type_name, "struct_decl") or has_definition(resolution, type_name, "enum_decl") or has_definition(resolution, type_name, "type_alias")
-        var protocol_defined = False
-        for index in range(len(self.protocols)):
-            if self.protocols[index].name == protocol:
-                protocol_defined = True
+        var type_defined = owns_definition(
+            resolution,
+            module,
+            type_name,
+            "struct_decl",
+        ) or owns_definition(
+            resolution,
+            module,
+            type_name,
+            "enum_decl",
+        ) or owns_definition(
+            resolution,
+            module,
+            type_name,
+            "type_alias",
+        )
+        var protocol_defined = owns_definition(
+            resolution,
+            module,
+            protocol,
+            "protocol_decl",
+        )
         if not type_defined and not protocol_defined:
             self.diagnostics.add(
                 Diagnostic(
@@ -222,6 +326,85 @@ struct ProtocolChecker(Movable):
                     "conformance is orphaned: package defines neither type nor protocol",
                 )
             )
+
+        var associated_bindings: List[AssociatedTypeBinding] = []
+        for suite in range(1, len(tree.nodes)):
+            if (
+                tree.nodes[suite].parent != node_index
+                or tree.nodes[suite].kind != "suite"
+            ):
+                continue
+            for child in range(1, len(tree.nodes)):
+                if tree.nodes[child].parent != suite:
+                    continue
+                var binding_type = first_text(
+                    tree.lexed.tokens,
+                    tree.nodes[child].first_token,
+                    tree.nodes[child].last_token,
+                    "type",
+                )
+                if binding_type < 0:
+                    continue
+                var binding_name = next_word(
+                    tree.lexed.tokens,
+                    binding_type + 1,
+                    tree.nodes[child].last_token,
+                )
+                var equals = first_text(
+                    tree.lexed.tokens,
+                    binding_type + 1,
+                    tree.nodes[child].last_token,
+                    "=",
+                )
+                if binding_name >= 0 and equals >= 0:
+                    var value = type_tail(
+                        tree.lexed.tokens,
+                        equals + 1,
+                        tree.nodes[child].last_token,
+                    )
+                    associated_bindings.append(
+                        AssociatedTypeBinding(
+                            tree.lexed.tokens[binding_name].text.copy(),
+                            value^,
+                            tree.nodes[child].span.copy(),
+                        )
+                    )
+
+        for protocol_index in range(len(self.protocols)):
+            if self.protocols[protocol_index].name != protocol:
+                continue
+            for requirement_index in range(
+                len(self.protocols[protocol_index].associated_types)
+            ):
+                var required_name = self.protocols[protocol_index].associated_types[
+                    requirement_index
+                ].name.copy()
+                var binding_found = False
+                for binding_index in range(len(associated_bindings)):
+                    if associated_bindings[binding_index].name == required_name:
+                        binding_found = True
+                        break
+                if not binding_found:
+                    self.diagnostics.add(
+                        Diagnostic(
+                            "N3004",
+                            tree.nodes[node_index].span.copy(),
+                            String("conformance is missing associated type '")
+                                + required_name
+                                + String("'"),
+                        )
+                    )
+            for left in range(len(associated_bindings)):
+                for right in range(left + 1, len(associated_bindings)):
+                    if associated_bindings[left].name == associated_bindings[right].name:
+                        self.diagnostics.add(
+                            Diagnostic(
+                                "N3005",
+                                associated_bindings[right].span.copy(),
+                                String("associated type binding is duplicated"),
+                            )
+                        )
+
         for index in range(len(self.impls)):
             if (
                 self.impls[index].type_name == type_name
@@ -234,14 +417,37 @@ struct ProtocolChecker(Movable):
                         "conformance overlaps an existing implementation",
                     )
                 )
+        var is_unsafe = first_text(
+            tree.lexed.tokens,
+            tree.nodes[node_index].first_token,
+            implement,
+            "unsafe",
+        ) >= 0
         self.impls.append(
             ProtocolImpl(
                 type_name^,
                 protocol^,
                 module.copy(),
+                associated_bindings^,
+                is_unsafe,
                 tree.nodes[node_index].span.copy(),
             )
         )
+
+    def associated_type(
+        self,
+        protocol_name: String,
+        type_name: String,
+    ) -> String:
+        for index in range(len(self.impls)):
+            if self.impls[index].protocol_name != protocol_name:
+                continue
+            for binding_index in range(
+                len(self.impls[index].associated_bindings)
+            ):
+                if self.impls[index].associated_bindings[binding_index].name == type_name:
+                    return self.impls[index].associated_bindings[binding_index].value.copy()
+        return String("")
 
     def candidates_for(mut self, name: String) -> List[DispatchCandidate]:
         var result: List[DispatchCandidate] = []
@@ -316,14 +522,46 @@ def member_name(tokens: List[SyntaxToken], node: SyntaxNode) -> String:
     return String("")
 
 
-def has_definition(resolution: Resolution, name: String, kind: String) -> Bool:
+def owns_definition(
+    resolution: Resolution,
+    module: ModuleId,
+    name: String,
+    kind: String,
+) -> Bool:
     for index in range(len(resolution.definitions)):
         if (
-            resolution.definitions[index].name == name
+            resolution.definitions[index].module.raw == module.raw
+            and resolution.definitions[index].name == name
             and resolution.definitions[index].kind == kind
         ):
             return True
     return False
+
+
+def type_tail(
+    tokens: List[SyntaxToken],
+    start: Int,
+    end: Int,
+) -> String:
+    var result = String("")
+    var current = start
+    while current <= end:
+        if tokens[current].kind == "WORD" or (
+            tokens[current].kind == "PUNCT"
+            and (
+                tokens[current].text == "."
+                or tokens[current].text == "["
+                or tokens[current].text == "]"
+                or tokens[current].text == ","
+                or tokens[current].text == "!"
+                or tokens[current].text == "?"
+                or tokens[current].text == "("
+                or tokens[current].text == ")"
+            )
+        ):
+            result += tokens[current].text
+        current += 1
+    return result^
 
 
 def first_text(tokens: List[SyntaxToken], start: Int, end: Int, text: String) -> Int:

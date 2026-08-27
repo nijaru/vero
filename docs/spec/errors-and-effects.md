@@ -62,7 +62,7 @@ enum ConfigError:
     Io(IoError)
     Json(JsonError)
 
-extend ConfigError: From[IoError]:
+implement From[IoError] for ConfigError:
     fn from(owned error: IoError) -> ConfigError:
         ConfigError.Io(error)
 

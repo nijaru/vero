@@ -96,8 +96,9 @@ later, explicit transfer feature.
 fn first(items: Span[T]) -> borrow T?:
     items.get(0)
 
-fn User.name(self) -> borrow Str:
-    self.name.as_str()
+extend User:
+    fn name(self) -> borrow Str:
+        self.name.as_str()
 
 # Invalid in v0: the returned borrow could come from either argument.
 # fn choose(a: Str, b: Str) -> borrow Str:
@@ -118,10 +119,12 @@ multiple external anchors are rejected as an ambiguous borrowed return
 (`O4103`). Constructing an owning wrapper does not erase view provenance. This
 prevents a `List[Str]` or record with fields from different inputs from
 smuggling a multi-source borrow through an otherwise owning return type. A
-cursor-tied borrowed associated item remains deferred, so callback-style
+cursor-tied borrowed associated result remains deferred, so callback-style
 zero-copy is the current safe escape hatch while the general iterator design
-is still open. This keeps ordinary APIs readable while avoiding unnameable,
-cross-module borrow contracts.
+is still open. Ordinary associated types are supported when their conformance
+bindings can be normalized independently of a borrow origin. This keeps
+ordinary APIs readable while avoiding unnameable, cross-module borrow
+contracts.
 
 Low-level libraries may eventually construct a safe view from raw storage, but
 the constructor must cross an audited `unsafe` boundary that records the view's

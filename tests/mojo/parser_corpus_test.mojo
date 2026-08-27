@@ -47,6 +47,7 @@ def main() raises:
     assert_pass("tests/conformance/syntax/pass/postfix.kero")
     assert_pass("tests/conformance/syntax/pass/primary.kero")
     assert_pass("tests/conformance/syntax/pass/protocols.kero")
+    assert_pass("tests/conformance/syntax/pass/protocol-associated.kero")
     assert_pass("tests/conformance/syntax/pass/recovery.kero")
     assert_pass("tests/conformance/syntax/pass/source-normalization.kero")
     assert_pass("tests/conformance/syntax/pass/source.kero")

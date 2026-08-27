@@ -255,8 +255,9 @@ only the ordinary local borrow rules.
 `Send` means an owned value can move to another executor. `Sync` means a
 shared borrow may be used concurrently. Safe structural types receive these
 conformances by compiler derivation even though the protocols are marked
-`unsafe`; a user-written or non-derivable conformance must use `unsafe extend`
-and records the invariant as an API obligation. Raw pointers and foreign
+`unsafe`; a user-written or non-derivable conformance must use
+`unsafe implement Protocol for Type` and records the invariant as an API
+obligation. Raw pointers and foreign
 handles are neither by default.
 
 ```text

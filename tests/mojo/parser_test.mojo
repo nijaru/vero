@@ -337,6 +337,53 @@ def test_canonical_operator_spellings() raises:
     assert_true(found_legacy_never)
 
 
+def test_protocol_and_conformance_forms() raises:
+    var canonical = parse_source(
+        SourceFile(
+            SourceId(30),
+            String(
+                "protocol Ord extends Eq, PartialOrd:\n"
+                "    type Output: Comparable\n"
+                "    fn cmp(self, other: Self) -> Output\n"
+                "struct Point:\n"
+                "    value: I32\n"
+                "implement Ord for Point:\n"
+                "    type Output = Ordering\n"
+                "    fn cmp(self, other: Self) -> Output:\n"
+                "        Ordering.Equal\n"
+            ),
+        )
+    )
+    assert_equal(len(canonical.lexed.layout.diagnostics.records), 0)
+    assert_equal(count_nodes(canonical, String("implementation_decl")), 1)
+
+    var marker = parse_source(
+        SourceFile(
+            SourceId(32),
+            String("protocol Sendable extends Send, Sync\n"),
+        ),
+    )
+    assert_equal(len(marker.lexed.layout.diagnostics.records), 0)
+
+    var stale = parse_source(
+        SourceFile(
+            SourceId(31),
+            String(
+                "protocol Ord: Eq:\n"
+                "    fn cmp(self, other: Self) -> Ordering\n"
+                "extend Point: Ord:\n"
+                "    fn cmp(self, other: Self) -> Ordering:\n"
+                "        Ordering.Equal\n"
+            ),
+        )
+    )
+    var found_stale = 0
+    for index in range(len(stale.lexed.layout.diagnostics.records)):
+        if stale.lexed.layout.diagnostics.records[index].code == String("P1016"):
+            found_stale += 1
+    assert_equal(found_stale, 2)
+
+
 def test_prefixed_and_multiline_strings() raises:
     var source = SourceFile(
         SourceId(22),
@@ -424,5 +471,6 @@ def main() raises:
     test_multiline_closure_suite_inside_call()
     test_expression_arrows_are_not_assignments()
     test_canonical_operator_spellings()
+    test_protocol_and_conformance_forms()
     test_prefixed_and_multiline_strings()
     print("parser tests passed")

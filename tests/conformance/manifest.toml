@@ -291,7 +291,16 @@ source = "syntax/pass/protocols.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["protocol_decl", "protocol_suite", "protocol_member", "extension_decl", "extension_suite", "extension_member"]
+rules = ["protocol_decl", "protocol_suite", "protocol_member", "protocol_type", "protocol_function", "extension_decl", "extension_suite", "extension_member", "implementation_decl"]
+
+[[case]]
+id = "G-PROTOCOL-002-associated-pass"
+profile = "general-v0"
+source = "syntax/pass/protocol-associated.kero"
+phase = "parse"
+expect = "pass"
+artifacts = ["tree"]
+rules = ["protocol_decl", "protocol_type", "protocol_member", "struct_decl", "implementation_decl", "extension_suite"]
 
 [[case]]
 id = "G-PROTOCOL-001-fail"
@@ -301,6 +310,15 @@ phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
 rules = ["protocol_decl", "protocol_member"]
+
+[[case]]
+id = "G-PROTOCOL-002-relationships-fail"
+profile = "general-v0"
+source = "syntax/fail/protocol-relationships.kero"
+phase = "parse"
+expect = "fail"
+artifacts = ["diag"]
+rules = ["protocol_decl", "extension_decl"]
 
 [[case]]
 id = "G-GENERIC-001-pass"

@@ -43,7 +43,7 @@ The general-program-v0 reserved words are:
 
 ```text
 and as assert borrow break const consume continue debug_assert defer else enum
-extend false fn for from if import in is let match mut Never not or owned
+extend false fn for from if implement in is let match mut Never not or owned
 protocol pub return Self self static struct test true type unsafe var where while
 ```
 
@@ -179,7 +179,7 @@ import_name   = identifier, [ "as", identifier ] ;
 
 declaration   = attributes, visibility,
                 ( function_decl | struct_decl | enum_decl | protocol_decl
-                | extension_decl | type_alias | const_decl | static_decl
+                | extension_decl | implementation_decl | type_alias | const_decl | static_decl
                 | test_decl ) ;
 ```
 
@@ -278,19 +278,25 @@ enum_variant  = identifier,
 variant_field = [ identifier, ":" ], type ;
 
 protocol_decl = [ "unsafe" ], "protocol", type_name, [ generic_params ],
-                [ ":", type_path, { ",", type_path } ],
+                [ "extends", type_path, { ",", type_path } ],
                 [ ":", protocol_suite ] ;
 protocol_suite
               = NEWLINE, INDENT, protocol_member,
                 { NEWLINE, protocol_member }, [ NEWLINE ], DEDENT ;
 protocol_member
-              = attributes, "fn", identifier, [ generic_params ],
+              = attributes, ( protocol_type | protocol_function ) ;
+protocol_type   = "type", identifier, [ ":", type_path ] ;
+protocol_function
+              = "fn", identifier, [ generic_params ],
                 parameter_clause, [ "->", type ],
                 [ where_clause ], [ ":", suite ] ;
 
 extension_decl
-              = [ "unsafe" ], "extend", type, [ ":", type_path ], [ where_clause ],
+              = [ "unsafe" ], "extend", type, [ where_clause ],
                 [ ":", extension_suite ] ;
+implementation_decl
+              = [ "unsafe" ], "implement", type_path, "for", type_path,
+                [ where_clause ], [ ":", extension_suite ] ;
 extension_suite
               = NEWLINE, INDENT, extension_member,
                 { NEWLINE, extension_member }, [ NEWLINE ], DEDENT ;
@@ -306,27 +312,24 @@ generic_argument = type | expression ;
 ```
 
 Protocol members without a suite are requirements. A protocol may omit its
-suite when it is a marker or inherits all of its requirements. An extension
-may likewise omit its suite for a conformance with no new members; semantic
-checking still requires either a protocol list or a method suite, and rejects
-a bare `extend Type`. The prototype catalog accepts associated type
-requirements/bindings, but general-program v0 rejects those branches and uses
-ordinary protocol type parameters instead. Extension suites otherwise accept
-functions and compiler-recognized attributes. An `unsafe extend` declaration
-marks an explicit unsafe protocol-conformance promise when structural
-derivation is unavailable; a compiler-derived conformance does not need the
-modifier when the protocol defines such a derivation rule. `Send`/`Sync`
-derivation belongs to the later concurrency profile. Other
-declaration shapes receive a local syntax diagnostic.
+suite when it is a marker or inherits all of its requirements. `type Item` is
+an associated type requirement; an optional bound follows its name. Inherent
+extensions and protocol conformances are separate declarations: `extend Type:`
+adds methods to a type owned by the current package, while `implement Protocol
+for Type:` supplies one protocol conformance and may bind associated types in
+its suite with `type Item = Concrete`. An `unsafe implement` declaration marks
+an explicit unsafe conformance promise when structural derivation is
+unavailable; a compiler-derived conformance does not need the modifier when
+the protocol defines such a derivation rule. `Send`/`Sync` derivation belongs
+to the later concurrency profile. Other declaration shapes receive a local
+syntax diagnostic.
 
-The adjacent optional colon clauses in `protocol_decl` and `extension_decl`
-use deterministic one-token lookahead: after `protocol`/`extend` headers, a
-colon followed by `NEWLINE` begins the declaration suite; a colon followed by
-an identifier begins an inheritance or conformance list, which may then be
-followed by a second colon and suite. The parser must not choose by
-backtracking or name lookup. Stored struct fields and enum payloads are owning
-by default; semantic checking rejects `borrow`, `mut`, and redundant `owned`
-qualifiers at those positions.
+A protocol relationship is introduced by the explicit `extends` keyword;
+colon only introduces a declaration suite. Conformance uses the explicit
+`implement Protocol for Type` declaration, so inherent extension members can
+never become protocol witnesses merely because an import is present. Stored
+struct fields and enum payloads are owning by default; semantic checking
+rejects `borrow`, `mut`, and redundant `owned` qualifiers at those positions.
 
 ## Types
 
@@ -584,9 +587,10 @@ prototype fixture IDs use `Lxxxx` for lexical/layout errors and `Pxxxx` for
 parser errors; exact numbers are assigned with the fixture corpus and then
 remain stable. `P1012` denotes a form that is unavailable in the active
 source profile (general-program v0); its primary span covers the rejected
-form and its recovery names the form to remove. Legacy Boolean spellings `&&`,
-`||`, and expression-level `!` receive `P1015` with the canonical word
-operator in the recovery action.
+form and its recovery names the form to remove. `P1016` denotes a stale
+conformance or inheritance spelling; use `implement Protocol for Type` or
+`extends Base`. Legacy Boolean spellings `&&`, `||`, and expression-level `!`
+receive `P1015` with the canonical word operator in the recovery action.
 
 ## Canonical syntax-fixture map
 
@@ -612,7 +616,7 @@ no production may be silently absent.
 | `G-TEST-001` | `test_decl` | bare, fallible, header-order errors |
 | `G-STRUCT-001` | `struct_decl`, `struct_suite`, `struct_member`, `struct_expression`, `struct_entry` | defaults, visibility, update-first rule, trailing commas, missing fields syntactically accepted |
 | `G-ENUM-001` | `enum_decl`, `enum_suite`, `enum_variant`, `variant_field` | unit/tuple/named fields and malformed mixed fields |
-| `G-PROTOCOL-001` | `protocol_decl`, `protocol_suite`, `protocol_member`, `extension_decl`, `extension_suite`, `extension_member` | requirements/defaults, unsafe conformance promises, inheritance, conformance and inherent extension |
+| `G-PROTOCOL-001` | `protocol_decl`, `protocol_suite`, `protocol_member`, `extension_decl`, `extension_suite`, `extension_member`, `implementation_decl` | requirements/defaults, unsafe conformance promises, inheritance, conformance and inherent extension |
 | `G-GENERIC-001` | `generic_params`, `generic_param`, `generic_args`, `generic_argument` | type/const parameters, bounds, trailing comma, nested type/expression ambiguity |
 | `G-TYPE-001` | `type`, `result_type`, `optional_type`, `owned_type`, `ownership`, `atomic_type`, `type_path` | `!` positions, optional/result precedence, ownership binding, grouping |
 | `G-TYPE-002` | `tuple_type`, `array_type`, `function_type`, `parameter_type_clause` | unit/one tuple, view/fixed array, function type grouping |

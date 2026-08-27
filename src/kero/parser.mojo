@@ -42,6 +42,8 @@ def declaration_kind(keyword: String) -> String:
         return String("protocol_decl")
     if keyword == "extend":
         return String("extension_decl")
+    if keyword == "implement":
+        return String("implementation_decl")
     if keyword == "type":
         return String("type_alias")
     if keyword == "const":
@@ -64,6 +66,7 @@ def needs_suite(keyword: String) -> Bool:
         or keyword == "enum"
         or keyword == "protocol"
         or keyword == "extend"
+        or keyword == "implement"
         or keyword == "export"
         or keyword == "test"
     )
@@ -1477,6 +1480,15 @@ def flag_parameter_type_markers(
         current += 1
 
 
+def first_text(tokens: List[SyntaxToken], start: Int, end: Int, text: String) -> Int:
+    var current = start
+    while current <= end and current < len(tokens):
+        if tokens[current].text == text:
+            return current
+        current += 1
+    return -1
+
+
 def parse_declaration(
     tokens: List[SyntaxToken],
     keyword_index: Int,
@@ -1603,6 +1615,32 @@ def parse_declaration(
                 break
             literal += 1
 
+    if keyword == "implement":
+        var implement_for = first_text(
+            tokens,
+            keyword_index + 1,
+            line_end,
+            "for",
+        )
+        if implement_for < 0:
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[keyword_index].span.start,
+                tokens[line_end].span.end,
+                String("implement declaration requires 'for' between protocol and type"),
+            )
+        elif next_in_line(tokens, implement_for + 1, line_end) > line_end:
+            add_error(
+                diagnostics,
+                source,
+                String("P1002"),
+                tokens[keyword_index].span.start,
+                tokens[line_end].span.end,
+                String("implement declaration requires a nominal type after 'for'"),
+            )
+
     if keyword == "type":
         var type_current = keyword_index
         while type_current <= line_end and type_current < len(tokens):
@@ -1641,6 +1679,47 @@ def parse_declaration(
                 String("optional marker follows a type, not an ownership modifier"),
             )
 
+    if keyword == "extend" or keyword == "protocol":
+        var first_colon = -1
+        var colon_count = 0
+        var delimiter_depth = 0
+        var colon_scan = keyword_index + 1
+        while colon_scan <= line_end:
+            if tokens[colon_scan].text == "[" or tokens[colon_scan].text == "(":
+                delimiter_depth += 1
+            elif tokens[colon_scan].text == "]" or tokens[colon_scan].text == ")":
+                if delimiter_depth > 0:
+                    delimiter_depth -= 1
+            elif tokens[colon_scan].text == ":" and delimiter_depth == 0:
+                if first_colon < 0:
+                    first_colon = colon_scan
+                colon_count += 1
+            colon_scan += 1
+        var relationship_colon = False
+        if first_colon >= 0:
+            var after_first = next_in_line(tokens, first_colon + 1, line_end)
+            relationship_colon = after_first <= line_end
+        if (
+            (keyword == "extend" and colon_count >= 2)
+            or (keyword == "protocol" and relationship_colon and not has_text(
+                tokens,
+                keyword_index,
+                line_end,
+                "extends",
+            ))
+        ):
+            var message = String("protocol conformance uses 'implement Protocol for Type'")
+            if keyword == "protocol":
+                message = String("protocol inheritance uses 'extends Base'")
+            add_error(
+                diagnostics,
+                source,
+                String("P1016"),
+                tokens[first_colon].span.start,
+                tokens[first_colon].span.end,
+                message,
+            )
+
     add_legacy_operator_diagnostic(
         tokens,
         source,
@@ -1654,7 +1733,12 @@ def parse_declaration(
         end_token = current - 1
     else:
         var colon = find_header_colon(tokens, keyword_index)
-        if colon < 0:
+        # Marker protocols may omit a suite entirely. A colon remains the
+        # unambiguous suite introducer when requirements are present.
+        if colon < 0 and keyword == "protocol":
+            current = skip_line(tokens, keyword_index)
+            end_token = current - 1
+        elif colon < 0:
             add_error(
                 diagnostics,
                 source,
@@ -1835,6 +1919,28 @@ def parse_source(source: SourceFile) -> SyntaxTree:
             )
             current = skip_line(lexed.tokens, current)
             continue
+
+        if (
+            lexed.tokens[current].kind == "WORD"
+            and lexed.tokens[current].text == "unsafe"
+        ):
+            var unsafe_target = skip_trivia(lexed.tokens, current + 1)
+            if unsafe_target < len(lexed.tokens):
+                var unsafe_kind = declaration_kind(lexed.tokens[unsafe_target].text)
+                if (
+                    unsafe_kind == "protocol_decl"
+                    or unsafe_kind == "extension_decl"
+                    or unsafe_kind == "implementation_decl"
+                ):
+                    current = parse_declaration(
+                        lexed.tokens,
+                        unsafe_target,
+                        node_start,
+                        source,
+                        nodes,
+                        lexed.layout.diagnostics,
+                    )
+                    continue
 
         if lexed.tokens[current].kind == "WORD" and lexed.tokens[current].text == "pub":
             current = skip_trivia(lexed.tokens, current + 1)
