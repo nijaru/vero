@@ -34,6 +34,7 @@ A later language profile may reserve them or return them to identifier use.
 | `dyn_type` | later dynamic-dispatch profile |
 | `foreign_decl`, `export_decl` | provider/FFI profile, not portable v0 source |
 | `try_expression` | provider implementation concern; never portable Kero source |
+| colon + indentation `suite` productions | removed from v0 by the brace-block adoption; old indented sources are not valid v0 and must be formatter-migrated |
 
 ## Bindings, headers, and members
 

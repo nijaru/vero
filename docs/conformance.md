@@ -104,7 +104,7 @@ Case IDs use these namespaces:
 
 | Prefix | Domain |
 | :-- | :-- |
-| `G-` | lexical, layout, grammar, recovery, formatting |
+| `G-` | lexical, block structure, grammar, recovery, formatting |
 | `N-` | modules, names, visibility, coherence |
 | `T-` | types, inference, patterns, generics |
 | `O-` | ownership, initialization, borrows, destruction |

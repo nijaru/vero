@@ -40,7 +40,7 @@ workload gap.
 Kero gives programmers:
 
 - ownership safety without tracing GC or implicit reference counting;
-- indentation-first, expression-oriented source with one canonical formatter;
+- brace-delimited, expression-oriented source with one canonical formatter;
 - typed ordinary failures instead of exceptions;
 - deterministic destruction and explicit allocation boundaries; and
 - narrow unsafe and provider boundaries.
@@ -53,7 +53,7 @@ contract or material cost behind inference.
 
 ### Readability and local reasoning
 
-- Colon plus indentation is the only block form; braces assemble data.
+- Braces delimit blocks; a bare `{}` block is the anonymous scope. `Path {` assembles data. Indentation is formatter-owned style and never carries meaning.
 - A function's final expression is its normal result; `return` exits early.
 - One source line contains one statement. The formatter owns layout.
 - `fn`, `mut`, `owned`, `consume`, and `unsafe` carry real semantic meaning
@@ -136,7 +136,7 @@ Kero prefers a small set of concepts that compose:
 | Cleanup | `Drop` and unconditional `defer` |
 | Replaceable dependency | ordinary typed parameter |
 | Runtime service | Kero API behind a versioned provider adapter |
-| Unsafe operation | narrow `unsafe:` obligation |
+| Unsafe operation | narrow `unsafe` obligation |
 
 Later concurrency, allocation, dynamic-dispatch, FFI, and hardware profiles
 must reuse these concepts rather than replace their meaning. They enter the
@@ -146,26 +146,33 @@ diagnostic plan, and implementation-independent provider boundary agree.
 ## Tour
 
 ```text
-struct Config:
+struct Config {
     pub host: Str
     pub port: I32 = 8080
+}
 
-fn load_config(fs: FileSystem, path: Str) -> Config!ConfigError:
+fn load_config(fs: FileSystem, path: Str) -> Config!ConfigError {
     let text = fs.read(path)?
     Ok(json.parse(text)?)
+}
 
-fn find_target(items: Span[Item]) -> I32?:
-    for index in 0..items.len:
-        if items[index].is_target:
+fn find_target(items: Span[Item]) -> I32? {
+    for index in 0..items.len {
+        if items[index].is_target {
             return Some(index)
+        }
+    }
     None
+}
 
-fn collect_names(records: Span[Record]) -> List[String]:
+fn collect_names(records: Span[Record]) -> List[String] {
     var names = List[String].new()
     defer names.finish_build()
-    for record in records:
+    for record in records {
         names.push(String.from(record.name))
+    }
     names
+}
 ```
 
 ## Influences, taken selectively

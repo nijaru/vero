@@ -11,13 +11,15 @@ foreign declarations belong to later profiles or provider implementation code.
 Kero uses typed values for recoverable failure.
 
 ```text
-enum Result[T, E]:
+enum Result[T, E] {
     Ok(value: T)
     Err(error: E)
+}
 
-enum Optional[T]:
+enum Optional[T] {
     Some(value: T)
     None
+}
 ```
 
 `T!E` is `Result[T, E]` sugar and `T?` is `Optional[T]` sugar. `?` unwraps
@@ -55,20 +57,25 @@ evaluated only for `None`, and a named affine optional must be consumed
 (`consume(maybe) ?? fallback`) before its payload can move.
 
 ```text
-protocol From[T]:
+protocol From[T] {
     fn from(owned value: T) -> Self
+}
 
-enum ConfigError:
+enum ConfigError {
     Io(IoError)
     Json(JsonError)
+}
 
-implement From[IoError] for ConfigError:
-    fn from(owned error: IoError) -> ConfigError:
+implement From[IoError] for ConfigError {
+    fn from(owned error: IoError) -> ConfigError {
         ConfigError.Io(error)
+    }
+}
 
-fn process(fs: FileSystem, path: Str) -> Config!ConfigError:
+fn process(fs: FileSystem, path: Str) -> Config!ConfigError {
     let data = fs.read(path)?
     Ok(json.parse(data)?)
+}
 ```
 
 `From` replaces an unconstrained, target-ambiguous error conversion protocol.
@@ -110,6 +117,7 @@ fn replace_file(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
     rollback.file.write_all(data)?
     rollback.commit(path)?
     Ok(())
+}
 ```
 
 ## Dependencies and authority
@@ -122,13 +130,15 @@ implicit `using`/`with` lookup and no type-directed search for a provider in
 general-program v0.
 
 ```text
-fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
+fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError {
     fs.write(path, data)
+}
 
-fn sync(fs: FileSystem, log: Logger, data: Span[Byte]) -> ()!IoError:
+fn sync(fs: FileSystem, log: Logger, data: Span[Byte]) -> ()!IoError {
     write(fs, "/tmp/a", data)?
     log.write("done")
     Ok(())
+}
 
 sync(test_fs, test_log, data)?
 ```

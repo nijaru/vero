@@ -56,15 +56,18 @@ language contract.
 By default, all items are **private** to their module. Use `pub` to expose publicly.
 
 ```text
-pub fn dot(a: List[F32], b: List[F32]) -> F32:
+pub fn dot(a: List[F32], b: List[F32]) -> F32 {
     ...
+}
 
-fn helper():  # private to module
+fn helper() { # private to module
     ...
+}
 
-pub struct Point:
+pub struct Point {
     pub x: F32  # fields must be explicitly public
     pub y: F32
+}
 ```
 
 The v0 visibility surface is intentionally limited to public and module-private
@@ -122,9 +125,10 @@ to add cases compatibly declares its intent up front:
 
 ```text
 @non_exhaustive
-pub enum Event:
+pub enum Event {
     Connected
     Disconnected
+}
 ```
 
 Outside the defining package, a match on `@non_exhaustive` enum requires a

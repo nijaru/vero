@@ -198,24 +198,30 @@ Children therefore finish before any captured parent value is dropped. If the
 process traps, no teardown phase is guaranteed.
 
 ```text
-fn process_parallel(items: Span[Str]) async -> ()!ProcessError:
-    async with TaskGroup[(), ProcessError]() as group:
-        for index in 0..items.len:
-            group.spawn(fn[borrow items, copy index](_cancel: Cancellation) async -> ()!ProcessError:
+fn process_parallel(items: Span[Str]) async -> ()!ProcessError {
+    async with TaskGroup[(), ProcessError]() as group {
+        for index in 0..items.len {
+            group.spawn(fn[borrow items, copy index](_cancel: Cancellation) async -> ()!ProcessError {
                 process(items[index])?
                 Ok(())
-            )
+            })
+        }
         await group.join()?
+    }
     Ok(())
+}
 
-fn load_all(paths: Span[Str]) async -> List[Document]!LoadError:
-    async with TaskGroup[Document, LoadError]() as group:
-        for index in 0..paths.len:
-            group.spawn(fn[borrow paths, copy index](_cancel: Cancellation) async -> Document!LoadError:
+fn load_all(paths: Span[Str]) async -> List[Document]!LoadError {
+    async with TaskGroup[Document, LoadError]() as group {
+        for index in 0..paths.len {
+            group.spawn(fn[borrow paths, copy index](_cancel: Cancellation) async -> Document!LoadError {
                 load_document(paths[index])
-            )
+            })
+        }
         let documents = await group.collect()?
+    }
     Ok(documents)
+}
 ```
 
 `TaskGroup` is neither `Send` nor `Sync` and may not be captured by a child.
@@ -361,8 +367,9 @@ them. Every load, store, read-modify-write, and fence names its `MemoryOrder`:
 ordering.
 
 ```text
-if READY.load(order: Acquire):
+if READY.load(order: Acquire) {
     consume(DATA.load(order: Relaxed))
+}
 
 READY.store(true, order: Release)
 ```
@@ -416,15 +423,18 @@ Cancellation-aware operations and `cancel.check()` return a typed `Cancelled`
 error that callers may convert with `From`.
 
 ```text
-fn copy_stream(cancel: Cancellation) async -> ()!CopyError:
+fn copy_stream(cancel: Cancellation) async -> ()!CopyError {
     # CopyError implements From[Cancelled].
-    while true:
+    while true {
         let next = await source.read()?
-        match next:
+        match next {
             None => break
             Some(chunk) => sink.write(chunk)?
+        }
         cancel.check()?
+    }
     Ok(())
+}
 ```
 
 On parent error, cancellation, or group failure, the runtime requests
@@ -455,10 +465,11 @@ atomic step before returning instead of pretending to be cancellable.
 silently await at first ordinary use; the source must use `await`.
 
 ```text
-fn build_report() async -> Report!ReportError:
+fn build_report() async -> Report!ReportError {
     async let users = fetch_users()
     async let orders = fetch_orders()
     Ok(combine(await users?, await orders?))
+}
 ```
 
 Every `async let` task must be awaited exactly once on every normal path. It may
@@ -486,28 +497,34 @@ Channel construction allocates its queue through the runtime allocator.
 state any additional endpoint provenance explicitly.
 
 ```text
-fn producer(owned tx: Sender[String]) async -> ()!ChannelError:
+fn producer(owned tx: Sender[String]) async -> ()!ChannelError {
     await tx.send(String.new("hello"))?
     Ok(())
+}
 
-fn consumer(owned rx: Receiver[String]) async -> ()!ChannelError:
-    while true:
-        match await rx.recv()?:
+fn consumer(owned rx: Receiver[String]) async -> ()!ChannelError {
+    while true {
+        match await rx.recv()? {
             None => break
             Some(message) => print(message)
+        }
+    }
     Ok(())
+}
 
-fn main() async -> ()!ChannelError:
+fn main() async -> ()!ChannelError {
     let (tx, rx) = Channel[String].new()
-    async with TaskGroup[(), ChannelError]() as group:
-        group.spawn(fn[owned tx](_cancel: Cancellation) async -> ()!ChannelError:
+    async with TaskGroup[(), ChannelError]() as group {
+        group.spawn(fn[owned tx](_cancel: Cancellation) async -> ()!ChannelError {
             await producer(consume(tx))
-        )
-        group.spawn(fn[owned rx](_cancel: Cancellation) async -> ()!ChannelError:
+        })
+        group.spawn(fn[owned rx](_cancel: Cancellation) async -> ()!ChannelError {
             await consumer(consume(rx))
-        )
+        })
         await group.join()?
+    }
     Ok(())
+}
 ```
 
 `send(owned value: T)` is async. It waits for capacity and returns

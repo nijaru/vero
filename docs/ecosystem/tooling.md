@@ -143,7 +143,7 @@ rejected explicitly because direct MLIR execution still uses the audited
 `tools/direct_mlir.sh` path. The practical native parity workflow is
 `tools/preview.sh verify SOURCE [OUTPUT]`: it runs the seed result, derives the
 expected exit status, and checks it against direct MLIR. `test` executes bare
-`test "name":` declarations through the seed runtime, including `assert` and
+`test "name" {` declarations through the seed runtime, including `assert` and
 the current runtime subset. The preview runner currently reparses and rewrites
 test source; it must instead invoke an ordinary zero-argument KIR function from
 the frontend-produced artifact. Async, fallible, and prototype capability-

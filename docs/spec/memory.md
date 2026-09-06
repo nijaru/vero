@@ -43,14 +43,17 @@ projections, and drop suppression for custom-`Drop` aggregates; none of that is
 in v0.
 
 ```text
-fn inspect(data: Buffer):              # shared borrow
+fn inspect(data: Buffer) { # shared borrow
     print(data.len)
+}
 
-fn clear(mut data: Buffer):            # exclusive borrow
+fn clear(mut data: Buffer) { # exclusive borrow
     data.clear()
+}
 
-fn into_bytes(owned file: File) -> List[Byte]!IoError:
+fn into_bytes(owned file: File) -> List[Byte]!IoError {
     file.read_all()
+}
 ```
 
 ## Invisible lifetimes, explicit API contracts
@@ -93,12 +96,15 @@ return an owned value, select an input before the API boundary, or wait for a
 later, explicit transfer feature.
 
 ```text
-fn first(items: Span[T]) -> borrow T?:
+fn first(items: Span[T]) -> borrow T? {
     items.get(0)
+}
 
-extend User:
-    fn name(self) -> borrow Str:
+extend User {
+    fn name(self) -> borrow Str {
         self.name.as_str()
+    }
+}
 
 # Invalid in v0: the returned borrow could come from either argument.
 # fn choose(a: Str, b: Str) -> borrow Str:
@@ -156,11 +162,13 @@ becomes a checked guarantee merely because it is convenient for the backend.
 
 ```text
 @no_alloc
-fn dot(a: Span[F32], b: Span[F32]) -> F32:
+fn dot(a: Span[F32], b: Span[F32]) -> F32 {
     var sum = 0.0
-    for i in 0..a.len:
+    for i in 0..a.len {
         sum += a[i] * b[i]
+    }
     sum
+}
 ```
 
 The compiler emits an allocation summary for every public function so tooling
@@ -179,8 +187,9 @@ Code that must recover from resource exhaustion uses the corresponding
 `try_*` operation, which returns `T!AllocError`:
 
 ```text
-fn cache_entry(data: Span[Byte]) -> Box[Entry]!AllocError:
+fn cache_entry(data: Span[Byte]) -> Box[Entry]!AllocError {
     Ok(Box.try_new(Entry.from(data))?)
+}
 ```
 
 The standard library provides fallible capacity-growth and construction forms
@@ -196,9 +205,10 @@ for recursive data, stable-address objects, and explicitly allocated
 values—not a second ownership model.
 
 ```text
-enum Tree:
+enum Tree {
     Leaf(value: I64)
     Branch(left: Box[Tree], right: Box[Tree])
+}
 
 let node = Box.new(Tree.Leaf(42))
 let view: borrow Tree = node.value
@@ -249,7 +259,7 @@ Python, or raw-pointer code becomes safe merely because a caller is safe.
 
 `RawPtr[T]` is non-null by default. Nullable pointers use `RawPtr[T]?`.
 Pointer arithmetic, conversion from raw storage, and unverified foreign
-contracts require `unsafe:`. An unsafe block does not disable the borrow checker
+contracts require `unsafe`. An unsafe block does not disable the borrow checker
 or create a second set of ordinary-reference semantics. It permits only
 operations whose local proof obligation the compiler cannot discharge: raw
 pointer dereference/arithmetic, foreign calls, unsafe protocol conformance, and
@@ -326,11 +336,13 @@ expected type never turns an array literal into a list. `Box[T]` is the owning
 indirection type described above.
 
 ```text
-fn List[T].get(self, index: Int) -> borrow T?:
+fn List[T].get(self, index: Int) -> borrow T? {
     ...
+}
 
-fn List[T].pop(self: mut) -> T?:
+fn List[T].pop(self: mut) -> T? {
     ...
+}
 ```
 
 `get` is a view operation; `pop` transfers ownership. This distinction keeps

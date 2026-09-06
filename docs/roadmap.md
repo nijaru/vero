@@ -21,7 +21,7 @@ Kero-owned typed control-flow representation defined in
 
 ### Surface
 
-- colon + indentation blocks; braces for data; no brace blocks or `end`
+- brace-delimited blocks with a bare `{}` anonymous scope; no `end`
 - expression-oriented blocks and functions; `return` is early exit
 - `let` / `var` / `const` / immutable `static`, functions, calls, structs,
   enums, tuples, exhaustive `match`, and ordinary loops

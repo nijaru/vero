@@ -9,30 +9,34 @@ domains.
 
 ## Syntax goals
 
-- colon + indentation blocks as the single canonical block style
-- minimal punctuation
+- brace-delimited blocks as the single canonical block style, with a bare `{}` block as the anonymous scope
+- minimal punctuation beyond scope braces
 - keywords over sigils
-- Python/Nim/F#-lightweight readability without Python semantics
+- lightweight readability with systems-grade explicit scope
 - strict avoidance of C++/Rust visual noise (no `::`, no `<>`)
 - static, compiled semantics
 - **fully expression-oriented** control flow and function bodies
-- clear visual distinction between data assembly (`{}`) and function execution (`()`)
+- `Path {` assembles data; a bare `{` opens a code block
 
 ## Block syntax decision
 
-Kero uses **colon + indentation** for blocks. Braces are reserved for data assembly; `end` is not used.
+Kero uses **braces** for blocks. Braces carry meaning; indentation is formatter-owned style and never carries meaning. `end` is not used.
 
 ```text
-fn classify(code: I32) -> Str:
-    if code == 200:
+fn classify(code: I32) -> Str {
+    if code == 200 {
         "OK"
-    else:
+    } else {
         "Error"
+    }
+}
 ```
 
-This choice has no backend or binary-performance implication: the parser produces the same AST a brace- or `end`-delimited syntax would. The cost is localized to the frontend — layout tokenization, parser recovery, indentation diagnostics, formatter/LSP support — and is accepted because readable, low-punctuation systems code is part of Kero's identity. The lexer emits `INDENT`/`DEDENT`-style virtual tokens so the grammar and later compiler phases remain ordinary.
+A bare `{}` block with no header is the anonymous scope: it introduces a lexical lifetime for borrows, shadowing, `Drop`, and `defer` without implying control flow. In expression position, `Path {` assembles data while a bare `{` opens a code block; headers place their block directly after the header with no `:`. A dangling `else` binds to the nearest unmatched `if`.
 
-The formatter is authoritative: spaces are canonical, mixed indentation is rejected or auto-fixed, and checked-in code should never rely on visually ambiguous layout.
+This choice has no backend or binary-performance implication: the parser produces the same AST any other block spelling would. Frontend work concentrates in delimiter matching, brace recovery, and formatter/LSP support. The grammar and later compiler phases remain ordinary.
+
+The formatter is authoritative: four spaces per level, same-line openers (`) {`, `} else {`), no options. Checked-in code is always formatter-clean, so columns and braces never disagree for long — but only braces change what the program means.
 
 ## Naming conventions
 
@@ -86,22 +90,25 @@ let server = net.http.Server.new()
 Enum variants are namespaced under the enum name:
 
 ```text
-enum Expr:
+enum Expr {
     Int(value: I64)
     Add(left: Box[Expr], right: Box[Expr])
     Name(text: Str)
+}
 
 # Inside match, use unqualified names
-match expr:
+match expr {
     Int(_) => "integer"
     Add(_, _) => "addition"
     Name(_) => "name"
+}
 
 # Outside match, use qualified names
 let x = Expr.Int(42)
-let is_int = match expr:
+let is_int = match expr {
     Expr.Int(_) => true
     _ => false
+}
 ```
 
 ## Expression orientation
@@ -112,32 +119,40 @@ Kero is **fully expression-oriented**. Every construct evaluates to a value:
 - **A function body is an expression. Its final expression is the return value.** No trailing `return` is required or expected.
 - `return` exists only as an **early-exit** control-flow operator. It is not the normal way a function yields its result.
 
-Why fully expression-oriented? Kero has no semicolon-as-statement-marker footgun (unlike Rust's `x` vs `x;`). Indentation defines blocks. Forcing `return` on every function while `if`/`match` already evaluate to values was an asymmetry with no benefit. Unifying blocks, functions, closures, and match arms under one rule — *a block evaluates to its last expression* — removes the "is this an expression or a statement?" question entirely.
+Why fully expression-oriented? Kero has no semicolon-as-statement-marker footgun (unlike Rust's `x` vs `x;`). Indentation never defines blocks; braces do. Forcing `return` on every function while `if`/`match` already evaluate to values was an asymmetry with no benefit. Unifying blocks, functions, closures, and match arms under one rule — *a block evaluates to its last expression* — removes the "is this an expression or a statement?" question entirely.
 
 ```text
 # Body is an expression; trailing value is the result; `return` = early exit only
-fn dot(a: List[F32], b: List[F32]) -> F32:
+fn dot(a: List[F32], b: List[F32]) -> F32 {
     assert a.len == b.len
     var sum = 0.0
-    for i in 0..a.len:
+    for i in 0..a.len {
         sum += a[i] * b[i]
+    }
     sum                       # trailing value = return
+}
 
-fn classify(code: I32) -> Str:
-    if code == 200:
+fn classify(code: I32) -> Str {
+    if code == 200 {
         "OK"
-    else:
+    } else {
         "Error"
+    }
+}
 
-fn find(items: List[I32], target: I32) -> I32?:
-    for i in 0..items.len:
-        if items[i] == target:
+fn find(items: List[I32], target: I32) -> I32? {
+    for i in 0..items.len {
+        if items[i] == target {
             return Some(items[i])   # early exit still allowed
+        }
+    }
     None                             # trailing value
+}
 
 # Unit-returning functions: the trailing expression is a side-effecting call (no value)
-fn log(logger: Logger, msg: Str):
+fn log(logger: Logger, msg: Str) {
     logger.write(msg)
+}
 ```
 
 The same rule governs blocks, closures, and match arms. A statement whose
@@ -149,7 +164,7 @@ values remain warning-level. `let _ = expression` is the explicit general
 discard form and acknowledges the intentional drop. `consume` of a must-use
 value is still value-producing and must be bound or wrapped in `let _ =`.
 
-An empty block has type `()`. Bindings, assignment statements, `defer`, and loops that
+An empty block `{}` has type `()`. Bindings, assignment statements, `defer`, and loops that
 finish normally also produce `()`. `for` and `while` do not support
 value-carrying `break` in v0; use a local result or an early `return`. An `if`
 without `else` is accepted only when its taken branch has type `()`, with an
@@ -181,15 +196,18 @@ calls without changing this rule.
 `Never` coerces to any type, so diverging branches never break expression typing:
 
 ```text
-fn parse_or_die(s: Str) -> I32:
-    match s.parse[I32]():
+fn parse_or_die(s: Str) -> I32 {
+    match s.parse[I32]() {
         Ok(n) => n
         Err(_) => abort("not a number")   # Never coerces to I32
+    }
+}
 
-let x: I32 = if cond:
+let x: I32 = if cond {
     compute()
-else:
+} else {
     exit(1)                                # Never coerces to I32
+}
 ```
 
 This is required for expression-oriented code: without `Never`, a `match` arm that early-returns could not sit next to a value-producing arm.
@@ -222,10 +240,11 @@ creating a temporarily invalid ordinary value.
 
 ```text
 # if/else as an expression
-let status: Str = if code == 200:
+let status: Str = if code == 200 {
     "OK"
-else:
+} else {
     "Error"
+}
 
 var retry_count = 0
 ```
@@ -252,20 +271,19 @@ concurrency profile.
 
 ## Layout rule (multi-line expressions)
 
-Kero is indentation-based. At delimiter depth zero, a newline normally ends the
+Kero is brace-delimited. At delimiter depth zero, a newline normally ends the
 current logical statement. A statement continues only when one of these
 syntactic conditions holds:
 
-- `(`, `[`, or `{` remains open, except that a colon which introduces a suite
-  always emits the suite's `NEWLINE`/`INDENT`, even inside a delimiter;
+- `(`, `[`, or `{` remains open;
 - the previous line ends in an operator, comma, or another token that requires
-  a following operand; or
-- the next more-indented line begins with the postfix continuation token `.` or
-  `?.`, as in a fluent chain.
+a following operand; or
+- the next line begins with the postfix continuation token `.` or `?.`, as in
+a fluent chain.
 
-Mere indentation never joins two otherwise complete expressions. A leading-dot
-continuation must be adjacent to its base expression and all lines in the chain
-use one continuation indent. Binary operators are written at the end of the
+Mere indentation never joins two otherwise complete expressions and never
+changes grouping. A leading-dot
+continuation must be adjacent to its base expression. Binary operators are written at the end of the
 previous line or inside delimiters; they do not gain a second leading-operator
 form. There is no line-continuation backslash.
 
@@ -281,10 +299,9 @@ let cfg = Config {
 }
 ```
 
-Trailing closures and match arms use the same rule: the suite-introducing colon
-is a real layout boundary, while ordinary commas and operators may still
-continue an expression inside delimiters. This keeps the documented closure
-form readable without allowing indentation alone to change grouping.
+Trailing closures and match arms use the same rule: the opening `{` is the
+block boundary, while ordinary commas and operators may still
+continue an expression inside delimiters.
 
 A physical line never contains more than one statement, though one logical
 statement may span several lines under the continuation rules above. Semicolons
@@ -293,7 +310,7 @@ structurally simple.
 
 ### Grammar disambiguation commitments
 
-The lexer emits ordinary punctuation plus layout tokens; it does not guess
+The lexer emits ordinary punctuation; it does not guess
 semantic types. The parser resolves reused punctuation from grammatical
 position:
 
@@ -331,6 +348,10 @@ position:
   expression whose selected signature has a final callable parameter. Before
   type checking it parses as a trailing-closure candidate; resolution either
   confirms that shape or reports one local diagnostic.
+- A bare `{` in expression position opens a code block; `Path {` assembles a
+  struct value. Headers (`fn`, `if`, `for`, `while`, `match`, `unsafe`,
+  `test`, declarations) always take a code block, so no symbol table is
+  needed to tell the two apart.
 
 The normative grammar must encode these distinctions directly and the
 formatter must round-trip each form without symbol-table feedback.
@@ -348,39 +369,43 @@ bounded stack use write an iterative loop or an explicit work stack.
 The body is an expression (see [Expression orientation](#expression-orientation)).
 The general-program-v0 header is:
 
-`fn name(params) [-> RetType] [where constraints]:` + indented body.
+`fn name(params) [-> RetType] [where constraints] {` + block body.
 
-If a function has no return value, the `-> ()` may be omitted. `fn foo():` is equivalent to `fn foo() -> ()`.
+If a function has no return value, the `-> ()` may be omitted. `fn foo() {` is equivalent to `fn foo() -> () {`.
 
 ```text
-fn dot(a: List[F32], b: List[F32]) -> F32:
+fn dot(a: List[F32], b: List[F32]) -> F32 {
     assert a.len == b.len
     var sum = 0.0
-    for i in 0..a.len:
+    for i in 0..a.len {
         sum += a[i] * b[i]
+    }
     sum
+}
 
-fn log(console: Console, msg: Str):      # -> () omitted
+fn log(console: Console, msg: Str) { # -> () omitted
     console.write(msg)
+}
 
-fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
+fn write(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError {
     fs.write(path, data)?
     Ok(())
+}
 ```
 
 ### Closures
 
-Closures use `fn`. Because `{}` is reserved for **data assembly**, closure bodies never use braces — they use `=>` (single expression) or an indented block (multi-line), exactly like function definitions. This keeps the data/exec distinction clean.
+Closures use `fn`. Bodies use `=>` (single expression) or a brace block (multi-line), exactly like function definitions. In expression position `Path {` assembles data while a bare `{` opens a code block, so the two never collide.
 
 ```text
 # Single-expression closure
 let doubled = numbers.map(fn(x) => x * 2)
 
-# Multi-line closure — indented block, no braces
-let mapped = numbers.map(fn(x):
+# Multi-line closure — brace block
+let mapped = numbers.map(fn(x) {
     let temp = x * 2
     temp + 1
-)
+})
 
 ```
 
@@ -390,22 +415,25 @@ named general-program-v0 functions.
 
 ### Capture lists
 
-Closures that capture state from the enclosing scope declare how each capture is accessed. Because `{}` is data-only, the capture list uses **brackets** placed immediately after `fn`:
+Closures that capture state from the enclosing scope declare how each capture is accessed. Because a bare `{` opens a code block in expression position, the capture list uses **brackets** placed immediately after `fn`:
 
 ```text
 var count = 0
 
 # Capture 'count' by mutable reference
-let increment = fn[mut count]():
+let increment = fn[mut count]() {
     count += 1
+}
 
 # Capture 'multiplier' by value (copy)
-let scale = fn[copy multiplier](x):
+let scale = fn[copy multiplier](x) {
     x * multiplier
+}
 
 # Capture 'buffer' by shared borrow (read-only)
-let summarize = fn[borrow buffer]():
+let summarize = fn[borrow buffer]() {
     buffer.len
+}
 ```
 
 Capture conventions:
@@ -434,18 +462,22 @@ belongs to the effect-safe `Callable*` family; it is not silently stored behind
 a function pointer or heap-allocated merely because it captures.
 
 ```text
-protocol CallableOnce[Input]:
+protocol CallableOnce[Input] {
     type Output
     fn call_once(owned self, input: Input) -> Output
+}
 
-protocol CallableMut[Input] extends CallableOnce[Input]:
+protocol CallableMut[Input] extends CallableOnce[Input] {
     fn call_mut(mut self, input: Input) -> Output
+}
 
-protocol Callable[Input] extends CallableMut[Input]:
+protocol Callable[Input] extends CallableMut[Input] {
     fn call(self, input: Input) -> Output
+}
 
-fn map[T, Input, F](items: Span[T], f: F) -> List[F.Callable[Input].Output] where F: Callable[Input]:
+fn map[T, Input, F](items: Span[T], f: F) -> List[F.Callable[Input].Output] where F: Callable[Input] {
     ...
+}
 
 type Comparator = fn(I32, I32) -> Ordering  # code pointer only
 ```
@@ -517,14 +549,16 @@ When a function's last parameter is a closure, it can be written outside the par
 router.get("/health", fn(req) => Response.new(200, "OK"))
 
 # Trailing closure — reads like control flow
-router.get("/health") fn(req) =>
+router.get("/health") fn(req) => {
     Response.new(200, "OK")
+}
 
 # Multi-line trailing closure
-server.on_connect() fn(conn):
+server.on_connect() fn(conn) {
     log(f"New connection from {conn.addr}")
     conn.authenticate()?
     conn.serve()
+}
 ```
 
 ### Deferred: `use` continuations
@@ -551,8 +585,9 @@ fn connect(
     port: I32 = 8080,
     timeout: I32 = 30,
     retries: I32 = 3,
-) -> Connection!NetError:
+) -> Connection!NetError {
     ...
+}
 
 # All equivalent:
 connect("localhost")
@@ -567,12 +602,13 @@ LIFO order, on every normal success or typed-error return. Traps may abort
 without cleanup.
 
 ```text
-fn update(mut index: Index, source: Str) -> ()!UpdateError:
+fn update(mut index: Index, source: Str) -> ()!UpdateError {
     let transaction = index.begin_update()?
     defer transaction.rollback_unless_committed()
     transaction.read(source)?
     transaction.commit()?
     Ok(())
+}
 ```
 
 The action executes in the scope of the block, so every referenced binding must
@@ -602,7 +638,7 @@ that should remain independent of a type uses explicit free functions.
 
 Kero strictly separates data layout (`struct`) from function execution.
 
-- **Definition:** indentation-based using `struct`.
+- **Definition:** brace-delimited using `struct`.
 - **Instantiation:** uses **curly braces `{}`** to denote data assembly. Because Kero uses indentation for control flow, braces are exclusively reserved for data — a high-signal visual marker.
 - **Visibility:** fields are private by default. Use `pub` for an exported
   stored field.
@@ -619,11 +655,12 @@ user-defined borrowed-field types remain deferred. Dynamic protocol values and
 shared ownership are later domains.
 
 ```text
-struct Buffer:
+struct Buffer {
     pub data: RawPtr[Byte]
     pub len: Int
     pub cap: Int
     internal_state: I32
+}
 
 # Struct instantiation uses {}
 let buf = Buffer {
@@ -639,11 +676,12 @@ let buf2 = Buffer.with_capacity(4096)
 ### Struct field defaults
 
 ```text
-struct Config:
+struct Config {
     host: Str
     port: I32 = 8080
     timeout: I32 = 30
     retries: I32 = 3
+}
 
 let c1 = Config { host: "localhost", port: 8080, timeout: 30, retries: 3 }
 let c2 = Config { host: "localhost" }                 # port=8080, timeout=30, retries=3
@@ -674,16 +712,18 @@ Plain value types can auto-derive common protocol conformances at compile time
 
 ```text
 @derive[PartialEq, Debug]
-struct Point:
+struct Point {
     x: F64
     y: F64
+}
 
 @derive[Eq, Debug]
-enum Color:
+enum Color {
     Red
     Green
     Blue
     Custom(r: U8, g: U8, b: U8)
+}
 ```
 
 `@derive` uses compiler-known structural metadata. It does not expose general
@@ -734,9 +774,10 @@ let (x, _, z) = (1, 2, 3)   # skip middle element with _
 ### Struct destructuring
 
 ```text
-struct Point:
+struct Point {
     x: F64
     y: F64
+}
 
 let Point { x, y } = Point { x: 1.0, y: 2.0 }
 let Point { x: my_x, y: my_y } = p
@@ -746,8 +787,9 @@ let Point { x, .. } = p     # discard y
 ### Function parameters
 
 ```text
-fn distance(Point { x, y }: Point) -> F64:
+fn distance(Point { x, y }: Point) -> F64 {
     (x * x + y * y).sqrt()
+}
 ```
 
 Destructuring is irrefutable — the pattern must match. For refutable patterns, use `match`.
@@ -759,16 +801,18 @@ canonical way to acknowledge an intentionally unused non-`()` result.
 
 `let-else` is the compact form for a refutable binding whose failure path must
 leave the current scope. The scrutinee is evaluated once, successful bindings
-remain visible after the statement, and the `else` suite must have type
+remain visible after the statement, and the `else` block must have type
 `Never`—for example, it may `return`, `break`, `continue`, propagate with `?`,
 or call a diverging function.
 
 ```text
-let Some(config) = load_optional_config() else:
+let Some(config) = load_optional_config() else {
     return Err(ConfigError.Missing)
+}
 
-let Ok(header) = parse_header(bytes) else:
+let Ok(header) = parse_header(bytes) else {
     return Err(ParseError.InvalidHeader)
+}
 use_header(header)
 ```
 
@@ -777,7 +821,7 @@ it is searchable as a keyword, takes exactly one place operand, and composes
 with ordinary postfix chains (`consume(node).into_inner()`). Named places are
 inspected through shared borrows. A destructive form must say
 `consume(place)`; a failed destructive match drops the consumed value and the
-original binding is not available in the `else` suite. The construct elaborates
+original binding is not available in the `else` block. The construct elaborates
 to a single `match` with a diverging failure arm; it does not introduce a
 second guard or continuation system.
 
@@ -786,15 +830,17 @@ second guard or continuation system.
 Algebraic Data Types use the `enum` keyword. Exhaustive `match` is the primary way to model domain logic. `match` is an expression.
 
 ```text
-enum Expr:
+enum Expr {
     Int(value: I64)
     Add(left: Box[Expr], right: Box[Expr])
     Name(text: Str)
+}
 
-let result = match expr:
+let result = match expr {
     Int(v) => v
     Add(a, b) => eval(a.value) + eval(b.value)
     Name(n) => lookup(n)
+}
 ```
 
 ### Pattern ownership and exhaustiveness
@@ -806,13 +852,15 @@ explicit `consume(value)`—moves payloads into the pattern. This makes inspecti
 the default and makes a destructive match visible.
 
 ```text
-match message:                  # borrows message; text is borrow Str
+match message { # borrows message; text is borrow Str
     Text(text) => print(text)
     Quit => ()
+}
 
-match consume(message):         # consumes message; text is owned String
+match consume(message) { # consumes message; text is owned String
     Text(text) => save(text)
     Quit => ()
+}
 ```
 
 Irrefutable `let` destructuring follows the same rule for its right-hand side.
@@ -835,48 +883,59 @@ value after a failed test must inspect it with the default borrowed form first.
 
 ### Enum methods
 
-Enums define inherent methods inside an `extend Enum:` container, identical to structs.
+Enums define inherent methods inside an `extend Enum { ... }` container, identical to structs.
 
 ```text
-enum Color:
+enum Color {
     Red
     Green
     Blue
     Custom(r: U8, g: U8, b: U8)
+}
 
-extend Color:
-    fn is_primary(self) -> Bool:
-        match self:
+extend Color {
+    fn is_primary(self) -> Bool {
+        match self {
             Red | Green | Blue => true
             Custom(_, _, _) => false
+        }
+    }
+}
 ```
 
 ### Pattern features
 
 ```text
 # Guards
-match n:
+match n {
     Int(v) if v > 0 => "positive"
     Int(v) if v < 0 => "negative"
     Int(_) => "zero"
+}
 
 # Or-patterns
-match token:
+match token {
     Plus | Minus => "additive"
     Star | Slash => "multiplicative"
+}
 
 # Nested destructuring
-match response:
-    Response.Ok(Data(items)) =>
+match response {
+    Response.Ok(Data(items)) => {
         process(items)
-    Response.Err(error) =>
+    }
+    Response.Err(error) => {
         handle_error(error)
+    }
+}
 
 # Variable binding with as
-match expr:
-    Int(value) as whole =>
+match expr {
+    Int(value) as whole => {
         inspect_integer(whole, value)
+    }
     _ => ()
+}
 ```
 
 ## Numeric literals
@@ -974,8 +1033,9 @@ prevents accidentally handing bytes to a text API. `String` auto-borrows to
 let greeting: Str = "hello"              # string literal is Str
 let name = String.new("Alice")           # owned, growable
 
-fn greet(name: Str):                     # clearly text
+fn greet(name: Str) { # clearly text
     print(f"Hello, {name}")
+}
 
 let raw: List[Byte] = read_bytes()       # clearly not text
 ```
@@ -1101,9 +1161,10 @@ semantics.
 let buffer: [Byte; 256] = [0; 256]
 let header: [Byte; 4] = [0x7F, 0x45, 0x4C, 0x46]   # ELF magic
 
-struct Packet:
+struct Packet {
     header: [Byte; 4]
     payload: [Byte; 1024]
+}
 ```
 
 `[T; N]` has a `.len` field (always `N`, compile-time constant) and supports indexing. It does not support push/pop (fixed size).
@@ -1138,25 +1199,28 @@ Two range operators. `..` is exclusive (the common case), `..=` is inclusive.
 | `..=` | inclusive (`start <= x <= end`) | `0..=9` |
 
 ```text
-for i in 0..len:
+for i in 0..len {
     print(items[i])
+}
 
-match n:
+match n {
     0..=9 => "single digit"
     10..=99 => "double digit"
     _ => "large"
+}
 
-for i in (0..len).step(2):
+for i in (0..len).step(2) {
     print(items[i])
+}
 ```
 
 Why exclusive `..` as default? Python, Mojo, and Rust all use exclusive ranges. The common loop case is `0..len`.
 
 ## Iteration
 
-`for pattern in iterable:` evaluates `iterable` once. A named collection is
+`for pattern in iterable { ... }` evaluates `iterable` once. A named collection is
 iterated through its shared `iter()` view by default; payloads are therefore
-borrowed for the iteration. `for pattern in consume(collection):` visibly uses
+borrowed for the iteration. `for pattern in consume(collection)` visibly uses
 the owned `into_iter()` path and may move elements. Ranges, `Span`, fixed
 arrays, and `List` provide both appropriate paths.
 
@@ -1204,18 +1268,24 @@ keeps ordinary loop exit visible and avoids a second loop-tail rule.
 Labels use `@name` before the loop.
 
 ```text
-@outer for i in 0..10:
-    @inner for j in 0..10:
-        if i + j > 15:
+@outer for i in 0..10 {
+    @inner for j in 0..10 {
+        if i + j > 15 {
             break @outer
-        if j == 5:
+        }
+        if j == 5 {
             continue @inner
+        }
+    }
+}
 
-@retry while attempts < 3:
+@retry while attempts < 3 {
     let result = try_connect()
-    if result.is_ok():
+    if result.is_ok() {
         break @retry
+    }
     attempts += 1
+}
 ```
 
 Note: `@` is used both for loop labels (before a loop) and for attributes (on declarations). The position disambiguates: a label immediately precedes `for`/`while`; an attribute precedes/attaches to a declaration. The grammar is unambiguous.
@@ -1226,20 +1296,24 @@ Generics use `[]` (compile-time parameters), distinct from `()` runtime argument
 
 ```text
 # Type parameters
-fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U]:
+fn map[T, U, F](items: Span[T], f: F) -> List[U] where F: Callable[T, U] {
     ...
+}
 
 # Trait bounds (inline)
-fn sort[T: Ord](mut items: Span[T]):
+fn sort[T: Ord](mut items: Span[T]) {
     ...
+}
 
 # Complex bounds (where clause)
-fn zip_merge[T, U, V](a: List[T], b: List[U], f: fn(T, U) -> V) -> List[V] where T: Copy, U: Copy:
+fn zip_merge[T, U, V](a: List[T], b: List[U], f: fn(T, U) -> V) -> List[V] where T: Copy, U: Copy {
     ...
+}
 
 # Value parameters (compile-time)
-fn process[const N: Int](buffer: [Byte; N]):
+fn process[const N: Int](buffer: [Byte; N]) {
     ...
+}
 ```
 
 Static generic and protocol calls are monomorphized (or equivalent inlined
@@ -1256,22 +1330,26 @@ protocol describe conformance inputs and may vary between conformances;
 associated types are selected by each conformance:
 
 ```text
-protocol Iterator:
+protocol Iterator {
     type Item: Copy
     fn next(self) -> Item
+}
 
-implement Iterator for Counter:
+implement Iterator for Counter {
     type Item = I32
-    fn next(self) -> Item:
+    fn next(self) -> Item {
         self.value
+    }
+}
 ```
 
 A projection names its protocol explicitly, so a type participating in several
 conformances cannot make a bare `T.Item` ambiguous:
 
 ```text
-fn first[I: Iterator](iterator: I) -> I.Iterator.Item:
+fn first[I: Iterator](iterator: I) -> I.Iterator.Item {
     iterator.next()
+}
 ```
 
 Associated requirements may have a protocol bound. Every concrete conformance
@@ -1293,20 +1371,25 @@ Higher-kinded types (`Functor`, `Monad`) are deferred to v1+. Associated types a
 ### Methods on generic types
 
 ```text
-struct List[T]:
+struct List[T] {
     data: RawPtr[T]
     len: Int
     cap: Int
+}
 
-extend List[T]:
-    fn new() -> List[T]:
+extend List[T] {
+    fn new() -> List[T] {
         ...
+    }
 
-    fn push(mut self, owned value: T):
+    fn push(mut self, owned value: T) {
         ...
+    }
 
-    fn get(self, index: Int) -> borrow T?:
+    fn get(self, index: Int) -> borrow T? {
         ...
+    }
+}
 ```
 
 ### Copy, Clone, Drop
@@ -1325,10 +1408,12 @@ obligation. For explicit deep copy of non-`Copy` types, use `Clone`.
 
 ```text
 protocol Copy                         # implicit duplication for flat data
-protocol Clone:                       # explicit deep copy for any type
+protocol Clone { # explicit deep copy for any type
     fn clone(self) -> Self
-protocol Drop:                        # custom destructor for resource-owning types
+}
+protocol Drop { # custom destructor for resource-owning types
     fn drop(self: mut)
+}
 ```
 
 User-defined `Drop` and `Copy` are mutually exclusive. Fields are destroyed in
@@ -1345,9 +1430,10 @@ result must be explicitly acknowledged when intentionally discarded.
 Protocols that require copyable or destructible types must declare it:
 
 ```text
-fn process[T: Copy](items: List[T]):
+fn process[T: Copy](items: List[T]) {
     let first = items[0]   # copied, not moved
     ...
+}
 ```
 
 ## Ownership conventions
@@ -1358,7 +1444,7 @@ fn process[T: Copy](items: List[T]):
   the compiler checks that a `mut` argument is a mutable place. Passing a named
   non-`Copy` place to an `owned` parameter or owned receiver requires
   `consume(place)`. Fresh temporaries move directly.
-- Method receivers use the same parameter spelling inside `extend Type:`: `self` (borrowed), `mut self`, or `owned self`.
+- Method receivers use the same parameter spelling inside `extend Type { ... }`: `self` (borrowed), `mut self`, or `owned self`.
 - `consume(x)` forces a move and ends `x`'s lifetime explicitly. It is valid
   only for an affine place; using it on a `Copy` place is a redundant-use error.
 - An owned use of a `Copy` value copies and leaves the source usable. `?` and
@@ -1368,25 +1454,31 @@ fn process[T: Copy](items: List[T]):
   lifetime feature requires an evidence-gated design revision.
 
 ```text
-extend Buffer:
-    fn push(mut self, b: Byte):
-        if self.len == self.cap:
+extend Buffer {
+    fn push(mut self, b: Byte) {
+        if self.len == self.cap {
             self.grow()
+        }
         self.data[self.len] = b
         self.len += 1
+    }
+}
 
 var buf = Buffer.with_capacity(10)
 buf.push(5)                  # no call-site annotation needed
 
-fn consume_value(owned v: Buffer):     # takes ownership
+fn consume_value(owned v: Buffer) { # takes ownership
     ...
+}
 
 consume_value(consume(buf))            # buf moved here
 
 # The containing extension supplies the receiver type.
-extend Buffer:
-    fn clear(mut self):
+extend Buffer {
+    fn clear(mut self) {
         ...
+    }
+}
 ```
 
 See [memory.md](memory.md) for the full ownership and borrow rules.
@@ -1475,7 +1567,7 @@ extern "C" fn read(fd: I32, mut buffer: Span[Byte]) -> I64
 extern "mojo" fn fast_dot(a: Span[F32], b: Span[F32]) -> F32
 ```
 
-Calling an extern declaration requires `unsafe:` unless a checked Kero wrapper
+Calling an extern declaration requires `unsafe` unless a checked Kero wrapper
 has restored the contract. Only ABI-stable types may appear in `extern "C"`
 signatures. `String`, `List`, regions, captured closures, protocols, and
 `Shared`/`Weak`, tasks, and platform-width integers are not C ABI types. See
@@ -1490,8 +1582,9 @@ to accept an ordinary borrowed view.
 Kero exports a C entry point explicitly:
 
 ```text
-export "C" fn kero_version() -> I32:
+export "C" fn kero_version() -> I32 {
     1
+}
 ```
 
 An export is synchronous, non-generic, capability-free, and restricted to the
@@ -1528,13 +1621,15 @@ let len = name?.len ?? 0
 `if let` binds a refutable pattern and enters the block only if it matches, with flow-narrowing in scope. It covers the "unwrap and continue, or do something else" case that `?` (which propagates) does not.
 
 ```text
-if let Some(x) = opt:
+if let Some(x) = opt {
     process(x)                # x bound, narrowed
+}
 
-if let Ok(cfg) = parse(data):
+if let Ok(cfg) = parse(data) {
     run(cfg)
-else:
+} else {
     fallback()
+}
 ```
 
 ## The `is` operator
@@ -1547,12 +1642,14 @@ identity and failure contract. Const-generic protocol requirements use ordinary
 static bounds; there is no source `comptime if` form.
 
 ```text
-fn handle(value: Expr):
-    if value is Expr.Int:
+fn handle(value: Expr) {
+    if value is Expr.Int {
         # value narrowed to Expr.Int here
         print(f"Integer: {value.value}")
-    else:
+    } else {
         process(value)
+    }
+}
 ```
 
 ## Operator precedence
@@ -1637,7 +1734,7 @@ Kero does not add ownership-overloaded operator dispatch.
 
 Abstraction uses `protocol`. Inheritance uses the explicit `extends` keyword;
 colon only introduces the protocol body. Types conform with a separate
-`implement Protocol for Type` declaration. `extend Type:` adds inherent methods
+`implement Protocol for Type` declaration. `extend Type { ... }` adds inherent methods
 only, and is valid only when the current package owns the nominal type. An
 `unsafe implement` declaration records an explicit promise for a conformance
 that cannot be structurally derived; compiler-derived conformances remain safe
@@ -1648,41 +1745,53 @@ In protocol methods, `self` follows the same rules as function parameters:
 borrowed by default, `mut` for mutation, and `owned` for consumption.
 
 ```text
-protocol Hash:
+protocol Hash {
     fn hash(self, mut state: Hasher)
+}
 
-protocol PartialEq[Rhs]:
+protocol PartialEq[Rhs] {
     fn eq(self, other: Rhs) -> Bool
+}
 
 protocol Eq extends PartialEq[Self]                 # equality is reflexive
 
-protocol PartialOrd[Rhs]:
+protocol PartialOrd[Rhs] {
     fn partial_cmp(self, other: Rhs) -> Ordering?
+}
 
-protocol Ord extends Eq, PartialOrd[Self]:
+protocol Ord extends Eq, PartialOrd[Self] {
     fn cmp(self, other: Self) -> Ordering
+}
 
 # HashMapKey requires both a stable equivalence relation and Hash.
 protocol HashMapKey extends Hash, Eq
 
-implement Hash for Expr:
-    fn hash(self, mut state: Hasher):
-        match self:
-            Int(v) =>
+implement Hash for Expr {
+    fn hash(self, mut state: Hasher) {
+        match self {
+            Int(v) => {
                 state.write_u8(0)
                 v.hash(state)
-            Add(a, b) =>
+            }
+            Add(a, b) => {
                 state.write_u8(1)
                 a.hash(state)
                 b.hash(state)
-            Name(n) =>
+            }
+            Name(n) => {
                 state.write_u8(2)
                 n.hash(state)
+            }
+        }
+    }
+}
 
 # Adding methods without conforming to a protocol
-extend Buffer:
-    fn is_empty(self) -> Bool:
+extend Buffer {
+    fn is_empty(self) -> Bool {
         self.len == 0
+    }
+}
 ```
 
 Non-derivable unsafe protocol conformances are explicit at the declaration
@@ -1696,14 +1805,19 @@ concurrency profile.
 
 ```text
 # List[T] is only Eq when T is Eq
-implement Eq for List[T] where T: Eq:
-    fn eq(self, other: Self) -> Bool:
-        if self.len != other.len:
+implement Eq for List[T] where T: Eq {
+    fn eq(self, other: Self) -> Bool {
+        if self.len != other.len {
             return false
-        for i in 0..self.len:
-            if self[i] != other[i]:
+        }
+        for i in 0..self.len {
+            if self[i] != other[i] {
                 return false
+            }
+        }
         true
+    }
+}
 ```
 
 Protocols declared without explicit `Copy` or `Drop` bounds do not assume those capabilities.
@@ -1743,11 +1857,13 @@ v0. A later dynamic-dispatch profile may use an explicit `dyn` type to make
 vtable dispatch and erased concrete layout visible in source.
 
 ```text
-protocol Logger:
+protocol Logger {
     fn write(self, message: Str)
+}
 
-fn emit(logger: borrow dyn Logger, message: Str):
+fn emit(logger: borrow dyn Logger, message: Str) {
     logger.write(message)             # virtual call
+}
 
 let logger: Box[dyn Logger] = Box[dyn Logger].new(FileLogger.open("app.log")?)
 emit(logger.value, "started")
@@ -1838,8 +1954,9 @@ debug_assert offset <= buffer.len
 ## let x = list.get(0)
 ## assert x == Some(first)
 ## ```
-fn get(self, index: Int) -> borrow T?:
+fn get(self, index: Int) -> borrow T? {
     ...
+}
 ```
 
 ## Error handling
@@ -1847,10 +1964,11 @@ fn get(self, index: Int) -> borrow T?:
 Kero uses typed errors via `Result[T, E]`. `T!E` is the preferred surface sugar for `Result[T, E]`; the canonical generic form remains valid where it is clearer. The `?` operator unwraps success or early-returns the error; it also propagates `None` from `Optional` (early-returns `None`).
 
 ```text
-fn parse_config(fs: FileSystem, path: Str) -> Config!IoError:
+fn parse_config(fs: FileSystem, path: Str) -> Config!IoError {
     let data = fs.read(path)?
     let config = json.parse(data)?
     Ok(config)
+}
 ```
 
 See [errors-and-effects.md](errors-and-effects.md) for the full failure,
@@ -1861,7 +1979,7 @@ cleanup, allocation-effect, dependency, and provider-boundary model.
 The `test` keyword embeds discoverable tests directly in source. A
 general-program-v0 header is:
 
-`test "name" [-> ()!E]:`
+`test "name" [-> ()!E] {``
 
 A bare test returns `()` and therefore cannot use `?`. A fallible test declares
 its error type and returns `Ok(())` on success. Tests do not receive an inferred
@@ -1876,24 +1994,25 @@ test tool. The runner never reparses or rewrites a test body to define its
 execution semantics.
 
 ```text
-test "buffer resizing":
+test "buffer resizing" {
     var buf = Buffer.with_capacity(1)
     buf.push(10)
     buf.push(20)
     assert buf.len == 2
+}
 
-test "loads config" -> ()!ConfigError:
+test "loads config" -> ()!ConfigError {
     let fs = MemoryFileSystem.from_fixture("testdata")
     let config = load_config(fs, "app.toml")?
     assert config.port == 8080
     Ok(())
+}
 ```
 
-## Formatting and indentation
+## Formatting
 
-Canonical style is spaces.
+The formatter is canonical and option-free:
 
-1. The parser may accept tabs and spaces under strict rules.
-2. The formatter rewrites to spaces by default.
-3. Mixed indentation is an error or auto-fix.
-4. Checked-in code follows canonical formatting.
+1. Four spaces per level; tabs are rewritten, never semantic.
+2. Opening braces share the header line (`) {`, `} else {`); other closing braces stand alone.
+3. Checked-in code is always formatter-clean.
