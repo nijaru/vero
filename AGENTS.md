@@ -3,7 +3,7 @@
 ## Project context
 
 - The Kero repository owns the public language/compiler contracts: `docs/constitution.md`, `docs/spec/*`, `docs/grammar.md`, `docs/compiler-semantics.md`, `docs/backend.md`, `docs/roadmap.md`, conformance/release docs, and public `docs/research/*` validation work.
-- Private project coordination lives in the user's central `agent-context` repository under `projects/github.com/nijaru/kero/ai/`. Read its `README.md` and `brief.md` first when that context is available.
+- New private research, decisions, and constraints belong in `~/github/nijaru/knowledge/projects/kero/`. Earlier coordination material remains historical evidence under `~/github/nijaru/agent-context/projects/github.com/nijaru/kero/ai/`; read the relevant file when that context matters.
 - Private context must not redefine public language semantics. If they disagree, the Kero repository is authoritative.
 - Do not create or commit an `ai/` directory here; this repository may be open-sourced.
 
