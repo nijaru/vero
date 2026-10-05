@@ -1,0 +1,207 @@
+use crate::ast::{Binary, Mode, Unary};
+use crate::source::Span;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Ty {
+    Unit,
+    Never,
+    I64,
+    Bool,
+    Bytes,
+    View,
+    IoError,
+    List(Box<Ty>),
+    Result(Box<Ty>, Box<Ty>),
+    Record(usize),
+    Enum(usize),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Record {
+    pub name: String,
+    pub public: bool,
+    pub fields: Vec<(String, Ty)>,
+    pub copyable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Enum {
+    pub name: String,
+    pub public: bool,
+    pub variants: Vec<(String, Option<Ty>)>,
+    pub copyable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Signature {
+    pub name: String,
+    pub public: bool,
+    pub params: Vec<(String, Mode, Ty)>,
+    pub result: Ty,
+}
+
+pub struct CheckedProgram {
+    pub(crate) records: Vec<Record>,
+    pub(crate) enums: Vec<Enum>,
+    pub(crate) signatures: Vec<Signature>,
+    pub(crate) functions: Vec<Function>,
+    pub(crate) entry: usize,
+}
+
+impl CheckedProgram {
+    pub(crate) fn copyable(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Bytes | Ty::List(_) => false,
+            Ty::Record(id) => self.records[*id].copyable,
+            Ty::Enum(id) => self.enums[*id].copyable,
+            Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn type_name(&self, ty: &Ty) -> String {
+        match ty {
+            Ty::Unit => "Unit".into(),
+            Ty::Never => "Never".into(),
+            Ty::I64 => "I64".into(),
+            Ty::Bool => "Bool".into(),
+            Ty::Bytes => "Bytes".into(),
+            Ty::View => "View".into(),
+            Ty::IoError => "IoError".into(),
+            Ty::List(item) => format!("List[{}]", self.type_name(item)),
+            Ty::Result(ok, error) => {
+                format!("Result[{}, {}]", self.type_name(ok), self.type_name(error))
+            }
+            Ty::Record(id) => self.records[*id].name.clone(),
+            Ty::Enum(id) => self.enums[*id].name.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub local: usize,
+    pub fields: Vec<usize>,
+}
+
+impl Place {
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.local == other.local
+            && self
+                .fields
+                .iter()
+                .zip(&other.fields)
+                .all(|(a, b)| a == b || *a == usize::MAX || *b == usize::MAX)
+    }
+}
+
+pub(crate) struct Local {
+    pub name: String,
+    pub ty: Ty,
+    pub mutable: bool,
+    pub parameter: Option<Mode>,
+    pub depth: usize,
+}
+
+pub(crate) struct Function {
+    pub locals: Vec<Local>,
+    pub body: Block,
+}
+
+pub(crate) struct Block {
+    pub statements: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+    pub ty: Ty,
+}
+
+pub(crate) enum Stmt {
+    Let { local: usize, value: Expr },
+    Assign { target: Expr, value: Expr },
+    Return(Expr),
+    While { condition: Expr, body: Block },
+    Expr(Expr),
+}
+
+pub(crate) struct Expr {
+    pub ty: Ty,
+    pub kind: ExprKind,
+    pub span: Span,
+    pub place: Option<Place>,
+    pub fresh: bool,
+    pub origins: Vec<Place>,
+    pub temporary_view: bool,
+}
+
+pub(crate) enum ExprKind {
+    Int(i64),
+    Bool(bool),
+    Bytes(Vec<u8>),
+    Unit,
+    Local(usize),
+    Move(Box<Expr>),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<Expr>, Box<Expr>),
+    Field(Box<Expr>, usize),
+    Call {
+        target: Call,
+        args: Vec<Expr>,
+        modes: Vec<Mode>,
+    },
+    Record {
+        id: usize,
+        fields: Vec<(usize, Expr)>,
+    },
+    Construct {
+        tag: Tag,
+        payload: Option<Box<Expr>>,
+    },
+    Try(Box<Expr>),
+    If {
+        condition: Box<Expr>,
+        then_block: Block,
+        else_block: Option<Block>,
+    },
+    Match {
+        value: Box<Expr>,
+        arms: Vec<Arm>,
+    },
+    Block(Block),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Call {
+    Function(usize),
+    Builtin(Builtin),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Builtin {
+    Bytes,
+    List,
+    Argument,
+    ReadFile,
+    PrintView,
+    PrintI64,
+    Len,
+    At,
+    Slice,
+    View,
+    Push,
+    Set,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tag {
+    Ok,
+    Err,
+    Variant { id: usize, variant: usize },
+    IoError(usize),
+}
+
+pub(crate) struct Arm {
+    pub tag: Tag,
+    pub binding: Option<usize>,
+    pub body: Block,
+}
+
+pub(crate) const IO_VARIANTS: &[&str] = &["Argument", "Open", "Read", "TooLarge", "Write"];

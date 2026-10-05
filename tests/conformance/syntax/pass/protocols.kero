@@ -1,9 +1,0 @@
-protocol Renderable[Context, Output] extends Base:
-    fn render(self, context: Context) -> Output
-    fn debug(self):
-        print("debug")
-
-implement Renderable[Console, Str] for Widget:
-    @inline
-    pub fn render(self, context: Console) -> Str:
-        "widget"

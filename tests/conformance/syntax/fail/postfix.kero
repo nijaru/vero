@@ -1,3 +1,0 @@
-fn bad(items: List[Int]):
-    let value = call(1 2)
-    value

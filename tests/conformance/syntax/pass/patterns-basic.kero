@@ -1,4 +1,0 @@
-fn patterns(value: Token):
-    match value:
-        Number(n) as whole | End => whole
-        Named(name: label, value: amount) => amount

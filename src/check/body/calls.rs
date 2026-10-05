@@ -1,0 +1,359 @@
+use super::{FunctionChecker, Loan, Symbol, path, result};
+use crate::ast::{self, Mode};
+use crate::ir::{self, Builtin, Call, Expr, ExprKind, Tag, Ty};
+use crate::source::{Diagnostic, Result, Span};
+
+impl FunctionChecker<'_> {
+    pub(super) fn tags(&self, ty: &Ty, span: Span) -> Result<Vec<Tag>> {
+        match ty {
+            Ty::Result(..) => Ok(vec![Tag::Ok, Tag::Err]),
+            Ty::Enum(id) => Ok((0..self.program.enums[*id].variants.len())
+                .map(|variant| Tag::Variant { id: *id, variant })
+                .collect()),
+            Ty::IoError => Ok((0..ir::IO_VARIANTS.len()).map(Tag::IoError).collect()),
+            _ => Err(Diagnostic::new(
+                span,
+                "T001",
+                "match requires a Result or enum",
+            )),
+        }
+    }
+
+    pub(super) fn constructor(
+        &self,
+        path: &[String],
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Option<(Tag, Ty, Option<Ty>)>> {
+        if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
+            let Some(ty @ Ty::Result(ok, error)) = expected else {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "Ok/Err needs a Result type from the surrounding context",
+                ));
+            };
+            let (tag, payload) = if path[0] == "Ok" {
+                (Tag::Ok, *ok.clone())
+            } else {
+                (Tag::Err, *error.clone())
+            };
+            return Ok(Some((tag, ty.clone(), Some(payload))));
+        }
+        if path.len() == 2 && path[0] == "IoError" {
+            let id = ir::IO_VARIANTS
+                .iter()
+                .position(|&variant| variant == path[1])
+                .ok_or_else(|| Diagnostic::new(span, "N002", "unknown IoError variant"))?;
+            return Ok(Some((Tag::IoError(id), Ty::IoError, None)));
+        }
+        if path.len() < 2 {
+            return Ok(None);
+        }
+        // Constructor lookup only applies when the prefix names an enum;
+        // ordinary values/methods remain in the value namespace.
+        let prefix = &path[..path.len() - 1];
+        let owner = if prefix.len() == 1 {
+            self.names.symbols[self.module].get(&prefix[0]).copied()
+        } else if prefix.len() == 2 {
+            self.names.inputs[self.module]
+                .imports
+                .get(&prefix[0])
+                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
+                .copied()
+        } else {
+            None
+        };
+        let Some(Symbol::Enum(id)) = owner else {
+            return Ok(None);
+        };
+        self.names.symbol(self.program, self.module, prefix, span)?;
+        let variant = self.program.enums[id]
+            .variants
+            .iter()
+            .position(|(name, _)| name == path.last().expect("nonempty"))
+            .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
+        Ok(Some((
+            Tag::Variant { id, variant },
+            Ty::Enum(id),
+            self.program.enums[id].variants[variant].1.clone(),
+        )))
+    }
+
+    pub(super) fn call(
+        &mut self,
+        callee: &ast::Expr,
+        args: &[ast::Expr],
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Expr> {
+        if let Some(path) = path(callee)
+            && self.lookup(&path[0]).is_none()
+        {
+            if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
+                let payload = match (payload, args) {
+                    (Some(ty), [syntax]) => {
+                        let value = self.expr(syntax, Some(&ty))?;
+                        self.own(&value)?;
+                        Some(Box::new(value))
+                    }
+                    (None, []) => None,
+                    _ => {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "wrong number of variant arguments",
+                        ));
+                    }
+                };
+                return Ok(self.expression(ty, ExprKind::Construct { tag, payload }, span));
+            }
+            if path.len() == 1
+                && let Some(builtin) = match path[0].as_str() {
+                    "bytes" => Some(Builtin::Bytes),
+                    "list" => Some(Builtin::List),
+                    "argument" => Some(Builtin::Argument),
+                    "read_file" => Some(Builtin::ReadFile),
+                    "print_view" => Some(Builtin::PrintView),
+                    "print_i64" => Some(Builtin::PrintI64),
+                    _ => None,
+                }
+            {
+                return self.builtin(builtin, None, args, span, expected);
+            }
+            if let Ok(Symbol::Function(id)) =
+                self.names.symbol(self.program, self.module, &path, span)
+            {
+                let signature = &self.program.signatures[id];
+                if signature.params.len() != args.len() {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        format!(
+                            "{} expects {} argument(s), found {}",
+                            signature.name,
+                            signature.params.len(),
+                            args.len()
+                        ),
+                    ));
+                }
+                let base = self.loans.len();
+                let mut values = Vec::new();
+                let mut modes = Vec::new();
+                for (syntax, (_, mode, ty)) in args.iter().zip(&signature.params) {
+                    let value = self.expr(syntax, Some(ty))?;
+                    self.argument(&value, *mode)?;
+                    values.push(value);
+                    modes.push(*mode);
+                }
+                self.loans.truncate(base);
+                return Ok(self.expression(
+                    signature.result.clone(),
+                    ExprKind::Call {
+                        target: Call::Function(id),
+                        args: values,
+                        modes,
+                    },
+                    span,
+                ));
+            }
+            // Resolve again to preserve a meaningful unknown/private error.
+            if path.len() <= 2
+                && (path.len() == 1
+                    || self.names.inputs[self.module]
+                        .imports
+                        .contains_key(&path[0]))
+            {
+                self.names.symbol(self.program, self.module, &path, span)?;
+                return Err(Diagnostic::new(span, "T001", "declaration is not callable"));
+            }
+        }
+        if let ast::ExprKind::Field(receiver, method) = &callee.kind {
+            let receiver = self.expr(receiver, None)?;
+            let builtin = match method.as_str() {
+                "len" => Builtin::Len,
+                "at" => Builtin::At,
+                "slice" => Builtin::Slice,
+                "view" => Builtin::View,
+                "push" => Builtin::Push,
+                "set" => Builtin::Set,
+                _ => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "N002",
+                        format!("unknown method {method}"),
+                    ));
+                }
+            };
+            return self.builtin(builtin, Some(receiver), args, span, expected);
+        }
+        Err(Diagnostic::new(
+            span,
+            "T010",
+            "only resolved functions and supported container methods are callable",
+        ))
+    }
+
+    fn argument(&mut self, value: &Expr, mode: Mode) -> Result<()> {
+        // Copying/taking a View descriptor never takes its borrowed storage.
+        if value.ty == Ty::View {
+            for origin in &value.origins {
+                self.conflict(origin, false, value.span)?;
+                self.loans.push(Loan {
+                    place: origin.clone(),
+                    exclusive: false,
+                });
+            }
+        }
+        match mode {
+            Mode::Take => self.own(value)?,
+            Mode::Mut => {
+                let place = value.place.as_ref().ok_or_else(|| {
+                    Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
+                })?;
+                self.writable(place, value.span)?;
+                self.loans.push(Loan {
+                    place: place.clone(),
+                    exclusive: true,
+                });
+            }
+            Mode::Read => {
+                if !self.program.copyable(&value.ty)
+                    && let Some(place) = &value.place
+                {
+                    self.conflict(place, false, value.span)?;
+                    self.loans.push(Loan {
+                        place: place.clone(),
+                        exclusive: false,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn builtin(
+        &mut self,
+        builtin: Builtin,
+        receiver: Option<Expr>,
+        syntax_args: &[ast::Expr],
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Expr> {
+        let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
+            Builtin::Bytes => (Ty::Bytes, vec![]),
+            Builtin::List => match expected {
+                Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),
+                _ => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "list() requires an explicit List[T] type",
+                    ));
+                }
+            },
+            Builtin::Argument => (result(Ty::Bytes, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
+            Builtin::ReadFile => (
+                result(Ty::Bytes, Ty::IoError),
+                vec![(Mode::Read, Ty::View), (Mode::Read, Ty::I64)],
+            ),
+            Builtin::PrintView => (result(Ty::Unit, Ty::IoError), vec![(Mode::Read, Ty::View)]),
+            Builtin::PrintI64 => (result(Ty::Unit, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
+            _ => {
+                let receiver = receiver.as_ref().expect("method receiver");
+                let collection = matches!(receiver.ty, Ty::Bytes | Ty::View | Ty::List(_));
+                match builtin {
+                    Builtin::Len if collection => (Ty::I64, vec![]),
+                    Builtin::At if collection => (
+                        match &receiver.ty {
+                            Ty::List(item) => *item.clone(),
+                            _ => Ty::I64,
+                        },
+                        vec![(Mode::Read, Ty::I64)],
+                    ),
+                    Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View) => {
+                        (Ty::View, vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)])
+                    }
+                    Builtin::View if receiver.ty == Ty::Bytes => (Ty::View, vec![]),
+                    Builtin::Push if matches!(receiver.ty, Ty::Bytes | Ty::List(_)) => (
+                        Ty::Unit,
+                        vec![(
+                            Mode::Take,
+                            match &receiver.ty {
+                                Ty::List(item) => *item.clone(),
+                                _ => Ty::I64,
+                            },
+                        )],
+                    ),
+                    Builtin::Set if receiver.ty == Ty::Bytes => {
+                        (Ty::Unit, vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)])
+                    }
+                    _ => {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "method is not supported on this type",
+                        ));
+                    }
+                }
+            }
+        };
+        if parameters.len() != syntax_args.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "wrong number of builtin arguments",
+            ));
+        }
+        let base = self.loans.len();
+        let mut args = Vec::new();
+        let mut modes = Vec::new();
+        if let Some(receiver) = receiver {
+            let mode = if matches!(builtin, Builtin::Push | Builtin::Set) {
+                Mode::Mut
+            } else {
+                Mode::Read
+            };
+            self.argument(&receiver, mode)?;
+            args.push(receiver);
+            modes.push(mode);
+        }
+        for (syntax, (mode, ty)) in syntax_args.iter().zip(parameters) {
+            let value = self.expr(syntax, Some(&ty))?;
+            self.argument(&value, mode)?;
+            args.push(value);
+            modes.push(mode);
+        }
+        self.loans.truncate(base);
+        let mut expression = self.expression(
+            output,
+            ExprKind::Call {
+                target: Call::Builtin(builtin),
+                args,
+                modes,
+            },
+            span,
+        );
+        if let ExprKind::Call { args, .. } = &expression.kind {
+            if expression.ty == Ty::View {
+                let owner = &args[0];
+                expression.origins = if owner.ty == Ty::View {
+                    owner.origins.clone()
+                } else {
+                    owner.place.iter().cloned().collect()
+                };
+                expression.temporary_view =
+                    owner.temporary_view || (owner.ty != Ty::View && owner.place.is_none());
+            }
+            if matches!(builtin, Builtin::At) && !self.program.copyable(&expression.ty) {
+                expression.place = args[0].place.as_ref().map(|place| {
+                    let mut place = place.clone();
+                    place.fields.push(usize::MAX);
+                    place
+                });
+                expression.fresh = false;
+            }
+        }
+        Ok(expression)
+    }
+}

@@ -1,8 +1,0 @@
-fn loops(value: Int):
-    @items for item in value.items:
-        assert item >= 0
-
-    @count while value > 0:
-        break @count
-    unsafe:
-        raw_call()

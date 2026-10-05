@@ -1,68 +1,60 @@
 # Verification
 
-Checks are evidence about a named implementation contract, not language
-completeness. The revised design is in [constitution.md](constitution.md);
-old preview fixtures do not define its requirements.
+Checks provide evidence for the implemented [subset](language.md), not proof
+of a complete language or broad platform support.
 
-## Current checks
+## Required commands
 
-Run `pixi run check` for the retained CPU prototype gates:
+```sh
+cargo fmt --all -- --check
+cargo test --locked --workspace
+cargo test --locked --workspace --release
+cargo clippy --locked --workspace --all-targets -- -D warnings
+```
 
-- `test`: source model, parser/formatter, resolution, type/flow, protocols,
-  contracts, ownership/borrows, effects, closures, cleanup, CLI, artifact, and
-  native-lowering tests;
-- `runtime-test` and `test-runner-test`: source-interpreter behavior;
-- `direct-mlir-suite`: bounded source-shaped CPU native workloads;
-- `preview-suite`: source-interpreter/native comparison for that subset;
-- `conformance`: manifest/fixture consistency, not compiler execution;
-- `cli-smoke`: actual CLI artifact emission, KIR execution, formatting output,
-  and test dispatch/backend rejection, isolated from release qualification.
+The lockfile fixes Rust dependencies. Native tests also need the host's
+`rustc` and linker. Generated programs use optimization level 2 even when
+the compiler test harness runs in the debug profile.
 
-The source model's UTF-8 and byte-span boundaries, ownership/borrow failures,
-cleanup paths, KIR structural validation, and tampering checks remain useful
-regression protection. Removed tests belonged to removed self-hosting,
-semantic-service, migration/compatibility, concurrency, and FFI experiments.
-They do not protect a supported platform feature in this prototype. Removing
-platform scanners also withdraws their heuristic rejection of some API-shaped
-expressions; keyword rejection alone is not a complete supported-subset check.
+## Retained protection
 
-The manifest retains `general-v0` and `prototype-superset` as historical
-parser-dialect labels. Product-gate metadata is historical, not release
-qualification. The grammar documents are corpus references for these labels,
-not the redesigned language specification. Expected diagnostic messages and
-numbers are unstable preview contracts.
+- Lexer/parser tests cover UTF-8 byte spans, boundaries, precedence, braced
+  declarations/control flow, separators, and unsupported syntax.
+- `tests/checking.rs` exercises real source checking for name/type resolution,
+  exhaustive matches, affine transfer, aliasing, view origins and scope escape,
+  last use, loop joins, and disjoint fields.
+- `tests/native.rs` builds the real two-module record parser through the CLI.
+  Independent expected outputs cover valid/empty data, malformed and truncated
+  records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
+  non-UTF-8 Unix argument forwarding, typed read/write failures, and CLI exit
+  status forwarding.
+- Native evaluation tests cover left-to-right effects, short-circuiting, UTF-8
+  byte literals, field-disjoint mutation, affine returns, and typed propagation.
+- Optimized numeric/bounds probes require defined trap status for arithmetic
+  boundaries, invalid indexing/slicing, byte values, and invalid entry status.
+- Loader/install tests cover graph deduplication, cycles, aliases, privacy,
+  checking without a native toolchain, source-overwrite rejection, and
+  preservation/cleanup after failed builds.
 
-No self-hosting, release, broad portability, or hardware gate is active.
+The workload exercises retained owners and early typed-error exits. It does not
+instrument destruction order or qualify user-defined resource finalization;
+those APIs do not exist yet. Native RAII is inspected implementation evidence,
+not a general resource-proof suite.
 
-## Limits of parity
+## Limits
 
-The preview runner derives native expectations from the source interpreter.
-This catches disagreement but can preserve a shared mistake. An independent
-expected value or semantic reference is required for claims about correctness.
+The old prototype tests/corpus were removed with their implementations. Their
+parser-only, source-interpreter, independent KIR, and source-shaped native
+coverage cannot protect the new checked boundary. No compatibility or legacy
+dialect gate remains.
 
-A valid KIR digest establishes identity of serialized input, not full type,
-ownership, or effect soundness. Current source execution and native compilation
-do not consume the same checked program. A passing prototype suite therefore
-does not establish memory/type safety of the revised language.
+Local macOS arm64 tests pass with Rust 1.91 (the declared minimum) and 1.99.
+Only this native target has been exercised. Linux, hardware,
+FFI, concurrency, freestanding execution, sanitizer runs, and sustained fuzzing
+are not qualified here. Optional proof tools are outside ordinary validity.
+Passing checks do not establish full compiler soundness or readiness for
+untrusted production workloads.
 
-## Tests for the foundation
-
-Test the real parser/indexer CLI and the checked program it consumes. Retain
-focused protection for:
-
-- valid input, malformed/truncated input, bounded slicing, and typed errors;
-- owned input and views, exclusive mutation, transfer, and invalid escaping
-  borrows;
-- cleanup across branches, success, and early error return;
-- declared numeric boundaries and native behavior;
-- source-located rejection of unsupported operations.
-
-Use the cheapest layer that exposes each failure, then exercise the actual
-entry point where helpers miss the risk. Keep diagnostics byte-based and
-source-located. Permanent tests need a meaningful contract and an independent
-expected outcome; fixture-count targets, private call sequences, and giant
-snapshots are not acceptance criteria.
-
-Fuzzing, sanitizer-backed boundary tests, a second CPU target, and hardware
-probes follow the corresponding implementation risks. Optional static proof
-tools stay outside ordinary validity and the initial checking loop.
+Retain tests for independent observable contracts and plausible regressions.
+Fixture counts, parity against another Kero executor, private call sequences,
+and generated-code snapshots are not acceptance criteria.

@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1012","severity":"error","primary_span":{"start":9,"end":14},"message":"'async' callable effect is not available in general-program v0","recovery":{"kind":"remove","text":"async"}}]}

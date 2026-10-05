@@ -1,10 +1,10 @@
 # Design direction
 
-Status: accepted direction for the redesign, not a completed language
-specification. The current compiler is a prototype with older syntax and
-partial checking; its behavior is described separately in
-[compiler-semantics.md](compiler-semantics.md). Neither existing code nor old
-fixtures are requirements to preserve.
+Status: accepted direction, not a completed language specification. The
+implemented CPU subset is described in [language.md](language.md), with its
+checked boundary in [compiler-semantics.md](compiler-semantics.md). Current
+implementation choices and removed prototype fixtures are not requirements
+to preserve.
 
 ## Purpose
 
@@ -64,8 +64,8 @@ Design these rules together before implementing the corresponding operations:
   program. Ordinary hosted programs may use a default allocator; do not require
   allocator or capability plumbing in every signature.
 
-Static memory/type safety is the goal for checked code; the prototype does not
-yet establish it. A complete effects calculus, region language, proof system,
+Static memory/type safety is the goal for checked code; passing the current
+compiler tests is not a complete soundness proof. A complete effects calculus, region language, proof system,
 or universal capability framework is not a prerequisite. Add restrictions
 such as no-allocation only when their propagation through calls and cleanup
 can actually be checked.
@@ -79,7 +79,7 @@ distinguishable. Optimization must not silently change these contracts.
 
 Keep nominal domain types and explicit representation/layout possible.
 Portable values must not acquire a permanent ABI from the host compiler's
-objects or the interpreter's value tags. Do not freeze a general tensor, shape,
+objects or a backend's value tags. Do not freeze a general tensor, shape,
 address-space, or scheduling language before a real implementation needs it.
 
 ## Boundaries that matter before later platform work
@@ -111,8 +111,8 @@ choices, not language identity.
 
 Mojo, Rust, LLVM, MLIR, and C emission may be useful tools. None is a mandatory
 ecosystem commitment. Choose a compiler host/backend for the actual frontend
-and native integration needs, not to preserve sunk cost. Reuse prototype
-components only when they fit; a clean-sheet implementation is allowed.
+and native integration needs, not to preserve sunk cost. The current clean-sheet
+Rust compiler and native Rust emitter are replaceable implementation choices.
 
 A later interoperability boundary should start with a small explicit ABI
 rather than native-language import promises. Async, hardware, freestanding

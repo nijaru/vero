@@ -1,0 +1,10 @@
+[package]
+name = "kero"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.91"
+license = "Apache-2.0"
+description = "Experimental CPU-first systems language compiler"
+
+[dependencies]
+usage = { package = "usage-rs", version = "6" }

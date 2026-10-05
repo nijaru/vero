@@ -1,5 +1,0 @@
-fn add(left: I32, right: I32) -> I32:
-    left + right
-
-fn main() -> I32:
-    add(20, 22)

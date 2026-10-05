@@ -1,3 +1,0 @@
-fn bad(value: Int):
-    match value:
-        1.. => value

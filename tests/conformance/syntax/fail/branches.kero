@@ -1,4 +1,0 @@
-fn bad(value: Int):
-    let result = if value > 0
-        value
-    result

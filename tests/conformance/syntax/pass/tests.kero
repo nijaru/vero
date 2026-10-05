@@ -1,9 +1,0 @@
-test "bare":
-    assert true
-
-test "fallible" -> ()!TestError:
-    assert true
-    Ok(())
-
-test "clock" (clock: Clock):
-    clock.tick()

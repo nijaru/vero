@@ -1,6 +1,0 @@
-type Unit = ()
-type One = (Int,)
-type Pair = (Int, Str)
-type View = Span[Byte]
-type Fixed = [Byte; 16]
-type Callback = fn(Int, Str) -> Bool

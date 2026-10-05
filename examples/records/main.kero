@@ -1,0 +1,36 @@
+import "rows.kero"
+
+fn main() -> Result[I64, IoError] {
+    let path = argument(1)?
+    let input = read_file(path.view(), 1048576)?
+    match rows.parse(move input) {
+        Ok(index) => {
+            print_i64(index.rows.len())?
+            var row = 0
+            while row < index.rows.len() {
+                let info = index.rows.at(row)
+                print_view(index.bytes.slice(info.start, info.end))?
+                print_view("\n")?
+                row = row + 1
+            }
+            Ok(0)
+        },
+        Err(error) => {
+            match error {
+                rows.ParseError.InvalidByte(offset) => {
+                    print_view("invalid byte at ")?
+                    print_i64(offset)?
+                },
+                rows.ParseError.MissingEquals(offset) => {
+                    print_view("missing equals at ")?
+                    print_i64(offset)?
+                },
+                rows.ParseError.MissingNewline(offset) => {
+                    print_view("missing newline at ")?
+                    print_i64(offset)?
+                }
+            }
+            Ok(2)
+        }
+    }
+}

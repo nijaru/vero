@@ -1,0 +1,3 @@
+name=Kero
+mode=cpu
+limit=1024

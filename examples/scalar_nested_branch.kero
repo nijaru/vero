@@ -1,8 +1,0 @@
-fn main() -> I32:
-    if 1 > 0:
-        if 0 > 1:
-            return 42
-        else:
-            return 41
-    else:
-        return 38

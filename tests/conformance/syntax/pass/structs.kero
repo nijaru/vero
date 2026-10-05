@@ -1,8 +1,0 @@
-struct User:
-    pub id: Int
-    name: Str = "anonymous"
-
-fn structs(base: User):
-    let replacement = User { ..base, name: "updated", }
-    let direct = User { id: 1 }
-    let _ = (replacement, direct)

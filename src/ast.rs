@@ -1,0 +1,183 @@
+use crate::source::Span;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Read,
+    Mut,
+    Take,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeExpr {
+    pub path: Vec<String>,
+    pub args: Vec<TypeExpr>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Module {
+    pub imports: Vec<Import>,
+    pub declarations: Vec<Decl>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub path: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum Decl {
+    Record {
+        name: String,
+        public: bool,
+        fields: Vec<Field>,
+        span: Span,
+    },
+    Enum {
+        name: String,
+        public: bool,
+        variants: Vec<Variant>,
+        span: Span,
+    },
+    Function(Function),
+}
+
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub payload: Option<TypeExpr>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Function {
+    pub name: String,
+    pub public: bool,
+    pub params: Vec<Param>,
+    pub result: TypeExpr,
+    pub body: Block,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Param {
+    pub name: String,
+    pub mode: Mode,
+    pub ty: TypeExpr,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub statements: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    pub kind: StmtKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Let {
+        name: String,
+        mutable: bool,
+        annotation: Option<TypeExpr>,
+        value: Expr,
+    },
+    Assign {
+        target: Expr,
+        value: Expr,
+    },
+    Return(Expr),
+    While {
+        condition: Expr,
+        body: Block,
+    },
+    Expr(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(i64),
+    Bool(bool),
+    Bytes(Vec<u8>),
+    Unit,
+    Name(String),
+    Move(Box<Expr>),
+    Unary(Unary, Box<Expr>),
+    Binary(Binary, Box<Expr>, Box<Expr>),
+    Field(Box<Expr>, String),
+    Call {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    Record {
+        path: Vec<String>,
+        fields: Vec<(String, Expr)>,
+    },
+    Try(Box<Expr>),
+    If {
+        condition: Box<Expr>,
+        then_block: Block,
+        else_block: Option<Block>,
+    },
+    Match {
+        value: Box<Expr>,
+        arms: Vec<Arm>,
+    },
+    Block(Block),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unary {
+    Neg,
+    Not,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binary {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub body: Block,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    pub path: Vec<String>,
+    pub binding: Option<String>,
+    pub span: Span,
+}

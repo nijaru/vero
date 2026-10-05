@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1004","severity":"error","primary_span":{"start":30,"end":30},"message":"expected ',' between list elements","recovery":{"kind":"insert","text":","}}]}

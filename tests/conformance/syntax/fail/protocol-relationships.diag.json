@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1016","severity":"error","primary_span":{"start":12,"end":13},"message":"protocol inheritance uses 'extends Base'"},{"code":"P1016","severity":"error","primary_span":{"start":72,"end":73},"message":"protocol conformance uses 'implement Protocol for Type'"}]}

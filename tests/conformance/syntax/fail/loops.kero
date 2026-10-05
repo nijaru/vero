@@ -1,5 +1,0 @@
-fn bad():
-    @label for item in [1]
-        break @other
-    nobreak:
-        return

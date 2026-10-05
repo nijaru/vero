@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1007","severity":"error","primary_span":{"start":45,"end":45},"message":"unterminated variant pattern","recovery":{"kind":"insert","text":")"}}]}

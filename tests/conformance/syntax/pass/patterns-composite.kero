@@ -1,5 +1,0 @@
-fn composite(value: Value):
-    match value:
-        (first, second,) => first
-        Point { x, .. } => x
-        1..=10 => value

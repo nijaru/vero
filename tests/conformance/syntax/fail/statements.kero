@@ -1,3 +1,0 @@
-fn bad():
-    defer:
-        cleanup()

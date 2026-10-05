@@ -1,9 +1,8 @@
 # Roadmap
 
 Status: CPU-first development sequence, not a promise to deliver every future
-feature. The previous general-program-v0 and provider-backed-release plans
-are superseded. The existing `general-v0` label survives only as a prototype
-parser/corpus identifier.
+feature. The old compiler, corpus, and provider-backed-release plans are
+superseded; there is no alternate `general-v0` dialect to preserve.
 
 Kero should eventually serve ordinary tools, resource-conscious services,
 compute runtimes, and low-level systems code. Those workloads should expose
@@ -11,17 +10,18 @@ architectural mistakes, not combine into an enormous first release.
 
 ## First qualification workload: a file parser/indexer
 
-Build a small synchronous command-line program that reads a bounded file,
-parses records, retains owned input plus record offsets, and lends checked views
-for reporting/querying. Use malformed and truncated input as well as success
-cases. This is application-level dogfooding, not a self-hosting compiler project.
+The current baseline is the synchronous [record parser](../examples/README.md).
+It reads a bounded file, retains owned input plus record offsets, and lends
+checked views for reporting. Native integration checks include malformed and
+truncated input as well as success cases. This is application-level dogfooding,
+not a self-hosting compiler project.
 
 The workload should exercise:
 
 - functions and a real cross-module call;
 - records, a payload variant, exhaustive branching, and typed failure;
-- owned bytes, validated text where used, bounded slices, and a growable
-  collection;
+- owned bytes, bounded slices, and a growable collection; text validation must
+  become a distinct contract when a workload actually needs text;
 - immutable reads, local mutation, ownership transfer, and views anchored to
   the retained input;
 - cleanup on success and early error return;
@@ -34,19 +34,19 @@ tensor framework, or a collection of unrelated showcase programs.
 
 ## 1. Establish the executable foundation
 
-Before growing the surface, choose the compiler host and native route from
-current integration needs. Audit cheap reusable prototype pieces, but replace
-source-shape scanners and competing semantic implementations rather than
-wrapping them in another facade.
+The clean-sheet Rust frontend and native Rust emitter replace the old
+source-shape scanners and competing semantic implementations. Keep one checked
+boundary as the surface grows; the host and emitter are replaceable choices,
+not language or interoperability commitments.
 
-Make parsing, resolution, type/access checking, elaboration, and execution
-agree on one supported subset and one checked semantic program. Define the
-ownership, error, cleanup, and numeric rules needed by that subset together.
-Check unsupported forms explicitly.
+The implemented [subset](language.md) combines parsing, resolution, type/access
+checking, and elaboration into one checked semantic program. Ownership, errors,
+cleanup, and numeric rules must continue to develop together, with unsupported
+forms rejected explicitly.
 
-Start on the local macOS arm64 CPU. A native binary must execute the parser
-workload; an interpreter or scalar native probe is useful evidence, not
-completion of this milestone. A second CPU target follows only after the first
+The local macOS arm64 native route executes the parser workload. That evidence
+does not qualify Linux, hardware, or full compiler soundness; see
+[verification](conformance.md). A second CPU target follows only after the first
 route is coherent. Do not freeze an artifact wire format merely to prove
 in-process compiler ownership.
 

@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"L1003","severity":"error","primary_span":{"start":21,"end":24},"message":"numeric separators must occur between digits","recovery":{"kind":"delete","text":"_"}}]}

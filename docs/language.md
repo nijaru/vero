@@ -1,0 +1,181 @@
+# Implemented language subset
+
+This is the executable CPU subset, not a stable or complete language
+specification. Unsupported forms diagnose; the compiler does not substitute
+an interpreter or guessed operation.
+
+## Source and declarations
+
+Source is UTF-8. Identifiers use ASCII letters, digits, and underscores, with no
+leading digit. `#` starts a line comment. Braces delimit blocks; indentation has
+no meaning. Newlines or semicolons separate statements. A final expression is
+a block's value even with a trailing newline; a semicolon discards that value.
+Use parentheses to continue a multiline expression.
+
+```kero
+fn write(input: View) -> Result[Unit, IoError] {
+    print_view(input)
+}
+
+fn main() -> Result[I64, IoError] {
+    var data = bytes()
+    data.push(75)
+    write(data.view())?
+    Ok(0)
+}
+```
+
+Functions have explicit parameter and return types. `let` binds immutable
+storage; `var` permits assignment and exclusive mutation. Type annotations
+are optional when the initializer supplies an unambiguous type. `return value`
+exits early; `return` returns `Unit`. `()` is the unit value.
+
+Records and variants are nominal:
+
+```kero
+pub struct Row { start: I64, end: I64 }
+pub enum Error { Invalid(I64), Empty }
+```
+
+Construct records with named fields, such as `Row { end: 3, start: 0 }`.
+All fields must occur exactly once; initializer evaluation follows written
+order. Construct variants with `Error.Invalid(2)` or `Error.Empty`.
+Fields and variants of an exported type are accessible through that type.
+
+`import "rows.kero"` loads a file relative to the importing source. Its
+filename stem supplies the ASCII alias; exported names use `rows.parse`
+or `rows.Row`. `pub` exports a declaration. Files are canonicalized and
+checked once, duplicate aliases and cycles are rejected, and imports do not
+execute initialization code. There is no package search or build script.
+
+## Types and access
+
+Types include `Unit`, `I64`, `Bool`, `Bytes`, `View`, `IoError`, `List[T]`,
+`Result[T, E]`, records, and enums. `Never` represents a nonreturning value.
+There are no implicit conversions. `Bytes` and `List[T]` own storage;
+aggregates containing either are affine. Scalars and all-copy aggregates are
+copyable. A `View` is a copyable read-only byte descriptor, not an owner.
+
+Parameter access is explicit at the declaration:
+
+```kero
+fn size(input: Bytes) -> I64 { input.len() }
+fn append(mut input: Bytes, byte: I64) -> Unit { input.push(byte) }
+fn consume(move input: Bytes) -> I64 { input.len() }
+```
+
+An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
+`mut` borrows writable storage exclusively. `move` takes ownership of an affine
+argument; copyable arguments still copy. All View arguments borrow their
+storage regardless of how their descriptors are passed. Mutable View
+parameters are unsupported.
+
+Calls use ordinary expressions: `append(buffer, 65)` and
+`consume(move buffer)`. Fresh affine values transfer directly. Existing affine
+owners require `move` when passed to take parameters, bound to another owner,
+or stored in constructors. Return values, block results, `?`, and consuming
+matches inherently extract ownership and elaborate to the same move operation.
+A moved owner cannot be read again. Partial moves and consuming borrowed
+parameters or borrowed list elements are rejected.
+
+Views stay tied to their live owner. A live view prevents overlapping mutation
+or transfer; proven disjoint record fields may be used independently. Last use
+can end borrowing without destroying storage. View origins survive branching,
+assignment, and loop backedges. Loops are checked conservatively, including
+conditions and bodies that appear constant. A repeating loop cannot leave an
+owner consumed across its backedge.
+
+Bind an owner before retaining a view. A view of a temporary is usable only
+within its expression, for example an immediate read call. Borrowed returns,
+borrowed aggregate fields, and views escaping ended owner scopes are not
+supported.
+
+## Expressions, control flow, and errors
+
+Calls, operands, and record initializers evaluate left-to-right. `&&` and `||`
+short-circuit. Arithmetic/comparison operands are `I64`; logical operands are
+`Bool`. The supported operators are `+ - * / %`, unary `-`,
+`== != < <= > >=`, `&& ||`, and `!`, with ordinary precedence.
+
+`if condition { value } else { value }` and `match` are expressions. `while`
+is a statement with a Boolean condition and a unit-valued body. Match arms
+are braced, exhaustive, and bind at most one variant payload:
+
+```kero
+match result {
+    Ok(value) => { value },
+    Err(error) => { match error {
+        Error.Invalid(offset) => { offset },
+        Error.Empty => { 0 }
+    } }
+}
+```
+
+Matching an affine value consumes it; borrowed payload matching is unsupported.
+Branch value types must agree, except for nonreturning paths.
+
+`Result[T, E]` has explicit `Ok(value)` and `Err(error)` construction.
+`operation()?` extracts success or returns the same error type from the current
+function; success is never implicitly lifted into a result. Results must be
+handled, propagated, returned, or explicitly ignored with an anonymous binding
+such as `let _ = operation()`. Unused affine expressions likewise need an
+explicit use or binding. An anonymous affine binding takes ownership like any
+other binding and retains it until its lexical scope ends.
+
+`I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
+minimum-integer negation trap even in optimized output. Indexing/slicing and
+byte writes check their bounds. Wrapping/saturating operations, floating point,
+and implicit integer conversions are not implemented.
+
+## Bytes and builtins
+
+A quoted literal is a static `View` of its UTF-8 bytes, not an owned string or a
+validated text type. Supported escapes are `\n`, `\r`, `\t`, `\0`, `\\`, and
+`\"`. For example, `"é".len()` is 2. Arbitrary byte buffers do not imply text
+validity; text decoding and validation APIs are not implemented.
+
+| Operation | Result/contract |
+|---|---|
+| `bytes()` | Empty owned `Bytes` |
+| `list()` | Empty owned `List[T]`, requiring a contextual element type |
+| `argument(index)` | `Result[Bytes, IoError]`; native executable is argument 0 |
+| `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only View path and nonnegative I64 byte limit |
+| `print_view(view)` | `Result[Unit, IoError]`; exact bytes, flushed |
+| `print_i64(value)` | `Result[Unit, IoError]`; decimal plus LF, flushed |
+
+`IoError` variants are `Argument`, `Open`, `Read`, `TooLarge`, and `Write`.
+Negative/unaddressable file limits return `TooLarge`; a read detects a byte
+beyond the cap rather than silently truncating. Unix arguments and paths
+preserve bytes.
+
+| Method | Receivers | Contract |
+|---|---|---|
+| `.len()` | Bytes, View, List | I64 length |
+| `.at(index)` | Bytes, View | Byte as I64 in 0–255 |
+| `.at(index)` | List | Copyable item by value; affine item lent read-only for projections/read calls |
+| `.view()` | Bytes | Read-only View of the owner |
+| `.slice(start, end)` | Bytes, View | Checked View, end exclusive |
+| `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
+| `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
+
+Mutable list-element access is not implemented. Lists and other aggregates
+containing Views are rejected. Owning collections use the hosted allocator; allocation
+failure is not a typed error.
+
+## Cleanup and execution limits
+
+Ordinary exits, including typed-error returns, drop lexical owners without
+cloning. Locals drop in reverse declaration order; record fields in declaration
+order. Borrow last use is not a destruction point. Explicit fallible output
+flushes are distinct from cleanup. There are no user-defined destructors or
+fallible finalization APIs yet.
+
+`main()` has no parameters and returns `I64` or `Result[I64, IoError]`.
+Valid exit status is 0–255. An entry error reports its variant and exits 1;
+defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
+and process termination have no cleanup guarantee.
+
+User generics, recursive data types, closures, pipes, iterators, shared ownership,
+foreign calls, concurrency, hardware access, and freestanding execution are
+outside this subset. See [design direction](constitution.md) for accepted
+intent and [backend](backend.md) for host/target limitations.

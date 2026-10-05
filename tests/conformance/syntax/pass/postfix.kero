@@ -1,7 +1,0 @@
-fn postfix(items: List[Int], value: Int):
-    let a = call(value, label: "x")
-    let b = items[value]
-    let c = items[value].next()?.value?
-    let d = factory[Value, 4]()
-    let e = box
-    (a, b, c, d)

@@ -1,8 +1,0 @@
-struct Point:
-    x: I32
-    y: I32
-
-fn main() -> I32:
-    var point = Point { x: 3, y: 4 }
-    point.x = point.x * 10
-    point.x + point.y

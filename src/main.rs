@@ -1,0 +1,79 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use usage::{Args, Cli, Subcommands};
+
+/// Compile the supported Kero CPU subset.
+#[derive(Cli)]
+#[usage(bin = "kero", version)]
+struct Kero {
+    #[usage(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommands)]
+enum Commands {
+    /// Parse, resolve, and type/access-check a source graph.
+    Check(Check),
+    /// Build a native executable from the checked program.
+    Build(Build),
+    /// Build and run natively; program arguments follow --.
+    Run(Run),
+}
+
+#[derive(Args)]
+struct Check {
+    #[usage(value_hint = usage::ValueHint::FilePath)]
+    source: PathBuf,
+}
+
+#[derive(Args)]
+struct Build {
+    #[usage(value_hint = usage::ValueHint::FilePath)]
+    source: PathBuf,
+    #[usage(short = 'o', long, default = "a.out", value_hint = usage::ValueHint::FilePath)]
+    out: PathBuf,
+}
+
+#[derive(Args)]
+struct Run {
+    #[usage(value_hint = usage::ValueHint::FilePath)]
+    source: PathBuf,
+    #[usage(double_dash = "required")]
+    arguments: Vec<OsString>,
+}
+
+fn execute(command: Commands) -> Result<ExitCode, String> {
+    match command {
+        Commands::Check(command) => {
+            let compilation = kero::compile(&command.source)?;
+            println!("checked {} source file(s)", compilation.source_count());
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Build(command) => {
+            let compilation = kero::compile(&command.source)?;
+            kero::build(&compilation, &command.out)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Run(command) => {
+            let compilation = kero::compile(&command.source)?;
+            let status = kero::run(&compilation, &command.arguments)?;
+            // Native signal termination has no portable integer exit status.
+            let code = status
+                .code()
+                .and_then(|code| u8::try_from(code).ok())
+                .unwrap_or(1);
+            Ok(ExitCode::from(code))
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match execute(Kero::parse().command) {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}

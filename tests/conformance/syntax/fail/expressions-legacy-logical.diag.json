@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1015","severity":"error","primary_span":{"start":53,"end":55},"message":"'&&' is not canonical; use 'and' for Boolean logic","recovery":{"kind":"replace","text":"and"}},{"code":"P1015","severity":"error","primary_span":{"start":82,"end":84},"message":"'||' is not canonical; use 'or' for Boolean logic","recovery":{"kind":"replace","text":"or"}}]}

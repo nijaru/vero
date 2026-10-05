@@ -1,22 +1,13 @@
 # Documentation
 
-## Revised direction
+- [Language subset](language.md): implemented syntax, ownership, errors, and builtins.
+- [Design direction](constitution.md): accepted intent and deferred relationships.
+- [Roadmap](roadmap.md): workload-driven development and later qualification checkpoints.
+- [Compiler boundary](compiler-semantics.md): source checking and authoritative IR.
+- [Native backend](backend.md): build/install behavior, runtime, and target limits.
+- [Verification](conformance.md): executable evidence and remaining gaps.
+- [Record parser example](../examples/README.md): input format and CLI behavior.
 
-- [Design direction](constitution.md): intent, core relationships, and what
-  remains undecided.
-- [Roadmap](roadmap.md): CPU parser/indexer first; later qualification checkpoints.
-- [Compiler boundary](compiler-semantics.md): prototype routes versus the required
-  shared checked program.
-- [Backend](backend.md): current build environment and target limits.
-- [Verification](conformance.md): retained checks and the limits of their evidence.
-
-## Prototype references
-
-[Grammar](grammar.md) and [catalog](grammar-catalog.md) support the existing
-parser corpus. Their old `general-v0` label is not a commitment to preserve
-that dialect in the redesign. [Examples](../examples/README.md) distinguish
-runnable preview subsets from design fixtures.
-
-There is no finished new specification. The superseded broad specifications,
-platform research plans, and release gates are available in Git history, not
-maintained alongside the new direction.
+The implemented subset is not a complete systems-language specification.
+Removed prototype grammar, specifications, and corpus remain in Git history;
+they are not alternate supported contracts.

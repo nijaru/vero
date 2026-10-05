@@ -1,3 +1,0 @@
-fn bad(value: Int):
-    let value = 0..value..=10
-    value

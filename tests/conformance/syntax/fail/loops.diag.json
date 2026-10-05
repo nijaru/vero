@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1003","severity":"error","primary_span":{"start":36,"end":36},"message":"loop header requires ':' before its suite","recovery":{"kind":"insert","text":":"}},{"code":"P1012","severity":"error","primary_span":{"start":62,"end":70},"message":"'nobreak' loop clause is not available in general-program v0","recovery":{"kind":"remove","text":"nobreak"}}]}

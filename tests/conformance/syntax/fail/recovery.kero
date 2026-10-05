@@ -1,7 +1,0 @@
-fn first():
-    let value = 1
-
-this is not a declaration
-
-fn second():
-    return

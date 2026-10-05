@@ -1,8 +1,0 @@
-fn arithmetic(value: Int):
-    let range = 0..value
-    let inclusive = 0..=value
-    let result = -value * 2 + 3 / 4 % 5
-    let called = next()
-    let widened = value as I64
-    let consumed = consume(value)
-    (range, inclusive, result, called, widened, consumed)

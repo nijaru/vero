@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1002","severity":"error","primary_span":{"start":10,"end":28},"message":"bindings require an initializer","recovery":{"kind":"insert","text":" = value"}}]}

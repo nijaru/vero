@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1001","severity":"error","primary_span":{"start":0,"end":5},"message":"top-level source may contain imports and declarations only","recovery":{"kind":"delete","text":"print(\"top-level execution is not an item\")"}}]}

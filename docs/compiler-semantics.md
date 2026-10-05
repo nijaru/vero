@@ -1,83 +1,61 @@
 # Compiler semantic boundary
 
-The revised language needs one checked semantic program as the authority for
-execution. This document separates that requirement from the current prototype.
-Its old KIR wire format and preview analyzers are not a stable language contract.
+All executable behavior comes from one checked semantic program.
 
-## Current prototype routes
+## Pipeline and owners
 
-| Entry | Implementation | Limitation |
-|---|---|---|
-| `check` | `seed.compile_seed` → `semantic.check_complete_sources` | Reports source-analysis facts; not full executable checking |
-| Default `run` | Seed checking → `runtime.execute_runtime` | Interpreter constructs its own source-level execution state |
-| `run --backend=kir` | `kir_artifact` → `kir_general` → `kir.execute_kir` | Independent parsing/building; does not consume the seed's checked result |
-| `test` | Seed checking → `test_runner.execute_test_sources` | Discovers and rewrites test source for the interpreter |
-| Default `build` | Seed report plus optional KIR envelope | Source facts can succeed when executable KIR is unavailable |
-| `build --backend=mlir` | Seed checking → reparse → `mlir.lower_scalar_module` | Several source-shaped lowering paths; bounded native subset |
+1. `src/lib.rs` loads UTF-8 sources with byte spans. Relative imports form an
+   explicit graph, canonical paths deduplicate files, and cycles are rejected.
+2. `src/lexer.rs` and `src/parser.rs` construct a braced AST. Unsupported
+   syntax diagnoses rather than selecting a legacy dialect.
+3. `src/check/mod.rs` registers declarations, resolves types/names/privacy,
+   validates signatures, and rejects unsupported recursive or borrowed layouts.
+4. `src/check/body.rs` owns per-function bindings, move state, view origins,
+   last-use constraints, and branch/loop joins. `body/calls.rs` checks resolved
+   functions, constructors, builtins, and argument loans against that same state.
+5. `src/ir.rs` holds typed expressions, resolved IDs, access modes, lexical
+   scopes, and explicit extraction/move nodes. Only the checker constructs the
+   opaque public `CheckedProgram`.
+6. `src/backend.rs` consumes that program for native emission. It never reparses
+   source, classifies token ranges, or supplies missing operation semantics.
 
-The seed orchestrates resolution, flow/types, protocols, contracts, ownership,
-borrows, effects, closures, and cleanup. These analyzers often derive facts
-independently from tokens. They are prototype evidence, not a complete combined
-proof. Parser acceptance is not backend support.
+`check`, `build`, and `run` share this pipeline. Unknown API-shaped names are
+ordinary resolution errors, not names tolerated by a blacklist-based scanner.
 
-The parser rejects deferred keyword/catalog syntax such as async headers,
-capability/region clauses, and foreign declarations. This is not a complete
-supported-subset boundary: ordinary API-shaped expressions naming unknown
-services or types can still pass source checking. The removed concurrency/FFI
-scanners supplied some heuristic diagnostics for those expressions; those
-checks are deliberately withdrawn along with the unsupported platform APIs.
-A `status=valid` source report does not establish that an API exists or is safe.
-The replacement must resolve supported operations and reject unknown ones,
-not accumulate reserved-name blacklists or restore independent scanners.
+## Access and flow
 
-## Required replacement boundary
+Copyability is structural: scalars and all-copy records/variants are copyable;
+bytes, lists, and aggregates containing them are affine. The checker tracks
+whole owners and field-disjoint places. Partial owner extraction and mutable
+list-element access are deliberately unsupported.
 
-For a supported executable program:
+Read parameters borrow affine values; mutable parameters require exclusive
+writable storage; take parameters consume. Call loans remain active while later
+arguments are evaluated. Existing affine values require `move` in bindings,
+take arguments, and constructors. Inherently consuming return/block results,
+matches, and `?` elaborate to the same IR move operation.
 
-1. Ingest source with byte spans.
-2. Parse and resolve declarations/calls.
-3. Check types, initialization, access/ownership, borrowed relationships, and
-   required effects under the same function/control-flow model.
-4. Elaborate one checked semantic program with explicit moves, borrows,
-   allocations, cleanup, typed-error branches, and numerical behavior.
-5. Execute or lower that program; never recover language meaning by reparsing
-   or recognizing source shapes.
+Views retain owner/field origins through conditionals, matches, assignments,
+and conservative loop joins. A live view prevents overlapping mutation or
+transfer. Last use can end a borrow, but it does not destroy the owner.
+Views cannot escape temporary or ended owner scopes. Borrowed returns and
+borrowed aggregate fields are rejected instead of approximated.
 
-A test body is an ordinary checked callable. Test discovery and reporting are
-metadata, not permission to rewrite checked source into a different function.
-`check`, execution, and native output must agree about the supported subset;
-failed checking must not produce an executable artifact.
+Conditional and loop state joins preserve possible transfers and view origins;
+constant conditions do not exempt invalid branches. The subset has no general
+effect calculus, lifetime language, callbacks, or user-defined destruction.
 
-Names, types, source origins, and control-flow relationships need coherent
-ownership. A backend must reject semantics it cannot preserve. It cannot invent
-a clone, silently weaken a bound, or assume an unknown foreign operation is
-safe. Error propagation and cleanup are ordinary explicit control flow, not
-backend exceptions.
+## Lowering boundary
 
-## Representation and targets
+Typed errors remain explicit `Result` constructors, exhaustive matches, and
+same-error-type propagation. Numeric operations have checked fixed-width
+semantics. Lexical scopes and resolved argument modes retain the information
+needed for native borrows, evaluation, ownership, and ordinary cleanup.
 
-Retain source locations and semantic facts until their last consumer. Use the
-representations required by actual checking and lowering rather than freezing
-a large custom-IR tower. CPU lowering must not erase facts needed to validate
-a later hardware boundary.
+The in-process IR is not a serialization, cache, or public ABI commitment.
+Host representations are not portable layouts. Future platform lowering must
+add the facts its real boundary needs, not infer them from source names or
+assume that a hosted function is device/freestanding eligible.
 
-Target layout and ABI choices are separate from source meaning. Compiler host
-objects and interpreter tags must not become portable representations by
-accident. A declared target is a compilation input, not a claim that every
-machine listed in the environment is qualified.
-
-## Prototype artifacts
-
-`kero.seed.v0` describes source-analysis reports.
-`kero.kir.v0` is an experimental KIR/envelope format with source and artifact
-digests. Its producer, verifier, and interpreter are in `kir_artifact.mojo`
-and `kir.mojo`; artifact tests exercise determinism, tampering, and validation.
-
-An envelope digest proves byte identity, not that the frontend is complete or
-that the artifact is safe. The prototype's scalar conventions and serialization
-are replaceable. Do not add public schema compatibility, package caching,
-semantic services, or self-hosted byte-equivalence work before the executable
-boundary works.
-
-See [verification](conformance.md) for the evidence available today and the
-[roadmap](roadmap.md) for the qualification workload.
+See [language](language.md), [backend](backend.md), and
+[verification](conformance.md) for the current supported contract and evidence.

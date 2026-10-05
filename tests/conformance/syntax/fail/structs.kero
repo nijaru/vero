@@ -1,2 +1,0 @@
-struct Bad:
-    value Int

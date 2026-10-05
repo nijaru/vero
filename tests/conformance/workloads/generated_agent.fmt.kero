@@ -1,8 +1,0 @@
-# Generated edit: preserve the named transfer and the trailing closure shape.
-fn route(request: Request, handler: owned Handler) -> Response:
-    let response = handler(request)
-    consume(response)
-
-fn test_route():
-    let response = route(request) fn(value) => value
-    print(response)

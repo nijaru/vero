@@ -1,6 +1,0 @@
-fn main() -> I32!I32:
-    let value = make_result(40)?
-    Ok(value)
-
-fn make_result(value: I32) -> I32!I32:
-    Ok(value)

@@ -1,6 +1,0 @@
-fn arrays() -> Int:
-    var fixed = [40, 2]
-    var grown = List.from(fixed)
-    grown.append(0)
-    var empty: List[Int] = List[Int].new()
-    len(empty) + len(grown) + fixed[0]

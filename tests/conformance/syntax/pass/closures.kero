@@ -1,7 +1,0 @@
-fn closure_demo(state: Int):
-    let add = fn[owned state](value: Int) => value + state
-    let block = fn(mut item):
-        item += 1
-        item
-    let chained = invoke(1) fn(value) => value + 1
-    let _ = (add, block, chained)

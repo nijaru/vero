@@ -1,4 +1,0 @@
-fn format_demo(value:Int):
-    let items=[value,value+1,]
-    # comments keep their relative position
-    items

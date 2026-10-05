@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"P1010","severity":"error","primary_span":{"start":3,"end":5},"message":"reserved word cannot be used as an identifier","recovery":{"kind":"replace","text":"name"}}]}

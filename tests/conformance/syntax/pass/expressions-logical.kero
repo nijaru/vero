@@ -1,6 +1,0 @@
-fn logical(a: Bool, b: Bool, c: Int):
-    let value = a or b and c > 0 ?? false
-    let negated = not (a == b)
-    value = true
-    let assigned = value
-    assigned
