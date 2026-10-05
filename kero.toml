@@ -2,11 +2,11 @@
 name = "kero"
 version = "0.0.1"
 edition = "0"
-# The active source profile: general-program v0 (docs/grammar.md).
+# Legacy prototype dialect label, not the redesigned language contract.
 profile = "general-v0"
 
 [build]
-# The single declared CPU target for general-program v0 (docs/backend.md,
+# The declared CPU target for the retained prototype (docs/backend.md,
 # "Build target contract"): a build input, never an ambient host fact.
 target = "arm64-apple-macosx"
 adapter = "mojo-mlir-v0"

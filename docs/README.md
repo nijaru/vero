@@ -1,54 +1,22 @@
-# Kero documentation
+# Documentation
 
-This directory contains public documentation for the Kero language and toolchain.
+## Revised direction
 
-## Authority
+- [Design direction](constitution.md): intent, core relationships, and what
+  remains undecided.
+- [Roadmap](roadmap.md): CPU parser/indexer first; later qualification checkpoints.
+- [Compiler boundary](compiler-semantics.md): prototype routes versus the required
+  shared checked program.
+- [Backend](backend.md): current build environment and target limits.
+- [Verification](conformance.md): retained checks and the limits of their evidence.
 
-Documentation has deliberately different roles. When documents disagree, use this order:
+## Prototype references
 
-1. `constitution.md` defines Kero's language identity and design constraints.
-2. `spec/` and `grammar.md` define current source-language semantics and syntax.
-3. `compiler-semantics.md` defines the Kero-owned compiler/KIR semantic boundary.
-4. `backend.md` defines backend, provider, and interoperability contracts.
-5. `conformance.md`, `gates.md`, and `release.md` define executable evidence and release claims.
-6. `research/` records evidence, validation work, and unresolved questions; it is not normative unless a canonical document incorporates a result.
-7. `design-review.md` is historical design-review material and must not override the current spec. It is expected to be decomposed or retired as the documentation is modularized.
+[Grammar](grammar.md) and [catalog](grammar-catalog.md) support the existing
+parser corpus. Their old `general-v0` label is not a commitment to preserve
+that dialect in the redesign. [Examples](../examples/README.md) distinguish
+runnable preview subsets from design fixtures.
 
-The repository `README.md` is an entry point, not a language specification.
-
-## Read by task
-
-| Goal | Start with |
-|---|---|
-| Learn the language | repository `README.md`, `constitution.md`, `spec/syntax.md`, `examples/` |
-| Check exact language behavior | relevant `spec/*` page, then `grammar.md` |
-| Work on ownership or dependent values | `spec/memory.md`, relevant `research/*` |
-| Work on errors/effects | `spec/errors-and-effects.md` |
-| Work on concurrency | `spec/concurrency.md` |
-| Work on compiler/KIR | `compiler-semantics.md`, then `backend.md` |
-| Work on tooling/modules/stdlib | `ecosystem/` |
-| Check current product/release claims | `conformance.md`, `gates.md`, `release.md` |
-| Understand why a decision was explored | `research/` and historical `design-review.md` |
-
-## Documentation direction
-
-Kero is moving toward smaller, purpose-specific documentation rather than large mixed-purpose files. The intended long-term split is:
-
-- **guide** — task-oriented teaching with executable examples;
-- **reference** — compact normative language reference;
-- **compiler** — KIR and implementation architecture;
-- **tooling/stdlib** — user and contributor reference;
-- **proposals** — durable public rationale for significant language/toolchain changes;
-- **release/status** — time-sensitive implementation and compatibility claims.
-
-Do not move files merely to match this layout. Split a document when doing so creates a clearer single owner for information and does not create a second semantic authority.
-
-Planning notes, session handoffs, private cross-project priorities, journals, and exploratory design work belong in the private `agent-context` repository. Public research belongs here only when it is useful evidence for contributors or a candidate for a public proposal.
-
-## Documentation invariants
-
-- A language rule has one canonical owner.
-- Historical rationale links to the current rule; it does not restate a competing version.
-- Examples of accepted syntax should be parser/type-checker validated where practical.
-- Time-sensitive implementation counts and stage notes should migrate out of the repository entry-point README as release/status documentation matures.
-- Removed syntax must not remain in examples without being explicitly labeled historical or rejected.
+There is no finished new specification. The superseded broad specifications,
+platform research plans, and release gates are available in Git history, not
+maintained alongside the new direction.

@@ -30,7 +30,7 @@ source = "syntax/fail/fields.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["struct_decl", "struct_suite", "struct_member", "enum_decl", "enum_suite", "enum_variant"]
+rules = ["struct_decl", "struct_block", "struct_member", "enum_decl", "enum_block", "enum_variant"]
 
 [[case]]
 id = "G-SOURCE-001-pass"
@@ -93,7 +93,7 @@ source = "syntax/fail/comments.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["line_comment", "doc_comment", "suite"]
+rules = ["line_comment", "doc_comment", "block"]
 
 [[case]]
 id = "G-LITERAL-001-pass"
@@ -120,7 +120,7 @@ source = "syntax/pass/layout.kero"
 phase = "lex"
 expect = "pass"
 artifacts = ["tokens", "tree"]
-rules = ["suite", "block_item"]
+rules = ["block", "block_item"]
 
 [[case]]
 id = "G-LAYOUT-001-fail"
@@ -129,7 +129,7 @@ source = "syntax/fail/layout.kero"
 phase = "lex"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["suite", "block_item"]
+rules = ["block", "block_item"]
 
 [[case]]
 id = "G-ATTR-001-pass"
@@ -255,7 +255,7 @@ source = "syntax/pass/structs.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["struct_decl", "struct_suite", "struct_member", "struct_expression", "struct_entry"]
+rules = ["struct_decl", "struct_block", "struct_member", "struct_expression", "struct_entry"]
 
 [[case]]
 id = "G-STRUCT-001-fail"
@@ -264,7 +264,7 @@ source = "syntax/fail/structs.kero"
 phase = "parse"
 expect = "fail"
 artifacts = ["diag"]
-rules = ["struct_decl", "struct_suite", "struct_member"]
+rules = ["struct_decl", "struct_block", "struct_member"]
 
 [[case]]
 id = "G-ENUM-001-pass"
@@ -273,7 +273,7 @@ source = "syntax/pass/enums.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["enum_decl", "enum_suite", "enum_variant", "variant_field"]
+rules = ["enum_decl", "enum_block", "enum_variant", "variant_field"]
 
 [[case]]
 id = "G-ENUM-001-fail"
@@ -291,7 +291,7 @@ source = "syntax/pass/protocols.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["protocol_decl", "protocol_suite", "protocol_member", "protocol_type", "protocol_function", "extension_decl", "extension_suite", "extension_member", "implementation_decl"]
+rules = ["protocol_decl", "protocol_block", "protocol_member", "protocol_type", "protocol_function", "extension_decl", "extension_block", "extension_member", "implementation_decl"]
 
 [[case]]
 id = "G-PROTOCOL-002-associated-pass"
@@ -300,7 +300,7 @@ source = "syntax/pass/protocol-associated.kero"
 phase = "parse"
 expect = "pass"
 artifacts = ["tree"]
-rules = ["protocol_decl", "protocol_type", "protocol_member", "struct_decl", "implementation_decl", "extension_suite"]
+rules = ["protocol_decl", "protocol_type", "protocol_member", "struct_decl", "implementation_decl", "extension_block"]
 
 [[case]]
 id = "G-PROTOCOL-001-fail"
@@ -1260,7 +1260,7 @@ source = "../../examples/scalar_struct_fields.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "struct_decl", "struct_suite", "struct_member", "type_name", "var_stmt", "assignment", "member_suffix", "struct_expression", "integer_literal"]
+rules = ["source_file", "struct_decl", "struct_block", "struct_member", "type_name", "var_stmt", "assignment", "member_suffix", "struct_expression", "integer_literal"]
 
 [[case]]
 id = "W-KIR-022"
@@ -1272,7 +1272,7 @@ source = "../../examples/scalar_enum_match.kero"
 phase = "lower"
 expect = "pass"
 artifacts = ["tree", "facts", "lower", "run"]
-rules = ["source_file", "enum_decl", "enum_suite", "enum_variant", "type_name", "function_decl", "if_expression", "var_stmt", "match_expression", "call_suffix"]
+rules = ["source_file", "enum_decl", "enum_block", "enum_variant", "type_name", "function_decl", "if_expression", "var_stmt", "match_expression", "call_suffix"]
 
 [[case]]
 id = "W-KIR-023"

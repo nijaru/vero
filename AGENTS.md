@@ -1,22 +1,39 @@
-# Agent Instructions
+# Agent instructions
 
-## Project context
+## Scope and design authority
 
-- The Kero repository owns the public language/compiler contracts: `docs/constitution.md`, `docs/spec/*`, `docs/grammar.md`, `docs/compiler-semantics.md`, `docs/backend.md`, `docs/roadmap.md`, conformance/release docs, and public `docs/research/*` validation work.
-- New private research, decisions, and constraints belong in `~/github/nijaru/knowledge/projects/kero/`. Earlier coordination material remains historical evidence under `~/github/nijaru/agent-context/projects/github.com/nijaru/kero/ai/`; read the relevant file when that context matters.
-- Private context must not redefine public language semantics. If they disagree, the Kero repository is authoritative.
-- Do not create or commit an `ai/` directory here; this repository may be open-sourced.
+- Kero owns its language/compiler direction in `docs/constitution.md` and
+  development sequence in `docs/roadmap.md`. Read the relevant one when work
+  changes semantics or priorities; do not load the entire corpus by default.
+- The compiler and `general-v0` grammar/corpus labels are prototype evidence,
+  not requirements to preserve. The old broad specifications and plans are
+  superseded. Replace obsolete paths rather than adding compatibility layers.
+- CPU-first means one real file parser/indexer through one checked semantic
+  program and native execution. Do not widen the milestone to self-hosting,
+  providers, package infrastructure, concurrency, FFI, hardware, or proof tools.
+- Design ownership, views, mutation, typed errors, cleanup, and numeric rules
+  together for the supported subset. Preserve the target/runtime boundaries
+  described in the constitution; do not implement speculative platform machinery.
+- Mojo interop, the compiler host, and the current KIR wire format are not
+  commitments. A clean-sheet implementation is permitted; reuse must fit the
+  supported contract.
+- Sibling projects are workload evidence, not migration targets or dependencies.
+  No Kero feature should require rewriting them.
 
-## Current implementation posture
+## Verification
 
-- `general-program-v0` and canonical KIR convergence remain the critical path.
-- Do not widen the language for a sibling project or a single workload.
-- Archon remains Rust; do not turn Kero work into an Archon migration.
-- The kernel currently uses Mojo; Kero's kernel-readiness work is a later qualification track, not a dependency of kernel progress.
-- Keep systems/freestanding, async/concurrency, FFI, hardware, and broader targets workload-gated unless current canonical docs explicitly move them onto the critical path.
+- `pixi run build` builds the retained Mojo prototype.
+- `pixi run check` runs its CPU gates; `docs/conformance.md` explains their
+  limits. Use the locked environment rather than global Mojo.
+- On macOS with a newer incompatible SDK, pass `SDKROOT` for an installed
+  compatible SDK as described in `README.md`.
+- Keep prototype guarantees and checks distinct from redesign acceptance.
+  Report unsupported routes and unrun target/hardware checks explicitly.
 
-## Loading discipline
+## Information ownership
 
-- For normal compiler work, load only the relevant public contract plus private `brief.md`/`PLAN.md` if needed.
-- Do not load private `journal.md`, old sprints/reviews, or the large historical decision log by default.
-- If implementation evidence contradicts a public contract, surface the contradiction and update the owning document deliberately; do not silently create a second semantic path.
+Public contracts and concrete user/developer documentation belong here.
+Private project intent and cross-project research belong in the external
+knowledge repository under `projects/kero/`; historical agent-context records
+are evidence, not current plans. Do not add an `ai/` tree or session notes
+to this repository.

@@ -1,4 +1,4 @@
-from kero.cli import command_is_implemented, kero_version, parse_cli, render_cli
+from kero.cli import kero_version, parse_cli, render_cli
 from kero.diagnostics import Diagnostic
 from kero.compiler_host import read_source_file, SourceWrite, write_source_file
 from kero.formatter import format_source
@@ -17,15 +17,6 @@ from kero.parser import parse_source
 from kero.resolver import ModuleSource, normalized_module_path
 from kero.runtime import RuntimeValue, execute_runtime
 from kero.seed import compile_seed, write_seed_report
-from kero.selfhost import (
-    canonical_self_host_check,
-    default_self_host_manifest,
-    default_self_host_sources,
-    execute_self_host_compiler,
-    execute_self_host_sources,
-    validate_self_host_sources,
-)
-from kero.stage2 import generate_stage2_probe
 from kero.test_runner import execute_test_sources
 from kero.source import SourceFile, SourceId, SourceSpan
 from std.sys import argv, exit
@@ -45,10 +36,6 @@ def main() raises:
     if request.command == "version":
         print("kero " + kero_version() + " (unstable developer preview)")
         return
-
-    if not command_is_implemented(request.command):
-        print("C5007: " + request.command + " is planned but not implemented")
-        exit(2)
 
     if request.command == "fmt":
         if request.backend.byte_length() > 0:
@@ -71,118 +58,6 @@ def main() raises:
             )
         else:
             print(formatted)
-        return
-
-    if request.command == "selfhost":
-        var paths = request.positionals.copy()
-        if request.runtime:
-            if len(paths) != 1:
-                print("C5003: selfhost --runtime requires exactly one input source path")
-                exit(2)
-            var input_path = paths[0].copy()
-            var compiler_sources = default_self_host_sources()
-            var seed = compile_seed(
-                String("selfhost"),
-                request.package.copy(),
-                request.target.copy(),
-                request.edition.copy(),
-                request.profile.copy(),
-                compiler_sources,
-            )
-            var manifest = default_self_host_manifest()
-            var source_gate = validate_self_host_sources(
-                manifest,
-                seed.sources,
-                seed.is_valid(),
-            )
-            var input_text = open(input_path, "r").read()
-            var execution = execute_self_host_compiler(seed.sources, input_text)
-            var output = request.output.copy()
-            if output.byte_length() == 0:
-                output = String(".kero-build/kero-selfhost.runtime")
-            var facts_output = output + ".seed.json"
-            write_seed_report(seed, facts_output.copy())
-            if execution.is_valid():
-                write_source_file(
-                    SourceWrite(output.copy(), execution.value.text.copy())
-                )
-            print(
-                "selfhost: Kero runtime compiler\nartifact=" + output
-                + "\nfacts=" + facts_output
-                + "\ninput=" + input_path
-                + "\n" + source_gate.explain()
-                + execution.explain()
-            )
-            if (
-                not seed.is_valid()
-                or not source_gate.is_valid()
-                or not execution.is_valid()
-            ):
-                exit(1)
-            return
-        if len(paths) == 0:
-            paths = default_self_host_sources()
-        var seed = compile_seed(
-            String("selfhost"),
-            request.package.copy(),
-            request.target.copy(),
-            request.edition.copy(),
-            request.profile.copy(),
-            paths,
-        )
-        var manifest = default_self_host_manifest()
-        var source_gate = validate_self_host_sources(
-            manifest,
-            seed.sources,
-            seed.is_valid(),
-        )
-        if request.stage2:
-            var probe = generate_stage2_probe(seed.sources)
-            var output = request.output.copy()
-            if output.byte_length() == 0:
-                output = String(".kero-build/kero-stage2.mojo")
-            var facts_output = output + ".seed.json"
-            write_seed_report(seed, facts_output.copy())
-            if probe.is_valid():
-                write_source_file(SourceWrite(output.copy(), probe.text.copy()))
-            print(
-                "selfhost: seed-built stage2 probe\nartifact=" + output
-                + "\nfacts=" + facts_output
-                + "\n" + source_gate.explain()
-                + probe.explain()
-            )
-            if (
-                not seed.is_valid()
-                or not source_gate.is_valid()
-                or not probe.is_valid()
-            ):
-                exit(1)
-            return
-        var execution = execute_self_host_sources(seed.sources, String("stage"))
-        var output = request.output.copy()
-        if output.byte_length() == 0:
-            output = String(".kero-build/kero-selfhost.check")
-        var facts_output = output + ".seed.json"
-        write_seed_report(seed, facts_output.copy())
-        write_source_file(
-            SourceWrite(
-                output.copy(),
-                canonical_self_host_check(manifest, source_gate)
-                + execution.canonical(),
-            )
-        )
-        print(
-            "selfhost: seed source gate\nartifact=" + output
-            + "\nfacts=" + facts_output
-            + "\n" + source_gate.explain()
-            + execution.explain()
-        )
-        if (
-            not seed.is_valid()
-            or not source_gate.is_valid()
-            or not execution.is_valid()
-        ):
-            exit(1)
         return
 
     if request.command == "run":

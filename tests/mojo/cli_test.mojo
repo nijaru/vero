@@ -1,7 +1,7 @@
 from kero.cli import (
     CliRequest,
     cli_exit_code,
-    command_is_implemented,
+    known_command,
     command_plan,
     kero_version,
     parse_cli,
@@ -44,9 +44,8 @@ def main() raises:
     assert_true(render_cli(unsupported_backend).find("C5005") >= 0)
 
     var selfhost = parse_cli([String("selfhost")])
-    assert_true(selfhost.is_valid())
-    assert_equal(len(command_plan(selfhost)), 5)
-    assert_true(render_cli(selfhost).find("source-gate") >= 0)
+    assert_true(not selfhost.is_valid())
+    assert_true(render_cli(selfhost).find("C5001") >= 0)
 
     var run = parse_cli(
         [String("run"), String("examples/scalar_add.kero")]
@@ -60,24 +59,8 @@ def main() raises:
     )
     assert_true(fmt.is_valid())
     assert_equal(len(command_plan(fmt)), 2)
-    assert_true(command_is_implemented(String("fmt")))
+    assert_true(known_command(String("fmt")))
     assert_true(render_cli(fmt).find("format") >= 0)
-
-    var stage2 = parse_cli([String("selfhost"), String("--stage2")])
-    assert_true(stage2.is_valid())
-    assert_true(stage2.stage2)
-    assert_true(command_plan(stage2)[4] == String("stage2-probe"))
-
-    var runtime = parse_cli([String("selfhost"), String("--runtime")])
-    assert_true(runtime.is_valid())
-    assert_true(runtime.runtime)
-    assert_true(command_plan(runtime)[4] == String("runtime-execute"))
-
-    var conflicting = parse_cli(
-        [String("selfhost"), String("--stage2"), String("--runtime")]
-    )
-    assert_true(not conflicting.is_valid())
-    assert_true(render_cli(conflicting).find("C5002") >= 0)
 
     var version = parse_cli([String("version")])
     assert_true(version.is_valid())
@@ -93,9 +76,9 @@ def main() raises:
     assert_true(not version_arguments.is_valid())
     assert_true(render_cli(version_arguments).find("C5002") >= 0)
 
-    assert_true(command_is_implemented(String("check")))
-    assert_true(command_is_implemented(String("run")))
-    assert_true(command_is_implemented(String("test")))
+    assert_true(known_command(String("check")))
+    assert_true(known_command(String("run")))
+    assert_true(known_command(String("test")))
 
     var bad_stage2 = parse_cli([String("check"), String("--stage2")])
     assert_true(not bad_stage2.is_valid())

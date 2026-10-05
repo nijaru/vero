@@ -1,14 +1,16 @@
 # Kero prototype-superset grammar catalog
 
-Status: **not normative**. This document records the parser's retained
-prototype catalog — superseded and deferred productions — for recovery,
-tooling, and migration diagnostics. None of these forms is valid
-general-program-v0 source: the profile gate rejects every form with the
-stable feature-unavailable diagnostic `P1012` before name or type checking.
-Catalog forms have no portable semantics and may change or disappear without
-migration. The normative general-program-v0 syntax lives in
-[`docs/grammar.md`](grammar.md); static and dynamic semantics live in
-`docs/spec/`.
+Status: **legacy prototype corpus reference, not a future feature plan**.
+The parser retains these productions for rejection/recovery tests. The
+`general-v0` dialect rejects catalog syntax with `P1012`; this does not validate
+or reject every API-shaped expression. The standalone concurrency and FFI
+scanners have been removed. The status table and migration advice
+below describe the superseded experiment, not commitments of the redesign.
+
+[grammar.md](grammar.md) supplies the other production names used by the
+manifest validator. The revised direction lives in
+[constitution.md](constitution.md); no catalog form gains semantics from this
+reference.
 
 The deferred spellings recognized by the catalog are:
 

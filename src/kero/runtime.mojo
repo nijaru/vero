@@ -261,26 +261,6 @@ struct RuntimeExecutionReport(Movable):
             result += " " + self.diagnostics.records[index].message + "\n"
         return result
 
-    def canonical(self) -> String:
-        var result = String("schema=kero.selfhost.runtime.v0\n")
-        result += "entry=" + self.entry + "\n"
-        result += "functions=" + String(self.functions) + "\n"
-        result += "result-kind=" + self.value.kind + "\n"
-        result += "result-status="
-        if self.value.kind == "result" and self.value.result_ok:
-            result += "ok\n"
-        elif self.value.kind == "result":
-            result += "error\n"
-        else:
-            result += "value\n"
-        result += "result=" + runtime_escape(runtime_to_string(self.value)) + "\n"
-        for index in range(len(self.diagnostics.records)):
-            result += "diagnostic=" + self.diagnostics.records[index].code
-            result += "@" + String(self.diagnostics.records[index].span.source.raw)
-            result += ":" + String(self.diagnostics.records[index].span.start)
-            result += ":" + String(self.diagnostics.records[index].span.end) + "\n"
-        return result
-
 
 def runtime_add_diagnostic(
     mut diagnostics: DiagnosticBag,
@@ -509,23 +489,6 @@ def runtime_truthy(value: RuntimeValue) -> Bool:
     if value.kind == "list" or value.kind == "array":
         return runtime_list_length(value) > 0
     return False
-
-
-def runtime_escape(text: String) -> String:
-    var result = String("")
-    for item in text.codepoint_slices():
-        var value = String(item)
-        if value == "\\":
-            result += "\\\\"
-        elif value == "\n":
-            result += "\\n"
-        elif value == "\r":
-            result += "\\r"
-        elif value == "\t":
-            result += "\\t"
-        else:
-            result += value
-    return result
 
 
 def runtime_decode_string(token: String) -> String:

@@ -30,9 +30,8 @@ UNAVAILABLE_RULES = {
 }
 PROFILES = {"general-v0", "prototype-superset"}
 
-# Product gates from docs/gates.md. A case may only claim a gate at or above
-# general-v0 when its profile is general-v0; prototype-superset cases cap at
-# hosted-preview.
+# Historical product-gate labels retained as fixture metadata, not release
+# qualification. Preserve their consistency while this prototype corpus exists.
 GATES = {"hosted-preview", "general-v0", "provider-beta", "stable-core"}
 V0_OR_ABOVE = GATES - {"hosted-preview"}
 FAMILIES = {

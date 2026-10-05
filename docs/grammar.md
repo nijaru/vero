@@ -1,12 +1,16 @@
 # Kero lexical grammar and concrete syntax
 
-Status: normative for general-program-v0 tokenization, parsing, and recovery.
-Static and dynamic semantics live in `docs/spec/`. This document also retains a
-clearly marked **prototype-superset catalog** for syntax being removed or
-deferred; those productions are migration input, not valid general-program-v0
-source. Parser acceptance alone never promotes a catalog form into the language.
-If prose, profile availability, and a production disagree, the mismatch is a
-specification defect rather than parser license to guess.
+Status: **legacy prototype corpus reference, not the redesigned language
+specification**. The `general-v0` and `prototype-superset` names below identify
+old parser/fixture dialects only. References to normative rules, stable
+categories, portability, or future profiles describe that experiment; they do
+not freeze the new language. Some fixtures and parser behavior still differ
+from this reference.
+
+The current direction is in [constitution.md](constitution.md). Keep this
+EBNF while the existing manifest validator needs its production names; change
+or replace it with the corresponding parser/corpus migration. Parser acceptance
+alone never establishes executable support.
 
 The notation is EBNF: quoted text is literal, `A B` is sequence, `A | B` is a
 choice, `[A]` is optional, `{A}` repeats zero or more times, and `(A)` groups.
@@ -94,7 +98,7 @@ byte_literal    = BYTE_LITERAL ;
 ```
 
 Numeric suffixes are part of the literal token. Radix prefixes and separators
-follow `docs/spec/syntax.md`; separators must occur between digits and cannot be
+belong to the prototype's lexical rules; separators must occur between digits and cannot be
 repeated. `r"…"`, `'…'`, `b'…'`, ordinary strings, triple strings, and `f"…"`
 are recognized before identifier tokenization. Interpolation contents are
 lexed as nested expression token streams with balanced delimiters; format
@@ -456,7 +460,7 @@ once, applies the matching arithmetic protocol, and writes the result once.
 operators and multiplication. Cast targets are complete types (including
 `?`/`!` suffixes), so `value as T?` has an optional target while
 `(value as T)?` propagates the cast result. Static semantics applies the
-closed safe-cast relation in `docs/spec/syntax.md`; potentially lossy
+prototype's intended safe-cast relation; potentially lossy
 conversions use `.cast()` or `.try_cast()`.
 
 `consume` is a consuming expression with an explicit place operand:

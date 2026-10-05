@@ -16,10 +16,9 @@ struct SeedCompilerReport(Movable):
     """Deterministic source-only frontend output.
 
     This is intentionally a seed artifact, not a native object or final facts
-    schema. It records the exact frontend boundary that the Mojo-hosted stage
-    can prove today: source ingest, resolution, parsing, flow, protocols, and
-    contracts, ownership, borrows, effects, closures, cleanup, tasks, channels,
-    synchronization, and FFI facts.
+    schema or a complete safety proof. It records the prototype's source,
+    resolution, parsing, flow, protocol, contract, ownership, borrow, effect,
+    closure, and cleanup observations.
     """
 
     var command: String
@@ -81,11 +80,7 @@ struct SeedCompilerReport(Movable):
         result += "    \"borrows\",\n"
         result += "    \"effects\",\n"
         result += "    \"closures\",\n"
-        result += "    \"cleanup\",\n"
-        result += "    \"tasks\",\n"
-        result += "    \"channels\",\n"
-        result += "    \"sync\",\n"
-        result += "    \"ffi\"\n"
+        result += "    \"cleanup\"\n"
         result += "  ],\n"
         result += "  \"modules\": [\n"
         for index in range(len(self.sources)):

@@ -5,8 +5,9 @@ benchmarks yet; each records the semantic boundary and deterministic result
 that a future compiler runner must preserve. Performance measurements attach
 to the named operation only after the source parses and checks.
 
-Gates are defined in [`docs/gates.md`](../../docs/gates.md). A workload may
-only claim a gate at or above general-v0 when its profile is general-v0.
+The gate and profile labels below are historical prototype fixture metadata,
+not active release gates or requirements for the revised design. The current
+qualification workload is in [the roadmap](../../../docs/roadmap.md).
 
 | Case | Gate | Family | Pressure tested | Measurement boundary |
 | :-- | :-- | :-- | :-- | :-- |
@@ -26,8 +27,8 @@ Whole-program shape contracts in `examples/`:
 | `G-WHOLE-001-matrix` | general-v0 | data | owned matrices with consuming arithmetic |
 
 The `W-MLIR-*` and `W-KIR-*` rows cover the executable scalar family;
-each must pass the canonical KIR artifact path (digest reported) per the
-release gate.
+some exercise a canonical KIR artifact path with a reported digest. That is
+prototype evidence, not a checked-frontend or release qualification claim.
 
 Each `.run.txt` file is deliberately compact and deterministic. It is a
 contract for the future runner, not an assertion that the source is executable

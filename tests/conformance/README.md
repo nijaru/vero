@@ -1,8 +1,9 @@
 # Conformance corpus
 
-The corpus is the executable index of the normative grammar. Each manifest
-case names the earliest phase it exercises, the grammar productions it covers,
-and the artifacts that must remain deterministic once the frontend exists.
+The corpus indexes the legacy prototype parser dialects, not the redesigned
+language. Each manifest case names the earliest phase it exercises, grammar
+productions, and expected artifacts. Its profile/product-gate labels are
+historical fixture metadata, not current language or release commitments.
 Manifest source paths are relative to `tests/conformance/`; paths that reach
 the checked-in examples use `../../examples/...`.
 
@@ -29,8 +30,8 @@ Diagnostic artifacts use this shape:
 
 Offsets are UTF-8 byte offsets, the end is exclusive, and diagnostic ordering
 follows `docs/conformance.md`. Messages are reviewable guidance; codes,
-primary spans, related-span roles, and recovery kinds are the compatibility
-contract. A passing case may include a `.diag.json` artifact when it proves a
+primary spans, related-span roles, and recovery kinds are preview expectations,
+not a frozen compatibility contract. A passing case may include a `.diag.json` artifact when it proves a
 stable warning, such as the NFC-normalization collision warning.
 
 The malformed-UTF-8 boundary is represented by a `.hex` fixture containing

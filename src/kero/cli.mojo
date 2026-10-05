@@ -11,8 +11,6 @@ struct CliRequest(Movable):
     var backend: String
     var output: String
     var machine: Bool
-    var stage2: Bool
-    var runtime: Bool
     var positionals: List[String]
     var diagnostics: DiagnosticBag
 
@@ -25,8 +23,6 @@ struct CliRequest(Movable):
         self.backend = String("")
         self.output = String("")
         self.machine = False
-        self.stage2 = False
-        self.runtime = False
         self.positionals = []
         self.diagnostics = DiagnosticBag()
 
@@ -39,18 +35,6 @@ comptime KERO_VERSION = "0.0.1"
 
 def kero_version() -> String:
     return String(KERO_VERSION)
-
-
-def command_is_implemented(command: String) -> Bool:
-    return (
-        command == "version"
-        or command == "check"
-        or command == "build"
-        or command == "run"
-        or command == "test"
-        or command == "fmt"
-        or command == "selfhost"
-    )
 
 
 def parse_cli(arguments: List[String]) -> CliRequest:
@@ -89,20 +73,6 @@ def parse_cli(arguments: List[String]) -> CliRequest:
                 request.machine = False
             else:
                 add_cli_error(request, "C5002", "unsupported message format")
-        elif argument == "--stage2":
-            if request.command != "selfhost":
-                add_cli_error(request, "C5002", "--stage2 is valid only for selfhost")
-            elif request.runtime:
-                add_cli_error(request, "C5002", "--stage2 cannot be combined with --runtime")
-            else:
-                request.stage2 = True
-        elif argument == "--runtime":
-            if request.command != "selfhost":
-                add_cli_error(request, "C5002", "--runtime is valid only for selfhost")
-            elif request.stage2:
-                add_cli_error(request, "C5002", "--runtime cannot be combined with --stage2")
-            else:
-                request.runtime = True
         elif starts_with(argument, "--"):
             add_cli_error(request, "C5002", "unknown option: " + argument)
         else:
@@ -116,9 +86,7 @@ def command_plan(request: CliRequest) -> List[String]:
     var plan: List[String] = []
     if not request.is_valid():
         return plan^
-    if request.command == "new":
-        plan.append(String("manifest"))
-    elif request.command == "check":
+    if request.command == "check":
         plan.append(String("load"))
         plan.append(String("resolve"))
         plan.append(String("frontend"))
@@ -139,28 +107,6 @@ def command_plan(request: CliRequest) -> List[String]:
     elif request.command == "fmt":
         plan.append(String("load"))
         plan.append(String("format"))
-    elif request.command == "doc":
-        plan.append(String("load"))
-        plan.append(String("resolve"))
-        plan.append(String("docs"))
-    elif request.command == "fix":
-        plan.append(String("load"))
-        plan.append(String("resolve"))
-        plan.append(String("fix"))
-        plan.append(String("format"))
-    elif request.command == "clean":
-        plan.append(String("clean"))
-    elif request.command == "selfhost":
-        plan.append(String("load"))
-        plan.append(String("resolve"))
-        plan.append(String("frontend"))
-        plan.append(String("source-gate"))
-        if request.runtime:
-            plan.append(String("runtime-execute"))
-        elif request.stage2:
-            plan.append(String("stage2-probe"))
-        else:
-            plan.append(String("emit"))
     elif request.command == "version":
         plan.append(String("report"))
     return plan^
@@ -196,22 +142,17 @@ def render_cli(request: CliRequest) -> String:
 
 def known_command(command: String) -> Bool:
     return (
-        command == "new"
-        or command == "check"
+        command == "check"
         or command == "build"
         or command == "run"
         or command == "test"
         or command == "fmt"
-        or command == "doc"
-        or command == "fix"
-        or command == "clean"
-        or command == "selfhost"
         or command == "version"
     )
 
 
 def known_backend(backend: String) -> Bool:
-    return backend == "mojo" or backend == "mlir" or backend == "kir"
+    return backend == "mlir" or backend == "kir"
 
 
 def starts_with(value: String, prefix: String) -> Bool:
