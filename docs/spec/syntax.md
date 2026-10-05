@@ -981,7 +981,7 @@ contract is intended:
 - `.checked_add(b)` — returns `Int?`; `None` on overflow.
 - `.saturating_add(b)` — clamps to the type's min/max.
 
-The same family exists for `sub`, `mul`, `neg`, `shl`, `shr`. Explicit casts that can lose data use `.cast()` (trap) or `.try_cast()` (`Optional`), unchanged.
+The same family exists for `sub`, `mul`, `neg`, `shl`, `shr`. Explicit casts that can lose data use `.cast[T]()` (trap) or `.try_cast[T]()` (`Optional`); the target is never inferred from the surrounding type.
 
 Integer division or remainder by zero, and a shift count outside the operand's
 bit width, trap in every build profile. No integer operation has a
@@ -1000,7 +1000,7 @@ hash-map and ordered-map invariants. Use `total_cmp` when an algorithm needs a
 deterministic total ordering of float bit patterns; it is an explicit algorithm
 choice, not the meaning of ordinary `==` or `<`.
 
-Float-to-integer `.cast()` traps, and `.try_cast()` returns `None`, for `NaN`,
+Float-to-integer `.cast[T]()` traps, and `.try_cast[T]()` returns `None`, for `NaN`,
 infinity, or an out-of-range value.
 
 Ordinary scalar float expressions preserve source evaluation order and IEEE
@@ -1509,15 +1509,16 @@ types. A postfix `?` applies to the whole modified type, so `borrow T?` means
 an API easier to scan.
 
 ```text
-fn first(items: Span[T]) -> (borrow T)?:
+fn first(items: Span[T]) -> (borrow T)? {
     items.get(0)
+}
 ```
 
 ## Type casting
 
 - `as` — one of the closed, compile-time safe widenings below.
-- `.cast()` — potentially-lossy; traps if the value does not fit.
-- `.try_cast()` — fallible; returns `Optional[T]`.
+- `.cast[T]()` — potentially-lossy; traps if the value does not fit.
+- `.try_cast[T]()` — fallible; returns `Optional[T]`.
 - No implicit casts. `I32 + I64` is a compile error.
 
 The v0 safe-cast relation is deliberately small and target-independent:
@@ -1530,10 +1531,11 @@ The v0 safe-cast relation is deliberately small and target-independent:
 | any type | itself (an explicit no-op cast) |
 
 `Int` and `UInt` are target-width types and have no portable cross-type safe
-casts; use `.cast()` or `.try_cast()` when converting them. Signed/unsigned
-integer changes, integer/float changes, narrowing conversions, and all
-user-defined or protocol conversions are not `as` casts in v0. They require a
-named conversion or the checked `.cast()`/`.try_cast()` operations. A cast
+casts; use `.cast[T]()` or `.try_cast[T]()` when converting them.
+Signed/unsigned integer changes, integer/float changes, narrowing conversions,
+and all user-defined or protocol conversions are not `as` casts in v0. They
+require a named conversion or the checked `.cast[T]()`/`.try_cast[T]()`
+operations. A cast
 target consumes its complete type, including ownership and optional/result
 suffixes, so `(value as T)?` is the propagation form while `value as T?` casts
 to an optional target.
@@ -1544,9 +1546,10 @@ let y: I64 = x as I64          # safe widening
 
 let big: I64 = 999_999_999_999
 let small: I32 = big.cast()    # TRAP: overflows I32
-match big.try_cast():
+match big.try_cast() {
     Some(n: I32) => f"fits: {n}"
     None => "too large for I32"
+}
 ```
 
 ## Later provider-profile foreign declarations

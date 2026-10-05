@@ -103,13 +103,14 @@ failure require different actions. This gives every normal exit one cleanup
 schedule instead of separate `defer` and error-only stacks.
 
 `Drop.drop` and actions registered by `defer` are synchronous and non-fallible:
-they return `()` and may not use `?`. They may allocate unless the enclosing
-function is `@no_alloc`, but cleanup that can fail or wait on an external
-operation must be explicit ordinary control flow before scope exit. A cleanup
-action that traps still aborts.
+they return `()` and may not use `?`. `Drop.drop` is also no-allocation;
+cleanup discharges existing obligations but does not acquire new resources.
+Cleanup that can fail, meaningfully allocate, or wait on an external operation
+must be explicit ordinary control flow before scope exit. A cleanup action that
+traps still aborts.
 
 ```text
-fn replace_file(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError:
+fn replace_file(fs: FileSystem, path: Str, data: Span[Byte]) -> ()!IoError {
     let temporary = fs.create_temporary(path)?
     var rollback = TemporaryFileGuard.new(temporary)
     defer rollback.remove_if_present()
