@@ -2,6 +2,8 @@
 
 ## Scope and design authority
 
+- Work on `main`. Temporary worker worktrees must be integrated and retired;
+  do not leave alternate migration/design branches as active project state.
 - Read `docs/constitution.md` when changing semantics and `docs/roadmap.md`
   when changing priorities. `docs/language.md` describes the implemented subset.
 - Preserve one authoritative checked program. Resolve and type/access-check
