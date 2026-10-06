@@ -587,6 +587,25 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
     let source = directory.write("main.kero", "fn main() -> I64 { 0 }");
     let binary = directory.build(&source, "existing");
+    let failed_toolchain = directory.write("failed-rustc", "#!/bin/sh\nexit 23\n");
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&failed_toolchain, fs::Permissions::from_mode(0o755)).unwrap();
+    let failed = cli()
+        .env("RUSTC", &failed_toolchain)
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    let diagnostic = String::from_utf8(failed.stderr).unwrap();
+    assert!(
+        diagnostic.contains("runtime Rust compiler failed"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("exit status: 23"), "{diagnostic}");
+    expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     let missing_toolchain = directory.0.join("no-rustc");
     let output = cli()
         .env("RUSTC", &missing_toolchain)

@@ -129,7 +129,8 @@ fn execute(command: &mut Command, role: &str) -> Result<Output, String> {
         .map_err(|error| format!("cannot invoke {role}: {error}"))?;
     if !output.status.success() {
         return Err(format!(
-            "{role} failed (compiler invariant or toolchain error):\n{}{}",
+            "{role} failed ({}; compiler invariant or toolchain error):\n{}{}",
+            output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         ));

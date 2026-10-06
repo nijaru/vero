@@ -14,8 +14,9 @@ the version remains `0.0.1`, not a release or compatibility milestone.
 
 Install Rust 1.91 or newer with Cargo, and LLVM 23 with MLIR tools. Native
 output uses MLIR/LLVM and a standalone Unix runtime compiled with Rust; it
-requires no Mojo installation. The exercised target is macOS arm64 with
-Rust 1.91 and 1.99.
+requires no Mojo installation. Qualified native routes are macOS arm64 and
+Debian 13 Linux arm64. See [verification](docs/conformance.md) for toolchain
+versions and the translated x86-64 runner's limitations.
 
 On macOS with Homebrew:
 
@@ -64,8 +65,8 @@ borrow. Normal exits clean up lexical owners; traps have no cleanup guarantee.
 Borrowed returns/fields, partial moves, recursive types, user generics,
 closures, floating point, FFI, concurrency, hardware, and freestanding
 execution are unsupported. Unknown names and operations are rejected.
-Only the local macOS arm64 native route has been exercised; Linux is not yet
-qualified, and the embedded runtime does not support Windows.
+Linux qualification uses containers, not bare-metal Fedora. Other targets remain
+unqualified, and the embedded runtime does not support Windows.
 
 ## Development
 

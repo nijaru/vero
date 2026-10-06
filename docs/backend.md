@@ -14,7 +14,8 @@ Kero functions are not translated into Rust. Neither MLIR nor this runtime
 requires Mojo.
 
 There is no interpreter, backend selector, or execution fallback. Toolchain
-failure is an error, not permission to execute a different program.
+failure is an error, not permission to execute a different program. Failed tools
+report their exit status or terminating signal, even when they emit no diagnostics.
 
 ## Building and installing
 
@@ -94,8 +95,12 @@ write and flush failures even when stdout is invalid. Flushing is not disk
 synchronization, and destruction is not successful finalization. Entry errors
 report their variant best-effort to stderr and return status 1.
 
-Only macOS arm64 has been exercised. Linux remains unqualified; Windows native
-output and 32-bit runtimes are unsupported. No cross-target flag, source FFI,
+Full gates pass on macOS arm64 and Debian 13 Linux arm64 in an OrbStack container.
+Translated Linux x86-64 has partial execution evidence, but its runner reports
+missing executables as child exit 127 rather than a spawn error, failing the
+missing-tool diagnostic contract. It is not fully qualified. See
+[verification](conformance.md) for versions and limits. Windows native output
+and 32-bit runtimes are unsupported. No cross-target flag, source FFI,
 freestanding route, or device runtime is exposed. Qualifying another target
 requires actual layout, resource, and failure evidence, not just a tool's target
 list.

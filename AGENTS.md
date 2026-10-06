@@ -34,7 +34,9 @@
 - Exercise the actual CLI when changes affect module loading, arguments, native
   builds, or installation. `docs/conformance.md` describes evidence and gaps.
 - Report unrun platform/hardware checks explicitly. Native runtime support is
-  Unix-only; the exercised target is macOS arm64.
+  Unix-only; full gates pass on macOS arm64 and Debian 13 Linux arm64. Translated
+  Linux x86-64 has an unresolved process-spawn environment failure; do not weaken
+  missing-tool assertions to qualify it. See `docs/conformance.md`.
 
 ## Information ownership
 

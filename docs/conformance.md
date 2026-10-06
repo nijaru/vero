@@ -48,7 +48,8 @@ programs and runtime use optimization level 2 even in the debug test profile.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
   declaration-order-independent type errors,
   checking without a native toolchain, source-overwrite rejection, and
-  preservation/cleanup after failed builds.
+  preservation/cleanup after failed builds, including a tool that fails without
+  diagnostic output.
 
 The workload exercises retained owners and early typed-error exits. Bounded
 native cleanup tracing also checked nested prepared operands and lexical scope
@@ -77,6 +78,30 @@ retained immutable parameter descriptors without weakening bounds or ownership.
 Further optimization needs representative evidence; semantic parity alone does
 not establish performance parity.
 
+## CPU qualification
+
+Full gates and the actual parser CLI pass on these routes with LLVM 23.1.2:
+
+| Route | Rust versions | Execution environment |
+|---|---|---|
+| macOS arm64 | 1.91, 1.99 | Local macOS host |
+| Linux arm64 | 1.91, 1.98.1 | Debian 13 container in OrbStack's ARM Linux VM |
+
+Linux tools came from the signed `llvm-toolchain-trixie-23` repository at
+[apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
+`mlir-23-tools`; `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. The container mounted source
+read-only and kept build artifacts separate from the host's Cargo target.
+
+A translated Linux x86-64 Debian 13 container also passed formatting, strict
+Clippy, checking/layout suites, eight native integration tests, the standalone
+runtime suite, and the parser CLI. Debug, release, and Rust 1.91 workspace gates
+remain **failed** at the missing-runtime-compiler assertion: the runner returns
+child exit 127 with empty output instead of a `NotFound` spawn error. A standalone
+Rust `Command::output` probe reproduced that behavior outside Kero; the same
+probe returns `NotFound` on native Linux arm64. The assertion remains intact.
+This is partial execution evidence, not full x86-64 qualification. Bare-metal
+Fedora was not exercised because the desktop SSH endpoint was unreachable.
+
 ## Limits
 
 The old prototype tests/corpus were removed with their implementations. Their
@@ -84,10 +109,11 @@ parser-only, source-interpreter, independent KIR, and source-shaped native
 coverage cannot protect the new checked boundary. No compatibility or legacy
 dialect gate remains.
 
-Local macOS arm64 tests pass with Rust 1.91 (the declared minimum), Rust 1.99,
-and LLVM 23.1.2. Only this native target has been exercised. Linux, hardware,
-source FFI, concurrency, freestanding execution, sanitizer runs, and sustained
-fuzzing are not qualified here. Optional proof tools are outside ordinary validity.
+Rust 1.91 remains the declared minimum. Container qualification does not prove
+bare-metal, other distributions/libcs, or translated-runner compatibility.
+Hardware, source FFI, concurrency, freestanding execution, sanitizer runs, and
+sustained fuzzing are not qualified here. Optional proof tools are outside ordinary
+validity.
 Passing checks do not establish full compiler soundness or readiness for
 untrusted production workloads.
 

@@ -47,11 +47,12 @@ checking, and elaboration into one checked semantic program. Ownership, errors,
 cleanup, and numeric rules must continue to develop together, with unsupported
 forms rejected explicitly.
 
-The local macOS arm64 native route executes the parser workload. That evidence
-does not qualify Linux, hardware, or full compiler soundness; see
-[verification](conformance.md). A second CPU target follows only after the first
-route is coherent. Do not freeze an artifact wire format merely to prove
-in-process compiler ownership.
+The macOS arm64 and Debian 13 Linux arm64 routes execute the parser workload
+and pass the full gates. Linux evidence comes from an OrbStack container;
+translated x86-64 still has an unresolved runner failure. This establishes the
+initial executable foundation, not broad hardware support or full compiler
+soundness; see [verification](conformance.md). Do not freeze an artifact wire
+format merely to prove in-process compiler ownership.
 
 **Exit evidence:** the real CLI succeeds and reports malformed input correctly;
 important illegal programs are rejected; normal/error cleanup is exercised;
@@ -70,10 +71,10 @@ Keep each addition vertical: source contract, checking, diagnostic, checked
 representation, execution, and a meaningful regression case. No second
 source-scanning executor.
 
-Qualify a second CPU target and a narrow ABI import/export when ordinary
-embedding needs justify them. Header generation, callback retention, allocator
-pairing, and foreign failure translation are separate work from scalar ABI
-shape. Direct Mojo integration is not a milestone.
+Broaden CPU qualification from the exercised routes, and add a narrow ABI
+import/export only when ordinary embedding needs justify it. Header generation,
+callback retention, allocator pairing, and foreign failure translation are
+separate work from scalar ABI shape. Direct Mojo integration is not a milestone.
 
 ## 3. Probe later constraints before stabilizing affected contracts
 
