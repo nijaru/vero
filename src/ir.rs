@@ -19,7 +19,6 @@ pub(crate) enum Ty {
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
     pub name: String,
-    pub public: bool,
     pub fields: Vec<(String, Ty)>,
     pub copyable: bool,
 }
@@ -27,7 +26,6 @@ pub(crate) struct Record {
 #[derive(Clone, Debug)]
 pub(crate) struct Enum {
     pub name: String,
-    pub public: bool,
     pub variants: Vec<(String, Option<Ty>)>,
     pub copyable: bool,
 }
@@ -35,7 +33,6 @@ pub(crate) struct Enum {
 #[derive(Clone, Debug)]
 pub(crate) struct Signature {
     pub name: String,
-    pub public: bool,
     pub params: Vec<(String, Mode, Ty)>,
     pub result: Ty,
 }
@@ -78,7 +75,7 @@ impl CheckedProgram {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
     pub local: usize,
     pub fields: Vec<usize>,
@@ -133,6 +130,13 @@ pub(crate) struct Expr {
 }
 
 pub(crate) enum ExprKind {
+    // Completed argument/field preparations stay owned or borrowed until the
+    // terminal expression exits; the enclosing operation is never invoked.
+    Sequence {
+        prefix: Vec<Expr>,
+        modes: Vec<Mode>,
+        terminal: Box<Expr>,
+    },
     Int(i64),
     Bool(bool),
     Bytes(Vec<u8>),

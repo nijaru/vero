@@ -22,17 +22,21 @@ the compiler test harness runs in the debug profile.
   declarations/control flow, separators, and unsupported syntax.
 - `tests/checking.rs` exercises real source checking for name/type resolution,
   exhaustive matches, affine transfer, aliasing, view origins and scope escape,
-  last use, loop joins, and disjoint fields.
+  evaluation-point last use, shadowing, reinitialization, loop joins, disjoint
+  fields, shared nominal graphs, and recursive-type rejection.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
   non-UTF-8 Unix argument forwarding, typed read/write failures, and CLI exit
   status forwarding.
 - Native evaluation tests cover left-to-right effects, short-circuiting, UTF-8
-  byte literals, field-disjoint mutation, affine returns, and typed propagation.
+  byte literals, field-disjoint mutation, affine returns, typed propagation,
+  overwritten views, expression-local last use, owner reinitialization, and
+  nonreturning operands/conditions without phantom continuation or invocation.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
-- Loader/install tests cover graph deduplication, cycles, aliases, privacy,
+- Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
+  declaration-order-independent type errors,
   checking without a native toolchain, source-overwrite rejection, and
   preservation/cleanup after failed builds.
 

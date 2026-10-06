@@ -8,13 +8,17 @@ All executable behavior comes from one checked semantic program.
    explicit graph, canonical paths deduplicate files, and cycles are rejected.
 2. `src/lexer.rs` and `src/parser.rs` construct a braced AST. Unsupported
    syntax diagnoses rather than selecting a legacy dialect.
-3. `src/check/mod.rs` registers declarations, resolves types/names/privacy,
-   validates signatures, and rejects unsupported recursive or borrowed layouts.
-4. `src/check/body.rs` owns per-function bindings, move state, view origins,
-   last-use constraints, and branch/loop joins. `body/calls.rs` checks resolved
-   functions, constructors, builtins, and argument loans against that same state.
+3. `src/check/mod.rs` registers declaration identity and visibility before
+   resolving types/signatures. Structural copyability is memoized by nominal
+   declaration; every field is checked for unsupported recursive type graphs.
+4. `src/check/flow.rs` resolves lexical local IDs once and computes backward
+   liveness at expression evaluation points, with binding/write kills and loop
+   fixed points. `src/check/body.rs` owns types, initialization, view origins,
+   and continuing-path state joins. `body/calls.rs` checks resolved calls and
+   transient argument loans against that same state.
 5. `src/ir.rs` holds typed expressions, resolved IDs, access modes, lexical
-   scopes, and explicit extraction/move nodes. Only the checker constructs the
+   scopes, explicit extraction/move nodes, and prepared-value sequences ending
+   in a nonreturning expression. Only the checker constructs the
    opaque public `CheckedProgram`.
 6. `src/backend.rs` consumes that program for native emission. It never reparses
    source, classifies token ranges, or supplies missing operation semantics.
@@ -41,16 +45,27 @@ transfer. Last use can end a borrow, but it does not destroy the owner.
 Views cannot escape temporary or ended owner scopes. Borrowed returns and
 borrowed aggregate fields are rejected instead of approximated.
 
-Conditional and loop state joins preserve possible transfers and view origins;
-constant conditions do not exempt invalid branches. The subset has no general
-effect calculus, lifetime language, callbacks, or user-defined destruction.
+State joins include only actual continuing predecessors. Whole-local assignment
+reinitializes writable storage and replaces view provenance; locating storage
+is not a read of its old value. Replacement conflicts are checked after RHS
+evaluation and revalidate partial-place initialization. A nonreturning RHS does
+not replace storage; a nonreturning short-circuit RHS has no continuing edge.
+Never-valued conditions elaborate to their evaluation, without branch/loop
+execution. Loop headers join entry and backedges to a fixed point for both
+initialization and provenance. A next-iteration read still requires an initialized
+owner; reinitialization before use is permitted. Constant conditions do not
+exempt invalid branches. The subset has no general effect calculus, lifetime
+language, callbacks, or user-defined destruction.
 
 ## Lowering boundary
 
 Typed errors remain explicit `Result` constructors, exhaustive matches, and
 same-error-type propagation. Numeric operations have checked fixed-width
 semantics. Lexical scopes and resolved argument modes retain the information
-needed for native borrows, evaluation, ownership, and ordinary cleanup.
+needed for native borrows, evaluation, ownership, and ordinary cleanup. When a
+mandatory operand does not return, a checked sequence retains completed
+argument/initializer preparations with their access modes through that exit;
+the enclosing operation is not invoked.
 
 The in-process IR is not a serialization, cache, or public ABI commitment.
 Host representations are not portable layouts. Future platform lowering must

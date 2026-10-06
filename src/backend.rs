@@ -166,6 +166,23 @@ impl Emitter<'_> {
 
     fn expression(&self, expr: &Expr, value_context: bool) -> String {
         let value = match &expr.kind {
+            ExprKind::Sequence {
+                prefix,
+                modes,
+                terminal,
+            } => {
+                assert_eq!(prefix.len(), modes.len(), "checked preparation modes");
+                assert_eq!(terminal.ty, Ty::Never, "checked sequence terminates");
+                // One tuple evaluation keeps borrowed temporary owners alive
+                // through the terminal operand, just like ordinary call arguments.
+                let mut values = prefix
+                    .iter()
+                    .zip(modes)
+                    .map(|(value, mode)| self.argument(value, *mode))
+                    .collect::<Vec<_>>();
+                values.push(self.expr(terminal));
+                format!("match ({},) {{}}", values.join(", "))
+            }
             ExprKind::Int(value) => format!("{value}i64"),
             ExprKind::Bool(value) => value.to_string(),
             ExprKind::Bytes(bytes) => {
@@ -330,6 +347,19 @@ impl Emitter<'_> {
         format!("{left} {op} {right}")
     }
 
+    fn argument(&self, arg: &Expr, mode: Mode) -> String {
+        let value = if mode == Mode::Mut {
+            self.place(arg)
+        } else {
+            self.expr(arg)
+        };
+        match mode {
+            Mode::Read if !self.program.copyable(&arg.ty) => format!("&{value}"),
+            Mode::Mut => format!("&mut {value}"),
+            Mode::Read | Mode::Take => value,
+        }
+    }
+
     fn call(&self, target: Call, args: &[Expr], modes: &[Mode], result: &Ty) -> String {
         assert_eq!(
             args.len(),
@@ -339,18 +369,7 @@ impl Emitter<'_> {
         let arguments = args
             .iter()
             .zip(modes)
-            .map(|(arg, mode)| {
-                let value = if *mode == Mode::Mut {
-                    self.place(arg)
-                } else {
-                    self.expr(arg)
-                };
-                match mode {
-                    Mode::Read if !self.program.copyable(&arg.ty) => format!("&{value}"),
-                    Mode::Mut => format!("&mut {value}"),
-                    Mode::Read | Mode::Take => value,
-                }
-            })
+            .map(|(arg, mode)| self.argument(arg, *mode))
             .collect::<Vec<_>>()
             .join(", ");
         // Functions, rather than expanded receiver expressions, ensure every

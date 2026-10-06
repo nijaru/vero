@@ -46,12 +46,18 @@ Fields and variants of an exported type are accessible through that type.
 filename stem supplies the ASCII alias; exported names use `rows.parse`
 or `rows.Row`. `pub` exports a declaration. Files are canonicalized and
 checked once, duplicate aliases and cycles are rejected, and imports do not
-execute initialization code. There is no package search or build script.
+execute initialization code. Visibility is independent of declaration order.
+There is no package search or build script.
+
+Builtin type names (including reserved `Never`), `Ok`/`Err`, and free builtin
+function names cannot be declarations or import aliases. Local bindings may
+shadow these names in value expressions.
 
 ## Types and access
 
 Types include `Unit`, `I64`, `Bool`, `Bytes`, `View`, `IoError`, `List[T]`,
-`Result[T, E]`, records, and enums. `Never` represents a nonreturning value.
+`Result[T, E]`, records, and enums. `Never` is the compiler's internal type for
+nonreturning expressions; it cannot be named in source type annotations.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
 aggregates containing either are affine. Scalars and all-copy aggregates are
 copyable. A `View` is a copyable read-only byte descriptor, not an owner.
@@ -75,15 +81,26 @@ Calls use ordinary expressions: `append(buffer, 65)` and
 owners require `move` when passed to take parameters, bound to another owner,
 or stored in constructors. Return values, block results, `?`, and consuming
 matches inherently extract ownership and elaborate to the same move operation.
-A moved owner cannot be read again. Partial moves and consuming borrowed
-parameters or borrowed list elements are rejected.
+A moved owner cannot be read or transferred until its whole `var` storage is
+reinitialized by assignment. Assigning a field still requires an initialized
+record, including after evaluation of the RHS. The RHS evaluates before
+replacement; a nonreturning RHS performs no replacement. After branching, an
+owner must be initialized on every continuing path.
+Partial moves and consuming borrowed parameters or borrowed list elements are
+rejected.
 
 Views stay tied to their live owner. A live view prevents overlapping mutation
 or transfer; proven disjoint record fields may be used independently. Last use
-can end borrowing without destroying storage. View origins survive branching,
-assignment, and loop backedges. Loops are checked conservatively, including
-conditions and bodies that appear constant. A repeating loop cannot leave an
-owner consumed across its backedge.
+can end borrowing within an expression without destroying storage: in
+`append(view.len(), buffer)`, the scalar result does not retain the view's
+borrow. Passing the view itself retains its call loan through later arguments
+and the invocation.
+
+View origins join the actual continuing paths; assigning a view replaces its
+old origins. Loop joins include entry and backedges, including the zero-iteration
+exit. Loops are checked conservatively, even when conditions appear constant.
+A possibly moved owner must be reinitialized before its next read or transfer,
+including on subsequent iterations.
 
 Bind an owner before retaining a view. A view of a temporary is usable only
 within its expression, for example an immediate read call. Borrowed returns,
@@ -112,7 +129,10 @@ match result {
 ```
 
 Matching an affine value consumes it; borrowed payload matching is unsupported.
-Branch value types must agree, except for nonreturning paths.
+Branch value types must agree, except for nonreturning paths. A return inside a
+mandatory operand ends that path before the enclosing resolved operation runs;
+earlier operands have already evaluated. Nonreturning conditions never select a
+branch or enter a loop. Only continuing paths contribute state to later joins.
 
 `Result[T, E]` has explicit `Ok(value)` and `Err(error)` construction.
 `operation()?` extracts success or returns the same error type from the current
@@ -175,7 +195,8 @@ Valid exit status is 0–255. An entry error reports its variant and exits 1;
 defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
 and process termination have no cleanup guarantee.
 
-User generics, recursive data types, closures, pipes, iterators, shared ownership,
+Recursive data types, including recursion through `List`, are unsupported.
+User generics, closures, pipes, iterators, shared ownership,
 foreign calls, concurrency, hardware access, and freestanding execution are
 outside this subset. See [design direction](constitution.md) for accepted
 intent and [backend](backend.md) for host/target limitations.

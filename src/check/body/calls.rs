@@ -64,10 +64,10 @@ impl FunctionChecker<'_> {
         } else {
             None
         };
-        let Some(Symbol::Enum(id)) = owner else {
+        let Some(Symbol::Enum(id)) = owner.map(|declaration| declaration.symbol) else {
             return Ok(None);
         };
-        self.names.symbol(self.program, self.module, prefix, span)?;
+        self.names.symbol(self.module, prefix, span)?;
         let variant = self.program.enums[id]
             .variants
             .iter()
@@ -88,13 +88,16 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
     ) -> Result<Expr> {
         if let Some(path) = path(callee)
-            && self.lookup(&path[0]).is_none()
+            && self.flow.local(callee).is_none()
         {
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
                 let payload = match (payload, args) {
                     (Some(ty), [syntax]) => {
                         let value = self.expr(syntax, Some(&ty))?;
                         self.own(&value)?;
+                        if value.ty == Ty::Never {
+                            return Ok(value);
+                        }
                         Some(Box::new(value))
                     }
                     (None, []) => None,
@@ -121,9 +124,7 @@ impl FunctionChecker<'_> {
             {
                 return self.builtin(builtin, None, args, span, expected);
             }
-            if let Ok(Symbol::Function(id)) =
-                self.names.symbol(self.program, self.module, &path, span)
-            {
+            if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path, span) {
                 let signature = &self.program.signatures[id];
                 if signature.params.len() != args.len() {
                     return Err(Diagnostic::new(
@@ -147,13 +148,11 @@ impl FunctionChecker<'_> {
                     modes.push(*mode);
                 }
                 self.loans.truncate(base);
-                return Ok(self.expression(
+                return Ok(self.invocation(
+                    Call::Function(id),
+                    values,
+                    modes,
                     signature.result.clone(),
-                    ExprKind::Call {
-                        target: Call::Function(id),
-                        args: values,
-                        modes,
-                    },
                     span,
                 ));
             }
@@ -164,7 +163,7 @@ impl FunctionChecker<'_> {
                         .imports
                         .contains_key(&path[0]))
             {
-                self.names.symbol(self.program, self.module, &path, span)?;
+                self.names.symbol(self.module, &path, span)?;
                 return Err(Diagnostic::new(span, "T001", "declaration is not callable"));
             }
         }
@@ -195,6 +194,9 @@ impl FunctionChecker<'_> {
     }
 
     fn argument(&mut self, value: &Expr, mode: Mode) -> Result<()> {
+        if value.ty == Ty::Never {
+            return Ok(());
+        }
         // Copying/taking a View descriptor never takes its borrowed storage.
         if value.ty == Ty::View {
             for origin in &value.origins {
@@ -230,6 +232,40 @@ impl FunctionChecker<'_> {
             }
         }
         Ok(())
+    }
+
+    fn invocation(
+        &self,
+        target: Call,
+        mut args: Vec<Expr>,
+        mut modes: Vec<Mode>,
+        output: Ty,
+        span: Span,
+    ) -> Expr {
+        if let Some(index) = args.iter().position(|value| value.ty == Ty::Never) {
+            args.truncate(index + 1);
+            let terminal = args.pop().expect("diverging argument");
+            modes.truncate(index);
+            self.expression(
+                Ty::Never,
+                ExprKind::Sequence {
+                    prefix: args,
+                    modes,
+                    terminal: Box::new(terminal),
+                },
+                span,
+            )
+        } else {
+            self.expression(
+                output,
+                ExprKind::Call {
+                    target,
+                    args,
+                    modes,
+                },
+                span,
+            )
+        }
     }
 
     fn builtin(
@@ -325,15 +361,7 @@ impl FunctionChecker<'_> {
             modes.push(mode);
         }
         self.loans.truncate(base);
-        let mut expression = self.expression(
-            output,
-            ExprKind::Call {
-                target: Call::Builtin(builtin),
-                args,
-                modes,
-            },
-            span,
-        );
+        let mut expression = self.invocation(Call::Builtin(builtin), args, modes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
             if expression.ty == Ty::View {
                 let owner = &args[0];

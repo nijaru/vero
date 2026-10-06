@@ -1,6 +1,6 @@
 mod calls;
 
-use super::{Names, Symbol, result};
+use super::{Names, Symbol, flow::Flow, result};
 use crate::ast::{self, Binary, Mode};
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Place, Ty};
 use crate::source::{Diagnostic, Result, Span};
@@ -23,9 +23,10 @@ pub(super) struct FunctionChecker<'a> {
     module: usize,
     function: usize,
     pub(super) locals: Vec<ir::Local>,
-    scopes: Vec<BTreeMap<String, usize>>,
+    depth: usize,
+    flow: Flow,
     states: BTreeMap<usize, State>,
-    live: Vec<BTreeSet<usize>>,
+    live: BTreeSet<usize>,
     loans: Vec<Loan>,
 }
 
@@ -35,20 +36,29 @@ impl<'a> FunctionChecker<'a> {
         names: &'a Names<'a>,
         module: usize,
         function: usize,
-    ) -> Self {
+        syntax: &ast::Function,
+    ) -> Result<Self> {
         let mut checker = Self {
             program,
             names,
             module,
             function,
             locals: vec![],
-            scopes: vec![BTreeMap::new()],
+            depth: 0,
+            flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
-            live: vec![],
+            live: BTreeSet::new(),
             loans: vec![],
         };
-        for (name, mode, ty) in &program.signatures[function].params {
-            let id = checker.bind(name, ty.clone(), *mode == Mode::Mut, Some(*mode), vec![]);
+        for (id, (name, mode, ty)) in program.signatures[function].params.iter().enumerate() {
+            checker.bind(
+                id,
+                name,
+                ty.clone(),
+                *mode == Mode::Mut,
+                Some(*mode),
+                vec![],
+            );
             if *ty == Ty::View {
                 checker
                     .states
@@ -61,24 +71,25 @@ impl<'a> FunctionChecker<'a> {
                     });
             }
         }
-        checker
+        Ok(checker)
     }
 
     fn bind(
         &mut self,
+        id: usize,
         name: &str,
         ty: Ty,
         mutable: bool,
         parameter: Option<Mode>,
         origins: Vec<Place>,
     ) -> usize {
-        let id = self.locals.len();
+        assert_eq!(id, self.locals.len(), "resolved binding order");
         self.locals.push(ir::Local {
             name: name.into(),
             ty,
             mutable,
             parameter,
-            depth: self.scopes.len() - 1,
+            depth: self.depth,
         });
         self.states.insert(
             id,
@@ -87,20 +98,7 @@ impl<'a> FunctionChecker<'a> {
                 origins,
             },
         );
-        if name != "_" {
-            self.scopes
-                .last_mut()
-                .expect("scope")
-                .insert(name.into(), id);
-        }
         id
-    }
-
-    fn lookup(&self, name: &str) -> Option<usize> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name).copied())
     }
 
     fn expression(&self, ty: Ty, kind: ExprKind, span: Span) -> Expr {
@@ -201,7 +199,7 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         if exclusive
-            && self.live.iter().flat_map(|ids| ids.iter()).any(|id| {
+            && self.live.iter().any(|id| {
                 self.states.get(id).is_some_and(|state| {
                     !state.moved && state.origins.iter().any(|origin| origin.overlaps(place))
                 })
@@ -218,6 +216,11 @@ impl<'a> FunctionChecker<'a> {
 
     fn writable(&self, place: &Place, span: Span) -> Result<()> {
         self.available(place, span)?;
+        self.writable_storage(place, span)?;
+        self.conflict(place, true, span)
+    }
+
+    fn writable_storage(&self, place: &Place, span: Span) -> Result<()> {
         if place.fields.contains(&usize::MAX) {
             return Err(Diagnostic::new(
                 span,
@@ -232,7 +235,7 @@ impl<'a> FunctionChecker<'a> {
                 "modification requires var storage or a mut parameter",
             ));
         }
-        self.conflict(place, true, span)
+        Ok(())
     }
 
     pub(super) fn block(
@@ -240,11 +243,10 @@ impl<'a> FunctionChecker<'a> {
         syntax: &ast::Block,
         expected: Option<&Ty>,
     ) -> Result<ir::Block> {
-        self.scopes.push(BTreeMap::new());
-        self.live.push(BTreeSet::new());
+        self.depth += 1;
         let mut statements = Vec::new();
         let mut terminated = false;
-        for (index, statement) in syntax.statements.iter().enumerate() {
+        for statement in &syntax.statements {
             if terminated {
                 return Err(Diagnostic::new(
                     statement.span,
@@ -252,14 +254,6 @@ impl<'a> FunctionChecker<'a> {
                     "unreachable statement",
                 ));
             }
-            let mut names = BTreeSet::new();
-            for future in &syntax.statements[index..] {
-                statement_names(future, &mut names);
-            }
-            if let Some(tail) = &syntax.tail {
-                expression_names(tail, &mut names);
-            }
-            self.set_live(names);
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
                     name,
@@ -267,16 +261,9 @@ impl<'a> FunctionChecker<'a> {
                     annotation,
                     value,
                 } => {
-                    if name != "_" && self.scopes.last().expect("scope").contains_key(name) {
-                        return Err(Diagnostic::new(
-                            statement.span,
-                            "N001",
-                            "duplicate binding in this scope",
-                        ));
-                    }
                     let annotation = annotation
                         .as_ref()
-                        .map(|ty| self.names.ty(self.program, self.module, ty))
+                        .map(|ty| self.names.ty(self.module, ty))
                         .transpose()?;
                     let value = self.expr(value, annotation.as_ref())?;
                     self.own(&value)?;
@@ -287,17 +274,19 @@ impl<'a> FunctionChecker<'a> {
                             "a view cannot retain a temporary owner; bind the owner first",
                         ));
                     }
+                    // Reserve the resolved ID even when no initializer returns;
+                    // sibling branches must not renumber their lexical locals.
+                    let local = self.bind(
+                        self.flow.bindings[&statement.span],
+                        name,
+                        value.ty.clone(),
+                        *mutable,
+                        None,
+                        value.origins.clone(),
+                    );
                     if value.ty == Ty::Never {
-                        terminated = true;
                         ir::Stmt::Expr(value)
                     } else {
-                        let local = self.bind(
-                            name,
-                            value.ty.clone(),
-                            *mutable,
-                            None,
-                            value.origins.clone(),
-                        );
                         ir::Stmt::Let { local, value }
                     }
                 }
@@ -306,29 +295,33 @@ impl<'a> FunctionChecker<'a> {
                     let place = target.place.as_ref().ok_or_else(|| {
                         Diagnostic::new(target.span, "B004", "assignment needs a storage place")
                     })?;
-                    self.writable(place, target.span)?;
+                    self.writable_storage(place, target.span)?;
                     let value = self.expr(value, Some(&target.ty))?;
                     self.own(&value)?;
-                    if target.ty == Ty::View {
-                        if !place.fields.is_empty()
-                            || value.temporary_view
-                            || value.origins.iter().any(|p| {
-                                self.locals[p.local].depth > self.locals[place.local].depth
-                            })
-                        {
-                            return Err(Diagnostic::new(
-                                value.span,
-                                "B003",
-                                "view would outlive its owner",
-                            ));
-                        }
-                        self.states.get_mut(&place.local).expect("binding").origins =
-                            value.origins.clone();
-                    }
                     if value.ty == Ty::Never {
-                        terminated = true;
+                        // No replacement occurs after a nonreturning RHS.
                         ir::Stmt::Expr(value)
                     } else {
+                        if !place.fields.is_empty() {
+                            self.available(place, target.span)?;
+                        }
+                        self.conflict(place, true, target.span)?;
+                        if target.ty == Ty::View {
+                            if !place.fields.is_empty()
+                                || value.temporary_view
+                                || value.origins.iter().any(|p| {
+                                    self.locals[p.local].depth > self.locals[place.local].depth
+                                })
+                            {
+                                return Err(Diagnostic::new(
+                                    value.span,
+                                    "B003",
+                                    "view would outlive its owner",
+                                ));
+                            }
+                            self.states.get_mut(&place.local).expect("binding").origins =
+                                value.origins.clone();
+                        }
                         if place.fields.is_empty() {
                             self.states.get_mut(&place.local).expect("binding").moved = false;
                         }
@@ -339,12 +332,9 @@ impl<'a> FunctionChecker<'a> {
                     let value =
                         self.expr(value, Some(&self.program.signatures[self.function].result))?;
                     let value = self.extract(value)?;
-                    terminated = true;
                     ir::Stmt::Return(value)
                 }
-                ast::StmtKind::While { condition, body } => {
-                    self.check_loop(condition, body, statement.span)?
-                }
+                ast::StmtKind::While { condition, body } => self.check_loop(condition, body)?,
                 ast::StmtKind::Expr(value) => {
                     let value = self.expr(value, None)?;
                     if matches!(value.ty, Ty::Result(..)) || !self.program.copyable(&value.ty) {
@@ -354,9 +344,13 @@ impl<'a> FunctionChecker<'a> {
                             "result/resource must be used; bind, propagate, return, or explicitly discard it",
                         ));
                     }
-                    terminated = value.ty == Ty::Never;
                     ir::Stmt::Expr(value)
                 }
+            };
+            terminated = match &checked {
+                ir::Stmt::Return(_) => true,
+                ir::Stmt::Expr(value) => value.ty == Ty::Never,
+                _ => false,
             };
             statements.push(checked);
         }
@@ -364,9 +358,6 @@ impl<'a> FunctionChecker<'a> {
             if terminated {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
-            let mut names = BTreeSet::new();
-            expression_names(tail, &mut names);
-            self.set_live(names);
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
             if value.ty == Ty::View
@@ -374,7 +365,7 @@ impl<'a> FunctionChecker<'a> {
                     || value
                         .origins
                         .iter()
-                        .any(|p| self.locals[p.local].depth >= self.scopes.len() - 1))
+                        .any(|p| self.locals[p.local].depth >= self.depth))
             {
                 return Err(Diagnostic::new(
                     value.span,
@@ -397,8 +388,7 @@ impl<'a> FunctionChecker<'a> {
         {
             return Err(self.mismatch(syntax.span, &ty, expected));
         }
-        self.scopes.pop();
-        self.live.pop();
+        self.depth -= 1;
         Ok(ir::Block {
             statements,
             tail,
@@ -406,63 +396,34 @@ impl<'a> FunctionChecker<'a> {
         })
     }
 
-    fn check_loop(
-        &mut self,
-        condition: &ast::Expr,
-        body: &ast::Block,
-        span: Span,
-    ) -> Result<ir::Stmt> {
+    fn check_loop(&mut self, condition: &ast::Expr, body: &ast::Block) -> Result<ir::Stmt> {
         let local_count = self.locals.len();
-        let mut header = self.states.clone();
+        let entry = self.states.clone();
+        let mut header = entry.clone();
         loop {
-            // Recheck with every possible backedge origin, using the same
-            // checker and stable local IDs. Only the final pass contributes IR.
+            // Recheck initialization and provenance over the actual entry and
+            // backedge predecessors. Only the final pass contributes typed IR.
             self.locals.truncate(local_count);
             self.states = header.clone();
             let condition = self.expr(condition, Some(&Ty::Bool))?;
-            if header
-                .iter()
-                .any(|(id, state)| self.states[id].moved != state.moved)
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "B001",
-                    "loop condition may consume an owner more than once",
-                ));
-            }
             let mut exit = self.states.clone();
             exit.retain(|id, _| header.contains_key(id));
             let body = self.block(body, Some(&Ty::Unit))?;
+            if condition.ty == Ty::Never {
+                return Ok(ir::Stmt::Expr(condition));
+            }
             if body.ty == Ty::Never {
-                // Even without a backedge, a false condition can update views.
                 self.states = exit;
                 return Ok(ir::Stmt::While { condition, body });
             }
-            if header
-                .iter()
-                .any(|(id, state)| self.states[id].moved != state.moved)
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "B001",
-                    "loop may consume an owner more than once",
-                ));
-            }
             let backedge = self.states.clone();
-            self.join(&header, &[backedge]);
+            self.join(&entry, &[entry.clone(), backedge]);
             if self.states == header {
                 self.states = exit;
                 return Ok(ir::Stmt::While { condition, body });
             }
-            // Origins grow monotonically over pre-existing places. Escaping
-            // iteration-local owners is rejected, so this domain is finite.
             header = self.states.clone();
         }
-    }
-
-    fn set_live(&mut self, names: BTreeSet<String>) {
-        let ids = names.iter().filter_map(|name| self.lookup(name)).collect();
-        *self.live.last_mut().expect("block") = ids;
     }
 
     fn expr(&mut self, syntax: &ast::Expr, expected: Option<&Ty>) -> Result<Expr> {
@@ -476,6 +437,7 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
     ) -> Result<Expr> {
         let span = syntax.span;
+        self.live = self.flow.after[&span].clone();
         let checked = match &syntax.kind {
             ast::ExprKind::Int(value) => self.expression(Ty::I64, ExprKind::Int(*value), span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
@@ -484,14 +446,16 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::Name(name) => {
-                let id = self.lookup(name).ok_or_else(|| {
+                let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
                 let place = Place {
                     local: id,
                     fields: vec![],
                 };
-                self.available(&place, span)?;
+                if reading {
+                    self.available(&place, span)?;
+                }
                 if reading && self.program.copyable(&self.locals[id].ty) {
                     self.conflict(&place, false, span)?;
                 }
@@ -543,7 +507,11 @@ impl<'a> FunctionChecker<'a> {
                     Ty::I64
                 };
                 let inner = self.expr(inner, Some(&wanted))?;
-                self.expression(wanted, ExprKind::Unary(*operator, Box::new(inner)), span)
+                if inner.ty == Ty::Never {
+                    inner
+                } else {
+                    self.expression(wanted, ExprKind::Unary(*operator, Box::new(inner)), span)
+                }
             }
             ast::ExprKind::Binary(operator, left, right) => {
                 let wanted = if matches!(operator, Binary::And | Binary::Or) {
@@ -556,7 +524,11 @@ impl<'a> FunctionChecker<'a> {
                 let right = self.expr(right, Some(&wanted))?;
                 if matches!(operator, Binary::And | Binary::Or) {
                     let after = self.states.clone();
-                    self.join(&before, &[after, before.clone()]);
+                    let mut paths = vec![before.clone()];
+                    if right.ty != Ty::Never {
+                        paths.push(after);
+                    }
+                    self.join(&before, &paths);
                 }
                 let ty = if matches!(
                     operator,
@@ -566,15 +538,29 @@ impl<'a> FunctionChecker<'a> {
                 } else {
                     Ty::Bool
                 };
-                self.expression(
-                    ty,
-                    ExprKind::Binary(*operator, Box::new(left), Box::new(right)),
-                    span,
-                )
+                if left.ty == Ty::Never {
+                    left
+                } else if right.ty == Ty::Never && !matches!(operator, Binary::And | Binary::Or) {
+                    self.expression(
+                        Ty::Never,
+                        ExprKind::Sequence {
+                            prefix: vec![left],
+                            modes: vec![Mode::Read],
+                            terminal: Box::new(right),
+                        },
+                        span,
+                    )
+                } else {
+                    self.expression(
+                        ty,
+                        ExprKind::Binary(*operator, Box::new(left), Box::new(right)),
+                        span,
+                    )
+                }
             }
             ast::ExprKind::Field(base, name) => {
                 if let Some(path) = path(syntax)
-                    && self.lookup(&path[0]).is_none()
+                    && self.flow.local(syntax).is_none()
                     && let Some((tag, ty, payload)) = self.constructor(&path, span, expected)?
                 {
                     if payload.is_some() {
@@ -588,6 +574,9 @@ impl<'a> FunctionChecker<'a> {
                     return Ok(value);
                 }
                 let base = self.expr_access(base, None, false)?;
+                if let Some(place) = &base.place {
+                    self.available(place, span)?;
+                }
                 let Ty::Record(id) = base.ty else {
                     return Err(Diagnostic::new(
                         span,
@@ -621,9 +610,7 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
             ast::ExprKind::Record { path, fields } => {
-                let Symbol::Record(id) =
-                    self.names.symbol(self.program, self.module, path, span)?
-                else {
+                let Symbol::Record(id) = self.names.symbol(self.module, path, span)? else {
                     return Err(Diagnostic::new(
                         span,
                         "T001",
@@ -659,11 +646,25 @@ impl<'a> FunctionChecker<'a> {
                         "record initializer is missing fields",
                     ));
                 }
-                self.expression(
-                    Ty::Record(id),
-                    ExprKind::Record { id, fields: values },
-                    span,
-                )
+                if let Some(index) = values.iter().position(|(_, value)| value.ty == Ty::Never) {
+                    values.truncate(index + 1);
+                    let terminal = values.pop().expect("diverging initializer").1;
+                    self.expression(
+                        Ty::Never,
+                        ExprKind::Sequence {
+                            prefix: values.into_iter().map(|(_, value)| value).collect(),
+                            modes: vec![Mode::Take; index],
+                            terminal: Box::new(terminal),
+                        },
+                        span,
+                    )
+                } else {
+                    self.expression(
+                        Ty::Record(id),
+                        ExprKind::Record { id, fields: values },
+                        span,
+                    )
+                }
             }
             ast::ExprKind::Try(inner) => {
                 let expected_inner =
@@ -672,6 +673,9 @@ impl<'a> FunctionChecker<'a> {
                         _ => Ty::Unit,
                     });
                 let inner = self.expr(inner, expected_inner.as_ref())?;
+                if inner.ty == Ty::Never {
+                    return Ok(inner);
+                }
                 let Ty::Result(ok, error) = &inner.ty else {
                     return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                 };
@@ -711,8 +715,12 @@ impl<'a> FunctionChecker<'a> {
                     .map(|body| self.block(body, second_expected))
                     .transpose()?;
                 let else_ty = else_block.as_ref().map_or(Ty::Unit, |body| body.ty.clone());
-                let ty = unify(&then_block.ty, &else_ty)
-                    .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?;
+                let ty = if condition.ty == Ty::Never {
+                    Ty::Never
+                } else {
+                    unify(&then_block.ty, &else_ty)
+                        .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?
+                };
                 let mut paths = Vec::new();
                 if then_block.ty != Ty::Never {
                     paths.push(then_state);
@@ -728,6 +736,9 @@ impl<'a> FunctionChecker<'a> {
                         origins.extend(tail.origins.clone());
                         temporary_view |= tail.temporary_view;
                     }
+                }
+                if condition.ty == Ty::Never {
+                    return Ok(condition);
                 }
                 let mut expression = self.expression(
                     ty,
@@ -769,9 +780,16 @@ impl<'a> FunctionChecker<'a> {
                         ));
                     }
                     seen.push(tag);
-                    self.scopes.push(BTreeMap::new());
+                    self.depth += 1;
                     let binding = match (payload, &arm.pattern.binding) {
-                        (Some(ty), Some(name)) => Some(self.bind(name, ty, false, None, vec![])),
+                        (Some(ty), Some(name)) => Some(self.bind(
+                            self.flow.bindings[&arm.pattern.span],
+                            name,
+                            ty,
+                            false,
+                            None,
+                            vec![],
+                        )),
                         (None, None) => None,
                         _ => {
                             return Err(Diagnostic::new(
@@ -788,7 +806,7 @@ impl<'a> FunctionChecker<'a> {
                     if body.ty != Ty::Never {
                         paths.push(self.states.clone());
                     }
-                    self.scopes.pop();
+                    self.depth -= 1;
                     checked_arms.push(ir::Arm { tag, binding, body });
                 }
                 if seen.len() != tags.len() || tags.iter().any(|tag| !seen.contains(tag)) {
@@ -831,11 +849,12 @@ impl<'a> FunctionChecker<'a> {
                 value
             }
         };
+        self.live = self.flow.after[&span].clone();
         if checked.ty == Ty::View
             && checked
                 .origins
                 .iter()
-                .any(|place| self.locals[place.local].depth >= self.scopes.len())
+                .any(|place| self.locals[place.local].depth > self.depth)
         {
             return Err(Diagnostic::new(
                 span,
@@ -851,8 +870,12 @@ impl<'a> FunctionChecker<'a> {
 
     fn join(&mut self, before: &BTreeMap<usize, State>, paths: &[BTreeMap<usize, State>]) {
         self.states = before.clone();
+        let Some((first, rest)) = paths.split_first() else {
+            return;
+        };
         for (id, state) in &mut self.states {
-            for path in paths {
+            *state = first[id].clone();
+            for path in rest {
                 let after = &path[id];
                 state.moved |= after.moved;
                 for origin in &after.origins {
@@ -861,6 +884,8 @@ impl<'a> FunctionChecker<'a> {
                     }
                 }
             }
+            state.origins.sort();
+            state.origins.dedup();
         }
     }
 }
@@ -884,76 +909,5 @@ fn path(expression: &ast::Expr) -> Option<Vec<String>> {
             Some(path)
         }
         _ => None,
-    }
-}
-
-fn statement_names(statement: &ast::Stmt, names: &mut BTreeSet<String>) {
-    match &statement.kind {
-        ast::StmtKind::Let { value, .. }
-        | ast::StmtKind::Return(value)
-        | ast::StmtKind::Expr(value) => expression_names(value, names),
-        ast::StmtKind::Assign { target, value } => {
-            expression_names(target, names);
-            expression_names(value, names);
-        }
-        ast::StmtKind::While { condition, body } => {
-            expression_names(condition, names);
-            block_names(body, names);
-        }
-    }
-}
-
-fn block_names(block: &ast::Block, names: &mut BTreeSet<String>) {
-    for statement in &block.statements {
-        statement_names(statement, names);
-    }
-    if let Some(tail) = &block.tail {
-        expression_names(tail, names);
-    }
-}
-
-fn expression_names(expression: &ast::Expr, names: &mut BTreeSet<String>) {
-    match &expression.kind {
-        ast::ExprKind::Name(name) => {
-            names.insert(name.clone());
-        }
-        ast::ExprKind::Move(inner)
-        | ast::ExprKind::Unary(_, inner)
-        | ast::ExprKind::Field(inner, _)
-        | ast::ExprKind::Try(inner) => expression_names(inner, names),
-        ast::ExprKind::Binary(_, left, right) => {
-            expression_names(left, names);
-            expression_names(right, names);
-        }
-        ast::ExprKind::Call { callee, args } => {
-            expression_names(callee, names);
-            for arg in args {
-                expression_names(arg, names);
-            }
-        }
-        ast::ExprKind::Record { fields, .. } => {
-            for (_, value) in fields {
-                expression_names(value, names);
-            }
-        }
-        ast::ExprKind::If {
-            condition,
-            then_block,
-            else_block,
-        } => {
-            expression_names(condition, names);
-            block_names(then_block, names);
-            if let Some(body) = else_block {
-                block_names(body, names);
-            }
-        }
-        ast::ExprKind::Match { value, arms } => {
-            expression_names(value, names);
-            for arm in arms {
-                block_names(&arm.body, names);
-            }
-        }
-        ast::ExprKind::Block(body) => block_names(body, names),
-        _ => {}
     }
 }

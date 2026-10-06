@@ -19,6 +19,10 @@ fn resolved_types_calls_and_exhaustive_patterns() {
         ("fn main() -> I64 { let x: I64 = IoError.Open\n0 }", "T001"),
         ("fn main() -> I64 { true }", "T001"),
         (
+            "fn f() -> Never { return 0 }\nfn main() -> I64 { 0 }",
+            "T010",
+        ),
+        (
             "enum Error { Bad, Empty }\nfn main() -> I64 { match Error.Bad { Error.Bad => { 0 } } }",
             "T004",
         ),
@@ -98,6 +102,55 @@ fn taking_a_view_still_borrows_its_storage_during_the_call() {
     rejects(
         "fn use(move v: View, mut owner: Bytes) -> I64 { owner.push(1)\nv.len() }\nfn main() -> I64 { var owner = bytes()\nuse(owner.view(), owner) }",
         "B002",
+    );
+}
+
+#[test]
+fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
+    for source in [
+        "fn f(n: I64, mut b: Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(v.len(), b, v.len()) }",
+        "fn f(v: View, mut b: Bytes) -> I64 { v.len() }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(v, b) }",
+        "fn main() -> I64 { var b = bytes()\nlet v = b.view()\n{ let v = \"\"\nb.push(1)\nlet _ = v.len() }\nv.len() }",
+        "fn main() -> I64 { var a = bytes()\nlet b = bytes()\nvar v = a.view()\nif true { v = b.view() }\na.push(1)\nv.len() }",
+        "fn main() -> I64 { var a = bytes()\nlet b = bytes()\nvar v = a.view()\nwhile false { v = b.view() }\na.push(1)\nv.len() }",
+    ] {
+        rejects(source, "B002");
+    }
+    for source in [
+        "fn main() -> I64 { var b = bytes()\nlet old = move b\nif true { b = bytes() }\nb.len() }",
+        "struct R { data: Bytes }\nfn main() -> I64 { var r = R { data: bytes() }\nlet old = move r\nr.data = bytes()\n0 }",
+        "struct R { data: Bytes, n: I64 }\nfn consume(move r: R) -> I64 { r.n }\nfn main() -> I64 { var r = R { data: bytes(), n: 1 }\nr.n = consume(move r)\n0 }",
+        "fn consume(move b: Bytes) -> Bool { b.len() > 0 }\nfn main() -> I64 { var b = bytes()\nwhile consume(move b) { b = bytes() }\nb.len() }",
+    ] {
+        rejects(source, "B001");
+    }
+    rejects(
+        "fn main() -> I64 { let b = bytes()\nlet old = move b\nb = bytes()\n0 }",
+        "B004",
+    );
+}
+
+#[test]
+fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
+    let mut source = String::from("struct T0 { value: I64 }\n");
+    for level in 1..=24 {
+        let child = level - 1;
+        source.push_str(&format!(
+            "struct T{level} {{ left: T{child}, right: T{child} }}\n"
+        ));
+    }
+    source.push_str("fn main() -> I64 { 0 }");
+    check_source(&source).unwrap_or_else(|error| panic!("{}", error.message));
+    for source in [
+        "struct R { data: Bytes, cycle: List[R] }\nfn main() -> I64 { 0 }",
+        "enum E { Data(Bytes), Cycle(List[E]) }\nfn main() -> I64 { 0 }",
+        "struct R { next: Result[Bytes, R] }\nfn main() -> I64 { 0 }",
+    ] {
+        rejects(source, "T010");
+    }
+    rejects(
+        "struct Leaf { data: Bytes }\nstruct Pair { left: Leaf, right: Leaf }\nfn consume(move p: Pair) -> I64 { 0 }\nfn main() -> I64 { let p = Pair { left: Leaf { data: bytes() }, right: Leaf { data: bytes() } }\nconsume(p) }",
+        "B001",
     );
 }
 

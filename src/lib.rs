@@ -129,6 +129,12 @@ impl Loader {
                         "import filename must supply an ASCII module identifier".into(),
                     )
                 })?;
+            if check::reserved_name(alias) {
+                return Err(self.error(
+                    Some(import.span),
+                    format!("module alias {alias} conflicts with a reserved builtin name"),
+                ));
+            }
             let target = self.visit(
                 &path
                     .parent()

@@ -215,6 +215,246 @@ print_view("\n")? },
     );
 }
 
+#[test]
+fn resolved_last_use_overwrites_and_reinitialization_execute_natively() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "flow.kero",
+        r#"
+fn append(n: I64, mut b: Bytes) -> I64 { b.push(65)
+n + b.len() }
+fn last_use() -> I64 {
+    var b = bytes()
+    let v = b.view()
+    append(v.len(), b)
+}
+fn branch(flag: Bool) -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    if flag { v = b.view() } else { v = b.view() }
+    a.push(1)
+    v.len()
+}
+fn continuing(flag: Bool) -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    if flag { return 8 } else { v = b.view() }
+    a.push(1)
+    v.len()
+}
+enum Switch { Left, Right }
+fn matched() -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    match Switch.Left {
+        Switch.Left => { v = b.view() },
+        Switch.Right => { v = b.view() }
+    }
+    a.push(1)
+    v.len()
+}
+fn overwrite() -> I64 {
+    var b = bytes()
+    var v = b.view()
+    v = { b.push(65)
+b.view() }
+    v.len()
+}
+fn replace_owner() -> I64 {
+    var b = bytes()
+    b.push(65)
+    let v = b.view()
+    b = { let _ = v.len()
+bytes() }
+    b.len()
+}
+fn initialized(flag: Bool) -> I64 {
+    var b = bytes()
+    let old = move b
+    if flag { b = bytes() } else { b = bytes() }
+    b.push(1)
+    b.len()
+}
+fn loop_body() -> I64 {
+    var b = bytes()
+    var i = 0
+    while i < 2 { b = bytes()
+b.push(1)
+let _ = move b
+i = i + 1 }
+    i
+}
+fn consume(move b: Bytes) -> Bool { b.len() > 0 }
+fn loop_condition() -> I64 {
+    var b = bytes()
+    b.push(1)
+    while consume(move b) { b = bytes() }
+    0
+}
+fn loop_overwrite() -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    var i = 0
+    while i < 2 { v = b.view()
+a.push(1)
+let _ = v.len()
+i = i + 1 }
+    a.len()
+}
+fn shadow() -> I64 {
+    var b = bytes()
+    let v = b.view()
+    { let v = "abc"
+b.push(65)
+let _ = v.len() }
+    b.len()
+}
+fn never_binding() -> I64 {
+    if false { let unused = { return 7 } } else { let answer = 3
+answer }
+}
+fn main() -> Result[I64, IoError] {
+    print_i64(last_use())?
+    print_i64(branch(true))?
+    print_i64(branch(false))?
+    print_i64(continuing(true))?
+    print_i64(continuing(false))?
+    print_i64(matched())?
+    print_i64(overwrite())?
+    print_i64(replace_owner())?
+    print_i64(initialized(true))?
+    print_i64(initialized(false))?
+    print_i64(loop_body())?
+    print_i64(loop_condition())?
+    print_i64(loop_overwrite())?
+    print_i64(shadow())?
+    print_i64(never_binding())?
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "flow");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n0\n0\n8\n0\n0\n1\n0\n1\n1\n2\n0\n2\n1\n3\n",
+        b"",
+    );
+}
+
+#[test]
+fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
+    let directory = Directory::new();
+    for (name, body, prefix) in [
+        (
+            "short-move",
+            "let b = bytes()\nlet n = flag && { let _ = consume(move b)\nreturn 7 }\nb.len()",
+            "",
+        ),
+        (
+            "short-origin",
+            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag || { v = b.view()\nreturn 7 }\nb.push(1)\nv.len()",
+            "",
+        ),
+        (
+            "assignment",
+            "var b = bytes()\nlet v = b.view()\nif flag { b = { return 7 } }\nv.len()",
+            "",
+        ),
+        (
+            "if-condition",
+            "let b = bytes()\nif flag { if { let _ = consume(move b)\nreturn 7 } {} }\nb.len()",
+            "",
+        ),
+        (
+            "while-condition",
+            "let b = bytes()\nif flag { while { let _ = consume(move b)\nreturn 7 } {} }\nb.len()",
+            "",
+        ),
+        (
+            "call",
+            "let b = bytes()\nif flag { let n = number({ let _ = consume(move b)\nreturn 7 }) }\nb.len()",
+            "",
+        ),
+        (
+            "unary",
+            "let b = bytes()\nif flag { let n = -{ let _ = consume(move b)\nreturn 7 } }\nb.len()",
+            "",
+        ),
+        (
+            "binary",
+            "let b = bytes()\nif flag { let n = effect(3) + { let _ = consume(move b)\nreturn 7 } }\nb.len()",
+            "3\n",
+        ),
+        (
+            "record",
+            "let b = bytes()\nif flag { let n = Pending { data: bytes(), marker: effect(4), n: { let _ = consume(move b)\nreturn 7 } } }\nb.len()",
+            "4\n",
+        ),
+        (
+            "variant",
+            "let b = bytes()\nif flag { let n = Choice.Value({ let _ = consume(move b)\nreturn 7 }) }\nb.len()",
+            "",
+        ),
+        (
+            "builtin",
+            "let b = bytes()\nif flag { let _ = print_i64({ let _ = consume(move b)\nreturn 7 }) }\nb.len()",
+            "",
+        ),
+        (
+            "mut-argument",
+            "let b = bytes()\nif flag { let n = mutate({ let _ = consume(move b)\nreturn 7 }) }\nb.len()",
+            "",
+        ),
+    ] {
+        // Both flags execute through the same checked function. The OR case
+        // continues for true; the others continue for false.
+        let returning_flag = if name == "short-origin" {
+            "false"
+        } else {
+            "true"
+        };
+        let continuing_flag = if returning_flag == "true" {
+            "false"
+        } else {
+            "true"
+        };
+        let source = directory.write(
+            "never.kero",
+            format!(
+                r#"
+struct Pending {{ data: Bytes, marker: I64, n: I64 }}
+enum Choice {{ Value(I64) }}
+fn consume(move b: Bytes) -> I64 {{ b.len() }}
+fn number(n: I64) -> I64 {{ n }}
+fn mutate(mut n: I64) -> I64 {{ n = n + 1
+n }}
+fn effect(n: I64) -> I64 {{ let _ = print_i64(n)
+n }}
+fn scenario(flag: Bool) -> I64 {{ {body} }}
+fn main() -> Result[I64, IoError] {{
+    print_i64(scenario({continuing_flag}))?
+    print_i64(scenario({returning_flag}))?
+    Ok(0)
+}}
+"#
+            ),
+        );
+        let binary = directory.build(&source, name);
+        let expected = format!("0\n{prefix}7\n");
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            expected.as_bytes(),
+            b"",
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
@@ -366,6 +606,26 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         fs::write(&main, main_source).unwrap();
         let error = kero::compile(&main).err().expect("invalid graph accepted");
         assert!(error.contains(expected), "{error}");
+    }
+    directory.write("IoError.kero", "pub fn value() -> I64 { 4 }");
+    fs::write(&main, "import \"IoError.kero\"\nfn main() -> I64 { 0 }").unwrap();
+    assert!(
+        kero::compile(&main)
+            .err()
+            .unwrap()
+            .contains("reserved builtin name")
+    );
+    directory.write("types.kero", "pub fn exported() -> I64 { 4 }");
+    for source in [
+        "import \"types.kero\"\nstruct R { invalid: types.exported }\nfn main() -> I64 { 0 }",
+        "import \"types.kero\"\nfn invalid(x: types.exported) -> I64 { 0 }\nfn main() -> I64 { 0 }",
+    ] {
+        fs::write(&main, source).unwrap();
+        let error = kero::compile(&main).err().unwrap();
+        assert!(
+            error.contains("T001") && error.contains("function is not a type"),
+            "{error}"
+        );
     }
     directory.write("private.kero", "fn value() -> I64 { 4 }");
     fs::write(
