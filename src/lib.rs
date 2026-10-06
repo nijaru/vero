@@ -27,9 +27,6 @@ impl Compilation {
     pub fn source_count(&self) -> usize {
         self.sources.len()
     }
-    pub fn native_source(&self) -> String {
-        backend::emit(&self.program)
-    }
 }
 
 /// Check a source without imports, useful for embedding and focused diagnostics.
@@ -178,29 +175,7 @@ pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     let staging = Temporary::new(parent)?;
-    let source = staging.0.join("program.rs");
-    let executable = staging.0.join("program");
-    fs::write(&source, compilation.native_source())
-        .map_err(|error| format!("cannot write native source: {error}"))?;
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let result = Command::new(rustc)
-        .args([
-            "--edition=2024",
-            "--crate-name=kero_program",
-            "-Copt-level=2",
-            "-Cpanic=abort",
-        ])
-        .arg(&source)
-        .arg("-o")
-        .arg(&executable)
-        .output()
-        .map_err(|error| format!("cannot invoke native Rust toolchain: {error}"))?;
-    if !result.status.success() {
-        return Err(format!(
-            "native backend failed (compiler invariant or toolchain error):\n{}",
-            String::from_utf8_lossy(&result.stderr)
-        ));
-    }
+    let executable = backend::build(&compilation.program, &staging.0)?;
     fs::rename(&executable, output)
         .map_err(|error| format!("cannot install {}: {error}", output.display()))?;
     Ok(())

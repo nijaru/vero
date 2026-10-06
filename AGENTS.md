@@ -15,10 +15,9 @@
 - Design ownership, views, mutation, typed errors, cleanup, and numeric rules
   together. Unsupported relationships must diagnose, not acquire hidden clones
   or tolerant readers.
-- MLIR is the preferred planned backend, independent of Mojo. Native Rust
-  emission is the current verified route, not a permanent backend commitment.
-  A replacement must preserve the checked contract and execute the full current
-  workload; do not introduce partial lowering or execution fallbacks.
+- MLIR/LLVM is the sole native lowering route, independent of Mojo. Keep the
+  internal scalar runtime ABI explicit; Rust runtime objects are opaque to
+  generated code. Do not add a partial backend or execution fallback.
 - Sibling projects provide workload evidence, not migration targets or dependencies.
 
 ## Verification
@@ -26,8 +25,12 @@
 - Run `cargo fmt --all -- --check`, `cargo test --locked --workspace`, and
   `cargo clippy --locked --workspace --all-targets -- -D warnings`.
 - Use `cargo test --locked --workspace --release` for semantic/runtime changes.
-  Native integration tests require `rustc` and the host linker; emitted programs
-  are optimized in both test profiles.
+  Native integration tests require Rust and LLVM 23; set `LLVM_BIN_DIR` to its
+  tool directory (or put it on `PATH`). Programs are optimized in both profiles.
+- `src/runtime.rs` is embedded standalone source, not a compiler module. Also run
+  `rustfmt --edition=2024 --check src/runtime.rs` and
+  `clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-runtime.rmeta -D warnings`.
+  `tests/runtime.rs` executes its allocator and I/O tests in workspace gates.
 - Exercise the actual CLI when changes affect module loading, arguments, native
   builds, or installation. `docs/conformance.md` describes evidence and gaps.
 - Report unrun platform/hardware checks explicitly. Native runtime support is

@@ -1,0 +1,996 @@
+//! Standalone, internal hosted-64 CPU runtime. Embedded as source by the compiler;
+//! this file is not a compiler-crate module and has no source-language entry point.
+//!
+//! LLVM sees only opaque pointers and i64 integers. Context is stack-owned by
+//! native main; argv and its C strings remain borrowed until main returns. Main
+//! calls k_rt_init before source execution to establish the process signal policy. Bytes
+//! handles own Box<Vec<u8>>; list handles own Box<RawList>. Neither representation
+//! is exposed to generated code. Affine list elements have a generated drop
+//! callback; copyable elements need no callback or element cleanup loop.
+//!
+//! Generated code owns layout, initialization, access checking and cleanup:
+//! records drop fields in declaration order, locals/parameters in reverse order.
+//! Runtime calls must not unwind. Typed errors release their temporary resources;
+//! traps and allocator failure provide no cleanup guarantee.
+
+#[cfg(not(all(unix, target_pointer_width = "64")))]
+compile_error!("Kero's internal native runtime requires a 64-bit Unix host");
+
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error, realloc};
+use std::ffi::{CStr, OsStr, c_char, c_void};
+use std::io::{Read, Write};
+use std::os::fd::AsFd;
+use std::os::unix::ffi::OsStrExt;
+use std::ptr::{self, NonNull};
+
+/// The only shared data layout with native main; never owns argv.
+#[repr(C)]
+pub struct Context {
+    pub argc: i64,
+    pub argv: *const *const c_char,
+}
+
+#[repr(i64)]
+#[derive(Clone, Copy)]
+enum IoError {
+    Argument = 0,
+    Open = 1,
+    Read = 2,
+    TooLarge = 3,
+    Write = 4,
+}
+
+impl IoError {
+    fn status(self) -> i64 {
+        self as i64 + 1
+    }
+}
+
+/// Report a defined trap best-effort and terminate without unwinding.
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_trap(code: i64) -> ! {
+    let message = match code {
+        1 => "I64 arithmetic overflow or zero divisor",
+        2 => "index out of bounds",
+        3 => "slice bounds invalid",
+        4 => "byte value outside 0..255",
+        5 => "exit status outside 0..255",
+        _ => "invalid internal ABI",
+    };
+    if ignore_sigpipe().is_ok() {
+        let _ = writeln!(std::io::stderr().lock(), "kero trap: {message}");
+    }
+    std::process::exit(70)
+}
+
+/// Report an IoError variant (not its status) and return the entry failure code.
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_entry_error(variant: i64) -> i64 {
+    let name = match variant {
+        0 => "Argument",
+        1 => "Open",
+        2 => "Read",
+        3 => "TooLarge",
+        4 => "Write",
+        _ => k_rt_trap(6),
+    };
+    if ignore_sigpipe().is_ok() {
+        let _ = writeln!(std::io::stderr().lock(), "{name}");
+    }
+    1
+}
+
+fn length(len: usize) -> i64 {
+    i64::try_from(len).unwrap_or_else(|_| k_rt_trap(1))
+}
+
+fn index(len: usize, value: i64) -> usize {
+    let index = usize::try_from(value).unwrap_or_else(|_| k_rt_trap(2));
+    if index >= len {
+        k_rt_trap(2);
+    }
+    index
+}
+
+fn byte(value: i64) -> u8 {
+    u8::try_from(value).unwrap_or_else(|_| k_rt_trap(4))
+}
+
+/// # Safety
+/// For nonzero len, data points to that many readable bytes in one allocation,
+/// alive and not mutated for the returned borrow. Zero-length views may be null.
+unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
+    let len = usize::try_from(len).unwrap_or_else(|_| k_rt_trap(6));
+    if len == 0 {
+        return &[];
+    }
+    if data.is_null() {
+        k_rt_trap(6);
+    }
+    // SAFETY: the caller lends a live, readable allocation for this borrow;
+    // non-nullness is checked above and i64 lengths fit isize on hosted-64.
+    unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) }
+}
+
+fn read_file(path: &[u8], limit: i64) -> Result<Vec<u8>, IoError> {
+    // Validate the detection byte before opening, including I64::MAX + 1.
+    let detection_limit = limit.checked_add(1).ok_or(IoError::TooLarge)?;
+    let limit = usize::try_from(limit).map_err(|_| IoError::TooLarge)?;
+    let detection_limit = u64::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
+    usize::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
+    let file = std::fs::File::open(std::path::Path::new(OsStr::from_bytes(path)))
+        .map_err(|_| IoError::Open)?;
+    let mut bytes = Vec::new();
+    file.take(detection_limit)
+        .read_to_end(&mut bytes)
+        .map_err(|_| IoError::Read)?;
+    if bytes.len() > limit {
+        return Err(IoError::TooLarge);
+    }
+    Ok(bytes)
+}
+
+fn ignore_sigpipe() -> Result<(), IoError> {
+    // The former Rust main ignored SIGPIPE during std initialization. LLVM's C
+    // main does not run that initialization: preserve the same process policy so
+    // broken pipes are typed Write errors, and broken stderr cannot defeat exit70.
+    // Native main initializes this once. Trap/entry diagnostics also call it
+    // defensively so broken stderr cannot defeat termination. This private
+    // runtime owns the process; it is not an embedding ABI.
+    unsafe extern "C" {
+        // Unix signal handlers are pointer-sized. Opaque pointers also represent
+        // the special SIG_IGN (1) and SIG_ERR (-1) values, not callable Rust fns.
+        fn signal(number: i32, handler: *const c_void) -> *const c_void;
+    }
+    // SAFETY: SIGPIPE is 13 on the hosted Unix targets, and SIG_IGN is the
+    // documented sentinel 1. No Rust callback, allocation or borrowed data escapes.
+    let previous = unsafe { signal(13, ptr::without_provenance(1)) };
+    if previous.addr() == usize::MAX {
+        Err(IoError::Write)
+    } else {
+        Ok(())
+    }
+}
+
+/// Initialize the private hosted process before entering Kero functions.
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_init() {
+    if ignore_sigpipe().is_err() {
+        k_rt_trap(6);
+    }
+}
+
+fn stdout() -> Result<std::fs::File, IoError> {
+    // Rust's global Stdout treats EBADF as a successful sink. Direct File I/O
+    // on a duplicate preserves write/flush failures and closes it on every exit.
+    std::io::stdout()
+        .as_fd()
+        .try_clone_to_owned()
+        .map(std::fs::File::from)
+        .map_err(|_| IoError::Write)
+}
+
+/// Copy only the selected Unix argument, including executable index zero.
+///
+/// # Safety
+/// ctx points to an initialized Context. For each index below argc, argv points
+/// to a live, non-null, NUL-terminated C string. out is aligned, writable pointer
+/// storage, exclusive and disjoint from ctx/argv. The caller owns a successful
+/// handle and must drop it exactly once; errors leave out null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_argument(
+    ctx: *const c_void,
+    argument_index: i64,
+    out: *mut *mut c_void,
+) -> i64 {
+    if out.is_null() || ctx.is_null() {
+        k_rt_trap(6);
+    }
+    // SAFETY: out is exclusive writable pointer storage supplied by the caller.
+    unsafe { out.write(ptr::null_mut()) };
+    // SAFETY: ctx is a live, properly aligned Context borrowed from native main.
+    let ctx = unsafe { &*ctx.cast::<Context>() };
+    if ctx.argc < 0 {
+        k_rt_trap(6);
+    }
+    if argument_index < 0 || argument_index >= ctx.argc {
+        return IoError::Argument.status();
+    }
+    if ctx.argv.is_null() {
+        k_rt_trap(6);
+    }
+    // SAFETY: the bounds above establish a valid argv slot, borrowed from main.
+    let argument = unsafe { *ctx.argv.add(argument_index as usize) };
+    if argument.is_null() {
+        k_rt_trap(6);
+    }
+    // SAFETY: this selected argv entry is a live NUL-terminated C string.
+    let bytes = unsafe { CStr::from_ptr(argument) }.to_bytes().to_vec();
+    // SAFETY: same exclusive output slot; ownership passes to the caller.
+    unsafe { out.write(Box::into_raw(Box::new(bytes)).cast()) };
+    0
+}
+
+/// # Safety
+/// data/len describe a live read-only byte view (null is allowed only for len 0).
+/// out is exclusive aligned writable pointer storage, disjoint from the view.
+/// Success transfers one Bytes owner to out; all typed errors leave out null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_read_file(
+    data: *const c_void,
+    len: i64,
+    limit: i64,
+    out: *mut *mut c_void,
+) -> i64 {
+    if out.is_null() {
+        k_rt_trap(6);
+    }
+    // SAFETY: the caller supplies exclusive writable output storage.
+    unsafe { out.write(ptr::null_mut()) };
+    // SAFETY: the caller lends its path view for the duration of this call.
+    let path = unsafe { view(data, len) };
+    match read_file(path, limit) {
+        Ok(bytes) => {
+            // SAFETY: same output slot; transfer the sole new owner.
+            unsafe { out.write(Box::into_raw(Box::new(bytes)).cast()) };
+            0
+        }
+        Err(error) => error.status(),
+    }
+}
+
+/// # Safety
+/// data/len describe a live read-only byte view, borrowed through this call.
+/// Null is permitted only for len 0.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: i64) -> i64 {
+    // SAFETY: the caller lends the readable view through the write and flush.
+    let bytes = unsafe { view(data, len) };
+    let result = (|| {
+        let mut stdout = stdout()?;
+        stdout.write_all(bytes).map_err(|_| IoError::Write)?;
+        stdout.flush().map_err(|_| IoError::Write)
+    })();
+    result.err().map_or(0, IoError::status)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_print_i64(value: i64) -> i64 {
+    let result = (|| {
+        let mut stdout = stdout()?;
+        writeln!(stdout, "{value}").map_err(|_| IoError::Write)?;
+        stdout.flush().map_err(|_| IoError::Write)
+    })();
+    result.err().map_or(0, IoError::status)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_bytes_new() -> *mut c_void {
+    Box::into_raw(Box::new(Vec::<u8>::new())).cast()
+}
+
+/// # Safety
+/// handle is the sole live Bytes owner from this runtime. No loans remain;
+/// ownership is consumed exactly once, including on typed-error cleanup paths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
+    // SAFETY: the caller transfers the unique Box<Vec<u8>> back for destruction.
+    unsafe { drop(Box::from_raw(handle.cast::<Vec<u8>>())) };
+}
+
+/// # Safety
+/// handle is a live Bytes handle, shared-borrowed through this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> i64 {
+    // SAFETY: the caller lends a live, initialized Box<Vec<u8>>.
+    let bytes = unsafe { &*handle.cast::<Vec<u8>>() };
+    length(bytes.len())
+}
+
+/// # Safety
+/// handle is a live Bytes handle. The returned read-only data pointer remains
+/// valid only while its owner is live and neither mutated nor transferred.
+/// The compiler must preserve that loan; this call does not extend its lifetime.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_data(handle: *const c_void) -> *const c_void {
+    // SAFETY: the caller lends the live Vec; no ownership or lifetime is changed.
+    let bytes = unsafe { &*handle.cast::<Vec<u8>>() };
+    bytes.as_ptr().cast()
+}
+
+/// # Safety
+/// handle is a live Bytes handle, exclusively borrowed through this call.
+/// No view or other loan into its storage may remain live across mutation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: i64) {
+    let value = byte(value);
+    // SAFETY: the caller lends the live Vec exclusively, with no outstanding views.
+    let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
+    if bytes.len() == i64::MAX as usize {
+        k_rt_trap(1);
+    }
+    bytes.push(value);
+}
+
+/// # Safety
+/// handle is a live Bytes handle, exclusively borrowed through this call.
+/// No view or other loan into its storage may overlap the mutation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: i64, value: i64) {
+    let value = byte(value);
+    // SAFETY: the caller lends the live Vec exclusively for this mutation.
+    let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
+    let at = index(bytes.len(), at);
+    bytes[at] = value;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_check_slice(len: i64, start: i64, end: i64) {
+    if len < 0 {
+        k_rt_trap(6);
+    }
+    if start < 0 || end < start || end > len {
+        k_rt_trap(3);
+    }
+}
+
+/// The callback destroys a value in place; it does not deallocate its slot.
+/// It must not unwind or access/reenter the enclosing list. Copyable elements
+/// use a null callback, so destruction does not visit each element.
+type DropElement = unsafe extern "C" fn(*mut c_void);
+
+struct RawList {
+    data: NonNull<u8>,
+    len: usize,
+    capacity: usize,
+    element: Layout,
+    drop_element: Option<DropElement>,
+}
+
+impl RawList {
+    fn new(size: i64, align: i64, drop_element: Option<DropElement>) -> Self {
+        let size = usize::try_from(size).unwrap_or_else(|_| k_rt_trap(6));
+        let align = usize::try_from(align).unwrap_or_else(|_| k_rt_trap(6));
+        let element = Layout::from_size_align(size, align).unwrap_or_else(|_| k_rt_trap(6));
+        // Generated layouts are allocation sizes, not unpadded field extents.
+        if !size.is_multiple_of(align) {
+            k_rt_trap(6);
+        }
+        // Non-null, aligned sentinel: never read/allocated for non-ZSTs, and
+        // usable as a zero-sized slot even before any allocation is needed.
+        let data = NonNull::new(ptr::without_provenance_mut(align)).unwrap_or_else(|| k_rt_trap(6));
+        Self {
+            data,
+            len: 0,
+            capacity: 0,
+            element,
+            drop_element,
+        }
+    }
+
+    fn allocation(&self, capacity: usize) -> Layout {
+        let size = self
+            .element
+            .size()
+            .checked_mul(capacity)
+            .unwrap_or_else(|| k_rt_trap(1));
+        Layout::from_size_align(size, self.element.align()).unwrap_or_else(|_| k_rt_trap(1))
+    }
+
+    fn reserve_one(&mut self) {
+        if self.len == i64::MAX as usize {
+            k_rt_trap(1);
+        }
+        let size = self.element.size();
+        if size == 0 || self.len < self.capacity {
+            return;
+        }
+        let maximum = isize::MAX as usize / size;
+        if self.len >= maximum {
+            k_rt_trap(1);
+        }
+        // Clamp geometric growth to the addressable maximum rather than
+        // trapping while a smaller, valid growth could still accommodate push.
+        let capacity = self.capacity.saturating_mul(2).max(4).min(maximum);
+        let layout = self.allocation(capacity);
+        let data = if self.capacity == 0 {
+            // SAFETY: layout has nonzero size and a valid, checked alignment.
+            unsafe { alloc(layout) }
+        } else {
+            let old_layout = self.allocation(self.capacity);
+            // SAFETY: data owns the old allocation with exactly old_layout;
+            // the new size is checked and alignment is unchanged. No loans live.
+            unsafe { realloc(self.data.as_ptr(), old_layout, layout.size()) }
+        };
+        let Some(data) = NonNull::new(data) else {
+            handle_alloc_error(layout);
+        };
+        self.data = data;
+        self.capacity = capacity;
+    }
+
+    fn slot(&self, at: usize) -> *mut u8 {
+        if self.element.size() == 0 {
+            return self.data.as_ptr();
+        }
+        // SAFETY: callers supply at < len, or the reserved next push slot.
+        // The allocation layout bounds the product; stride preserves alignment.
+        unsafe { self.data.as_ptr().add(at * self.element.size()) }
+    }
+
+    /// # Safety
+    /// value contains one valid initialized element representation, including
+    /// ownership. Its readable size bytes do not overlap this list's allocation;
+    /// padding may be uninitialized. For ZSTs value may be null. No element loans
+    /// remain. Only after this returns does the caller disarm the source owner.
+    unsafe fn push(&mut self, value: *const c_void) {
+        if self.element.size() != 0 && value.is_null() {
+            k_rt_trap(6);
+        }
+        self.reserve_one();
+        if self.element.size() != 0 {
+            // SAFETY: reserve_one provides aligned destination storage, and the
+            // caller provides a disjoint valid source representation. Raw copying
+            // preserves padding and ownership without reading fields or cloning.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    value.cast::<u8>(),
+                    self.slot(self.len),
+                    self.element.size(),
+                )
+            };
+        }
+        self.len += 1;
+    }
+}
+
+impl Drop for RawList {
+    fn drop(&mut self) {
+        if let Some(drop_element) = self.drop_element {
+            for at in 0..self.len {
+                // SAFETY: every committed slot has one initialized element;
+                // the registered callback consumes it exactly once, including
+                // ZSTs. No loans into the list remain.
+                unsafe { drop_element(self.slot(at).cast()) };
+            }
+        }
+        if self.capacity != 0 {
+            let layout = self.allocation(self.capacity);
+            // SAFETY: all elements have been dropped and data still owns this
+            // exact allocation/layout. ZST lists never allocate or deallocate.
+            unsafe { dealloc(self.data.as_ptr(), layout) };
+        }
+    }
+}
+
+/// # Safety
+/// size/align are the hosted element allocation layout. A supplied callback
+/// is a valid C-ABI destructor for exactly this layout, remains callable until
+/// drop, and obeys DropElement's contract. None is valid only when elements need
+/// no cleanup. Ownership transfers into each push.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_new(
+    size: i64,
+    align: i64,
+    drop_element: Option<DropElement>,
+) -> *mut c_void {
+    Box::into_raw(Box::new(RawList::new(size, align, drop_element))).cast()
+}
+
+/// # Safety
+/// handle is a live list handle, exclusively borrowed, with no element loans.
+/// value points to a valid initialized element of its registered layout, disjoint
+/// from list storage (null allowed for ZSTs). After actual push returns, the caller
+/// disarms the temporary: its ownership bytes have transferred, not cloned.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_push(handle: *mut c_void, value: *const c_void) {
+    // SAFETY: the caller lends a live list exclusively through this transfer.
+    let list = unsafe { &mut *handle.cast::<RawList>() };
+    // SAFETY: the initialized source and absence of loans satisfy push's contract.
+    unsafe { list.push(value) };
+}
+
+/// # Safety
+/// handle is a live list shared-borrowed through this call. The returned slot is
+/// read-only and borrowed from that owner; it may not outlive it or remain live
+/// across push/drop. Affine elements may not be moved out of this address.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: i64) -> *const c_void {
+    // SAFETY: the caller lends a live, initialized list without mutation.
+    let list = unsafe { &*handle.cast::<RawList>() };
+    list.slot(index(list.len, at)).cast()
+}
+
+/// # Safety
+/// handle is a live list handle, shared-borrowed through this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> i64 {
+    // SAFETY: the caller lends a live, initialized list without mutation.
+    let list = unsafe { &*handle.cast::<RawList>() };
+    length(list.len)
+}
+
+/// # Safety
+/// handle is the sole live list owner. No list/element loans remain. Ownership
+/// is consumed exactly once; callbacks destroy each element before deallocation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_drop(handle: *mut c_void) {
+    // SAFETY: the caller transfers this unique Box<RawList> back for destruction.
+    unsafe { drop(Box::from_raw(handle.cast::<RawList>())) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::ffi::{CString, OsString};
+    use std::mem::{align_of, size_of};
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::{Command, Output};
+
+    // SAFETY comments on test blocks describe the fixture's actual ownership,
+    // rather than assuming all unsafe runtime calls are automatically sound.
+    #[repr(C, align(64))]
+    struct Item {
+        bytes: *mut c_void,
+        ordinal: i64,
+        drops: *const RefCell<Vec<i64>>,
+    }
+
+    impl Drop for Item {
+        fn drop(&mut self) {
+            // SAFETY: each fixture Item owns one Bytes handle and borrows a log
+            // that outlives the list. No other owner drops this transferred value.
+            unsafe {
+                k_rt_bytes_drop(self.bytes);
+                (&*self.drops).borrow_mut().push(self.ordinal);
+            }
+        }
+    }
+
+    unsafe extern "C" fn drop_item(slot: *mut c_void) {
+        // SAFETY: the list registers Item's exact layout and initializes every slot.
+        unsafe { ptr::drop_in_place(slot.cast::<Item>()) };
+    }
+
+    #[test]
+    fn aligned_growth_transfers_and_drops_in_order() {
+        let drops = RefCell::new(Vec::new());
+        // SAFETY: exact Item layout/callback; the log outlives all transferred Items.
+        unsafe {
+            let list = k_rt_list_new(
+                size_of::<Item>() as i64,
+                align_of::<Item>() as i64,
+                Some(drop_item),
+            );
+            for ordinal in 0..37 {
+                let bytes = k_rt_bytes_new();
+                k_rt_bytes_push(bytes, ordinal);
+                let item = Item {
+                    bytes,
+                    ordinal,
+                    drops: &drops,
+                };
+                k_rt_list_push(list, ptr::from_ref(&item).cast());
+                // Disarm only after push; no hidden clone or second destruction.
+                std::mem::forget(item);
+            }
+            assert_eq!(k_rt_list_len(list), 37);
+            for ordinal in 0..37 {
+                let slot = k_rt_list_at(list, ordinal);
+                assert_eq!(slot.addr() % align_of::<Item>(), 0);
+                let item = &*slot.cast::<Item>();
+                assert_eq!(item.ordinal, ordinal);
+                assert_eq!(
+                    view(k_rt_bytes_data(item.bytes), k_rt_bytes_len(item.bytes)),
+                    &[ordinal as u8]
+                );
+                if ordinal > 0 {
+                    let previous = k_rt_list_at(list, ordinal - 1);
+                    assert_eq!(slot.addr() - previous.addr(), size_of::<Item>());
+                }
+            }
+            assert!(drops.borrow().is_empty());
+            k_rt_list_drop(list);
+        }
+        assert_eq!(*drops.borrow(), (0..37).collect::<Vec<_>>());
+    }
+
+    unsafe extern "C" fn drop_list_owner(slot: *mut c_void) {
+        // SAFETY: this slot contains one initialized inner-list handle whose
+        // ownership was transferred into the outer list, not a Box of the slot.
+        unsafe { k_rt_list_drop(slot.cast::<*mut c_void>().read()) };
+    }
+
+    #[test]
+    fn nested_opaque_owners_keep_identity_through_growth() {
+        let drops = RefCell::new(Vec::new());
+        // SAFETY: each inner list owns its Item; each outer slot owns its inner
+        // list. All accesses borrow only between pushes and end before drops.
+        unsafe {
+            let outer = k_rt_list_new(8, 8, Some(drop_list_owner));
+            for ordinal in 0..19 {
+                let inner = k_rt_list_new(
+                    size_of::<Item>() as i64,
+                    align_of::<Item>() as i64,
+                    Some(drop_item),
+                );
+                let bytes = k_rt_bytes_new();
+                k_rt_bytes_push(bytes, ordinal);
+                let item = Item {
+                    bytes,
+                    ordinal,
+                    drops: &drops,
+                };
+                k_rt_list_push(inner, ptr::from_ref(&item).cast());
+                std::mem::forget(item);
+                k_rt_list_push(outer, ptr::from_ref(&inner).cast());
+                let stored_inner = k_rt_list_at(outer, ordinal).cast::<*mut c_void>().read();
+                assert_eq!(stored_inner, inner);
+                let stored_item = &*k_rt_list_at(stored_inner, 0).cast::<Item>();
+                assert_eq!(stored_item.bytes, bytes);
+            }
+            for ordinal in 0..19 {
+                let inner = k_rt_list_at(outer, ordinal).cast::<*mut c_void>().read();
+                let item = &*k_rt_list_at(inner, 0).cast::<Item>();
+                assert_eq!(
+                    view(k_rt_bytes_data(item.bytes), k_rt_bytes_len(item.bytes)),
+                    &[ordinal as u8]
+                );
+            }
+            k_rt_list_drop(outer);
+        }
+        assert_eq!(*drops.borrow(), (0..19).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn copyable_list_uses_contiguous_slots() {
+        // SAFETY: the registered I64 layout matches every initialized source.
+        // Values are copyable, and slot borrows end before mutation or drop.
+        unsafe {
+            let list = k_rt_list_new(8, 8, None);
+            for value in -9_i64..9 {
+                k_rt_list_push(list, ptr::from_ref(&value).cast());
+            }
+            assert_eq!(k_rt_list_len(list), 18);
+            for at in 0..18 {
+                assert_eq!(k_rt_list_at(list, at).cast::<i64>().read(), at - 9);
+            }
+            k_rt_list_drop(list);
+        }
+    }
+
+    #[test]
+    fn zero_sized_elements_preserve_alignment_and_callback_count() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        #[repr(align(128))]
+        struct Token;
+        impl Drop for Token {
+            fn drop(&mut self) {
+                DROPS.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        unsafe extern "C" fn drop_token(slot: *mut c_void) {
+            // SAFETY: the registered zero-sized Token layout is aligned to 128;
+            // each logical slot owns a transferred Token, even without storage.
+            unsafe { ptr::drop_in_place(slot.cast::<Token>()) };
+        }
+        // SAFETY: matching Token layout/callback; transfers are disarmed after
+        // push, slot loans end before destruction, and each owner drops once.
+        unsafe {
+            let list = k_rt_list_new(0, 128, Some(drop_token));
+            for at in 0..65 {
+                let token = Token;
+                k_rt_list_push(list, ptr::from_ref(&token).cast());
+                std::mem::forget(token);
+                assert_eq!(k_rt_list_len(list), at + 1);
+                assert_eq!(k_rt_list_at(list, at).addr() % 128, 0);
+            }
+            assert_eq!(DROPS.load(Ordering::Relaxed), 0);
+            k_rt_list_drop(list);
+            k_rt_list_drop(k_rt_list_new(0, 1, None));
+        }
+        assert_eq!(DROPS.load(Ordering::Relaxed), 65);
+    }
+
+    #[test]
+    fn bytes_mutation_and_borrowed_views() {
+        // SAFETY: one live owner; mutations precede the read-only view loan;
+        // all loans end before the sole drop.
+        unsafe {
+            let bytes = k_rt_bytes_new();
+            assert_eq!(k_rt_bytes_len(bytes), 0);
+            for value in [0, 127, 255] {
+                k_rt_bytes_push(bytes, value);
+            }
+            k_rt_bytes_set(bytes, 1, 128);
+            let data = k_rt_bytes_data(bytes);
+            assert_eq!(view(data, 3), &[0, 128, 255]);
+            assert_eq!(view(data, 3)[2], 255);
+            k_rt_check_slice(3, 1, 3);
+            k_rt_check_slice(3, 3, 3);
+            k_rt_check_slice(0, 0, 0);
+            k_rt_bytes_drop(bytes);
+            assert_eq!(view(ptr::null(), 0), &[]);
+        }
+    }
+
+    #[test]
+    fn argument_copies_only_selected_unix_bytes() {
+        let args = [
+            CString::new("kero-executable").unwrap(),
+            CString::new(b"\xffarg").unwrap(),
+        ];
+        let argv = args.each_ref().map(|arg| arg.as_ptr());
+        let ctx = Context {
+            argc: 2,
+            argv: argv.as_ptr(),
+        };
+        // SAFETY: ctx/argv/strings outlive the calls, and out is disjoint writable
+        // storage. Each returned owner is dropped exactly once before proceeding.
+        unsafe {
+            for (index, expected) in args.iter().enumerate() {
+                let mut out = ptr::null_mut();
+                assert_eq!(
+                    k_rt_argument(ptr::from_ref(&ctx).cast(), index as i64, &mut out),
+                    0
+                );
+                let copied = view(k_rt_bytes_data(out), k_rt_bytes_len(out));
+                assert_eq!(copied, expected.as_bytes());
+                assert_ne!(copied.as_ptr(), expected.as_ptr().cast::<u8>());
+                k_rt_bytes_drop(out);
+            }
+            for index in [-1, 2, i64::MAX] {
+                let mut out = ptr::dangling_mut::<c_void>();
+                assert_eq!(
+                    k_rt_argument(ptr::from_ref(&ctx).cast(), index, &mut out),
+                    1
+                );
+                assert!(out.is_null());
+            }
+            let empty = Context {
+                argc: 0,
+                argv: ptr::null(),
+            };
+            let mut out = ptr::dangling_mut::<c_void>();
+            assert_eq!(k_rt_argument(ptr::from_ref(&empty).cast(), 0, &mut out), 1);
+            assert!(out.is_null());
+        }
+        assert_eq!(size_of::<Context>(), 16);
+        assert_eq!(align_of::<Context>(), 8);
+    }
+
+    struct TestDir(std::path::PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path =
+                std::env::temp_dir().join(format!("kero-runtime-{}-{nonce}", std::process::id()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn bounded_file_reads_preserve_unix_paths_and_null_error_outputs() {
+        let dir = TestDir::new();
+        // APFS rejects non-UTF-8 filenames even though Unix argv allows them.
+        // Use non-ASCII path bytes that the exercised filesystem can create.
+        let path = dir.0.join(OsString::from_vec(b"raw-\xc3\xa9".to_vec()));
+        std::fs::write(&path, [0, 255, 10]).unwrap();
+        let path_bytes = path.as_os_str().as_bytes();
+        // SAFETY: path view is live and readable; each exclusive output slot is
+        // disjoint. Successful Bytes ownership is consumed before the next call.
+        unsafe {
+            let mut out = ptr::null_mut();
+            assert_eq!(
+                k_rt_read_file(
+                    path_bytes.as_ptr().cast(),
+                    length(path_bytes.len()),
+                    3,
+                    &mut out
+                ),
+                0
+            );
+            assert_eq!(
+                view(k_rt_bytes_data(out), k_rt_bytes_len(out)),
+                &[0, 255, 10]
+            );
+            k_rt_bytes_drop(out);
+            for limit in [0, 2, -1, i64::MAX] {
+                out = ptr::dangling_mut::<c_void>();
+                assert_eq!(
+                    k_rt_read_file(
+                        path_bytes.as_ptr().cast(),
+                        length(path_bytes.len()),
+                        limit,
+                        &mut out
+                    ),
+                    4
+                );
+                assert!(out.is_null());
+            }
+            std::fs::write(&path, []).unwrap();
+            assert_eq!(
+                k_rt_read_file(
+                    path_bytes.as_ptr().cast(),
+                    length(path_bytes.len()),
+                    0,
+                    &mut out
+                ),
+                0
+            );
+            assert_eq!(k_rt_bytes_len(out), 0);
+            k_rt_bytes_drop(out);
+            std::fs::remove_file(&path).unwrap();
+            for (path, limit, status) in [
+                (path_bytes, 10, 2),
+                (b"invalid\0path".as_slice(), 10, 2),
+                (path_bytes, -1, 4),
+                (path_bytes, i64::MAX, 4),
+                (dir.0.as_os_str().as_bytes(), 10, 3),
+            ] {
+                out = ptr::dangling_mut::<c_void>();
+                assert_eq!(
+                    k_rt_read_file(path.as_ptr().cast(), length(path.len()), limit, &mut out),
+                    status
+                );
+                assert!(out.is_null());
+            }
+        }
+    }
+
+    fn probe(mode: &str) -> Output {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::process_probe", "--nocapture", "--quiet"])
+            .env("KERO_RUNTIME_TEST_PROBE", mode)
+            .output()
+            .unwrap()
+    }
+
+    /// # Safety
+    /// Called only in an isolated child whose open stdout/stderr descriptor is fd.
+    unsafe fn break_pipe(fd: i32) {
+        unsafe extern "C" {
+            fn pipe(fds: *mut i32) -> i32;
+            fn dup2(old: i32, new: i32) -> i32;
+            fn close(fd: i32) -> i32;
+            fn signal(number: i32, handler: *const c_void) -> *const c_void;
+        }
+        let mut fds = [0; 2];
+        // SAFETY: fds has two writable C ints. Owned pipe descriptors close once;
+        // dup2 replaces the child's output only. Null denotes SIG_DFL, undoing
+        // Rust test-main's policy so the probe exercises the actual C-main risk.
+        unsafe {
+            assert_ne!(signal(13, ptr::null()).addr(), usize::MAX);
+            assert_eq!(pipe(fds.as_mut_ptr()), 0);
+            assert_eq!(close(fds[0]), 0);
+            assert_eq!(dup2(fds[1], fd), fd);
+            assert_eq!(close(fds[1]), 0);
+        }
+    }
+
+    #[test]
+    fn process_probe() {
+        let Ok(mode) = std::env::var("KERO_RUNTIME_TEST_PROBE") else {
+            return;
+        };
+        // SAFETY: each mode builds live owners and matching layouts. Deliberately
+        // invalid numeric bounds/layouts trap before memory access, not bad pointers.
+        unsafe {
+            match mode.as_str() {
+                "index" => {
+                    k_rt_bytes_set(k_rt_bytes_new(), -1, 0);
+                }
+                "list_index" => {
+                    k_rt_list_at(k_rt_list_new(8, 8, None), 0);
+                }
+                "slice" => k_rt_check_slice(3, 2, 1),
+                "slice_negative" => k_rt_check_slice(3, -1, 0),
+                "slice_end" => k_rt_check_slice(3, 0, 4),
+                "byte" => k_rt_bytes_push(k_rt_bytes_new(), 256),
+                "set_byte" => k_rt_bytes_set(k_rt_bytes_new(), 0, -1),
+                "layout" => {
+                    k_rt_list_new(9, 8, None);
+                }
+                "alignment" => {
+                    k_rt_list_new(8, 3, None);
+                }
+                "overflow" => {
+                    let mut list = RawList::new(0, 1, None);
+                    list.len = i64::MAX as usize;
+                    list.push(ptr::null());
+                }
+                "entry_trap" => k_rt_trap(5),
+                "entry_error" => std::process::exit(k_rt_entry_error(3) as i32),
+                "print" => {
+                    assert_eq!(k_rt_print_view(b"raw\0\xff".as_ptr().cast(), 5), 0);
+                    assert_eq!(k_rt_print_i64(i64::MIN), 0);
+                    assert_eq!(k_rt_print_i64(i64::MAX), 0);
+                }
+                "stdout_closed" => {
+                    unsafe extern "C" {
+                        fn close(fd: i32) -> i32;
+                    }
+                    assert_eq!(close(1), 0);
+                    assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
+                    assert_eq!(k_rt_print_i64(42), 5);
+                }
+                "stdout_broken_pipe" => {
+                    break_pipe(1);
+                    k_rt_init();
+                    // Native main establishes SIGPIPE policy before source I/O.
+                    assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
+                    assert_eq!(k_rt_print_i64(42), 5);
+                }
+                "stderr_broken_pipe_trap" => {
+                    break_pipe(2);
+                    k_rt_trap(2);
+                }
+                "stderr_broken_pipe_entry" => {
+                    break_pipe(2);
+                    assert_eq!(k_rt_entry_error(4), 1);
+                }
+                _ => panic!("unknown probe"),
+            }
+        }
+        std::process::exit(0);
+    }
+
+    #[test]
+    fn traps_report_and_exit_70_instead_of_unwinding() {
+        for (mode, message) in [
+            ("index", "index out of bounds"),
+            ("list_index", "index out of bounds"),
+            ("slice", "slice bounds invalid"),
+            ("slice_negative", "slice bounds invalid"),
+            ("slice_end", "slice bounds invalid"),
+            ("byte", "byte value outside 0..255"),
+            ("set_byte", "byte value outside 0..255"),
+            ("layout", "invalid internal ABI"),
+            ("alignment", "invalid internal ABI"),
+            ("overflow", "I64 arithmetic overflow or zero divisor"),
+            ("entry_trap", "exit status outside 0..255"),
+        ] {
+            let result = probe(mode);
+            assert_eq!(result.status.code(), Some(70), "{mode}: {result:?}");
+            assert_eq!(result.stderr, format!("kero trap: {message}\n").as_bytes());
+        }
+    }
+
+    #[test]
+    fn stdout_errors_and_entry_reporting() {
+        let printed = probe("print");
+        assert!(printed.status.success(), "{printed:?}");
+        assert!(
+            printed
+                .stdout
+                .ends_with(b"raw\0\xff-9223372036854775808\n9223372036854775807\n")
+        );
+        let closed = probe("stdout_closed");
+        assert!(closed.status.success(), "{closed:?}");
+        let broken_pipe = probe("stdout_broken_pipe");
+        assert!(broken_pipe.status.success(), "{broken_pipe:?}");
+        let broken_stderr_trap = probe("stderr_broken_pipe_trap");
+        assert_eq!(broken_stderr_trap.status.code(), Some(70));
+        let broken_stderr_entry = probe("stderr_broken_pipe_entry");
+        assert!(
+            broken_stderr_entry.status.success(),
+            "{broken_stderr_entry:?}"
+        );
+        let entry = probe("entry_error");
+        assert_eq!(entry.status.code(), Some(1));
+        assert_eq!(entry.stderr, b"TooLarge\n");
+    }
+}

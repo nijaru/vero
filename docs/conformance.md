@@ -7,14 +7,17 @@ of a complete language or broad platform support.
 
 ```sh
 cargo fmt --all -- --check
+rustfmt --edition=2024 --check src/runtime.rs
 cargo test --locked --workspace
 cargo test --locked --workspace --release
 cargo clippy --locked --workspace --all-targets -- -D warnings
+clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-runtime.rmeta -D warnings
 ```
 
-The lockfile fixes Rust dependencies. Native tests also need the host's
-`rustc` and linker. Generated programs use optimization level 2 even when
-the compiler test harness runs in the debug profile.
+The lockfile fixes Rust dependencies. Native tests also need Rust and LLVM 23;
+set `LLVM_BIN_DIR` to the LLVM tool directory, or put it on `PATH`. Generated
+programs and runtime use optimization level 2 even in the debug test profile.
+`tests/runtime.rs` compiles and runs the standalone runtime's own test crate.
 
 ## Retained protection
 
@@ -29,10 +32,17 @@ the compiler test harness runs in the debug profile.
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
   non-UTF-8 Unix argument forwarding, typed read/write failures, and CLI exit
   status forwarding.
+- Layout tests check natural padding, aligned variant payloads, shared type
+  aliases without exponential expansion, and oversized target-layout diagnostics.
+- Runtime tests exercise aligned contiguous growth, nested owning transfers,
+  copyable and zero-sized elements, actual callback cleanup, byte views, argument
+  copies, bounded reads, and I/O/trap behavior including broken pipes.
 - Native evaluation tests cover left-to-right effects, short-circuiting, UTF-8
   byte literals, field-disjoint mutation, affine returns, typed propagation,
   overwritten views, expression-local last use, owner reinitialization, and
-  nonreturning operands/conditions without phantom continuation or invocation.
+  nonreturning operands/conditions without phantom continuation or invocation,
+  owning error payloads through `?`, partially prepared constructors, mixed-layout
+  owning lists, owning branch joins, and zero-sized list elements.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
@@ -40,10 +50,32 @@ the compiler test harness runs in the debug profile.
   checking without a native toolchain, source-overwrite rejection, and
   preservation/cleanup after failed builds.
 
-The workload exercises retained owners and early typed-error exits. It does not
-instrument destruction order or qualify user-defined resource finalization;
-those APIs do not exist yet. Native RAII is inspected implementation evidence,
-not a general resource-proof suite.
+The workload exercises retained owners and early typed-error exits. Bounded
+native cleanup tracing also checked nested prepared operands and lexical scope
+order through both `?` and `return`. Runtime data-path tests passed Miri for
+aligned growth, nested owner transfer, copyable slots, zero-sized callbacks,
+byte views, and argument copies. Miri does not interpret the generated MLIR
+programs. User-defined finalization APIs do not exist; this is not a general
+resource-proof suite.
+
+## Bounded performance comparison
+
+On macOS arm64 with Rust 1.99 and LLVM 23.1.2, optimized native parser binaries
+were compared in 30 interleaved process runs per case, with output sent to
+`/dev/null`. The retired Rust emitter at `928afef` supplied the baseline:
+
+| Input | Rust-emitted median | MLIR/LLVM median |
+|---|---:|---:|
+| One 1 MiB `k=xxx…\n` record | 2.58 ms | 2.97 ms |
+| 25,000 `key=value\n` records | 33.6 ms | 34.3 ms |
+
+These end-to-end probes include startup, file reads, parsing, and output syscalls;
+they are not general throughput claims. The MLIR route is about 15% slower in
+the scan-heavy case and 2% in the output-heavy case. Qualification corrected
+unoptimized machine-code generation, removed runtime byte-access wrappers, and
+retained immutable parameter descriptors without weakening bounds or ownership.
+Further optimization needs representative evidence; semantic parity alone does
+not establish performance parity.
 
 ## Limits
 
@@ -52,10 +84,10 @@ parser-only, source-interpreter, independent KIR, and source-shaped native
 coverage cannot protect the new checked boundary. No compatibility or legacy
 dialect gate remains.
 
-Local macOS arm64 tests pass with Rust 1.91 (the declared minimum) and 1.99.
-Only this native target has been exercised. Linux, hardware,
-FFI, concurrency, freestanding execution, sanitizer runs, and sustained fuzzing
-are not qualified here. Optional proof tools are outside ordinary validity.
+Local macOS arm64 tests pass with Rust 1.91 (the declared minimum), Rust 1.99,
+and LLVM 23.1.2. Only this native target has been exercised. Linux, hardware,
+source FFI, concurrency, freestanding execution, sanitizer runs, and sustained
+fuzzing are not qualified here. Optional proof tools are outside ordinary validity.
 Passing checks do not establish full compiler soundness or readiness for
 untrusted production workloads.
 

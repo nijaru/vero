@@ -130,6 +130,16 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
         .output()
         .unwrap();
     expect(&output, 1, b"", b"Write\n");
+    // A socket with no reader produces SIGPIPE unless native main establishes
+    // the runtime policy; it must remain a typed Write failure, not a signal.
+    let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    let output = Command::new(&binary)
+        .arg(&valid)
+        .stdout(std::os::fd::OwnedFd::from(writer))
+        .output()
+        .unwrap();
+    expect(&output, 1, b"", b"Write\n");
     for (path, status, stdout) in [
         (valid, 0, b"1\none\n".as_slice()),
         (
@@ -510,6 +520,69 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
 }
 
 #[test]
+fn aggregate_layout_and_owned_error_payloads_survive_scope_transfers() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "owners.kero",
+        r#"
+struct Bundle { mark: Bool, data: Bytes, spare: List[Bytes] }
+enum Failure { Input(Bytes), Other }
+fn make() -> Bundle {
+    var data = bytes()
+    data.push(65)
+    var spare: List[Bytes] = list()
+    spare.push(bytes())
+    Bundle { mark: true, data: move data, spare: move spare }
+}
+fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
+fn read(data: Bytes) -> I64 { data.len() }
+fn fail(mut effects: I64) -> Result[List[Bytes], Failure] {
+    effects = effects + 1
+    Err(Failure.Input(bytes()))
+}
+fn partial(mut effects: I64) -> Result[Bundle, Failure] {
+    Ok(Bundle { mark: true, data: bytes(), spare: fail(effects)? })
+}
+fn early(move keep: Bundle, mut effects: I64) -> Result[Bundle, Failure] {
+    let _ = fail(effects)?
+    Ok(move keep)
+}
+fn main() -> I64 {
+    var sum = read(make().data)
+    var bundles: List[Bundle] = list()
+    var index = 0
+    while index < 4 {
+        bundles.push(choose(index % 2 == 0))
+        if bundles.at(index).mark {
+            sum = sum + bundles.at(index).data.len()
+        }
+        index = index + 1
+    }
+    var units: List[Unit] = list()
+    units.push(())
+    units.push(())
+    units.push(())
+    sum = sum + units.len()
+    var effects = 0
+    let result = partial(effects)
+    sum = sum + match result {
+        Ok(value) => { value.data.len() },
+        Err(error) => { match error {
+            Failure.Input(data) => { data.len() },
+            Failure.Other => { 99 }
+        } }
+    }
+    let _ = early(make(), effects)
+    sum + effects
+}
+"#,
+    );
+    // One temporary read + four records + three zero-sized items + two effects.
+    let binary = directory.build(&source, "owners");
+    expect(&Command::new(binary).output().unwrap(), 10, b"", b"");
+}
+
+#[test]
 fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
     let source = directory.write("main.kero", "fn main() -> I64 { 0 }");
@@ -564,12 +637,40 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
             error.contains(if invalid {
                 "N002"
             } else {
-                "cannot invoke native Rust toolchain"
+                "cannot invoke runtime Rust compiler"
             }),
             "{error}"
         );
         expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     }
+    fs::write(&source, "fn main() -> I64 { 7 }").unwrap();
+    let missing_llvm = directory.0.join("no-llvm");
+    expect(
+        &cli()
+            .env("LLVM_BIN_DIR", &missing_llvm)
+            .arg("check")
+            .arg(&source)
+            .output()
+            .unwrap(),
+        0,
+        b"checked 1 source file(s)\n",
+        b"",
+    );
+    let failed = cli()
+        .env("LLVM_BIN_DIR", &missing_llvm)
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert!(
+        String::from_utf8(failed.stderr)
+            .unwrap()
+            .contains("cannot invoke mlir-opt")
+    );
+    expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     assert!(!fs::read_dir(&directory.0).unwrap().any(|entry| {
         entry
             .unwrap()

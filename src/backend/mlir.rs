@@ -1,0 +1,1296 @@
+//! Complete checked-IR lowering to the LLVM dialect of MLIR.
+//!
+//! Every value has typed storage; only affine owners have initialization flags.
+//! Storage and flags dominate all blocks, including loop backedges. Regions are
+//! interleaved in evaluation order, so an early exit unwinds pending operands,
+//! nested lexical locals, enclosing operands, and finally parameters.
+mod layout;
+
+use crate::ast::{Binary, Mode, Unary};
+use crate::ir::{Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Function, Stmt, Tag, Ty};
+use layout::Types;
+use std::fmt::Write;
+
+const PTR: &str = "!llvm.ptr";
+
+pub(crate) fn emit(
+    program: &CheckedProgram,
+    triple: &str,
+    data_layout: &str,
+) -> Result<String, String> {
+    let mut module = Module {
+        program,
+        types: Types::checked(program)?,
+        globals: String::new(),
+        literals: 0,
+    };
+    let mut functions = String::new();
+    for (id, function) in program.functions.iter().enumerate() {
+        functions.push_str(&Emitter::source(&mut module, id, function));
+    }
+    functions.push_str(&Emitter::main(&mut module));
+    // Preflight qualified every nominal and anonymous layout before emission.
+    for id in 0..module.types.entries.len() {
+        if !program.copyable(&module.types.entries[id].ty) {
+            functions.push_str(&Emitter::drop_function(&mut module, id));
+        }
+    }
+    Ok(format!(
+        "{}module attributes {{ llvm.target_triple = {}, llvm.data_layout = {} }} {{\n{}{}{}\n}}\n",
+        module.types.aliases(),
+        quoted(triple.as_bytes()),
+        quoted(data_layout.as_bytes()),
+        RUNTIME,
+        module.globals,
+        functions
+    ))
+}
+
+struct Module<'a> {
+    program: &'a CheckedProgram,
+    types: Types,
+    globals: String,
+    literals: usize,
+}
+
+impl Module<'_> {
+    fn ty(&self, ty: &Ty) -> usize {
+        self.types
+            .entries
+            .iter()
+            .position(|entry| entry.ty == *ty)
+            .expect("whole-program layout qualification covers every lowering type")
+    }
+    fn llvm(&self, ty: &Ty) -> String {
+        let id = self.ty(ty);
+        self.types.entries[id].llvm.clone()
+    }
+    fn literal(&mut self, bytes: &[u8]) -> String {
+        let name = format!("k_literal_{}", self.literals);
+        self.literals += 1;
+        // Empty views still have a valid static address, with descriptor len 0.
+        let storage = if bytes.is_empty() { &[0][..] } else { bytes };
+        writeln!(
+            self.globals,
+            "  llvm.mlir.global private constant @{name}({}) : !llvm.array<{} x i8>",
+            quoted(storage),
+            storage.len()
+        )
+        .unwrap();
+        name
+    }
+    fn payload(&self, ty: &Ty, tag: Tag) -> Option<Ty> {
+        match (ty, tag) {
+            (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
+            (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
+            (Ty::Enum(id), Tag::Variant { variant, .. }) => {
+                self.program.enums[*id].variants[variant].1.clone()
+            }
+            (Ty::IoError, Tag::IoError(_)) => None,
+            _ => unreachable!("checked variant belongs to scrutinee"),
+        }
+    }
+}
+
+fn quoted(bytes: &[u8]) -> String {
+    let mut out = String::from("\"");
+    for byte in bytes {
+        if (32..127).contains(byte) && !matches!(byte, b'"' | b'\\') {
+            out.push(char::from(*byte));
+        } else {
+            write!(out, "\\{byte:02X}").unwrap();
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn tag_number(tag: Tag) -> usize {
+    match tag {
+        Tag::Ok => 0,
+        Tag::Err => 1,
+        Tag::Variant { variant, .. } | Tag::IoError(variant) => variant,
+    }
+}
+
+#[derive(Clone)]
+struct Value {
+    ptr: String,
+    ty: Ty,
+    flag: Option<String>,
+}
+
+struct Emitter<'m, 'p> {
+    module: &'m mut Module<'p>,
+    locals: Vec<Value>,
+    result: Ty,
+    entry: String,
+    code: String,
+    next: usize,
+    regions: Vec<Vec<Value>>,
+    frozen_bytes: Vec<(String, (String, String))>,
+}
+
+impl<'m, 'p> Emitter<'m, 'p> {
+    fn new(module: &'m mut Module<'p>, result: Ty) -> Self {
+        Self {
+            module,
+            locals: vec![],
+            result,
+            entry: String::from(
+                "    %one = arith.constant 1 : i64\n    %false = arith.constant false\n    %true = arith.constant true\n",
+            ),
+            code: String::new(),
+            next: 0,
+            regions: vec![vec![]],
+            frozen_bytes: vec![],
+        }
+    }
+    fn source(module: &'m mut Module<'p>, id: usize, function: &Function) -> String {
+        let signature = &module.program.signatures[id];
+        let result = signature.result.clone();
+        let params = signature.params.clone();
+        let mut this = Self::new(module, result.clone());
+        let mut header = format!("  llvm.func internal @k_fn_{id}(%ctx: {PTR}");
+        let mut param = 0;
+        for local in &function.locals {
+            if let Some(mode) = local.parameter {
+                let (_, declared_mode, ty) = &params[param];
+                assert_eq!(mode, *declared_mode);
+                let borrowed =
+                    mode == Mode::Mut || (mode == Mode::Read && !this.module.program.copyable(ty));
+                let llvm = if borrowed {
+                    PTR.into()
+                } else {
+                    this.module.llvm(ty)
+                };
+                write!(header, ", %arg{param}: {llvm}").unwrap();
+                let slot = if borrowed {
+                    Value {
+                        ptr: format!("%arg{param}"),
+                        ty: ty.clone(),
+                        flag: None,
+                    }
+                } else {
+                    let slot = this.slot(ty, false);
+                    let llvm = this.module.llvm(ty);
+                    writeln!(
+                        this.entry,
+                        "    llvm.store %arg{param}, {} : {llvm}, {PTR}",
+                        slot.ptr
+                    )
+                    .unwrap();
+                    if let Some(flag) = &slot.flag {
+                        writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
+                        this.regions[0].push(slot.clone());
+                    }
+                    slot
+                };
+                if !local.mutable && *ty == Ty::Bytes {
+                    // Read/take parameters cannot mutate their buffer. Snapshot
+                    // while initialized; a later ownership transfer forbids any
+                    // further reads through this local. Unrelated runtime calls
+                    // cannot invalidate that checked immutability.
+                    let descriptor = this.descriptor(&slot);
+                    this.frozen_bytes.push((slot.ptr.clone(), descriptor));
+                }
+                this.locals.push(slot);
+                param += 1;
+            } else {
+                let slot = this.slot(&local.ty, false);
+                this.locals.push(slot);
+            }
+        }
+        assert_eq!(param, params.len());
+        let llvm = this.module.llvm(&result);
+        writeln!(header, ") -> {llvm} {{").unwrap();
+        if let Some(value) = this.block(&function.body) {
+            this.return_value(&value);
+        }
+        format!("{header}{}{}  }}\n", this.entry, this.code)
+    }
+    fn fresh(&mut self) -> String {
+        let id = self.next;
+        self.next += 1;
+        format!("%v{id}")
+    }
+    fn label(&mut self) -> String {
+        let id = self.next;
+        self.next += 1;
+        format!("b{id}")
+    }
+    fn line(&mut self, text: impl AsRef<str>) {
+        writeln!(self.code, "    {}", text.as_ref()).unwrap();
+    }
+    fn mark(&mut self, label: &str) {
+        writeln!(self.code, "  ^{label}:").unwrap();
+    }
+    fn br(&mut self, label: &str) {
+        self.line(format!("cf.br ^{label}"));
+    }
+    fn cond(&mut self, value: &str, yes: &str, no: &str) {
+        self.line(format!("cf.cond_br {value}, ^{yes}, ^{no}"));
+    }
+    fn op(&mut self, operation: impl AsRef<str>) -> String {
+        let value = self.fresh();
+        self.line(format!("{value} = {}", operation.as_ref()));
+        value
+    }
+    fn constant(&mut self, value: i64) -> String {
+        self.op(format!("arith.constant {value} : i64"))
+    }
+    fn cmp(&mut self, predicate: &str, left: &str, right: &str) -> String {
+        self.op(format!("arith.cmpi {predicate}, {left}, {right} : i64"))
+    }
+    fn call(
+        &mut self,
+        name: &str,
+        args: &[(String, String)],
+        result: Option<&str>,
+    ) -> Option<String> {
+        let values = args
+            .iter()
+            .map(|(value, _)| value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let types = args
+            .iter()
+            .map(|(_, ty)| ty.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let text = format!(
+            "llvm.call @{name}({values}) : ({types}) -> {}",
+            result.unwrap_or("()")
+        );
+        if result.is_some() {
+            Some(self.op(text))
+        } else {
+            self.line(text);
+            None
+        }
+    }
+    fn rt(&mut self, name: &str, args: &[(&str, &str)], result: Option<&str>) -> Option<String> {
+        self.call(
+            name,
+            &args
+                .iter()
+                .map(|(v, t)| (v.to_string(), t.to_string()))
+                .collect::<Vec<_>>(),
+            result,
+        )
+    }
+    fn offset(&mut self, ptr: &str, bytes: u64) -> String {
+        let offset = self.constant(i64::try_from(bytes).expect("hosted addressable layout"));
+        self.op(format!(
+            "llvm.getelementptr {ptr}[{offset}] : ({PTR}, i64) -> {PTR}, i8"
+        ))
+    }
+    fn load_raw(&mut self, ptr: &str, llvm: &str) -> String {
+        self.op(format!("llvm.load {ptr} : {PTR} -> {llvm}"))
+    }
+    fn store_raw(&mut self, ptr: &str, value: &str, llvm: &str) {
+        self.line(format!("llvm.store {value}, {ptr} : {llvm}, {PTR}"));
+    }
+    fn load(&mut self, value: &Value) -> String {
+        let llvm = self.module.llvm(&value.ty);
+        self.load_raw(&value.ptr, &llvm)
+    }
+    fn alloca(&mut self, llvm: &str, align: u64) -> String {
+        let ptr = self.fresh();
+        writeln!(
+            self.entry,
+            "    {ptr} = llvm.alloca %one x {llvm} {{alignment = {align} : i64}} : (i64) -> {PTR}"
+        )
+        .unwrap();
+        ptr
+    }
+    fn slot(&mut self, ty: &Ty, temporary: bool) -> Value {
+        let llvm = self.module.llvm(ty);
+        let id = self.module.ty(ty);
+        let align = self.module.types.entries[id].align;
+        let ptr = self.alloca(&llvm, align);
+        let flag = if self.module.program.copyable(ty) {
+            None
+        } else {
+            let flag = self.alloca("i1", 1);
+            writeln!(self.entry, "    llvm.store %false, {flag} : i1, {PTR}").unwrap();
+            Some(flag)
+        };
+        let value = Value {
+            ptr,
+            ty: ty.clone(),
+            flag,
+        };
+        if temporary && value.flag.is_some() {
+            self.regions.last_mut().unwrap().push(value.clone());
+        }
+        value
+    }
+    fn initialized(&mut self, value: &Value, yes: bool) {
+        if let Some(flag) = &value.flag {
+            self.store_raw(flag, if yes { "%true" } else { "%false" }, "i1");
+        }
+    }
+    fn materialize(&mut self, ty: &Ty, ssa: &str) -> Value {
+        let value = self.slot(ty, true);
+        let llvm = self.module.llvm(ty);
+        self.store_raw(&value.ptr, ssa, &llvm);
+        self.initialized(&value, true);
+        value
+    }
+    fn unit(&mut self) -> Value {
+        let llvm = self.module.llvm(&Ty::Unit);
+        let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+        self.materialize(&Ty::Unit, &zero)
+    }
+    fn transfer(&mut self, target: &Value, source: &Value) {
+        assert_eq!(target.ty, source.ty, "checked transfer type");
+        let loaded = self.load(source);
+        let llvm = self.module.llvm(&source.ty);
+        self.store_raw(&target.ptr, &loaded, &llvm);
+        self.initialized(source, false);
+        self.initialized(target, true);
+    }
+    fn drop_value(&mut self, value: &Value) {
+        if let Some(flag) = &value.flag {
+            let initialized = self.load_raw(flag, "i1");
+            let drop = self.label();
+            let done = self.label();
+            self.cond(&initialized, &drop, &done);
+            self.mark(&drop);
+            let id = self.module.ty(&value.ty);
+            self.rt(&format!("k_drop_{id}"), &[(&value.ptr, PTR)], None);
+            self.initialized(value, false);
+            self.br(&done);
+            self.mark(&done);
+        }
+    }
+    fn push_region(&mut self) {
+        self.regions.push(vec![]);
+    }
+    fn pop_region(&mut self, continuing: bool) {
+        let values = self.regions.pop().unwrap();
+        if continuing {
+            for value in values.iter().rev() {
+                self.drop_value(value);
+            }
+        }
+    }
+    fn cleanup(&mut self) {
+        let values = self
+            .regions
+            .iter()
+            .rev()
+            .flat_map(|region| region.iter().rev())
+            .cloned()
+            .collect::<Vec<_>>();
+        for value in &values {
+            self.drop_value(value);
+        }
+    }
+    fn return_value(&mut self, value: &Value) {
+        assert_eq!(value.ty, self.result);
+        let result = self.load(value);
+        self.initialized(value, false);
+        self.cleanup();
+        let llvm = self.module.llvm(&value.ty);
+        self.line(format!("llvm.return {result} : {llvm}"));
+    }
+    fn trap_if(&mut self, condition: &str, code: i64) {
+        let trap = self.label();
+        let done = self.label();
+        self.cond(condition, &trap, &done);
+        self.mark(&trap);
+        let code = self.constant(code);
+        self.rt("k_rt_trap", &[(&code, "i64")], None);
+        self.line("llvm.unreachable");
+        self.mark(&done);
+    }
+    fn field(&mut self, value: &Value, field: usize) -> Value {
+        let Ty::Record(id) = value.ty else {
+            unreachable!("checked field receiver")
+        };
+        let ty = self.module.program.records[id].fields[field].1.clone();
+        let layout = self.module.ty(&value.ty);
+        let offset = self.module.types.entries[layout].offsets[field];
+        Value {
+            ptr: self.offset(&value.ptr, offset),
+            ty,
+            flag: None,
+        }
+    }
+    fn payload(&mut self, value: &Value, ty: &Ty) -> Value {
+        Value {
+            ptr: self.offset(&value.ptr, 8),
+            ty: ty.clone(),
+            flag: None,
+        }
+    }
+    fn construct(&mut self, ty: &Ty, tag: Tag, payload: Option<&Value>) -> Value {
+        if *ty == Ty::IoError {
+            let tag = self.constant(tag_number(tag) as i64);
+            return self.materialize(ty, &tag);
+        }
+        let value = self.slot(ty, true);
+        let llvm = self.module.llvm(ty);
+        let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+        self.store_raw(&value.ptr, &zero, &llvm);
+        let number = self.constant(tag_number(tag) as i64);
+        self.store_raw(&value.ptr, &number, "i64");
+        if let Some(payload) = payload {
+            let destination = self.payload(&value, &payload.ty);
+            self.transfer(&destination, payload);
+        }
+        self.initialized(&value, true);
+        value
+    }
+    fn block(&mut self, block: &Block) -> Option<Value> {
+        let output = if block.ty != Ty::Never {
+            Some(self.slot(&block.ty, true))
+        } else {
+            None
+        };
+        self.push_region();
+        let mut continuing = true;
+        for statement in &block.statements {
+            if !continuing {
+                break;
+            }
+            continuing = self.statement(statement);
+        }
+        if continuing {
+            self.push_region();
+            let tail = match &block.tail {
+                Some(tail) => self.expr(tail),
+                None => Some(self.unit()),
+            };
+            continuing = tail.is_some();
+            if let Some(tail) = tail {
+                self.transfer(output.as_ref().expect("continuing block type"), &tail);
+            }
+            self.pop_region(continuing);
+        }
+        self.pop_region(continuing);
+        if continuing { output } else { None }
+    }
+    fn statement(&mut self, statement: &Stmt) -> bool {
+        // Lexical bindings belong below, not inside, their initializer region.
+        if let Stmt::Let { local, .. } = statement {
+            self.regions
+                .last_mut()
+                .unwrap()
+                .push(self.locals[*local].clone());
+        }
+        self.push_region();
+        let continuing = match statement {
+            Stmt::Let { local, value } => {
+                if let Some(value) = self.expr(value) {
+                    let local = self.locals[*local].clone();
+                    self.transfer(&local, &value);
+                    true
+                } else {
+                    false
+                }
+            }
+            Stmt::Assign { target, value } => {
+                if let Some(value) = self.expr(value) {
+                    let target_value = self
+                        .expr(target)
+                        .expect("checked assignment place continues");
+                    if target_value.flag.is_some() {
+                        self.drop_value(&target_value);
+                    } else if !self.module.program.copyable(&target_value.ty) {
+                        let id = self.module.ty(&target_value.ty);
+                        self.rt(&format!("k_drop_{id}"), &[(&target_value.ptr, PTR)], None);
+                    }
+                    self.transfer(&target_value, &value);
+                    true
+                } else {
+                    false
+                }
+            }
+            Stmt::Return(value) => {
+                if let Some(value) = self.expr(value) {
+                    self.return_value(&value);
+                }
+                false
+            }
+            Stmt::Expr(value) => self.expr(value).is_some(),
+            Stmt::While { condition, body } => {
+                let header = self.label();
+                let loop_body = self.label();
+                let exit = self.label();
+                self.br(&header);
+                self.mark(&header);
+                // Condition temporaries are destroyed on both edges each time.
+                self.push_region();
+                let condition = self.expr(condition);
+                let condition_ssa = condition.as_ref().map(|value| self.load(value));
+                self.pop_region(condition.is_some());
+                if let Some(condition) = condition_ssa {
+                    self.cond(&condition, &loop_body, &exit);
+                    self.mark(&loop_body);
+                    self.push_region();
+                    let continued = self.block(body).is_some();
+                    self.pop_region(continued);
+                    if continued {
+                        self.br(&header);
+                    }
+                    self.mark(&exit);
+                    true
+                } else {
+                    false
+                }
+            }
+        };
+        self.pop_region(continuing);
+        continuing
+    }
+    fn expr(&mut self, expr: &Expr) -> Option<Value> {
+        let value = match &expr.kind {
+            ExprKind::Sequence {
+                prefix,
+                modes,
+                terminal,
+            } => {
+                assert_eq!(prefix.len(), modes.len());
+                for value in prefix {
+                    self.expr(value)?;
+                }
+                return self.expr(terminal);
+            }
+            ExprKind::Int(value) => {
+                let value = self.constant(*value);
+                self.materialize(&Ty::I64, &value)
+            }
+            ExprKind::Bool(value) => {
+                self.materialize(&Ty::Bool, if *value { "%true" } else { "%false" })
+            }
+            ExprKind::Bytes(bytes) => {
+                let name = self.module.literal(bytes);
+                let data = self.op(format!("llvm.mlir.addressof @{name} : {PTR}"));
+                let length = self.constant(bytes.len() as i64);
+                self.view(&data, &length)
+            }
+            ExprKind::Unit => self.unit(),
+            ExprKind::Local(id) => self.locals[*id].clone(),
+            ExprKind::Move(inner) => {
+                let value = self.expr(inner)?;
+                let output = self.slot(&expr.ty, true);
+                self.transfer(&output, &value);
+                output
+            }
+            ExprKind::Field(inner, field) => {
+                let inner = self.expr(inner)?;
+                self.field(&inner, *field)
+            }
+            ExprKind::Unary(op, inner) => {
+                let value = self.expr(inner)?;
+                let value = self.load(&value);
+                let result = match op {
+                    Unary::Neg => {
+                        let zero = self.constant(0);
+                        self.numeric(Binary::Sub, &zero, &value)
+                    }
+                    Unary::Not => self.op(format!("arith.xori {value}, %true : i1")),
+                };
+                self.materialize(&expr.ty, &result)
+            }
+            ExprKind::Binary(op, left, right) => return self.binary(*op, left, right, &expr.ty),
+            ExprKind::Call {
+                target,
+                args,
+                modes,
+            } => return self.invocation(*target, args, modes, &expr.ty),
+            ExprKind::Record { id, fields } => {
+                let mut prepared = Vec::new();
+                // Written-order evaluation snapshots copies before later fields
+                // can mutate their source; affine preparations remain owners.
+                for (field, value) in fields {
+                    let value = self.expr(value)?;
+                    let value = if self.module.program.copyable(&value.ty) {
+                        let ssa = self.load(&value);
+                        self.materialize(&value.ty, &ssa)
+                    } else {
+                        value
+                    };
+                    prepared.push((*field, value));
+                }
+                let output = self.slot(&Ty::Record(*id), true);
+                let llvm = self.module.llvm(&output.ty);
+                let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
+                self.store_raw(&output.ptr, &zero, &llvm);
+                for (field, value) in prepared {
+                    let destination = self.field(&output, field);
+                    self.transfer(&destination, &value);
+                }
+                self.initialized(&output, true);
+                output
+            }
+            ExprKind::Construct { tag, payload } => {
+                let payload = match payload {
+                    Some(payload) => Some(self.expr(payload)?),
+                    None => None,
+                };
+                self.construct(&expr.ty, *tag, payload.as_ref())
+            }
+            ExprKind::Try(inner) => return self.try_expr(inner, &expr.ty),
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                let condition = self.expr(condition)?;
+                let condition = self.load(&condition);
+                let output = if expr.ty != Ty::Never {
+                    Some(self.slot(&expr.ty, true))
+                } else {
+                    None
+                };
+                let yes = self.label();
+                let no = self.label();
+                let join = self.label();
+                self.cond(&condition, &yes, &no);
+                self.mark(&yes);
+                let then_value = self.block(then_block);
+                let then_continues = then_value.is_some();
+                if let Some(value) = then_value {
+                    self.transfer(output.as_ref().unwrap(), &value);
+                    self.br(&join);
+                }
+                self.mark(&no);
+                let else_value = match else_block {
+                    Some(block) => self.block(block),
+                    None => Some(self.unit()),
+                };
+                let else_continues = else_value.is_some();
+                if let Some(value) = else_value {
+                    self.transfer(output.as_ref().unwrap(), &value);
+                    self.br(&join);
+                }
+                if !then_continues && !else_continues {
+                    return None;
+                }
+                self.mark(&join);
+                output.unwrap()
+            }
+            ExprKind::Match { value, arms } => {
+                let value = self.expr(value)?;
+                let tag = self.load_raw(&value.ptr, "i64");
+                // Payload ownership moves into exactly one arm, including `_`.
+                self.initialized(&value, false);
+                let output = if expr.ty != Ty::Never {
+                    Some(self.slot(&expr.ty, true))
+                } else {
+                    None
+                };
+                let join = self.label();
+                let mut any = false;
+                for arm in arms {
+                    let selected = self.label();
+                    let next = self.label();
+                    let number = self.constant(tag_number(arm.tag) as i64);
+                    let test = self.cmp("eq", &tag, &number);
+                    self.cond(&test, &selected, &next);
+                    self.mark(&selected);
+                    self.push_region();
+                    if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
+                        let payload = self.payload(&value, &ty);
+                        let binding = if let Some(local) = arm.binding {
+                            self.locals[local].clone()
+                        } else {
+                            self.slot(&ty, false)
+                        };
+                        self.regions.last_mut().unwrap().push(binding.clone());
+                        self.transfer(&binding, &payload);
+                    }
+                    let result = self.block(&arm.body);
+                    let continues = result.is_some();
+                    any |= continues;
+                    if let Some(result) = result {
+                        self.transfer(output.as_ref().unwrap(), &result);
+                    }
+                    self.pop_region(continues);
+                    if continues {
+                        self.br(&join);
+                    }
+                    self.mark(&next);
+                }
+                self.line("llvm.unreachable");
+                if !any {
+                    return None;
+                }
+                self.mark(&join);
+                output.unwrap()
+            }
+            ExprKind::Block(block) => return self.block(block),
+        };
+        if expr.ty == Ty::Never {
+            // A Never local is uninhabited: no enclosing operation can run.
+            self.line("llvm.unreachable");
+            None
+        } else {
+            Some(value)
+        }
+    }
+    fn numeric(&mut self, op: Binary, left: &str, right: &str) -> String {
+        match op {
+            Binary::Add | Binary::Sub | Binary::Mul => {
+                let name = match op {
+                    Binary::Add => "sadd",
+                    Binary::Sub => "ssub",
+                    _ => "smul",
+                };
+                let pair_ty = "!llvm.struct<(i64, i1)>";
+                let pair = self.op(format!(
+                    "\"llvm.intr.{name}.with.overflow\"({left}, {right}) : (i64, i64) -> {pair_ty}"
+                ));
+                let result = self.op(format!("llvm.extractvalue {pair}[0] : {pair_ty}"));
+                let overflow = self.op(format!("llvm.extractvalue {pair}[1] : {pair_ty}"));
+                self.trap_if(&overflow, 1);
+                result
+            }
+            Binary::Div | Binary::Rem => {
+                let zero = self.constant(0);
+                let min = self.constant(i64::MIN);
+                let minus_one = self.constant(-1);
+                let by_zero = self.cmp("eq", right, &zero);
+                let minimum = self.cmp("eq", left, &min);
+                let negative_one = self.cmp("eq", right, &minus_one);
+                let overflow = self.op(format!("arith.andi {minimum}, {negative_one} : i1"));
+                let bad = self.op(format!("arith.ori {by_zero}, {overflow} : i1"));
+                self.trap_if(&bad, 1);
+                self.op(format!(
+                    "arith.{} {left}, {right} : i64",
+                    if op == Binary::Div { "divsi" } else { "remsi" }
+                ))
+            }
+            _ => unreachable!("numeric operation"),
+        }
+    }
+    fn binary(&mut self, op: Binary, left: &Expr, right: &Expr, ty: &Ty) -> Option<Value> {
+        let left = self.expr(left)?;
+        let left = self.load(&left);
+        if matches!(op, Binary::And | Binary::Or) {
+            let output = self.slot(&Ty::Bool, true);
+            self.store_raw(&output.ptr, &left, "i1");
+            let rhs = self.label();
+            let join = self.label();
+            if op == Binary::And {
+                self.cond(&left, &rhs, &join);
+            } else {
+                self.cond(&left, &join, &rhs);
+            }
+            self.mark(&rhs);
+            if let Some(right) = self.expr(right) {
+                self.transfer(&output, &right);
+                self.br(&join);
+            }
+            self.mark(&join);
+            return Some(output);
+        }
+        let right = self.expr(right)?;
+        let right = self.load(&right);
+        let value = match op {
+            Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem => {
+                self.numeric(op, &left, &right)
+            }
+            Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
+                let predicate = match op {
+                    Binary::Eq => "eq",
+                    Binary::Ne => "ne",
+                    Binary::Lt => "slt",
+                    Binary::Le => "sle",
+                    Binary::Gt => "sgt",
+                    _ => "sge",
+                };
+                self.cmp(predicate, &left, &right)
+            }
+            _ => unreachable!("short-circuit handled separately"),
+        };
+        Some(self.materialize(ty, &value))
+    }
+    fn try_expr(&mut self, inner: &Expr, ty: &Ty) -> Option<Value> {
+        let value = self.expr(inner)?;
+        let Ty::Result(_, error_ty) = &value.ty else {
+            unreachable!("checked propagation")
+        };
+        let error_ty = *error_ty.clone();
+        let tag = self.load_raw(&value.ptr, "i64");
+        let zero = self.constant(0);
+        let one = self.constant(1);
+        let ok = self.label();
+        let check_error = self.label();
+        let error = self.label();
+        let invalid = self.label();
+        let test = self.cmp("eq", &tag, &zero);
+        self.cond(&test, &ok, &check_error);
+        self.mark(&check_error);
+        let test = self.cmp("eq", &tag, &one);
+        self.cond(&test, &error, &invalid);
+        self.mark(&invalid);
+        self.line("llvm.unreachable");
+        self.mark(&error);
+        let payload = self.payload(&value, &error_ty);
+        let result_ty = self.result.clone();
+        let result = self.construct(&result_ty, Tag::Err, Some(&payload));
+        self.initialized(&value, false);
+        self.return_value(&result);
+        self.mark(&ok);
+        let payload = self.payload(&value, ty);
+        let output = self.slot(ty, true);
+        self.transfer(&output, &payload);
+        self.initialized(&value, false);
+        Some(output)
+    }
+    fn invocation(
+        &mut self,
+        target: Call,
+        args: &[Expr],
+        modes: &[Mode],
+        ty: &Ty,
+    ) -> Option<Value> {
+        assert_eq!(args.len(), modes.len());
+        let mut prepared = Vec::new();
+        // Snapshot copy arguments when evaluated, not after later mutations.
+        for (arg, mode) in args.iter().zip(modes) {
+            let value = self.expr(arg)?;
+            if *mode != Mode::Mut && self.module.program.copyable(&arg.ty) {
+                let ssa = self.load(&value);
+                prepared.push(self.materialize(&arg.ty, &ssa));
+            } else {
+                prepared.push(value);
+            }
+        }
+        match target {
+            Call::Function(id) => {
+                let mut arguments = vec![("%ctx".into(), PTR.into())];
+                for (value, mode) in prepared.iter().zip(modes) {
+                    if *mode == Mode::Mut
+                        || (*mode == Mode::Read && !self.module.program.copyable(&value.ty))
+                    {
+                        arguments.push((value.ptr.clone(), PTR.into()));
+                    } else {
+                        arguments.push((self.load(value), self.module.llvm(&value.ty)));
+                    }
+                }
+                for (value, mode) in prepared.iter().zip(modes) {
+                    if *mode == Mode::Take {
+                        self.initialized(value, false);
+                    }
+                }
+                let llvm = self.module.llvm(ty);
+                let result = self
+                    .call(&format!("k_fn_{id}"), &arguments, Some(&llvm))
+                    .unwrap();
+                if *ty == Ty::Never {
+                    self.line("llvm.unreachable");
+                    None
+                } else {
+                    Some(self.materialize(ty, &result))
+                }
+            }
+            Call::Builtin(builtin) => Some(self.builtin(builtin, &prepared, ty)),
+        }
+    }
+    fn view(&mut self, data: &str, len: &str) -> Value {
+        let value = self.slot(&Ty::View, true);
+        self.store_raw(&value.ptr, data, PTR);
+        let length = self.offset(&value.ptr, 8);
+        self.store_raw(&length, len, "i64");
+        value
+    }
+    fn frozen_descriptor(&self, value: &Value) -> Option<&(String, String)> {
+        self.frozen_bytes
+            .iter()
+            .find_map(|(slot, descriptor)| (*slot == value.ptr).then_some(descriptor))
+    }
+    fn descriptor(&mut self, value: &Value) -> (String, String) {
+        if let Some(descriptor) = self.frozen_descriptor(value) {
+            return descriptor.clone();
+        }
+        match value.ty {
+            Ty::Bytes => {
+                let handle = self.load(value);
+                let data = self
+                    .rt("k_rt_bytes_data", &[(&handle, PTR)], Some(PTR))
+                    .unwrap();
+                let length = self
+                    .rt("k_rt_bytes_len", &[(&handle, PTR)], Some("i64"))
+                    .unwrap();
+                (data, length)
+            }
+            Ty::View => {
+                let data = self.load_raw(&value.ptr, PTR);
+                let length_ptr = self.offset(&value.ptr, 8);
+                let length = self.load_raw(&length_ptr, "i64");
+                (data, length)
+            }
+            _ => unreachable!("checked bytes descriptor"),
+        }
+    }
+    fn runtime_result(&mut self, status: &str, out: Option<&str>, ty: &Ty) -> Value {
+        let value = self.slot(ty, true);
+        let llvm = self.module.llvm(ty);
+        let zero_value = self.op(format!("llvm.mlir.zero : {llvm}"));
+        self.store_raw(&value.ptr, &zero_value, &llvm);
+        let zero = self.constant(0);
+        let one = self.constant(1);
+        let five = self.constant(5);
+        let success = self.label();
+        let error_check = self.label();
+        let error = self.label();
+        let invalid = self.label();
+        let join = self.label();
+        let ok = self.cmp("eq", status, &zero);
+        self.cond(&ok, &success, &error_check);
+        self.mark(&success);
+        if let Some(out) = out {
+            let handle = self.load_raw(out, PTR);
+            let payload = self.offset(&value.ptr, 8);
+            self.store_raw(&payload, &handle, PTR);
+        }
+        self.br(&join);
+        self.mark(&error_check);
+        let positive = self.cmp("sge", status, &one);
+        let bounded = self.cmp("sle", status, &five);
+        let valid = self.op(format!("arith.andi {positive}, {bounded} : i1"));
+        self.cond(&valid, &error, &invalid);
+        self.mark(&invalid);
+        let trap = self.constant(6);
+        self.rt("k_rt_trap", &[(&trap, "i64")], None);
+        self.line("llvm.unreachable");
+        self.mark(&error);
+        self.store_raw(&value.ptr, &one, "i64");
+        let variant = self.op(format!("arith.subi {status}, {one} : i64"));
+        let payload = self.offset(&value.ptr, 8);
+        self.store_raw(&payload, &variant, "i64");
+        self.br(&join);
+        self.mark(&join);
+        self.initialized(&value, true);
+        value
+    }
+    fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
+        match builtin {
+            Builtin::Bytes => {
+                let handle = self.rt("k_rt_bytes_new", &[], Some(PTR)).unwrap();
+                self.materialize(ty, &handle)
+            }
+            Builtin::List => {
+                let Ty::List(item) = ty else {
+                    unreachable!("checked list constructor")
+                };
+                let id = self.module.ty(item);
+                let layout = &self.module.types.entries[id];
+                let (size, align) = (layout.size, layout.align);
+                let size = self.constant(size as i64);
+                let align = self.constant(align as i64);
+                let drop = if self.module.program.copyable(item) {
+                    self.op(format!("llvm.mlir.zero : {PTR}"))
+                } else {
+                    self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
+                };
+                let handle = self
+                    .rt(
+                        "k_rt_list_new",
+                        &[(&size, "i64"), (&align, "i64"), (&drop, PTR)],
+                        Some(PTR),
+                    )
+                    .unwrap();
+                self.materialize(ty, &handle)
+            }
+            Builtin::Argument | Builtin::ReadFile => {
+                // Raw ABI output storage: ownership enters the Result only on
+                // success. There is no independent owner or cleanup flag here.
+                let out = self.alloca(PTR, 8);
+                let status = if matches!(builtin, Builtin::Argument) {
+                    let index = self.load(&args[0]);
+                    self.rt(
+                        "k_rt_argument",
+                        &[("%ctx", PTR), (&index, "i64"), (&out, PTR)],
+                        Some("i64"),
+                    )
+                    .unwrap()
+                } else {
+                    let (data, length) = self.descriptor(&args[0]);
+                    let limit = self.load(&args[1]);
+                    self.rt(
+                        "k_rt_read_file",
+                        &[(&data, PTR), (&length, "i64"), (&limit, "i64"), (&out, PTR)],
+                        Some("i64"),
+                    )
+                    .unwrap()
+                };
+                self.runtime_result(&status, Some(&out), ty)
+            }
+            Builtin::PrintView | Builtin::PrintI64 => {
+                let status = if matches!(builtin, Builtin::PrintView) {
+                    let (data, length) = self.descriptor(&args[0]);
+                    self.rt(
+                        "k_rt_print_view",
+                        &[(&data, PTR), (&length, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap()
+                } else {
+                    let value = self.load(&args[0]);
+                    self.rt("k_rt_print_i64", &[(&value, "i64")], Some("i64"))
+                        .unwrap()
+                };
+                self.runtime_result(&status, None, ty)
+            }
+            Builtin::Len => {
+                let length = if args[0].ty == Ty::View {
+                    self.descriptor(&args[0]).1
+                } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
+                    length.clone()
+                } else {
+                    let handle = self.load(&args[0]);
+                    let name = if args[0].ty == Ty::Bytes {
+                        "k_rt_bytes_len"
+                    } else {
+                        "k_rt_list_len"
+                    };
+                    self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
+                };
+                self.materialize(ty, &length)
+            }
+            Builtin::At => {
+                let index = self.load(&args[1]);
+                if matches!(args[0].ty, Ty::List(_)) {
+                    let handle = self.load(&args[0]);
+                    let ptr = self
+                        .rt(
+                            "k_rt_list_at",
+                            &[(&handle, PTR), (&index, "i64")],
+                            Some(PTR),
+                        )
+                        .unwrap();
+                    // This address is lent by the list, never independently owned.
+                    let borrowed = Value {
+                        ptr,
+                        ty: ty.clone(),
+                        flag: None,
+                    };
+                    if self.module.program.copyable(ty) {
+                        let value = self.load(&borrowed);
+                        self.materialize(ty, &value)
+                    } else {
+                        borrowed
+                    }
+                } else {
+                    let (data, length) = self.descriptor(&args[0]);
+                    // Descriptors always have nonnegative I64 lengths. Unsigned
+                    // comparison rejects negative indices too, before any access.
+                    let invalid = self.cmp("uge", &index, &length);
+                    self.trap_if(&invalid, 2);
+                    let address = self.op(format!(
+                        "llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, i8"
+                    ));
+                    let byte = self.load_raw(&address, "i8");
+                    let result = self.op(format!("arith.extui {byte} : i8 to i64"));
+                    self.materialize(ty, &result)
+                }
+            }
+            Builtin::View => {
+                let (data, len) = self.descriptor(&args[0]);
+                self.view(&data, &len)
+            }
+            Builtin::Slice => {
+                let (data, len) = self.descriptor(&args[0]);
+                let start = self.load(&args[1]);
+                let end = self.load(&args[2]);
+                self.rt(
+                    "k_rt_check_slice",
+                    &[(&len, "i64"), (&start, "i64"), (&end, "i64")],
+                    None,
+                );
+                let data = self.op(format!(
+                    "llvm.getelementptr {data}[{start}] : ({PTR}, i64) -> {PTR}, i8"
+                ));
+                let len = self.op(format!("arith.subi {end}, {start} : i64"));
+                self.view(&data, &len)
+            }
+            Builtin::Push => {
+                let handle = self.load(&args[0]);
+                if args[0].ty == Ty::Bytes {
+                    let byte = self.load(&args[1]);
+                    self.rt("k_rt_bytes_push", &[(&handle, PTR), (&byte, "i64")], None);
+                } else {
+                    self.rt(
+                        "k_rt_list_push",
+                        &[(&handle, PTR), (&args[1].ptr, PTR)],
+                        None,
+                    );
+                    self.initialized(&args[1], false);
+                }
+                self.unit()
+            }
+            Builtin::Set => {
+                let handle = self.load(&args[0]);
+                let index = self.load(&args[1]);
+                let byte = self.load(&args[2]);
+                self.rt(
+                    "k_rt_bytes_set",
+                    &[(&handle, PTR), (&index, "i64"), (&byte, "i64")],
+                    None,
+                );
+                self.unit()
+            }
+        }
+    }
+    fn drop_function(module: &'m mut Module<'p>, id: usize) -> String {
+        let ty = module.types.entries[id].ty.clone();
+        let mut this = Self::new(module, Ty::Unit);
+        this.drop_at(&ty, "%slot");
+        this.line("llvm.return");
+        format!(
+            "  llvm.func internal @k_drop_{id}(%slot: {PTR}) {{\n{}{}  }}\n",
+            this.entry, this.code
+        )
+    }
+    fn drop_at(&mut self, ty: &Ty, ptr: &str) {
+        if self.module.program.copyable(ty) {
+            return;
+        }
+        match ty {
+            Ty::Bytes | Ty::List(_) => {
+                let handle = self.load_raw(ptr, PTR);
+                self.rt(
+                    if *ty == Ty::Bytes {
+                        "k_rt_bytes_drop"
+                    } else {
+                        "k_rt_list_drop"
+                    },
+                    &[(&handle, PTR)],
+                    None,
+                );
+            }
+            Ty::Record(id) => {
+                let fields = self.module.program.records[*id].fields.clone();
+                let layout = self.module.ty(ty);
+                let offsets = self.module.types.entries[layout].offsets.clone();
+                for ((_, field), offset) in fields.iter().zip(offsets) {
+                    if !self.module.program.copyable(field) {
+                        let ptr = self.offset(ptr, offset);
+                        let id = self.module.ty(field);
+                        self.rt(&format!("k_drop_{id}"), &[(&ptr, PTR)], None);
+                    }
+                }
+            }
+            Ty::Result(ok, error) => {
+                self.drop_variants(ptr, &[Some(*ok.clone()), Some(*error.clone())])
+            }
+            Ty::Enum(id) => {
+                let payloads = self.module.program.enums[*id]
+                    .variants
+                    .iter()
+                    .map(|(_, ty)| ty.clone())
+                    .collect::<Vec<_>>();
+                self.drop_variants(ptr, &payloads);
+            }
+            _ => unreachable!("affine storage type"),
+        }
+    }
+    fn drop_variants(&mut self, ptr: &str, payloads: &[Option<Ty>]) {
+        let tag = self.load_raw(ptr, "i64");
+        let done = self.label();
+        for (index, payload) in payloads.iter().enumerate() {
+            let selected = self.label();
+            let next = self.label();
+            let number = self.constant(index as i64);
+            let test = self.cmp("eq", &tag, &number);
+            self.cond(&test, &selected, &next);
+            self.mark(&selected);
+            if let Some(ty) = payload
+                && !self.module.program.copyable(ty)
+            {
+                let ptr = self.offset(ptr, 8);
+                let id = self.module.ty(ty);
+                self.rt(&format!("k_drop_{id}"), &[(&ptr, PTR)], None);
+            }
+            self.br(&done);
+            self.mark(&next);
+        }
+        self.line("llvm.unreachable");
+        self.mark(&done);
+    }
+    fn main(module: &'m mut Module<'p>) -> String {
+        let id = module.program.entry;
+        let result_ty = module.program.signatures[id].result.clone();
+        let mut this = Self::new(module, Ty::I64);
+        this.rt("k_rt_init", &[], None);
+        let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
+        let argc = this.op("arith.extsi %argc : i32 to i64");
+        this.store_raw(&ctx, &argc, "i64");
+        let argv_ptr = this.offset(&ctx, 8);
+        this.store_raw(&argv_ptr, "%argv", PTR);
+        let llvm = this.module.llvm(&result_ty);
+        let returned = this
+            .rt(&format!("k_fn_{id}"), &[(&ctx, PTR)], Some(&llvm))
+            .unwrap();
+        let status = if result_ty == Ty::I64 {
+            returned
+        } else {
+            let value = this.materialize(&result_ty, &returned);
+            let tag = this.load_raw(&value.ptr, "i64");
+            let zero = this.constant(0);
+            let one = this.constant(1);
+            let ok = this.label();
+            let check_error = this.label();
+            let error = this.label();
+            let invalid = this.label();
+            let test = this.cmp("eq", &tag, &zero);
+            this.cond(&test, &ok, &check_error);
+            this.mark(&check_error);
+            let test = this.cmp("eq", &tag, &one);
+            this.cond(&test, &error, &invalid);
+            this.mark(&invalid);
+            this.line("llvm.unreachable");
+            this.mark(&error);
+            let payload = this.offset(&value.ptr, 8);
+            let variant = this.load_raw(&payload, "i64");
+            let exit = this
+                .rt("k_rt_entry_error", &[(&variant, "i64")], Some("i64"))
+                .unwrap();
+            let exit = this.op(format!("arith.trunci {exit} : i64 to i32"));
+            this.line(format!("llvm.return {exit} : i32"));
+            this.mark(&ok);
+            let payload = this.offset(&value.ptr, 8);
+            this.load_raw(&payload, "i64")
+        };
+        let zero = this.constant(0);
+        let max = this.constant(255);
+        let negative = this.cmp("slt", &status, &zero);
+        let oversized = this.cmp("sgt", &status, &max);
+        let invalid = this.op(format!("arith.ori {negative}, {oversized} : i1"));
+        this.trap_if(&invalid, 5);
+        let status = this.op(format!("arith.trunci {status} : i64 to i32"));
+        this.line(format!("llvm.return {status} : i32"));
+        format!(
+            "  llvm.func @main(%argc: i32, %argv: {PTR}) -> i32 {{\n{}{}  }}\n",
+            this.entry, this.code
+        )
+    }
+}
+
+const RUNTIME: &str = "  llvm.func @k_rt_init()
+  llvm.func @k_rt_argument(!llvm.ptr, i64, !llvm.ptr) -> i64
+  llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
+  llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
+  llvm.func @k_rt_print_i64(i64) -> i64
+  llvm.func @k_rt_entry_error(i64) -> i64
+  llvm.func @k_rt_trap(i64)
+  llvm.func @k_rt_bytes_new() -> !llvm.ptr
+  llvm.func @k_rt_bytes_drop(!llvm.ptr)
+  llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
+  llvm.func @k_rt_bytes_push(!llvm.ptr, i64)
+  llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i64)
+  llvm.func @k_rt_check_slice(i64, i64, i64)
+  llvm.func @k_rt_list_new(i64, i64, !llvm.ptr) -> !llvm.ptr
+  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr)
+  llvm.func @k_rt_list_at(!llvm.ptr, i64) -> !llvm.ptr
+  llvm.func @k_rt_list_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_list_drop(!llvm.ptr)
+";

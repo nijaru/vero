@@ -1,0 +1,313 @@
+//! Hosted 64-bit layouts and whole-program layout qualification.
+//! Child aliases are emitted before their users; shared graphs stay shared.
+use crate::ir::{Block, CheckedProgram, Expr, ExprKind, Stmt, Ty};
+use std::fmt::Write;
+
+pub(super) struct Layout {
+    pub ty: Ty,
+    pub llvm: String,
+    pub size: u64,
+    pub align: u64,
+    pub offsets: Vec<u64>,
+    definition: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Types {
+    pub entries: Vec<Layout>,
+}
+
+impl Types {
+    pub fn checked(program: &CheckedProgram) -> Result<Self, String> {
+        let mut types = Self::default();
+        // Lowering also creates implicit Unit block values and entry I64 values.
+        types.intern(program, &Ty::Unit)?;
+        types.intern(program, &Ty::I64)?;
+        for id in 0..program.records.len() {
+            types.intern(program, &Ty::Record(id))?;
+        }
+        for id in 0..program.enums.len() {
+            types.intern(program, &Ty::Enum(id))?;
+        }
+        for signature in &program.signatures {
+            for (_, _, ty) in &signature.params {
+                types.intern(program, ty)?;
+            }
+            types.intern(program, &signature.result)?;
+        }
+        for function in &program.functions {
+            for local in &function.locals {
+                types.intern(program, &local.ty)?;
+            }
+            types.block(program, &function.body)?;
+        }
+        Ok(types)
+    }
+
+    fn block(&mut self, program: &CheckedProgram, block: &Block) -> Result<(), String> {
+        self.intern(program, &block.ty)?;
+        for statement in &block.statements {
+            match statement {
+                Stmt::Let { value, .. } | Stmt::Return(value) | Stmt::Expr(value) => {
+                    self.expr(program, value)?
+                }
+                Stmt::Assign { target, value } => {
+                    self.expr(program, target)?;
+                    self.expr(program, value)?;
+                }
+                Stmt::While { condition, body } => {
+                    self.expr(program, condition)?;
+                    self.block(program, body)?;
+                }
+            }
+        }
+        if let Some(tail) = &block.tail {
+            self.expr(program, tail)?;
+        }
+        Ok(())
+    }
+
+    fn expr(&mut self, program: &CheckedProgram, expr: &Expr) -> Result<(), String> {
+        self.intern(program, &expr.ty)?;
+        match &expr.kind {
+            ExprKind::Sequence {
+                prefix, terminal, ..
+            } => {
+                for value in prefix {
+                    self.expr(program, value)?;
+                }
+                self.expr(program, terminal)?;
+            }
+            ExprKind::Move(value)
+            | ExprKind::Unary(_, value)
+            | ExprKind::Field(value, _)
+            | ExprKind::Try(value) => self.expr(program, value)?,
+            ExprKind::Binary(_, left, right) => {
+                self.expr(program, left)?;
+                self.expr(program, right)?;
+            }
+            ExprKind::Call { args, .. } => {
+                for arg in args {
+                    self.expr(program, arg)?;
+                }
+            }
+            ExprKind::Record { fields, .. } => {
+                for (_, value) in fields {
+                    self.expr(program, value)?;
+                }
+            }
+            ExprKind::Construct { payload, .. } => {
+                if let Some(value) = payload {
+                    self.expr(program, value)?;
+                }
+            }
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                self.expr(program, condition)?;
+                self.block(program, then_block)?;
+                if let Some(block) = else_block {
+                    self.block(program, block)?;
+                }
+            }
+            ExprKind::Match { value, arms } => {
+                self.expr(program, value)?;
+                for arm in arms {
+                    self.block(program, &arm.body)?;
+                }
+            }
+            ExprKind::Block(block) => self.block(program, block)?,
+            ExprKind::Int(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Bytes(_)
+            | ExprKind::Unit
+            | ExprKind::Local(_) => {}
+        }
+        Ok(())
+    }
+
+    pub fn intern(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
+        if let Some(id) = self.entries.iter().position(|entry| entry.ty == *ty) {
+            return Ok(id);
+        }
+        let limit = || {
+            format!(
+                "type {} exceeds hosted 64-bit layout limits",
+                program.type_name(ty)
+            )
+        };
+        let mut offsets = Vec::new();
+        let (llvm, size, align, body) = match ty {
+            Ty::Unit | Ty::Never => ("!llvm.struct<()>".into(), 0, 1, None),
+            Ty::Bool => ("i1".into(), 1, 1, None),
+            Ty::I64 | Ty::IoError => ("i64".into(), 8, 8, None),
+            Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
+            Ty::List(item) => {
+                self.intern(program, item)?;
+                ("!llvm.ptr".into(), 8, 8, None)
+            }
+            Ty::View => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
+            Ty::Record(id) => {
+                let mut size = 0;
+                let mut align = 1;
+                let mut fields = Vec::new();
+                for (_, field) in &program.records[*id].fields {
+                    let id = self.intern(program, field)?;
+                    let layout = &self.entries[id];
+                    size = round_up(size, layout.align).ok_or_else(limit)?;
+                    offsets.push(size);
+                    size = size.checked_add(layout.size).ok_or_else(limit)?;
+                    align = align.max(layout.align);
+                    fields.push(layout.llvm.clone());
+                }
+                (
+                    String::new(),
+                    round_up(size, align).ok_or_else(limit)?,
+                    align,
+                    Some(fields.join(", ")),
+                )
+            }
+            Ty::Result(ok, error) => {
+                let ok = self.intern(program, ok)?;
+                let error = self.intern(program, error)?;
+                let words = self.entries[ok]
+                    .size
+                    .max(self.entries[error].size)
+                    .div_ceil(8);
+                (
+                    String::new(),
+                    8 + words * 8,
+                    8,
+                    Some(format!("i64, !llvm.array<{words} x i64>")),
+                )
+            }
+            Ty::Enum(id) => {
+                let mut size = 0;
+                for (_, payload) in &program.enums[*id].variants {
+                    if let Some(payload) = payload {
+                        let id = self.intern(program, payload)?;
+                        size = size.max(self.entries[id].size);
+                    }
+                }
+                let words = size.div_ceil(8);
+                (
+                    String::new(),
+                    8 + words * 8,
+                    8,
+                    Some(format!("i64, !llvm.array<{words} x i64>")),
+                )
+            }
+        };
+        // All offsets, allocations, list strides and runtime sizes use signed i64.
+        // Payload sizes have already passed this check, so rounding plus a tag
+        // above cannot overflow u64; the combined aggregate is checked here.
+        if size > i64::MAX as u64 {
+            return Err(limit());
+        }
+        let id = self.entries.len();
+        let (llvm, definition) = if let Some(body) = body {
+            (
+                format!("!k_t{id}"),
+                Some(format!("!k_t{id} = !llvm.struct<\"k_t{id}\", ({body})>")),
+            )
+        } else {
+            (llvm, None)
+        };
+        self.entries.push(Layout {
+            ty: ty.clone(),
+            llvm,
+            size,
+            align,
+            offsets,
+            definition,
+        });
+        Ok(id)
+    }
+
+    pub fn aliases(&self) -> String {
+        let mut out = String::new();
+        for layout in &self.entries {
+            if let Some(definition) = &layout.definition {
+                writeln!(out, "{definition}").unwrap();
+            }
+        }
+        out
+    }
+}
+
+fn round_up(size: u64, align: u64) -> Option<u64> {
+    Some(size.checked_add(align - 1)? / align * align)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_layouts_preserve_padding_and_payload_alignment() {
+        let program = crate::check_source(
+            "struct Empty {}\nstruct Mixed { flag: Bool, unit: Unit, n: I64, bytes: Bytes, last: Bool }\nenum Choice { Empty, Value(Mixed) }\nfn main() -> I64 { 0 }",
+        ).unwrap();
+        let mut types = Types::default();
+        let cases = [
+            (Ty::Unit, 0, 1),
+            (Ty::Bool, 1, 1),
+            (Ty::I64, 8, 8),
+            (Ty::Bytes, 8, 8),
+            (Ty::IoError, 8, 8),
+            (Ty::View, 16, 8),
+            (Ty::List(Box::new(Ty::Unit)), 8, 8),
+            (Ty::Record(0), 0, 1),
+            (Ty::Record(1), 32, 8),
+            (Ty::Enum(0), 40, 8),
+            (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::Unit)), 8, 8),
+            (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::IoError)), 16, 8),
+        ];
+        for (ty, size, align) in cases {
+            let id = types.intern(&program, &ty).unwrap();
+            let layout = &types.entries[id];
+            assert_eq!((layout.size, layout.align), (size, align), "{ty:?}");
+        }
+        let mixed = types.intern(&program, &Ty::Record(1)).unwrap();
+        assert_eq!(types.entries[mixed].offsets, [0, 1, 8, 16, 24]);
+    }
+
+    fn graph(depth: usize) -> CheckedProgram {
+        let mut source = String::from("struct R0 { a: I64, b: I64 }\n");
+        for id in 1..depth {
+            writeln!(source, "struct R{id} {{ a: R{}, b: R{} }}", id - 1, id - 1).unwrap();
+        }
+        source.push_str("fn main() -> I64 { 0 }");
+        crate::check_source(&source).unwrap()
+    }
+
+    #[test]
+    fn shared_nominal_graphs_emit_linear_child_first_aliases() {
+        fn aliases(depth: usize) -> String {
+            let program = graph(depth);
+            let mut types = Types::default();
+            let id = types.intern(&program, &Ty::Record(depth - 1)).unwrap();
+            assert_eq!(types.entries[id].size, 8 << depth);
+            assert_eq!(types.entries.len(), depth + 1);
+            let output = types.aliases();
+            for child in 1..depth {
+                let child_definition = output.find(&format!("!k_t{child} =")).unwrap();
+                let parent_definition = output.find(&format!("!k_t{} =", child + 1)).unwrap();
+                assert!(child_definition < parent_definition);
+            }
+            output
+        }
+        assert!(aliases(16).len() < aliases(8).len() * 3);
+    }
+
+    #[test]
+    fn oversized_checked_graphs_diagnose_before_emission() {
+        let error = match Types::checked(&graph(64)) {
+            Ok(_) => panic!("unaddressable types must fail target qualification"),
+            Err(error) => error,
+        };
+        assert!(error.contains("exceeds hosted 64-bit layout limits"));
+    }
+}

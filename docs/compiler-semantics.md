@@ -20,8 +20,11 @@ All executable behavior comes from one checked semantic program.
    scopes, explicit extraction/move nodes, and prepared-value sequences ending
    in a nonreturning expression. Only the checker constructs the
    opaque public `CheckedProgram`.
-6. `src/backend.rs` consumes that program for native emission. It never reparses
-   source, classifies token ranges, or supplies missing operation semantics.
+6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
+   explicit initialization/cleanup regions, and the internal runtime ABI.
+   `src/backend.rs` verifies, translates, links, and optimizes it with the
+   standalone `src/runtime.rs`. Neither path reparses source, classifies token
+   ranges, or supplies missing operation semantics.
 
 `check`, `build`, and `run` share this pipeline. Unknown API-shaped names are
 ordinary resolution errors, not names tolerated by a blacklist-based scanner.

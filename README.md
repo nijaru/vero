@@ -12,9 +12,20 @@ the version remains `0.0.1`, not a release or compatibility milestone.
 
 ## Build and run
 
-Install a Rust toolchain with Cargo and the host's native linker. The manifest
-requires Rust 1.91 or newer; the exercised environment is macOS arm64 with
-Rust 1.91 and 1.99. Native output currently uses `rustc` and a Unix runtime.
+Install Rust 1.91 or newer with Cargo, and LLVM 23 with MLIR tools. Native
+output uses MLIR/LLVM and a standalone Unix runtime compiled with Rust; it
+requires no Mojo installation. The exercised target is macOS arm64 with
+Rust 1.91 and 1.99.
+
+On macOS with Homebrew:
+
+```sh
+brew install llvm@23
+export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
+```
+
+Elsewhere, select the LLVM 23 tool directory with `LLVM_BIN_DIR`, or put it
+on `PATH`. See [backend requirements](docs/backend.md).
 
 ```sh
 cargo build --locked
@@ -40,7 +51,7 @@ returns a typed parse error with a byte offset. See [the workload](examples/READ
 `build SOURCE [-o PATH]` installs a native binary, defaulting to `a.out`.
 `run SOURCE -- ARGUMENTS` builds and executes natively, forwarding program
 arguments and exit status. Failed checks or native builds preserve an existing
-output. Set `RUSTC` to select the native compiler executable.
+output. Set `RUSTC` to select the runtime compiler executable.
 
 ## Supported scope
 
@@ -60,9 +71,11 @@ qualified, and the embedded runtime does not support Windows.
 
 ```sh
 cargo fmt --all -- --check
+rustfmt --edition=2024 --check src/runtime.rs
 cargo test --locked --workspace
 cargo test --locked --workspace --release
 cargo clippy --locked --workspace --all-targets -- -D warnings
+clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-runtime.rmeta -D warnings
 ```
 
 - [Language subset](docs/language.md)
