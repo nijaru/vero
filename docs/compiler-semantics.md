@@ -1,6 +1,9 @@
 # Compiler semantic boundary
 
-All executable behavior comes from one checked semantic program.
+All executable behavior comes from one checked semantic program. This document
+describes the current implementation. [core-design.md](core-design.md) owns the
+next-core contract; its additional type/loan facts must be implemented explicitly,
+not assumed to exist in the current IR.
 
 ## Pipeline and owners
 

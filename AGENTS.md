@@ -4,8 +4,10 @@
 
 - Work on `main`. Temporary worker worktrees must be integrated and retired;
   do not leave alternate migration/design branches as active project state.
-- Read `docs/constitution.md` when changing semantics and `docs/roadmap.md`
-  when changing priorities. `docs/language.md` describes the implemented subset.
+- Read `docs/constitution.md` and `docs/core-design.md` when changing semantics;
+  read `docs/roadmap.md` when changing priorities. `docs/language.md` describes
+  the implemented subset. Design combined contracts before compiler changes;
+  do not implement unresolved semantics to discover their meaning.
 - Preserve one authoritative checked program. Resolve and type/access-check
   operations before native emission; do not add source scanners, interpreters,
   compatibility routes, or backend-failure fallbacks.

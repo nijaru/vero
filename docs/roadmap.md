@@ -1,8 +1,10 @@
 # Roadmap
 
-Status: CPU-first development sequence, not a promise to deliver every future
-feature. The old compiler, corpus, and provider-backed-release plans are
-superseded; there is no alternate `general-v0` dialect to preserve.
+Status: design-first, CPU-first development sequence, not a promise to deliver
+every future feature. [core-design.md](core-design.md) owns the next-core
+contract; [language.md](language.md) owns currently implemented behavior. The
+old compiler, corpus, and provider-backed-release plans are superseded; there
+is no alternate `general-v0` dialect to preserve.
 
 Kero should eventually serve ordinary tools, resource-conscious services,
 compute runtimes, and low-level systems code. Those workloads should expose
@@ -20,8 +22,8 @@ The workload should exercise:
 
 - functions and a real cross-module call;
 - records, a payload variant, exhaustive branching, and typed failure;
-- owned bytes, bounded slices, and a growable collection; text validation must
-  become a distinct contract when a workload actually needs text;
+- owned bytes, bounded slices, and a growable collection; validated text has
+  a distinct designed contract, not an implicit interpretation of bytes;
 - immutable reads, local mutation, ownership transfer, and views anchored to
   the retained input;
 - cleanup on success and early error return;
@@ -59,22 +61,37 @@ important illegal programs are rejected; normal/error cleanup is exercised;
 native behavior agrees with an independently specified expected result.
 Helper tests and fixture totals do not substitute for this evidence.
 
-## 2. Extend from demonstrated composition gaps
+## 2. Design the combined core, then implement it
 
-Add generics, callbacks/closures, borrowed aggregates/iterators, richer
-containers, and explicit shared ownership as concrete programs need them.
-Exercise their interaction with views, mutation, error returns, and destruction
-before declaring the contracts complete. Do not introduce compiler-only view
-privileges that user abstractions can never express.
+Review ownership, parameter access, borrowed types and storage, matching,
+generics, methods, captures, cleanup, numerics, and byte/text boundaries together
+before compiler changes. Predict ordinary needs from established programming
+patterns; do not require each predictable capability to be rediscovered by a
+single qualification workload. The next-core contract resolves those shared
+relationships before its features land.
 
-Keep each addition vertical: source contract, checking, diagnostic, checked
-representation, execution, and a meaningful regression case. No second
-source-scanning executor.
+Implementation follows semantic dependency, not a feature showcase:
 
-Broaden CPU qualification from the exercised routes, and add a narrow ABI
-import/export only when ordinary embedding needs justify it. Header generation,
+1. Preserve declaration-checked access and generic/origin facts in one checked
+   model; separate taking ownership from binding writability.
+2. Implement references, shared/exclusive views, stored borrowing, reborrowing,
+   matching/destructuring, and cleanup under that model.
+3. Implement generic data, ordinary methods, requirements, and callable capture
+   contracts without introducing builtin-only privileges or lifetime erasure.
+4. Migrate numeric, collection, text, error, and resource APIs to their designed
+   contracts, then qualify their combined behavior and tooling.
+
+Each delivered slice includes source checking, diagnostics, checked facts,
+complete native lowering, caller migration, and meaningful conformance evidence.
+The existing CLI must never accept a partial second language or fall back to a
+source-scanning executor. Implementation probes test the design; they do not
+silently determine semantics. Changes to the contract require explicit review
+at its owner. No version/stability milestone is implied.
+
+Broaden CPU qualification from the exercised routes. A later narrow ABI
+import/export remains justified by ordinary embedding needs; header generation,
 callback retention, allocator pairing, and foreign failure translation are
-separate work from scalar ABI shape. Direct Mojo integration is not a milestone.
+separate from scalar ABI shape. Direct Mojo integration is not a milestone.
 
 ## 3. Probe later constraints before stabilizing affected contracts
 

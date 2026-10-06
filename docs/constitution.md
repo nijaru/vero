@@ -1,10 +1,11 @@
 # Design direction
 
-Status: accepted direction, not a completed language specification. The
-implemented CPU subset is described in [language.md](language.md), with its
-checked boundary in [compiler-semantics.md](compiler-semantics.md). Current
-implementation choices and removed prototype fixtures are not requirements
-to preserve.
+Status: accepted direction, not a completed systems-language specification.
+[core-design.md](core-design.md) owns the concrete next-core contract;
+[language.md](language.md) describes the implemented CPU subset, with its
+checked boundary in [compiler-semantics.md](compiler-semantics.md). Design and
+implementation status must not be conflated. Current implementation choices
+and removed prototype fixtures are not requirements to preserve.
 
 ## Purpose
 
@@ -30,26 +31,31 @@ Pipelines complement calls and methods; they are not a new execution model.
 The proposed rule for `x |> f(a, b)` is first-argument application, with
 `x` evaluated once before the other arguments. A pipe must preserve ownership,
 errors, and cleanup and must not imply allocation or parallel execution.
-Confirm the exact grammar and newline rules when implementing this surface.
+Resolve the exact grammar and newline rules before implementing this surface;
+it is not part of the next-core contract.
 
-Local inference should reduce noise without hiding ambiguous interface
-relationships. Generic abstraction and closures belong in the direction, but
-their full surface is not required before ordinary functions and owned data
-work end to end. Serialization and application-specific protocols belong in
-libraries, not a growing set of language keywords.
+Local inference should reduce noise without hiding interface relationships.
+Generic abstraction, callbacks, borrowing, and collection access must follow
+one core model, not acquire independent builtin-only exceptions. Design that
+model and its source contracts before implementing the corresponding features.
+Use ordinary patterns from existing languages to anticipate needs; workloads
+challenge those predictions rather than establish arbitrary prerequisites.
+Serialization and application-specific protocols belong in libraries, not a
+growing set of language keywords.
 
 ## Memory, failure, and cost form one design
 
 Design these rules together before implementing the corresponding operations:
 
-- Values own their ordinary storage. Read access borrows; modification needs
-  exclusive access; taking a value transfers ownership. Define how these
-  relationships interact with copyable values, temporaries, returns, and
-  destructuring before selecting the final parameter/call spelling.
-- A borrowed view stays tied to a live owner. Reallocation, mutation, escaping
-  captures, and borrowed returns must use the same provenance model.
-  Infer straightforward relationships, but do not promise unrestricted
-  reference APIs with no expressible lifetime/origin contract.
+- Separate ownership, binding writability, and referent access. Read, exclusive
+  mutation, taking ownership, and taking writable ownership compose with the
+  same value rules. Plain matching inspects; consuming matching is explicit.
+- Borrowed dependencies belong to types and loan state, not only return
+  annotations or byte-view expressions. Preserve them through fields, generic
+  storage, captures, calls, and destruction. Shared descriptors may copy;
+  exclusive authority cannot freely duplicate. Infer local relationships and
+  expose necessary origin contracts at interfaces. Do not promise unrestricted
+  references with no expressible validity relationship.
 - Bytes are not text. Byte offsets, checked slices, validated text views, and
   owning buffers need distinct, coherent contracts.
 - Normal exits, including typed-error returns, run deterministic cleanup.
@@ -65,10 +71,11 @@ Design these rules together before implementing the corresponding operations:
   allocator or capability plumbing in every signature.
 
 Static memory/type safety is the goal for checked code; passing the current
-compiler tests is not a complete soundness proof. A complete effects calculus, region language, proof system,
-or universal capability framework is not a prerequisite. Add restrictions
-such as no-allocation only when their propagation through calls and cleanup
-can actually be checked.
+compiler tests is not a complete soundness proof. Explicit origin parameters
+are justified when ordinary stored borrowing requires them; a universal region,
+effects, capability, or proof framework is not a prerequisite. Add restrictions
+such as no-allocation only when their propagation through calls and cleanup can
+actually be checked.
 
 ## Numeric and representation constraints
 
@@ -115,9 +122,11 @@ Mojo's language, compiler-private interfaces, and runtime. Change that direction
 only for a concrete integration or semantic reason, not sunk cost.
 
 The native route lowers the complete checked subset through MLIR/LLVM and an
-explicit internal runtime ABI. Changes must preserve that checked contract and
-runnable workload, not create a second partial language. The compiler host, backend, and internal IR remain implementation
-choices rather than ecosystem commitments.
+explicit internal runtime ABI. Deliberate semantic changes migrate the checker,
+lowering, diagnostics, and affected callers together; do not preserve an
+unreleased accident or create a second partial language. Keep the runnable
+workload as qualification evidence. The compiler host, backend, and internal IR
+remain implementation choices rather than ecosystem commitments.
 
 A later interoperability boundary should start with a small explicit ABI
 rather than native-language import promises. Async, hardware, freestanding

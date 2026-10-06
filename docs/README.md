@@ -1,8 +1,10 @@
 # Documentation
 
 - [Language subset](language.md): implemented syntax, ownership, errors, and builtins.
-- [Design direction](constitution.md): accepted intent and deferred relationships.
-- [Roadmap](roadmap.md): workload-driven development and later qualification checkpoints.
+- [Design direction](constitution.md): purpose and design constraints.
+- [Next-core contract](core-design.md): designed types, access, syntax, and composition;
+  not yet implemented.
+- [Roadmap](roadmap.md): design-first implementation and later qualification checkpoints.
 - [Compiler boundary](compiler-semantics.md): source checking and authoritative IR.
 - [Native backend](backend.md): build/install behavior, runtime, and target limits.
 - [Verification](conformance.md): executable evidence and remaining gaps.

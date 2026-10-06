@@ -80,7 +80,8 @@ clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-
 ```
 
 - [Language subset](docs/language.md)
-- [Design direction](docs/constitution.md) and [roadmap](docs/roadmap.md)
+- [Design direction](docs/constitution.md), [next-core contract](docs/core-design.md),
+  and [roadmap](docs/roadmap.md)
 - [Compiler boundary](docs/compiler-semantics.md) and [native backend](docs/backend.md)
 - [Verification and limitations](docs/conformance.md)
 

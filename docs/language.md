@@ -1,8 +1,10 @@
 # Implemented language subset
 
 This is the executable CPU subset, not a stable or complete language
-specification. Unsupported forms diagnose; the compiler does not substitute
-an interpreter or guessed operation.
+specification. [core-design.md](core-design.md) defines deliberate changes for
+the next core; its examples are not promises about current acceptance.
+Unsupported forms diagnose; the compiler does not substitute an interpreter
+or guessed operation.
 
 ## Source and declarations
 
@@ -91,10 +93,10 @@ rejected.
 
 Views stay tied to their live owner. A live view prevents overlapping mutation
 or transfer; proven disjoint record fields may be used independently. Last use
-can end borrowing within an expression without destroying storage: in
-`append(view.len(), buffer)`, the scalar result does not retain the view's
-borrow. Passing the view itself retains its call loan through later arguments
-and the invocation.
+can end borrowing within an expression without destroying storage: a scalar
+argument such as `view.len()` does not retain the view's borrow through later
+arguments. Passing the view itself retains its call loan through later
+arguments and the invocation.
 
 View origins join the actual continuing paths; assigning a view replaces its
 old origins. Loop joins include entry and backedges, including the zero-iteration
@@ -143,9 +145,12 @@ explicit use or binding. An anonymous affine binding takes ownership like any
 other binding and retains it until its lexical scope ends.
 
 `I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
-minimum-integer negation trap even in optimized output. Indexing/slicing and
-byte writes check their bounds. Wrapping/saturating operations, floating point,
-and implicit integer conversions are not implemented.
+minimum-integer negation trap even in optimized output. Division truncates
+toward zero; remainder has the dividend's sign. The current implementation
+traps for both minimum-integer division and remainder by `-1`; the next-core
+contract deliberately specifies zero for the latter. Indexing/slicing and byte
+writes check their bounds. Wrapping/saturating operations, floating point, and
+implicit integer conversions are not implemented.
 
 ## Bytes and builtins
 
