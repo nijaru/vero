@@ -109,10 +109,15 @@ until lowering consumes them. The exact KIR schema, serialization format,
 compiler host, and number of lowering representations are implementation
 choices, not language identity.
 
-Mojo, Rust, LLVM, MLIR, and C emission may be useful tools. None is a mandatory
-ecosystem commitment. Choose a compiler host/backend for the actual frontend
-and native integration needs, not to preserve sunk cost. The current clean-sheet
-Rust compiler and native Rust emitter are replaceable implementation choices.
+The frontend is Rust; MLIR is the preferred planned lowering infrastructure,
+with LLVM for native code generation where appropriate. This is independent of
+Mojo's language, compiler-private interfaces, and runtime. Change that direction
+only for a concrete integration or semantic reason, not sunk cost.
+
+Native Rust emission is the current verified route. Replacing it must preserve
+the complete checked contract and runnable workload, not create a second partial
+language. The compiler host, backend, and internal IR remain implementation
+choices rather than ecosystem commitments.
 
 A later interoperability boundary should start with a small explicit ABI
 rather than native-language import promises. Async, hardware, freestanding

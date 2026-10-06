@@ -2,7 +2,6 @@
 /target/
 /a.out
 /.kero-*/
-/.pixi/
 __pycache__/
 *.py[codz]
 
@@ -17,11 +16,7 @@ ENV/
 env.bak/
 venv.bak/
 .pypirc
-.abstra/
 
-# Agent/editor configuration
-.claude/
+# Local instruction alias and private material
 CLAUDE.md
 ai/
-.cursorignore
-.cursorindexingignore

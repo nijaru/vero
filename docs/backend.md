@@ -9,6 +9,12 @@ extraction come from the checker. The emitted runtime is
 `src/native_runtime.rs`.
 
 Rust emission is the initial native route, not a Rust interoperability promise.
+MLIR is the preferred planned replacement, with LLVM native lowering as needed;
+using either does not require Mojo integration. A complete migration must retain
+source checking, defined numerics, ownership/cleanup, and real workload behavior.
+The hosted runtime's ABI/layout boundary must be explicit rather than inherited
+accidentally from Rust values.
+
 There is no interpreter or backend selector. A native-toolchain failure is an
 error, never permission to execute a different program.
 

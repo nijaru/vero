@@ -13,9 +13,10 @@
 - Design ownership, views, mutation, typed errors, cleanup, and numeric rules
   together. Unsupported relationships must diagnose, not acquire hidden clones
   or tolerant readers.
-- The compiler host, native Rust emission, and internal IR are implementation
-  choices, not ecosystem, ABI, or serialization commitments. Replace obsolete
-  paths rather than preserving prototype behavior.
+- MLIR is the preferred planned backend, independent of Mojo. Native Rust
+  emission is the current verified route, not a permanent backend commitment.
+  A replacement must preserve the checked contract and execute the full current
+  workload; do not introduce partial lowering or execution fallbacks.
 - Sibling projects provide workload evidence, not migration targets or dependencies.
 
 ## Verification
@@ -34,5 +35,6 @@
 
 Public contracts and concrete user/developer documentation belong here.
 Private project intent and cross-project research belong in the external
-knowledge repository under `projects/kero/`. Historical agent-context records
-are evidence, not current plans. Do not add an `ai/` tree or session notes.
+knowledge repository under `projects/kero/`. The old Kero agent-context records,
+task stores, and memory database are retired; do not recreate them or use their
+plans as authority. Do not add an `ai/` tree or session notes.

@@ -36,8 +36,11 @@ tensor framework, or a collection of unrelated showcase programs.
 
 The clean-sheet Rust frontend and native Rust emitter replace the old
 source-shape scanners and competing semantic implementations. Keep one checked
-boundary as the surface grows; the host and emitter are replaceable choices,
-not language or interoperability commitments.
+boundary as the surface grows. MLIR is the preferred next backend direction;
+Mojo integration is not required. Qualify lowering and a runtime boundary for
+all current values, access modes, cleanup, traps, and errors before replacing
+the Rust emitter. Do not maintain a partial MLIR path alongside a fallback.
+The host and emitter are implementation choices, not interoperability promises.
 
 The implemented [subset](language.md) combines parsing, resolution, type/access
 checking, and elaboration into one checked semantic program. Ownership, errors,
