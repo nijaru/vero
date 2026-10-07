@@ -265,14 +265,32 @@ impl FunctionChecker<'_> {
                 (destination, path, root)
             })
             .collect::<Vec<_>>();
+        let borrowed_inputs = signature
+            .params
+            .iter()
+            .zip(&values)
+            .filter(|(parameter, _)| {
+                parameter.passing == Passing::Exclusive
+                    && parameter
+                        .ty
+                        .borrow()
+                        .is_some_and(|(_, access)| access == Access::Exclusive)
+            })
+            .flat_map(|(_, value)| value.borrowing.roots().iter().copied())
+            .collect::<Vec<_>>();
         let output = output
             .into_iter()
             .enumerate()
             .map(|(index, (path, access, parents))| {
                 let target = parents.is_empty().then_some(Target::Static);
-                let root = self
-                    .loans
-                    .issue(Site::Output(span, index), access, target, parents);
+                let root = self.loans.issue_output(
+                    Site::Output(span, index),
+                    access,
+                    target,
+                    parents,
+                    id,
+                    borrowed_inputs.iter().copied(),
+                );
                 (path, root)
             })
             .collect::<Vec<_>>();

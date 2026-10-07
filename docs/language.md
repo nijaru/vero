@@ -160,6 +160,9 @@ borrows must cover their actual uses, not the entire binding's lexical scope.
 Returned and stored descriptors conservatively retain all compatible incoming
 candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
+Exclusive outputs need body-checked transport to remain usable beneath a
+retained caller ancestor. These facts are independent of declaration order;
+recursive cycles without grounded outgoing authority cannot establish them.
 
 Records, enums, Lists, and Results may contain Views, shared references to
 finite referent types, or further aggregates with such borrows. Copies, moves,

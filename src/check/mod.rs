@@ -1,3 +1,4 @@
+mod authority;
 mod body;
 mod flow;
 mod inference;
@@ -300,11 +301,13 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         ));
     }
     program.entry = entry;
+    let mut drafts = Vec::with_capacity(functions.len());
     for (id, (module, function)) in functions.iter().enumerate() {
         let mut checker = FunctionChecker::new(&program, &names, *module, id, function)?;
         let body = checker.block(&function.body, Some(&program.signatures[id].result))?;
-        program.functions.push(checker.finish(body, function.span)?);
+        drafts.push(checker.finish(body, function.span)?);
     }
+    program.functions = authority::publish(drafts)?;
     Ok(program)
 }
 

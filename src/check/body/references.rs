@@ -271,7 +271,7 @@ impl FunctionChecker<'_> {
         Ok(reference)
     }
 
-    pub(super) fn exercise(&self, value: &Expr, access: Access) -> Result<()> {
+    pub(super) fn exercise(&mut self, value: &Expr, access: Access) -> Result<()> {
         let holder = value.place.as_ref().and_then(Place::holder);
         if access == Access::Exclusive && self.shared_descriptor_storage(value) {
             return Err(Diagnostic::new(

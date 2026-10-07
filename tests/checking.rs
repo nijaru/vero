@@ -308,6 +308,67 @@ fn references_preserve_authority_origins_and_retained_candidates() {
 }
 
 #[test]
+fn exclusive_output_transport_requires_grounded_all_path_authority() {
+    let declarations = [
+        r#"fn relay(move value:&mut I64)->&mut I64{move value}"#,
+        r#"fn forward(move value:&mut I64)->&mut I64{relay(move value)}"#,
+        r#"fn choose['a](move a:&'a mut I64,move b:&'a mut I64,first:Bool)->&'a mut I64{
+if first {return forward(move a)}
+move b}"#,
+        r#"fn roundtrip(move mut value:&mut I64)->&mut I64{
+var i=0
+while i<2 {value=relay(move value);i=i+1}
+move value}"#,
+    ];
+    let main = r#"fn main()->I64{
+var first=1
+var second=2
+let parent_a=&mut first
+let parent_b=&mut second
+let a=&mut *parent_a
+let b=&mut *parent_b
+let selected=choose(move a,move b,true)
+*selected=5
+let next=roundtrip(&mut *parent_b)
+*next=7
+*parent_a+*parent_b}"#;
+    for declarations in [
+        declarations.join("\n"),
+        declarations
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ] {
+        let source = format!("{declarations}\n{main}");
+        check_source(&source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for declarations in [
+        "fn circular(move value:&mut I64)->&mut I64{circular(move value)}",
+        // A direct return cannot certify a different ungrounded returning edge.
+        "fn circular(move value:&mut I64)->&mut I64{if true{return move value}\ncircular(move value)}",
+        "fn circular(move value:&mut I64)->&mut I64{other(move value)}\nfn other(move value:&mut I64)->&mut I64{circular(move value)}",
+    ] {
+        rejects(
+            &format!(
+                r#"{declarations}
+fn main()->I64{{var value=1
+let parent=&mut value
+let child=&mut *parent
+let result=circular(move child)
+*result=7
+*parent}}"#
+            ),
+            "B002",
+        );
+    }
+    // Recursion without an outgoing-authority obligation remains supported.
+    check_source("fn count(n:I64)->I64{if n==0{0}else{count(n-1)}}\nfn main()->I64{count(3)}")
+        .unwrap();
+}
+
+#[test]
 fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
     let mut source = String::from("struct T0 { value: I64 }\n");
     for level in 1..=24 {

@@ -8,6 +8,7 @@ mod references;
 
 use super::{
     Names, Symbol,
+    authority::{self, Proofs},
     flow::Flow,
     inference::Inference,
     result,
@@ -45,6 +46,7 @@ pub(super) struct FunctionChecker<'a> {
     inference: Inference,
     inferred_applications: BTreeSet<(Span, Origin)>,
     active_arguments: Vec<LoanId>,
+    proofs: Proofs,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -71,6 +73,7 @@ impl<'a> FunctionChecker<'a> {
             inference: Inference::default(),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
+            proofs: Proofs::default(),
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(
@@ -96,6 +99,11 @@ impl<'a> FunctionChecker<'a> {
                     Some(Target::Incoming(incoming)),
                     [],
                 );
+                if leaf.borrow().expect("borrow component").1 == Access::Exclusive
+                    && parameter.passing != Passing::Shared
+                {
+                    checker.proofs.inputs.insert(loan);
+                }
                 if matches!(leaf, Ty::Reference { .. }) {
                     checker.seed_incoming(&Incoming::new(id, component.clone()));
                 }
@@ -114,15 +122,32 @@ impl<'a> FunctionChecker<'a> {
         mut self,
         mut body: crate::ir::Block,
         span: Span,
-    ) -> Result<crate::ir::Function> {
+    ) -> Result<authority::Draft> {
+        if let Some(tail) = &body.tail {
+            self.observe_return(tail);
+        }
         self.validate_inference(span)?;
         self.resolve_applications()?;
         self.inference.finish(&mut self.locals, &mut body);
-        Ok(crate::ir::Function {
-            locals: self.locals,
-            loans: self.loans,
-            body,
+        Ok(authority::Draft {
+            function: crate::ir::Function {
+                exclusive_output_from_inputs: false,
+                locals: self.locals,
+                loans: self.loans,
+                body,
+            },
+            proofs: self.proofs,
         })
+    }
+
+    fn observe_return(&mut self, value: &Expr) {
+        if value
+            .ty
+            .borrow()
+            .is_some_and(|(_, access)| access == Access::Exclusive)
+        {
+            self.proofs.returns.push(value.borrowing.roots().to_vec());
+        }
     }
 
     fn bind(
@@ -323,7 +348,7 @@ impl<'a> FunctionChecker<'a> {
         Ok(())
     }
 
-    fn conflict(&self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
+    fn conflict(&mut self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
         let places = self.loans.resolve(place);
         let overlaps = |loan| {
             self.loans
@@ -384,16 +409,30 @@ impl<'a> FunctionChecker<'a> {
                             })
                             .collect::<Vec<_>>();
                         let parent = !relevant.is_empty()
-                            && relevant.iter().all(|&child| self.loans.ancestor(id, child));
+                            && relevant
+                                .iter()
+                                .all(|&child| self.loans.permits(id, child, None));
                         if !parent
                             && (exclusive || self.loans.access(id) == Access::Exclusive)
                             && overlaps(id)
                         {
-                            return Err(Diagnostic::new(
-                                span,
-                                "B002",
-                                "live loan prevents conflicting storage access",
-                            ));
+                            if !relevant.is_empty()
+                                && relevant
+                                    .iter()
+                                    .any(|&child| self.loans.needs_publication(child))
+                            {
+                                self.proofs.accesses.push(authority::Access {
+                                    retained: id,
+                                    accessed: relevant,
+                                    span,
+                                });
+                            } else {
+                                return Err(Diagnostic::new(
+                                    span,
+                                    "B002",
+                                    "live loan prevents conflicting storage access",
+                                ));
+                            }
                         }
                     }
                 }
@@ -402,7 +441,7 @@ impl<'a> FunctionChecker<'a> {
         Ok(())
     }
 
-    fn writable(&self, place: &Place, span: Span) -> Result<()> {
+    fn writable(&mut self, place: &Place, span: Span) -> Result<()> {
         self.available(place, span)?;
         self.writable_storage(place, span)?;
         self.conflict(place, true, span)
@@ -569,6 +608,7 @@ impl<'a> FunctionChecker<'a> {
                     let value =
                         self.expr(value, Some(&self.program.signatures[self.function].result))?;
                     let value = self.extract(value)?;
+                    self.observe_return(&value);
                     ir::Stmt::Return(value)
                 }
                 ast::StmtKind::While { condition, body } => self.check_loop(condition, body)?,
@@ -673,7 +713,11 @@ impl<'a> FunctionChecker<'a> {
         let local_count = self.locals.len();
         let entry = self.snapshot();
         let mut header = entry.clone();
+        let accesses = self.proofs.accesses.len();
+        let returns = self.proofs.returns.len();
         loop {
+            self.proofs.accesses.truncate(accesses);
+            self.proofs.returns.truncate(returns);
             // Recheck initialization and provenance over the actual entry and
             // backedge predecessors. Only the final pass contributes typed IR.
             let revision = (self.loans.revision(), self.inference.revision());

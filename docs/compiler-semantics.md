@@ -16,6 +16,7 @@ Only `build` and `run` invoke the native toolchain.
 | Declarations | `src/check/mod.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
+| Authority publication | `src/check/authority.rs`, `src/ir/loans.rs` | Grounded outgoing transport and evaluation-point access obligations |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
 | Native emission | `src/backend/mlir.rs`, `src/backend.rs`, `src/runtime.rs` | MLIR lowering, runtime compilation, verification, linking, optimization, and installation |
 
@@ -130,6 +131,15 @@ Returns and stores retain all signature-compatible candidates, not a selection
 based on private body inspection. Implicit argument-slot loans are call-local
 and cannot escape. Prepared arguments retain embedded loans through later
 operands, including after their source wrapper has moved.
+
+Exclusive root outputs carry private, body-checked input transport facts.
+Loan dependencies preserve possible addresses and retention; they do not by
+themselves establish lineage. Body checking records returning alternatives and
+access obligations at their evaluation points. Grounded publication validates
+those obligations before exporting transport, independent of declaration order.
+A recursive promise cannot establish itself. Local loop transfers must remain
+grounded in incoming authority. Native lowering receives only the completed
+checked functions, not these temporary obligations.
 
 Returned references preserve projected addresses for later content queries.
 Matching uses the same invariant application equality as coercion, including

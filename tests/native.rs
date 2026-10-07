@@ -358,6 +358,17 @@ fn exclusive_child(mut parent: &mut I64) -> &mut I64 { &mut *parent }
 fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
 fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
 fn save_child['a](mut target: &'a I64, source: &'a mut I64) -> Unit { target = &*source }
+fn choose_taken['a](move a:&'a mut I64,move b:&'a mut I64,first:Bool)->&'a mut I64{
+    if first {return forward_taken(move a)}
+    move b
+}
+fn roundtrip(move mut value:&mut I64)->&mut I64{
+    var i=0
+    while i<2 {value=relay_taken(move value);i=i+1}
+    move value
+}
+fn forward_taken(move value:&mut I64)->&mut I64{relay_taken(move value)}
+fn relay_taken(move value:&mut I64)->&mut I64{move value}
 fn main() -> Result[I64, IoError] {
     var count = 1
     print_i64(read(&count))?
@@ -422,6 +433,21 @@ fn main() -> Result[I64, IoError] {
     print_i64(*local_exclusive)?
     *local_parent = 4
     print_i64(local)?
+    var first=10
+    var second=20
+    let parent_a=&mut first
+    let parent_b=&mut second
+    let first_child=&mut *parent_a
+    let second_child=&mut *parent_b
+    let owned_selected=choose_taken(move first_child,move second_child,true)
+    *owned_selected=30
+    print_i64(*parent_a+*parent_b)?
+    let chosen_again=choose_taken(&mut *parent_a,&mut *parent_b,false)
+    *chosen_again=40
+    print_i64(*parent_a+*parent_b)?
+    let next=roundtrip(&mut *parent_b)
+    *next=50
+    print_i64(*parent_a+*parent_b)?
     Ok(0)
 }
 "#,
@@ -430,7 +456,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"1\n2\n11\nA\n51\n31\n21\nhe\n1\n2\nA\n7\n7\n8\nB\n9\n1\n3\n4\n",
+        b"1\n2\n11\nA\n51\n31\n21\nhe\n1\n2\nA\n7\n7\n8\nB\n9\n1\n3\n4\n50\n70\n80\n",
         b"",
     );
 }

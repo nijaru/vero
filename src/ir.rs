@@ -356,6 +356,7 @@ pub(crate) struct Local {
 }
 
 pub(crate) struct Function {
+    pub exclusive_output_from_inputs: bool,
     pub loans: loans::Loans,
     pub locals: Vec<Local>,
     pub body: Block,
