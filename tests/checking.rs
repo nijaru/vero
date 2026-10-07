@@ -308,6 +308,102 @@ fn references_preserve_authority_origins_and_retained_candidates() {
 }
 
 #[test]
+fn exclusive_control_flow_preserves_correlated_capabilities() {
+    let prefix =
+        "fn probe(first:Bool)->I64 {var a=1\nvar b=2\nvar parent=&mut a\nlet replacement=&mut b\n";
+    let suffix = "\n*parent=10\n*child=20\n*parent}\nfn main()->I64{probe(true)+probe(false)}";
+    for selection in [
+        "let child=if first {let old=&mut *parent\nparent=move replacement\nmove old}else{&mut *replacement}",
+        "let child=if first {if first {let old=&mut *parent\nparent=move replacement\nmove old}else{&mut *replacement}}else{&mut *replacement}",
+    ] {
+        let source = format!("{prefix}{selection}{suffix}");
+        check_source(&source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    let reborrow = format!(
+        "{prefix}let child=if first{{let old=&mut *parent\nparent=move replacement\nmove old}}else{{&mut *replacement}}\nlet descendant=&mut *child\n*parent=10\n*descendant=20\n*parent}}\nfn main()->I64{{probe(true)+probe(false)}}"
+    );
+    check_source(&reborrow).unwrap();
+    let relayed = format!(
+        "fn relay(move value:&mut I64)->&mut I64{{move value}}\n{prefix}let selected=if first{{let old=&mut *parent\nparent=move replacement\nmove old}}else{{&mut *replacement}}\nlet child=relay(move selected){suffix}"
+    );
+    check_source(&relayed).unwrap();
+    check_source(
+        r#"enum Side{Left,Right}
+fn probe(side:Side)->I64{
+var a=1
+var b=2
+var parent=&mut a
+let replacement=&mut b
+let child=match side{
+Side.Left=>{let old=&mut *parent
+parent=move replacement
+move old},
+Side.Right=>{&mut *replacement}}
+*parent=10
+*child=20
+*parent}
+fn main()->I64{probe(Side.Left)+probe(Side.Right)}"#,
+    )
+    .unwrap();
+    rejects(
+        &format!("{prefix}let child=if first{{&mut *parent}}else{{&mut *replacement}}{suffix}"),
+        "B002",
+    );
+    // Opposite parent/child directions cannot authorize either access while
+    // both values are retained, even though every individual path is valid.
+    let directions = "let child=if first {let child=&mut *replacement\nparent=move replacement\nmove child}else{let previous=move parent\nparent=&mut *previous\nmove previous}";
+    for accesses in [
+        "*parent=10\n*child=20\n*parent",
+        "*child=20\n*parent=10\n*child",
+    ] {
+        rejects(
+            &format!("{prefix}{directions}\n{accesses}}}\nfn main()->I64{{0}}"),
+            "B002",
+        );
+    }
+    // A single-evaluation witness cannot be stamped on repeated loop sites.
+    rejects(
+        r#"fn repeated(first:Bool)->I64{
+var a=1
+var b=2
+var parent=&mut a
+var replacement=&mut b
+var i=0
+while i<2 {
+let child=if first {let previous=move parent
+let child=&mut *previous
+parent=move replacement
+replacement=move previous
+move child}else{&mut *replacement}
+*parent=10
+*child=20
+i=i+1}
+*parent}
+fn main()->I64{0}"#,
+        "B002",
+    );
+    // Exporting grounded input transport remains usable across invocations;
+    // each call must acquire complete unsuspended incoming authority anew.
+    check_source(
+        r#"fn choose['a](move a:&'a mut I64,move b:&'a mut I64,first:Bool)->&'a mut I64{
+if first{move a}else{move b}}
+fn main()->I64{
+var a=1
+var b=2
+let parent_a=&mut a
+let parent_b=&mut b
+var i=0
+while i<2{
+let selected=choose(&mut *parent_a,&mut *parent_b,i==0)
+*selected=10
+i=i+1}
+*parent_a+*parent_b}"#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn exclusive_output_transport_requires_grounded_all_path_authority() {
     let declarations = [
         r#"fn relay(move value:&mut I64)->&mut I64{move value}"#,

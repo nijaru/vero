@@ -1,5 +1,8 @@
+mod authority;
+
 use super::{CheckedProgram, Place, PlaceRoot, borrowing::Component, incoming::Incoming};
 use crate::source::Span;
+use authority::Authority;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type LoanId = usize;
@@ -29,6 +32,7 @@ pub(crate) enum Site {
     Output(Span, usize),
     Lend(Span, usize, Incoming, Vec<Component>),
     Stored(Span, usize, usize),
+    Join(Span, Option<usize>),
 }
 
 #[derive(Clone, Debug)]
@@ -37,16 +41,6 @@ pub(crate) struct Loan {
     targets: BTreeSet<Target>,
     dependencies: BTreeSet<LoanId>,
     authority: Authority,
-}
-
-#[derive(Clone, Debug)]
-enum Authority {
-    Direct,
-    Candidate,
-    Output {
-        function: usize,
-        borrowed_inputs: BTreeSet<LoanId>,
-    },
 }
 
 #[derive(Default)]
@@ -75,12 +69,7 @@ impl Loans {
                     access,
                     targets: BTreeSet::new(),
                     dependencies: BTreeSet::new(),
-                    authority: match site {
-                        Site::Lend(..) | Site::Stored(..) | Site::Output(..) => {
-                            Authority::Candidate
-                        }
-                        _ => Authority::Direct,
-                    },
+                    authority: Authority::for_site(&site),
                 });
                 self.sites.insert(site, id);
                 self.revision += 1;
@@ -107,196 +96,6 @@ impl Loans {
     }
     pub fn access(&self, id: LoanId) -> Access {
         self.entries[id].access
-    }
-
-    fn reaches(&self, child: LoanId, parent: LoanId) -> bool {
-        let mut pending = vec![child];
-        let mut seen = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if id == parent {
-                return true;
-            }
-            pending.extend(&self.entries[id].dependencies);
-        }
-        false
-    }
-
-    pub fn issue_output(
-        &mut self,
-        site: Site,
-        access: Access,
-        target: Option<Target>,
-        dependencies: impl IntoIterator<Item = LoanId>,
-        function: usize,
-        borrowed_inputs: impl IntoIterator<Item = LoanId>,
-    ) -> LoanId {
-        let id = self.issue(site, access, target, dependencies);
-        let borrowed_inputs = borrowed_inputs.into_iter().collect();
-        match &mut self.entries[id].authority {
-            Authority::Candidate => {
-                self.entries[id].authority = Authority::Output {
-                    function,
-                    borrowed_inputs,
-                };
-                self.revision += 1;
-            }
-            Authority::Output {
-                function: previous,
-                borrowed_inputs: previous_inputs,
-            } => {
-                assert_eq!(*previous, function, "resolved output callee");
-                let before = previous_inputs.len();
-                previous_inputs.extend(borrowed_inputs);
-                self.revision += usize::from(previous_inputs.len() != before);
-            }
-            Authority::Direct => unreachable!("opaque output authority"),
-        }
-        id
-    }
-
-    fn candidate_sources(&self, id: LoanId) -> BTreeSet<LoanId> {
-        let mut sources = BTreeSet::new();
-        let mut pending = self.entries[id]
-            .dependencies
-            .iter()
-            .copied()
-            .collect::<Vec<_>>();
-        let mut seen = BTreeSet::new();
-        while let Some(source) = pending.pop() {
-            if !seen.insert(source) {
-                continue;
-            }
-            if matches!(self.entries[source].authority, Authority::Candidate) {
-                pending.extend(&self.entries[source].dependencies);
-            } else {
-                sources.insert(source);
-            }
-        }
-        sources
-    }
-
-    // Retention edges are not lineage. Opaque transport is usable only after
-    // the callee proves every outgoing alternative and its own access checks.
-    pub fn permits(&self, retained: LoanId, accessed: LoanId, published: Option<&[bool]>) -> bool {
-        fn check(
-            loans: &Loans,
-            retained: LoanId,
-            accessed: LoanId,
-            published: Option<&[bool]>,
-            visiting: &mut BTreeSet<LoanId>,
-        ) -> bool {
-            if retained == accessed || !visiting.insert(accessed) {
-                return false;
-            }
-            let retained_places = loans.places([retained]);
-            let overlaps = loans
-                .places([accessed])
-                .iter()
-                .any(|place| retained_places.iter().any(|other| other.overlaps(place)));
-            let permitted = if !overlaps {
-                true
-            } else if loans.reaches(retained, accessed) {
-                // Stable sites and dependency cycles do not establish ancestry.
-                false
-            } else {
-                match &loans.entries[accessed].authority {
-                    Authority::Direct => {
-                        let parents = &loans.entries[accessed].dependencies;
-                        !parents.is_empty()
-                            && parents.iter().all(|&parent| {
-                                parent == retained
-                                    || check(loans, retained, parent, published, visiting)
-                            })
-                    }
-                    Authority::Output {
-                        function,
-                        borrowed_inputs,
-                    } => {
-                        let sources = loans.candidate_sources(accessed);
-                        published.is_some_and(|facts| facts[*function])
-                            && !sources.is_empty()
-                            && sources.iter().all(|&source| {
-                                // Borrowed root exclusive slots cannot transfer
-                                // their current descriptor. Their returned
-                                // authority must be a child or disjoint.
-                                (source == retained && borrowed_inputs.contains(&source))
-                                    || check(loans, retained, source, published, visiting)
-                            })
-                    }
-                    Authority::Candidate => false,
-                }
-            };
-            visiting.remove(&accessed);
-            permitted
-        }
-        check(self, retained, accessed, published, &mut BTreeSet::new())
-    }
-
-    pub fn needs_publication(&self, root: LoanId) -> bool {
-        let mut pending = vec![root];
-        let mut seen = BTreeSet::new();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if matches!(self.entries[id].authority, Authority::Output { .. }) {
-                return true;
-            }
-            pending.extend(&self.entries[id].dependencies);
-        }
-        false
-    }
-
-    pub fn derived_from_inputs(
-        &self,
-        root: LoanId,
-        inputs: &BTreeSet<LoanId>,
-        published: &[bool],
-    ) -> bool {
-        let mut edges = BTreeMap::new();
-        let mut pending = vec![root];
-        while let Some(id) = pending.pop() {
-            if edges.contains_key(&id) {
-                continue;
-            }
-            if inputs.contains(&id) {
-                edges.insert(id, BTreeSet::new());
-                continue;
-            }
-            if self.entries[id].access != Access::Exclusive {
-                return false;
-            }
-            let sources = match self.entries[id].authority {
-                Authority::Direct => self.entries[id].dependencies.clone(),
-                Authority::Output { function, .. } if published[function] => {
-                    self.candidate_sources(id)
-                }
-                _ => return false,
-            };
-            if sources.is_empty() {
-                return false;
-            }
-            pending.extend(&sources);
-            edges.insert(id, sources);
-        }
-        // Local loop summaries may contain cycles of checked transfers. Every
-        // reachable component must still be grounded in an actual input; a
-        // closed cycle cannot prove transport by referring to itself.
-        let mut grounded = inputs.clone();
-        loop {
-            let before = grounded.len();
-            for (&id, sources) in &edges {
-                if sources.iter().any(|source| grounded.contains(source)) {
-                    grounded.insert(id);
-                }
-            }
-            if grounded.len() == before {
-                return edges.keys().all(|id| grounded.contains(id));
-            }
-        }
     }
 
     pub fn targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
@@ -401,24 +200,9 @@ impl Loans {
     }
 
     pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
+        self.check_authority_roots(locals, program, function);
         for loan in &self.entries {
             assert!(loan.dependencies.iter().all(|id| *id < self.entries.len()));
-            if let Authority::Output {
-                function,
-                borrowed_inputs,
-            } = &loan.authority
-            {
-                assert!(
-                    *function < program.functions.len(),
-                    "resolved output callee"
-                );
-                assert!(
-                    borrowed_inputs.iter().all(|id| {
-                        *id < self.entries.len() && self.access(*id) == Access::Exclusive
-                    }),
-                    "exclusive borrowed input authority"
-                );
-            }
             for target in &loan.targets {
                 match target {
                     Target::Storage(place) => match &place.root {

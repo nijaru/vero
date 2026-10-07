@@ -369,6 +369,36 @@ fn roundtrip(move mut value:&mut I64)->&mut I64{
 }
 fn forward_taken(move value:&mut I64)->&mut I64{relay_taken(move value)}
 fn relay_taken(move value:&mut I64)->&mut I64{move value}
+fn correlated(first:Bool)->I64{
+    var a=1
+    var b=2
+    var parent=&mut a
+    let replacement=&mut b
+    let selected=if first{
+        let old=&mut *parent
+        parent=move replacement
+        move old
+    }else{&mut *replacement}
+    let child=relay_taken(move selected)
+    *parent=10
+    *child=20
+    *parent
+}
+enum Side{Left,Right}
+fn correlated_match(side:Side)->I64{
+    var a=1
+    var b=2
+    var parent=&mut a
+    let replacement=&mut b
+    let child=match side{
+        Side.Left=>{let old=&mut *parent
+            parent=move replacement
+            move old},
+        Side.Right=>{&mut *replacement}}
+    *parent=30
+    *child=40
+    *parent
+}
 fn main() -> Result[I64, IoError] {
     var count = 1
     print_i64(read(&count))?
@@ -448,6 +478,10 @@ fn main() -> Result[I64, IoError] {
     let next=roundtrip(&mut *parent_b)
     *next=50
     print_i64(*parent_a+*parent_b)?
+    print_i64(correlated(true))?
+    print_i64(correlated(false))?
+    print_i64(correlated_match(Side.Left))?
+    print_i64(correlated_match(Side.Right))?
     Ok(0)
 }
 "#,
@@ -456,7 +490,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"1\n2\n11\nA\n51\n31\n21\nhe\n1\n2\nA\n7\n7\n8\nB\n9\n1\n3\n4\n50\n70\n80\n",
+        b"1\n2\n11\nA\n51\n31\n21\nhe\n1\n2\nA\n7\n7\n8\nB\n9\n1\n3\n4\n50\n70\n80\n10\n10\n30\n30\n",
         b"",
     );
 }

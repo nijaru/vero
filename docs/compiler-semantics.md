@@ -16,7 +16,7 @@ Only `build` and `run` invoke the native toolchain.
 | Declarations | `src/check/mod.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
-| Authority publication | `src/check/authority.rs`, `src/ir/loans.rs` | Grounded outgoing transport and evaluation-point access obligations |
+| Authority publication | `src/check/authority.rs`, `src/ir/loans/authority.rs` | Grounded outgoing transport and evaluation-point access obligations |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
 | Native emission | `src/backend/mlir.rs`, `src/backend.rs`, `src/runtime.rs` | MLIR lowering, runtime compilation, verification, linking, optimization, and installation |
 
@@ -170,7 +170,14 @@ rebound; owned exclusive descriptor bindings can be replaced.
 
 Backward liveness uses resolved lexical IDs and expression evaluation points,
 with binding/write kills and loop fixed points. Joins include only continuing
-predecessors. A whole-local assignment can reinitialize writable storage;
+predecessors. Single-evaluation joins preserve synchronized alternatives for
+exclusive descriptor locals and an exclusive result. Their private capabilities
+retain the union of candidate addresses but justify access from paired
+predecessors, not a Cartesian product. Disjointness remains valid for checked
+reborrowed descendants and outputs with checked input transport; a one-way
+child permission does not establish peers.
+Repeated loop sites retain conservative unions without this correlation.
+A whole-local assignment can reinitialize writable storage;
 locating its destination does not read the old value. Replacement checks run
 after RHS evaluation and revalidate partial-place initialization.
 

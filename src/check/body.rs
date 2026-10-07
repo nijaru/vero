@@ -3,6 +3,7 @@ mod calls;
 mod fields;
 mod functions;
 mod inputs;
+mod joins;
 mod memory;
 mod references;
 
@@ -37,6 +38,7 @@ pub(super) struct FunctionChecker<'a> {
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
+    loop_depth: usize,
     flow: Flow,
     states: BTreeMap<usize, State>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
@@ -64,6 +66,7 @@ impl<'a> FunctionChecker<'a> {
             function,
             locals: vec![],
             depth: 0,
+            loop_depth: 0,
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
             incoming_contents: BTreeMap::new(),
@@ -425,9 +428,10 @@ impl<'a> FunctionChecker<'a> {
             if !parent && (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id)
             {
                 if !relevant.is_empty()
-                    && relevant
-                        .iter()
-                        .any(|&child| self.loans.needs_publication(child))
+                    && (self.loans.needs_publication(id)
+                        || relevant
+                            .iter()
+                            .any(|&child| self.loans.needs_publication(child)))
                 {
                     self.proofs.accesses.push(authority::Access {
                         retained: id,
@@ -715,6 +719,18 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn check_loop(&mut self, condition: &ast::Expr, body: &ast::Block) -> Result<ir::Stmt> {
+        self.loop_depth += 1;
+        let checked = self.check_loop_fixed_point(condition, body);
+        self.loop_depth -= 1;
+        checked
+    }
+
+    fn check_loop_fixed_point(
+        &mut self,
+        condition: &ast::Expr,
+        body: &ast::Block,
+    ) -> Result<ir::Stmt> {
+        let span = body.span;
         let local_count = self.locals.len();
         let entry = self.snapshot();
         let mut header = entry.clone();
@@ -740,7 +756,7 @@ impl<'a> FunctionChecker<'a> {
                 return Ok(ir::Stmt::While { condition, body });
             }
             let backedge = self.snapshot();
-            self.join(&entry, &[entry.clone(), backedge]);
+            self.join(&entry, &[entry.clone(), backedge], span, &[]);
             if self.states == header.locals
                 && self.incoming_contents == header.incoming
                 && self.temporary_contents == header.temporaries
@@ -934,7 +950,7 @@ impl<'a> FunctionChecker<'a> {
                     if right.ty != Ty::Never {
                         paths.push(after);
                     }
-                    self.join(&before, &paths);
+                    self.join(&before, &paths, span, &[]);
                 }
                 let ty = if matches!(
                     operator,
@@ -1119,19 +1135,21 @@ impl<'a> FunctionChecker<'a> {
                     .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?
                 };
                 let mut paths = Vec::new();
+                let mut values = Vec::new();
                 if then_block.ty != Ty::Never {
                     paths.push(then_state);
+                    values.push(then_block.tail.as_ref().map(|tail| &tail.borrowing));
                 }
                 if else_ty != Ty::Never {
                     paths.push(self.snapshot());
+                    values.push(
+                        else_block
+                            .as_ref()
+                            .and_then(|body| body.tail.as_ref())
+                            .map(|tail| &tail.borrowing),
+                    );
                 }
-                self.join(&before, &paths);
-                let mut borrowing = Borrowing::default();
-                for body in std::iter::once(&then_block).chain(else_block.iter()) {
-                    if let Some(tail) = &body.tail {
-                        borrowing.merge(&tail.borrowing);
-                    }
-                }
+                let borrowing = self.join(&before, &paths, span, &values);
                 if condition.ty == Ty::Never {
                     return Ok(condition);
                 }
@@ -1210,13 +1228,12 @@ impl<'a> FunctionChecker<'a> {
                         "match must handle every variant",
                     ));
                 }
-                self.join(&before, &paths);
-                let mut borrowing = Borrowing::default();
-                for arm in &checked_arms {
-                    if let Some(tail) = &arm.body.tail {
-                        borrowing.merge(&tail.borrowing);
-                    }
-                }
+                let values = checked_arms
+                    .iter()
+                    .filter(|arm| arm.body.ty != Ty::Never)
+                    .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
+                    .collect::<Vec<_>>();
+                let borrowing = self.join(&before, &paths, span, &values);
                 let mut expression = self.expression(
                     ty,
                     ExprKind::Match {
@@ -1283,38 +1300,6 @@ impl<'a> FunctionChecker<'a> {
             self.coerce(checked, expected)
         } else {
             Ok(checked)
-        }
-    }
-
-    fn join(&mut self, before: &memory::Snapshot, paths: &[memory::Snapshot]) {
-        self.restore(before.clone());
-        let Some((first, rest)) = paths.split_first() else {
-            return;
-        };
-        for (id, state) in &mut self.states {
-            *state = first.locals[id].clone();
-            for path in rest {
-                let after = &path.locals[id];
-                state.alive &= after.alive;
-                state.moved |= after.moved;
-                state.borrowing.merge(&after.borrowing);
-            }
-        }
-        self.incoming_contents.clear();
-        self.temporary_contents.clear();
-        for path in paths {
-            for (address, contents) in &path.incoming {
-                self.incoming_contents
-                    .entry(address.clone())
-                    .or_default()
-                    .merge(contents);
-            }
-            for (owner, contents) in &path.temporaries {
-                self.temporary_contents
-                    .entry(*owner)
-                    .or_default()
-                    .merge(contents);
-            }
         }
     }
 }

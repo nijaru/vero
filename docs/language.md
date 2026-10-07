@@ -139,7 +139,10 @@ referent. Shared children suspend parent writes; exclusive children suspend
 conflicting parent reads and writes. Parent access resumes after the children's
 last use. Moving a descriptor to another local preserves these obligations;
 passing it to an exercising callee requires unsuspended authority. Record fields
-can be disjoint; collection indexes overlap conservatively.
+can be disjoint; collection indexes overlap conservatively. Exclusive selections
+through `if` or `match` preserve their relationships with current descriptor
+locals across alternatives. Correlation at repeated loop sites remains
+conservative.
 
 Function origin binders and outlives bounds express borrowing across calls:
 
