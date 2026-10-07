@@ -153,7 +153,7 @@ fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
-shared descriptors in Lists and Results. Implicit read/mut
+shared descriptors in nominal fields, Lists, and Results. Implicit read/mut
 parameter-storage loans cannot escape. `'static` requires static provenance;
 local annotations may omit origins or use `'_` for inference. Inferred local
 borrows must cover their actual uses, not the entire binding's lexical scope.
@@ -161,8 +161,8 @@ Returned and stored descriptors conservatively retain all compatible incoming
 candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
 
-Lists and Results may contain Views, shared references, or further Lists and
-Results with such borrows. Copies, moves, projections, calls, and mutation
+Records, enums, Lists, and Results may contain Views, shared references to
+borrow-free types, or further aggregates with such borrows. Copies, moves, projections, calls, and mutation
 preserve retained component loans. Origin arguments in these applications are
 invariant; contextual inference does not erase a rigid element or payload type.
 Fresh construction and local inferred origins may resolve from context.
@@ -195,13 +195,34 @@ fn append['a](mut saved: List[View['a]], value: View['a]) -> Unit {
 fn first['a](saved: List[View['a]]) -> View['a] { saved.at(0) }
 ```
 
+Nominal declarations name every field or payload origin. Their bounds include
+well-formedness requirements from all fields and variants, even inactive or
+phantom positions. Inputs supply these assumptions; outputs must prove them
+without inventing caller requirements from the body.
+
+```kero
+struct Link['a, 'b] where 'a: 'b {
+    first: View['a]
+    second: View['b]
+}
+fn first['a, 'b](value: Link['a, 'b]) -> View['b] { value.first }
+```
+
+Local annotations may use `Link['_, '_]` or omit its arguments. Constructors
+infer arguments from context and the supplying borrows. An unresolved phantom
+argument requires an annotation; outlives alone does not choose it. Existing
+nominal applications remain invariant, including phantom arguments. Direct
+projection retains the selected component; opaque calls conservatively retain
+every signature-compatible candidate. Field replacement preserves sibling
+loans and must satisfy the whole application's requirements.
+
 References still require borrow-free referents. Nested references, references
-to borrowing container/View storage, borrowing record fields or enum payloads,
-and container components containing exclusive references remain unsupported. A borrowed
+to borrowing aggregate/View storage, and aggregate components containing
+exclusive references remain unsupported. A borrowed
 exclusive descriptor slot can authorize referent access and child returns, but
 cannot itself be rebound yet; that needs stored-capability relationships. Owned
-exclusive descriptor bindings can be replaced. Origin parameters
-on nominal definitions and ordinary type generics are not implemented. `View`
+exclusive descriptor bindings can be replaced. Ordinary type generics are
+not implemented. `View`
 remains the byte-only descriptor API; the canonical generic slice and byte-type
 migration in the next-core contract is still unfinished. Lexing always treats
 `&&` as logical-and, so nested reference tokens must be separated.
@@ -280,9 +301,8 @@ preserve bytes.
 | `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
 
-Mutable list-element access is not implemented. Records and user enums
-containing Views or references are rejected; Lists and Results support shared
-borrows. Owning collections use the hosted allocator; allocation failure is not
+Mutable list-element access is not implemented. Shared descriptors in nominal
+values and containers retain their referent loans. Owning collections use the hosted allocator; allocation failure is not
 a typed error.
 
 ## Cleanup and execution limits

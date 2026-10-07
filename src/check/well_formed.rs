@@ -52,7 +52,7 @@ pub(super) fn nominal_bounds(program: &mut CheckedProgram) {
 // The same requirements drive declaration closure, header assumptions, and
 // output proof. Nominal argument constraints include phantom positions; they
 // are not reconstructed from active borrowed components.
-fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bounds) {
+pub(super) fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bounds) {
     for (longer, shorter) in program.application_bounds(ty) {
         bounds.require(longer, shorter);
     }

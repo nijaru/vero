@@ -18,14 +18,6 @@ fn resolved_types_calls_and_exhaustive_patterns() {
         ("fn main() -> I64 { let x: Unknown = 1\n0 }", "N002"),
         ("fn main() -> I64 { let x: I64 = IoError.Open\n0 }", "T001"),
         ("fn main() -> I64 { true }", "T001"),
-        (
-            "struct Entry['a] { piece: View['a] }\nfn main() -> I64 { 0 }",
-            "T010",
-        ),
-        (
-            "enum Choice['a] where 'a:'static { Piece(View['a]), Empty }\nfn main() -> I64 { 0 }",
-            "T010",
-        ),
         ("struct Entry['a,'a] {}\nfn main()->I64{0}", "N001"),
         (
             "struct Entry['a] { piece:View['b] }\nfn main()->I64{0}",
@@ -585,4 +577,199 @@ fn main()->I64{0}
     rejects(&transitive, "B003");
     let valid = invalid.replace("Ok(short.view())", "Ok(long)");
     check_source(&valid).unwrap();
+}
+
+#[test]
+fn nominal_applications_check_requirements_inference_and_component_retention() {
+    for source in [
+        r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn get['a,'b](value:Link['a,'b])->View['b]{value.first}
+fn main()->I64{0}"#,
+        r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn f['b](long:View['b])->View['b]{let short=bytes()
+let link:Link=Link{first:short.view(),second:long}
+link.second}
+fn main()->I64{0}"#,
+        r#"struct Token['a,'b] where 'a:'b {}
+fn proof['a,'b](token:Token['a,'b])->Token['a,'b]{Token{}}
+fn main()->I64{let token:Token['static,'static]=Token{}
+0}"#,
+        r#"enum Item['a] {Empty
+Value(View['a])}
+fn get['a](item:Item['a])->View['a]{match item{Item.Empty=>{""}, Item.Value(value)=>{value}}}
+fn main()->I64{let item=Item.Value("A")
+get(item).at(0)}"#,
+        r#"enum Choice['a] where 'a:'static {Piece(View['a]),Empty}
+fn main()->I64{let choice:Choice['static]=Choice.Empty
+0}"#,
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for (source, code) in [
+        (
+            r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn f['b](long:View['b])->Unit{let short=bytes()
+let link:Link['_,'b]=Link{first:short.view(),second:long}}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn get['a,'b](value:Link['a,'b])->View['b]{value.second}
+fn f['b](long:View['b])->View['b]{let short=bytes()
+let link:Link=Link{first:short.view(),second:long}
+get(link)}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn f['b](long:View['b])->Unit{var link:Link['_,'b]=Link{first:long,second:long}
+let short=bytes()
+link.first=short.view()}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a,'b] where 'a:'b {}
+fn main()->I64{let token=Token{}
+0}"#,
+            "T001",
+        ),
+        (
+            r#"struct Bundle['a] {piece:View['a]
+count:I64}
+fn main()->I64{var data=bytes()
+let bundle=Bundle{piece:data.view(),count:{data.push(1)
+0}}
+0}"#,
+            "B002",
+        ),
+        (
+            r#"struct Link['a,'b] where 'a:'b {first:View['a]
+second:View['b]}
+fn same['x](value:Link['x,'x])->Unit{}
+fn bad['a,'b](value:Link['a,'b])->Unit{same(value)}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a,'b] where 'a:'b {}
+fn make['a,'b]()->Token['a,'b]{Token{}}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a,'b] where 'a:'b {}
+enum Gate['a,'b]{Empty
+Payload(Token['a,'b])}
+fn make['a,'b]()->Gate['a,'b]{Gate.Empty}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Holder['a]{owner:Bytes
+piece:View['a]}
+fn main()->I64{let owner=bytes()
+let holder=Holder{piece:owner.view(),owner:move owner}
+0}"#,
+            "B002",
+        ),
+        (
+            r#"struct Holder['a]{owner:Bytes
+piece:View['a]}
+fn main()->I64{let owner=bytes()
+let holder=Holder{owner:move owner,piece:owner.view()}
+0}"#,
+            "B001",
+        ),
+        (
+            r#"struct Holder['a]{piece:View['a]}
+fn main()->I64{let holder=Holder{piece:bytes().view()}
+0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Holder['a]{piece:View['a]}
+fn read['a](holder:Holder['a],later:I64)->I64{holder.piece.len()}
+fn main()->I64{var owner=bytes()
+read(Holder{piece:owner.view()}, {owner.push(1)
+0})}"#,
+            "B002",
+        ),
+        (
+            r#"struct Token['a,'b] where 'a:'b {}
+fn same['x](value:&Token['x,'x])->Unit{}
+fn bad['a,'b](value:&Token['a,'b])->Unit{var copied=value
+same(copied)}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Packet['a]{piece:View['a]
+payload:Bytes}
+fn bad['a](packet:Packet['a])->&'a Bytes{&packet.payload}
+fn main()->I64{0}"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a] {}
+struct Holder['a] { piece: &'a I64, token: Token['a] }
+fn bad() -> Holder['static] {
+    let data = 65
+    let token: Token['static] = Token{}
+    let holder = Holder { piece: &data, token: token }
+    return holder
+}
+fn main() -> I64 { let h = bad()
+*h.piece }
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a] {}
+struct Holder['a] { piece: View['a], token: Token['a] }
+fn bad() -> Holder['static] {
+    var data = bytes()
+    data.push(65)
+    let token: Token['static] = Token{}
+    let holder = Holder { piece: data.view(), token: token }
+    return holder
+}
+fn main() -> I64 { let h = bad()
+h.piece.at(0) }
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a] {}
+enum Holder['a] { Value(&'a Token['a]) }
+fn main()->I64 {
+    let token:Token['static]=Token{}
+    let holder=Holder.Value(&token)
+    0
+}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Exclusive['a]{value:&'a mut I64}
+fn main()->I64{0}"#,
+            "T010",
+        ),
+        (
+            r#"struct Entry['a]{piece:View['a]}
+fn read(value:&Entry['static])->Unit{}
+fn main()->I64{0}"#,
+            "T010",
+        ),
+    ] {
+        rejects(source, code);
+    }
 }

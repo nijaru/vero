@@ -42,9 +42,10 @@ not assumed to exist in the current IR.
    declaration's templates. Effective nominal requirements combine explicit
    bounds with every field and variant's well-formedness, including nested and
    phantom applications. Their finite closure precedes function checking and
-   does not depend on an active enum variant or stored loan. Nominal origin
-   declarations still diagnose as unsupported after schema validation until
-   construction and local application constraints are checked.
+   does not depend on an active enum variant or stored loan. Constructors
+   instantiate full origin vectors from context or local inference.
+   `src/check/body/applications.rs` checks body well-formedness as obligations,
+   not new header assumptions, and rejects unresolved phantom arguments.
    Only the checker constructs the opaque public `CheckedProgram`.
 6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
    explicit initialization/cleanup regions, and the internal runtime ABI.
@@ -130,7 +131,10 @@ not equate rigid arguments. A rigid anchor must satisfy every borrow supplying
 the inferred equivalence class, including earlier operands and later stores.
 Instantiated call bounds remain obligations while their endpoints are inferred.
 When a destination becomes rigid, transitive outlives demands check every
-supplying loan without equating the regions. Requested relations cannot prove
+supplying loan without equating the regions. Coercion records the destination's
+raw inference variables before application equality or later operands can fix
+them; canonical types cannot erase earlier reference/view evidence.
+Requested relations cannot prove
 missing rigid header bounds; a static demand requires static supplier evidence.
 Opening a standalone descriptor does not equate its source origin or reopen
 invariant referent arguments. Borrowed outputs and stores
@@ -138,16 +142,18 @@ retain every compatible explicit input component; implicit slot loans are
 excluded. Prepared arguments retain all embedded shared loans through later
 operands, including when the source wrapper has moved. Body inspection is not a caller
 contract. Header checking and provenance prevent local/owned parameter slots
-from escaping. Lists and Results support shared descriptors and nested
-containers; empty lists and inactive variants carry no stored holders. List
+from escaping. Nominal fields and payloads, Lists, and Results support shared
+descriptors and nested aggregates; empty lists and inactive variants carry no
+stored holders. Nominal requirements still constrain every type argument.
+Record initialization retains completed fields through later operand effects;
+field replacement preserves sibling loans and rechecks the whole application. List
 insertion weakly merges inserted component loans under the any-element path;
 projection selects that path before copying a copyable item. Direct insertion
 and outgoing writable-store candidates reject temporary owners. A nonreturning
 argument prevents both invocation and outgoing-store effects. Propagation validates the escaping error component
 and coerces extracted success rather than shortening a rigid wrapper application.
-References to borrowed referents, borrowing nominal components, exclusive
-container components, and nominal origin parameters remain rejected pending typed
-aggregate origins, aliased storage contents, and outgoing capability relationships.
+References to borrowed referents and exclusive aggregate components remain
+rejected pending aliased storage contents and outgoing capability relationships.
 Rebinding a borrowed exclusive descriptor slot is also rejected until outgoing
 stored capabilities have checked relationships. Such a slot can still lend
 referent access and return children; its existing capability is not retargeted.

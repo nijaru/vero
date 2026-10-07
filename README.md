@@ -60,12 +60,13 @@ The subset includes ordinary functions, relative file imports, records and
 payload variants, exhaustive matches, `while`, owned `Bytes` and `List[T]`,
 read-only `View`, shared/exclusive references to borrow-free types, function
 origin contracts and borrowed returns, checked `I64` arithmetic, and
-`Result[T, E]` with `?`. Lists and Results retain shared-borrow components.
+`Result[T, E]` with `?`. Records and enums declare origin parameters; nominal
+values, Lists, and Results retain shared-borrow components.
 Existing affine owners transfer with `move`; `move mut` gives the taken
 parameter writable storage. Read and mutable parameters borrow. Normal exits
 clean up lexical owners; traps have no cleanup guarantee.
 
-Borrowed nominal fields, exclusive container components, nested references,
+Exclusive aggregate components, references to borrow-containing storage,
 replacing borrowed exclusive descriptor slots, partial moves, recursive types,
 user generics,
 closures, floating point, FFI, concurrency, hardware, and freestanding

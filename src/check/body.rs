@@ -1,3 +1,4 @@
+mod applications;
 mod calls;
 mod functions;
 mod references;
@@ -12,7 +13,7 @@ use super::{
 use crate::ast::{self, Binary};
 use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
-use crate::ir::origins::Origin;
+use crate::ir::origins::{Origin, Owner};
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +37,7 @@ pub(super) struct FunctionChecker<'a> {
     live: BTreeSet<usize>,
     loans: Loans,
     inference: Inference,
+    inferred_applications: BTreeSet<(Span, Origin)>,
     active_arguments: Vec<LoanId>,
 }
 
@@ -59,6 +61,7 @@ impl<'a> FunctionChecker<'a> {
             live: BTreeSet::new(),
             loans: Loans::default(),
             inference: Inference::default(),
+            inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
@@ -108,6 +111,7 @@ impl<'a> FunctionChecker<'a> {
         span: Span,
     ) -> Result<crate::ir::Function> {
         self.validate_inference(span)?;
+        self.resolve_applications()?;
         self.inference.finish(&mut self.locals, &mut body);
         Ok(crate::ir::Function {
             locals: self.locals,
@@ -462,7 +466,7 @@ impl<'a> FunctionChecker<'a> {
                         })
                         .transpose()?;
                     if let Some(ty) = &annotation {
-                        super::types::supported(self.program, ty, statement.span)?;
+                        self.require_type(ty, statement.span)?;
                     }
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = if annotation.is_none() && value.ty.borrow().is_some() {
@@ -540,6 +544,11 @@ impl<'a> FunctionChecker<'a> {
                                 .expect("binding")
                                 .borrowing
                                 .replace(&holder.component, &value.borrowing);
+                            let ty = self.locals[holder.local].ty.clone();
+                            let borrowing = self.states[&holder.local].borrowing.clone();
+                            self.retain_origin_evidence(&ty, &borrowing, false);
+                            self.require_type(&ty, value.span)?;
+                            self.validate_inference(value.span)?;
                         }
                         if place.local().is_some() && place.fields.is_empty() {
                             self.states
@@ -903,10 +912,13 @@ impl<'a> FunctionChecker<'a> {
                     }
                     let value =
                         self.expression(ty, ExprKind::Construct { tag, payload: None }, span);
-                    if let Some(expected) = expected {
-                        self.expect(&value, expected)?;
-                    }
-                    return Ok(value);
+                    self.require_type(&value.ty, span)?;
+                    self.validate_inference(span)?;
+                    return if let Some(expected) = expected {
+                        self.coerce(value, expected)
+                    } else {
+                        Ok(value)
+                    };
                 }
                 let mut base = self.expr_access(base, None, false)?;
                 while matches!(base.ty, Ty::Reference { .. }) {
@@ -956,6 +968,8 @@ impl<'a> FunctionChecker<'a> {
                         "record construction needs a record type",
                     ));
                 };
+                let ty = self.nominal_type(Owner::Record(id), expected, span);
+                let base = self.active_arguments.len();
                 let mut seen = BTreeSet::new();
                 let mut values = Vec::new();
                 for (name, syntax) in fields {
@@ -973,9 +987,10 @@ impl<'a> FunctionChecker<'a> {
                             "duplicate field initializer",
                         ));
                     }
-                    let value =
-                        self.expr(syntax, Some(&self.program.records[id].fields[field].1))?;
+                    let field_ty = self.program.field_type(&ty, field);
+                    let value = self.expr(syntax, Some(&field_ty))?;
                     let value = self.own(value)?;
+                    self.active_arguments.extend(value.borrowing.loans());
                     values.push((field, value));
                 }
                 if seen.len() != self.program.records[id].fields.len() {
@@ -985,6 +1000,7 @@ impl<'a> FunctionChecker<'a> {
                         "record initializer is missing fields",
                     ));
                 }
+                self.active_arguments.truncate(base);
                 if let Some(index) = values.iter().position(|(_, value)| value.ty == Ty::Never) {
                     values.truncate(index + 1);
                     let terminal = values.pop().expect("diverging initializer").1;
@@ -1003,11 +1019,7 @@ impl<'a> FunctionChecker<'a> {
                     for (field, value) in &values {
                         borrowing.embed(Component::Field(*field), &value.borrowing);
                     }
-                    let mut value = self.expression(
-                        Ty::Record(id, vec![]),
-                        ExprKind::Record { fields: values },
-                        span,
-                    );
+                    let mut value = self.expression(ty, ExprKind::Record { fields: values }, span);
                     value.borrowing = borrowing;
                     value
                 }
@@ -1246,6 +1258,7 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         self.retain_origin_evidence(&checked.ty, &checked.borrowing, false);
+        self.require_type(&checked.ty, span)?;
         self.validate_inference(span)?;
         if let Some(expected) = expected {
             self.coerce(checked, expected)

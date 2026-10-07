@@ -221,13 +221,6 @@ impl Names<'_> {
                         ));
                     }
                     _ => {
-                        if !args.is_empty() && !matches!(position, Position::Declaration) {
-                            return Err(Diagnostic::new(
-                                syntax.span,
-                                "T010",
-                                "type applications require List[T], Result[T, E], or View['a]",
-                            ));
-                        }
                         let owner = match self.symbol(module, path, syntax.span)? {
                             super::Symbol::Record(id) => Owner::Record(id),
                             super::Symbol::Enum(id) => Owner::Enum(id),
@@ -239,26 +232,37 @@ impl Names<'_> {
                                 ));
                             }
                         };
-                        if args.len() != program.origin_labels(owner).len() {
+                        let arity = program.origin_labels(owner).len();
+                        let omitted = args.is_empty() && matches!(position, Position::Local);
+                        if !omitted && args.len() != arity {
                             return Err(Diagnostic::new(
                                 syntax.span,
                                 "T001",
                                 "wrong number of nominal origin arguments",
                             ));
                         }
-                        let arguments = args
-                            .iter()
-                            .map(|argument| match argument {
-                                TypeArg::Origin(origin) => {
-                                    origins.resolve(Some(origin), origin.span, position)
-                                }
-                                TypeArg::Type(ty) => Err(Diagnostic::new(
-                                    ty.span,
-                                    "T001",
-                                    "nominal applications require origin arguments",
-                                )),
-                            })
-                            .collect::<Result<Vec<_>>>()?;
+                        let arguments = if omitted {
+                            let origin = origins.resolve(None, syntax.span, position)?;
+                            let Origin::Inferred { function, .. } = origin else {
+                                unreachable!("local nominal inference");
+                            };
+                            (0..arity)
+                                .map(|index| Origin::inferred(function, syntax.span, index))
+                                .collect()
+                        } else {
+                            args.iter()
+                                .map(|argument| match argument {
+                                    TypeArg::Origin(origin) => {
+                                        origins.resolve(Some(origin), origin.span, position)
+                                    }
+                                    TypeArg::Type(ty) => Err(Diagnostic::new(
+                                        ty.span,
+                                        "T001",
+                                        "nominal applications require origin arguments",
+                                    )),
+                                })
+                                .collect::<Result<Vec<_>>>()?
+                        };
                         match owner {
                             Owner::Record(id) => Ty::Record(id, arguments),
                             Owner::Enum(id) => Ty::Enum(id, arguments),
@@ -273,6 +277,9 @@ impl Names<'_> {
 }
 
 pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
+    if !program.contains_borrow(ty) {
+        return Ok(());
+    }
     match ty {
         Ty::Reference { referent, .. } => {
             if program.contains_borrow(referent) {
@@ -282,11 +289,10 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
                     "references to borrow-containing storage need aliased component contents; not supported yet",
                 ));
             }
-            supported(program, referent, span)?;
         }
-        Ty::List(_) | Ty::Result(_, _) => {
-            if program
-                .borrow_components(ty)
+        Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
+            let components = program.borrow_components(ty);
+            if components
                 .iter()
                 .any(|(_, leaf)| leaf.borrow().expect("borrow component").1 == Access::Exclusive)
             {
@@ -296,13 +302,8 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
                     "exclusive borrowed components in containers are not supported yet",
                 ));
             }
-            match ty {
-                Ty::List(item) => supported(program, item, span)?,
-                Ty::Result(ok, error) => {
-                    supported(program, ok, span)?;
-                    supported(program, error, span)?;
-                }
-                _ => unreachable!("container type"),
+            for (_, leaf) in components {
+                supported(program, &leaf, span)?;
             }
         }
         _ => {}

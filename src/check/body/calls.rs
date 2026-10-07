@@ -2,7 +2,7 @@ use super::super::passing;
 use super::{FunctionChecker, Symbol, path, result};
 use crate::ast::{self, Mode};
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::origins::Origin;
+use crate::ir::origins::{Origin, Owner};
 use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
@@ -76,11 +76,9 @@ impl FunctionChecker<'_> {
             .iter()
             .position(|(name, _)| name == path.last().expect("nonempty"))
             .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
-        Ok(Some((
-            Tag::Variant { id, variant },
-            Ty::Enum(id, vec![]),
-            self.program.variant_type(&Ty::Enum(id, vec![]), variant),
-        )))
+        let ty = self.nominal_type(Owner::Enum(id), expected, span);
+        let payload = self.program.variant_type(&ty, variant);
+        Ok(Some((Tag::Variant { id, variant }, ty, payload)))
     }
 
     pub(super) fn call(

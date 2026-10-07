@@ -190,7 +190,12 @@ impl FunctionChecker<'_> {
 
     pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
         self.retain_origin_evidence(&value.ty, &value.borrowing, false);
+        self.require_type(&value.ty, value.span)?;
+        self.require_type(expected, value.span)?;
         self.expect(&value, expected)?;
+        // Retain the destination's raw variables before later constraints can
+        // resolve them. This does not equate a standalone source descriptor.
+        self.retain_origin_evidence(expected, &value.borrowing, true);
         if !self.inference.applications(
             &value.ty,
             expected,

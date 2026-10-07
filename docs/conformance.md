@@ -40,9 +40,13 @@ programs and runtime use optimization level 2 even in the debug test profile.
   and later insertion into an anchored application. Deferred outlives cases
   recheck direct and transitive call constraints after later rigid anchoring;
   native execution covers loop-stable ordering without forcing equality.
-  Nominal schema diagnostics
-  check declaration-owned origin scope, explicit field origins, and argument
-  arity/kind before the unsupported-feature boundary.
+  Nominal cases check declaration-owned origin scope, explicit field origins,
+  argument arity/kind, implied bounds, invariant phantom arguments, constructor
+  preparation, and replacement requirements. Later phantom fields and invariant
+  reference referents cannot erase earlier supplying borrows when fixing an
+  origin to static. Direct projection can retain only
+  a long-lived field where an opaque getter must retain a short-lived sibling.
+  Unresolved phantom arguments diagnose instead of gaining fabricated holders.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
@@ -50,8 +54,8 @@ programs and runtime use optimization level 2 even in the debug test profile.
   status forwarding.
 - Nominal requirement unit tests check transitive nested applications, inactive
   variants, phantom arguments without fabricated loans, and input assumptions
-  versus output proofs. These metadata tests do not qualify nominal borrowing
-  as accepted source functionality.
+  versus output proofs. Source and native tests separately exercise construction
+  and borrowing; metadata tests alone are not execution evidence.
 - Layout tests check natural padding, aligned variant payloads, shared type
   aliases without exponential expansion, and oversized target-layout diagnostics.
 - Runtime tests exercise aligned contiguous growth, nested owning transfers,
@@ -70,6 +74,9 @@ programs and runtime use optimization level 2 even in the debug test profile.
   shortening after extraction, error propagation, and mutable replacement.
   Inference execution covers canonicalized Result/List arguments, loop-stable
   equality, and standalone descriptor replacement independent of a stored copy.
+  Nominal execution covers inferred fields, shared-reference alignment, writable
+  callee stores, sibling-preserving replacement, lists of nominal descriptors,
+  borrowed/owned payload transfers and cleanup, and annotated phantom values.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
@@ -119,9 +126,9 @@ Linux tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
 `mlir-23-tools`; `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. The container mounted source
 read-only and kept build artifacts separate from the host's Cargo target.
-Subsequent ownership, loan-graph, reference/origin, and shared-container changes have
-passed fresh
-macOS debug, release, minimum-Rust, and strict Clippy gates; Linux and Miri have
+Subsequent ownership, loan-graph, reference/origin, shared-container, and nominal
+application changes have passed fresh macOS debug, release, minimum-Rust, and
+strict Clippy gates; Linux and Miri have
 not been rerun for those semantic changes. Miri's earlier runtime evidence does
 not qualify generated reference code.
 

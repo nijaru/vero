@@ -109,6 +109,13 @@ impl Inference {
         self.revision += usize::from(suppliers.len() != before);
     }
 
+    pub fn has_suppliers(&self, origin: Origin) -> bool {
+        let origin = self.resolve(origin);
+        self.suppliers
+            .iter()
+            .any(|(&key, roots)| !roots.is_empty() && self.resolve(key) == origin)
+    }
+
     pub fn require(&mut self, longer: Origin, shorter: Origin) {
         self.revision += usize::from(self.outlives.insert((longer, shorter)));
     }

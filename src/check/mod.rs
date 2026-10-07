@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ast::{self, Mode};
 use crate::ir::{
     self, CheckedProgram, Ty,
-    origins::{Bounds, Origin, Owner},
+    origins::{Origin, Owner},
 };
 use crate::source::{Diagnostic, Result, Span};
 
@@ -200,30 +200,23 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         program.enums[id].contains_borrow = properties.contains_borrow;
     }
     well_formed::nominal_bounds(&mut program);
-    // Schemas are resolved and their requirements derived before the source
-    // dependency guard. Body inference must discharge those requirements before
-    // nominal borrowed applications can become accepted source functionality.
     for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
-        let record = &program.records[id];
-        unsupported_nominal_origins(&record.origins, &record.bounds, *span)?;
-        if program.records[id].contains_borrow {
-            return Err(Diagnostic::new(
-                *span,
-                "T010",
-                "borrowed fields are not supported yet",
-            ));
-        }
+        let arguments = (0..program.records[id].origins.len())
+            .map(|index| Origin::Parameter {
+                owner: Owner::Record(id),
+                index,
+            })
+            .collect();
+        types::supported(&program, &Ty::Record(id, arguments), *span)?;
     }
     for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
-        let definition = &program.enums[id];
-        unsupported_nominal_origins(&definition.origins, &definition.bounds, *span)?;
-        if program.enums[id].contains_borrow {
-            return Err(Diagnostic::new(
-                *span,
-                "T010",
-                "borrowed payloads are not supported yet",
-            ));
-        }
+        let arguments = (0..program.enums[id].origins.len())
+            .map(|index| Origin::Parameter {
+                owner: Owner::Enum(id),
+                index,
+            })
+            .collect();
+        types::supported(&program, &Ty::Enum(id, arguments), *span)?;
     }
     for (function_id, (module, function)) in functions.iter().enumerate() {
         let mut origins = Origins::declaration(Owner::Function(function_id), &function.origins)?;
@@ -501,17 +494,6 @@ impl Names<'_> {
         }
         Ok(declaration.symbol)
     }
-}
-
-fn unsupported_nominal_origins(origins: &[String], bounds: &Bounds, span: Span) -> Result<()> {
-    if !origins.is_empty() || bounds.iter().next().is_some() {
-        return Err(Diagnostic::new(
-            span,
-            "T010",
-            "nominal origin declarations need checked application constraints; not supported yet",
-        ));
-    }
-    Ok(())
 }
 
 fn result(ok: Ty, error: Ty) -> Ty {

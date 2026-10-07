@@ -1226,3 +1226,77 @@ Ok(0)
         b"",
     );
 }
+
+#[test]
+fn nominal_borrowed_components_execute_construction_replacement_and_nested_cleanup() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "nominal.kero",
+        r#"struct Link['a,'b] where 'a:'b {
+    first:View['a]
+    second:View['b]
+}
+struct Envelope['a] {
+    link:Link['a,'a]
+    payload:Bytes
+}
+struct Point['a] {
+    value:&'a I64
+    piece:View['a]
+}
+struct Token['a] {}
+enum Maybe['a] {
+    Empty
+    Found(Envelope['a])
+}
+fn forward['a,'b](link:Link['a,'b])->View['b]{link.first}
+fn replace['a,'b](mut link:Link['a,'b],piece:View['a])->Unit{link.first=piece}
+fn take['a](move value:Maybe['a])->Result[I64,IoError] {
+    match value {
+        Maybe.Empty=>{Ok(0)},
+        Maybe.Found(payload)=>{print_view(payload.link.second)?
+Ok(payload.payload.len())}
+    }
+}
+fn token_size['a,'r](token:&'r Token['a])->I64{9}
+fn main()->Result[I64,IoError] {
+    var link=Link{first:"alpha",second:"beta"}
+    print_view(forward(link))?
+    print_view(link.second)?
+    replace(link,"gamma")
+    print_view(link.first)?
+    var left=bytes()
+    left.push(65)
+    var right=bytes()
+    right.push(66)
+    var pair=Link{first:left.view(),second:right.view()}
+    pair.first="Z"
+    left.push(67)
+    print_view(pair.second)?
+    let n=17
+    let point=Point{value:&n,piece:"point"}
+    print_i64(*point.value)?
+    let token:Token['static]=Token{}
+    print_i64(token_size(&token))?
+    var entries:List[Link]=list()
+    entries.push(Link{first:"list",second:"element"})
+    print_view(entries.at(0).first)?
+    var data=bytes()
+    data.push(1)
+    let envelope=Envelope{link:Link{first:"affine",second:"owned"},payload:move data}
+    let found=Maybe.Found(move envelope)
+    print_i64(take(move found)?)?
+    let empty:Maybe['static]=Maybe.Empty
+    print_i64(take(move empty)?)?
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "nominal");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"alphabetagammaB17\n9\nlistowned1\n0\n",
+        b"",
+    );
+}
