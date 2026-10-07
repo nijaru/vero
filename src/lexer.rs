@@ -3,6 +3,7 @@ use crate::source::{Diagnostic, Result, Span};
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind<'a> {
     Ident(&'a str),
+    Origin(&'a str),
     Int(&'a str),
     Bytes(Vec<u8>),
     Fn,
@@ -19,6 +20,7 @@ pub(crate) enum Kind<'a> {
     If,
     Else,
     Match,
+    Where,
     True,
     False,
     Unsupported(&'a str),
@@ -49,6 +51,7 @@ pub(crate) enum Kind<'a> {
     Le,
     Gt,
     Ge,
+    Amp,
     And,
     Or,
     Eof,
@@ -106,11 +109,34 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 "if" => Kind::If,
                 "else" => Kind::Else,
                 "match" => Kind::Match,
+                "where" => Kind::Where,
                 "true" => Kind::True,
                 "false" => Kind::False,
                 "break" | "continue" => Kind::Unsupported(word),
                 _ => Kind::Ident(word),
             }
+        } else if byte == b'\'' {
+            lexer.offset += 1;
+            let name_start = lexer.offset;
+            if !text
+                .as_bytes()
+                .get(name_start)
+                .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            {
+                return Err(lexer.error(
+                    start,
+                    lexer.offset,
+                    "expected an ASCII origin name after apostrophe",
+                ));
+            }
+            lexer.offset += 1;
+            while lexer.offset < text.len()
+                && (text.as_bytes()[lexer.offset].is_ascii_alphanumeric()
+                    || text.as_bytes()[lexer.offset] == b'_')
+            {
+                lexer.offset += 1;
+            }
+            Kind::Origin(&text[name_start..lexer.offset])
         } else if byte.is_ascii_digit() {
             lexer.offset += 1;
             while lexer.offset < text.len() && text.as_bytes()[lexer.offset].is_ascii_digit() {
@@ -166,6 +192,7 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 b'>' if lexer.take(b'=') => Kind::Ge,
                 b'>' => Kind::Gt,
                 b'&' if lexer.take(b'&') => Kind::And,
+                b'&' => Kind::Amp,
                 b'|' if lexer.take(b'|') => Kind::Or,
                 _ => {
                     // start is a UTF-8 boundary even when the byte is non-ASCII.
@@ -283,6 +310,51 @@ mod tests {
         );
         assert_eq!(&text[tokens[1].span.start..tokens[1].span.end], &text[6..]);
         assert_eq!(tokens[2].span.start, text.len());
+    }
+
+    #[test]
+    fn origins_exclude_apostrophes_from_values_but_include_them_in_spans() {
+        let text = "'a '_ 'static 'out2 where";
+        let tokens = lex(text, 3).unwrap();
+        for (token, name) in tokens.iter().zip(["a", "_", "static", "out2"]) {
+            assert_eq!(token.kind, Kind::Origin(name));
+            assert_eq!(token.span.source, 3);
+            assert_eq!(&text[token.span.start..token.span.end], format!("'{name}"));
+        }
+        assert_eq!(tokens[4].kind, Kind::Where);
+    }
+
+    #[test]
+    fn ampersands_use_maximal_munch_even_at_prefix_positions() {
+        let tokens = lex("&& & & &&& &mut", 0).unwrap();
+        assert_eq!(
+            tokens
+                .into_iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            [
+                Kind::And,
+                Kind::Amp,
+                Kind::Amp,
+                Kind::And,
+                Kind::Amp,
+                Kind::Amp,
+                Kind::Mut,
+                Kind::Eof
+            ]
+        );
+    }
+
+    #[test]
+    fn malformed_apostrophes_are_lex_errors_with_valid_byte_spans() {
+        for text in ["'", "'1", "' a", "''a", "'a'", "'é", "'aé"] {
+            let error = lex(text, 1).unwrap_err();
+            assert_eq!(error.code, "lex", "{text}");
+            assert_eq!(error.span.source, 1);
+            assert!(text.is_char_boundary(error.span.start));
+            assert!(text.is_char_boundary(error.span.end));
+            assert!(error.span.start < error.span.end);
+        }
     }
 
     #[test]

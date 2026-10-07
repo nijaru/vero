@@ -2,7 +2,8 @@ use super::super::passing;
 use super::{FunctionChecker, Symbol, path, result};
 use crate::ast::{self, Mode};
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, Tag, Ty};
+use crate::ir::origins::Origin;
+use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -127,36 +128,7 @@ impl FunctionChecker<'_> {
                 return self.builtin(builtin, None, args, span, expected);
             }
             if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path, span) {
-                let signature = &self.program.signatures[id];
-                if signature.params.len() != args.len() {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        format!(
-                            "{} expects {} argument(s), found {}",
-                            signature.name,
-                            signature.params.len(),
-                            args.len()
-                        ),
-                    ));
-                }
-                let base = self.active_arguments.len();
-                let mut values = Vec::new();
-                let mut passes = Vec::new();
-                for (syntax, parameter) in args.iter().zip(&signature.params) {
-                    let value = self.expr(syntax, Some(&parameter.ty))?;
-                    let value = self.argument(value, parameter.passing)?;
-                    values.push(value);
-                    passes.push(parameter.passing);
-                }
-                self.active_arguments.truncate(base);
-                return Ok(self.invocation(
-                    Call::Function(id),
-                    values,
-                    passes,
-                    signature.result.clone(),
-                    span,
-                ));
+                return self.function_call(id, args, span);
             }
             // Resolve again to preserve a meaningful unknown/private error.
             if path.len() <= 2
@@ -170,7 +142,10 @@ impl FunctionChecker<'_> {
             }
         }
         if let ast::ExprKind::Field(receiver, method) = &callee.kind {
-            let receiver = self.expr(receiver, None)?;
+            let mut receiver = self.expr_access(receiver, None, false)?;
+            while matches!(receiver.ty, Ty::Reference { .. }) {
+                receiver = self.dereference(receiver, span, false)?;
+            }
             let builtin = match method.as_str() {
                 "len" => Builtin::Len,
                 "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
@@ -196,16 +171,34 @@ impl FunctionChecker<'_> {
         ))
     }
 
-    fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
+    pub(super) fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
         if value.ty == Ty::Never {
             return Ok(value);
         }
-        // Prepared descriptors retain their referent loans through all later
-        // argument evaluations, regardless of their own storage passing mode.
-        for place in self.loans.places(&value.borrow_ids) {
-            self.conflict(place, false, value.span)?;
+        if let Some(place) = &value.place {
+            self.available(place, value.span)?;
         }
-        self.active_arguments.extend(&value.borrow_ids);
+        for place in self.loans.places(&value.borrow_ids) {
+            self.available(&place, value.span)?;
+        }
+        if let Some((_, capability)) = value.ty.borrow() {
+            let access = if capability == Access::Exclusive
+                && matches!(passing, Passing::Take | Passing::Exclusive)
+            {
+                Access::Exclusive
+            } else {
+                Access::Shared
+            };
+            self.exercise(&value, access)?;
+            let root = self.loans.issue(
+                Site::Prepared(value.span),
+                access,
+                None,
+                value.borrow_ids.iter().copied(),
+            );
+            self.active_arguments.push(root);
+        }
+
         match passing {
             Passing::Take => return self.own(value),
             Passing::Exclusive => {
@@ -217,7 +210,10 @@ impl FunctionChecker<'_> {
                     Site::Argument(value.span),
                     Access::Exclusive,
                     Some(Target::Storage(place.clone())),
-                    [],
+                    match &place.root {
+                        PlaceRoot::Through { loans, .. } => loans.clone(),
+                        _ => vec![],
+                    },
                 );
                 self.active_arguments.push(loan);
             }
@@ -228,7 +224,10 @@ impl FunctionChecker<'_> {
                         Site::Argument(value.span),
                         Access::Shared,
                         Some(Target::Storage(place.clone())),
-                        [],
+                        match &place.root {
+                            PlaceRoot::Through { loans, .. } => loans.clone(),
+                            _ => vec![],
+                        },
                     );
                     self.active_arguments.push(loan);
                 }
@@ -238,7 +237,7 @@ impl FunctionChecker<'_> {
         Ok(value)
     }
 
-    fn invocation(
+    pub(super) fn invocation(
         &self,
         target: Call,
         mut args: Vec<Expr>,
@@ -264,6 +263,7 @@ impl FunctionChecker<'_> {
                 output,
                 ExprKind::Call {
                     target,
+                    origins: vec![],
                     args,
                     passes,
                 },
@@ -295,16 +295,28 @@ impl FunctionChecker<'_> {
             Builtin::Argument => (result(Ty::Bytes, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::IoError),
-                vec![(Mode::Read, Ty::View), (Mode::Read, Ty::I64)],
+                vec![
+                    (
+                        Mode::Read,
+                        Ty::View(Origin::inferred(self.function, span, 0)),
+                    ),
+                    (Mode::Read, Ty::I64),
+                ],
             ),
-            Builtin::PrintView => (result(Ty::Unit, Ty::IoError), vec![(Mode::Read, Ty::View)]),
+            Builtin::PrintView => (
+                result(Ty::Unit, Ty::IoError),
+                vec![(
+                    Mode::Read,
+                    Ty::View(Origin::inferred(self.function, span, 0)),
+                )],
+            ),
             Builtin::PrintI64 => (result(Ty::Unit, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
             _ => {
                 let receiver = receiver.as_ref().expect("method receiver");
-                let collection = matches!(receiver.ty, Ty::Bytes | Ty::View | Ty::List(_));
+                let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
                 match builtin {
                     Builtin::Len if collection => (Ty::I64, vec![]),
-                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View) => {
+                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => {
                         (Ty::I64, vec![(Mode::Read, Ty::I64)])
                     }
                     Builtin::ListAt => {
@@ -313,10 +325,13 @@ impl FunctionChecker<'_> {
                         };
                         (*item.clone(), vec![(Mode::Read, Ty::I64)])
                     }
-                    Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View) => {
-                        (Ty::View, vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)])
+                    Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
+                        Ty::View(Origin::inferred(self.function, span, 0)),
+                        vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)],
+                    ),
+                    Builtin::View if receiver.ty == Ty::Bytes => {
+                        (Ty::View(Origin::inferred(self.function, span, 0)), vec![])
                     }
-                    Builtin::View if receiver.ty == Ty::Bytes => (Ty::View, vec![]),
                     Builtin::Push if matches!(receiver.ty, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
                         vec![(
@@ -371,9 +386,9 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
-            if expression.ty == Ty::View {
+            if matches!(expression.ty, Ty::View(_)) {
                 let owner = &args[0];
-                let (target, parents) = if owner.ty == Ty::View {
+                let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
                     (None, owner.borrow_ids.clone())
                 } else {
                     (
@@ -383,7 +398,13 @@ impl FunctionChecker<'_> {
                                 .clone()
                                 .map_or(Target::Temporary, Target::Storage),
                         ),
-                        vec![],
+                        owner
+                            .place
+                            .as_ref()
+                            .map_or(vec![], |place| match &place.root {
+                                PlaceRoot::Through { loans, .. } => loans.clone(),
+                                _ => vec![],
+                            }),
                     )
                 };
                 let loan =

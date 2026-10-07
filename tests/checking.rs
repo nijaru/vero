@@ -190,6 +190,103 @@ fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
 }
 
 #[test]
+fn references_preserve_authority_origins_and_retained_candidates() {
+    for source in [
+        "fn identity(value: &I64) -> &I64 { value }\nfn main() -> I64 { let x = 3\n*identity(&x) }",
+        "fn edit(move value: &mut I64) -> Unit { *value = 4 }\nfn main() -> I64 { var x = 0\nedit(&mut x)\nx }",
+        "fn main() -> I64 { var x = 0\nlet parent = &mut x\nlet child = &*parent\nlet relocated = move parent\nlet n = *child\n*relocated = 4\nn }",
+        "struct Pair { left: I64, right: I64 }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nlet p = &mut pair\nlet a = &mut p.left\nlet b = &mut p.right\n*a = *b\n*a + *b }",
+        "fn main() -> I64 { var value = 0\nvar parent = &mut value\nvar i = 0\nwhile i < 2 { parent = &mut *parent\ni = i + 1 }\n*parent = 3\nvalue }",
+        "fn main() -> I64 { var view = \"\"\n{ let owner = bytes()\nview = owner.view()\nlet n = view.len() }\nview = \"new\"\nview.len() }",
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for (source, code) in [
+        (
+            "fn rebind['a](mut target: &'a mut I64, move source: &'a mut I64) -> Unit { target = move source }\nfn main() -> I64 { 0 }",
+            "T010",
+        ),
+        (
+            "fn force['a](value: View['a]) -> View['static] where 'a: 'static { value }\nfn bad(value: Bytes) -> View['static] { force(value.view()) }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }\nfn bad(mut target: View['static], input: Bytes) -> View['static] { save(target, input.view())\ntarget }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn bad(value: Bytes, witness: &I64) -> &Bytes { &value }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn main() -> I64 { var saved = \"\"\nvar i = 0\nwhile i < 2 { let owner = bytes()\nlet n = saved.len()\nsaved = owner.view()\ni = i + 1 }\n0 }",
+            "B003",
+        ),
+        (
+            "fn main() -> I64 { var saved = \"\"\n{ let owner = bytes()\nsaved = owner.view() }\n{ saved.len() } }",
+            "B003",
+        ),
+        ("fn main() -> I64 { let x = 0\nlet p = &mut x\n*p }", "B004"),
+        (
+            "fn main() -> I64 { var x = 0\nvar p = &x\n*p = 2\nx }",
+            "B004",
+        ),
+        (
+            "fn edit(p: &mut I64) -> Unit { *p = 2 }\nfn main() -> I64 { 0 }",
+            "B004",
+        ),
+        (
+            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet copy = p\n*copy }",
+            "B001",
+        ),
+        (
+            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &*p\n*p = 2\n*child }",
+            "B002",
+        ),
+        (
+            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &mut *p\nlet n = *p\n*child + n }",
+            "B002",
+        ),
+        (
+            "fn edit(move p: &mut I64) -> Unit { *p = 2 }\nfn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &*p\nedit(move p)\n*child }",
+            "B002",
+        ),
+        (
+            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet n = x\n*p + n }",
+            "B002",
+        ),
+        (
+            "fn bad['a](value: I64) -> &'a I64 { &value }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn choose(a: &I64, b: &I64) -> &I64 { a }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn bad['a, 'b](a: &'a I64) -> &'b I64 { a }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        ("fn main() -> I64 { let p = &1\n*p }", "B003"),
+        (
+            "fn main() -> I64 { let initial = 0\nvar p = &initial\n{ let x = 2\np = &x }\n*p }",
+            "B003",
+        ),
+        (
+            "fn choose['a](a: &'a I64, b: &'a I64) -> &'a I64 { a }\nfn main() -> I64 { var a = 1\nvar b = 2\nlet result = choose(&a, &b)\nb = 3\n*result }",
+            "B002",
+        ),
+        (
+            "fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }\nfn main() -> I64 { var saved = \"\"\n{ let owner = bytes()\nsave(saved, owner.view()) }\nsaved.len() }",
+            "B003",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
     let mut source = String::from("struct T0 { value: I64 }\n");
     for level in 1..=24 {

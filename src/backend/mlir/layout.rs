@@ -78,7 +78,10 @@ impl Types {
                 }
                 self.expr(program, terminal)?;
             }
-            ExprKind::Copy(value)
+            ExprKind::Coerce(value)
+            | ExprKind::Borrow(value)
+            | ExprKind::Deref(value)
+            | ExprKind::Copy(value)
             | ExprKind::Move(value)
             | ExprKind::Unary(_, value)
             | ExprKind::Field(value, _)
@@ -130,6 +133,8 @@ impl Types {
     }
 
     pub fn intern(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
+        let physical = ty.physical();
+        let ty = &physical;
         if let Some(id) = self.entries.iter().position(|entry| entry.ty == *ty) {
             return Ok(id);
         }
@@ -149,7 +154,11 @@ impl Types {
                 self.intern(program, item)?;
                 ("!llvm.ptr".into(), 8, 8, None)
             }
-            Ty::View => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
+            Ty::Reference { referent, .. } => {
+                self.intern(program, referent)?;
+                ("!llvm.ptr".into(), 8, 8, None)
+            }
+            Ty::View(_) => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
             Ty::Record(id) => {
                 let mut size = 0;
                 let mut align = 1;
@@ -258,7 +267,7 @@ mod tests {
             (Ty::I64, 8, 8),
             (Ty::Bytes, 8, 8),
             (Ty::IoError, 8, 8),
-            (Ty::View, 16, 8),
+            (Ty::View(crate::ir::origins::Origin::Static), 16, 8),
             (Ty::List(Box::new(Ty::Unit)), 8, 8),
             (Ty::Record(0), 0, 1),
             (Ty::Record(1), 32, 8),

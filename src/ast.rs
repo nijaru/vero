@@ -8,10 +8,40 @@ pub enum Mode {
 }
 
 #[derive(Clone, Debug)]
-pub struct TypeExpr {
-    pub path: Vec<String>,
-    pub args: Vec<TypeExpr>,
+pub struct OriginExpr {
+    pub name: String,
     pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct OriginBound {
+    pub longer: OriginExpr,
+    pub shorter: OriginExpr,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeExpr {
+    pub kind: TypeExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeExprKind {
+    Named {
+        path: Vec<String>,
+        args: Vec<TypeArg>,
+    },
+    Reference {
+        origin: Option<OriginExpr>,
+        exclusive: bool,
+        referent: Box<TypeExpr>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeArg {
+    Type(TypeExpr),
+    Origin(OriginExpr),
 }
 
 #[derive(Clone, Debug)]
@@ -61,6 +91,8 @@ pub struct Variant {
 pub struct Function {
     pub name: String,
     pub public: bool,
+    pub origins: Vec<OriginExpr>,
+    pub bounds: Vec<OriginBound>,
     pub params: Vec<Param>,
     pub result: TypeExpr,
     pub body: Block,
@@ -123,6 +155,11 @@ pub enum ExprKind {
     Unit,
     Name(String),
     Move(Box<Expr>),
+    Borrow {
+        exclusive: bool,
+        place: Box<Expr>,
+    },
+    Deref(Box<Expr>),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),

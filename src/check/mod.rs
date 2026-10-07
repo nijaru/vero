@@ -1,11 +1,13 @@
 mod body;
 mod flow;
+mod types;
 use body::FunctionChecker;
+use types::{Origins, Position};
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{self, Mode};
-use crate::ir::{self, CheckedProgram, Ty};
+use crate::ir::{self, CheckedProgram, Ty, origins::Bounds};
 use crate::source::{Diagnostic, Result, Span};
 
 pub(crate) struct Input {
@@ -52,6 +54,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         name: name.clone(),
                         fields: vec![],
                         copyable: false,
+                        needs_drop: false,
                     });
                     record_defs.push((module, fields, *span));
                     (name, *span, Symbol::Record(id), *public)
@@ -67,6 +70,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         name: name.clone(),
                         variants: vec![],
                         copyable: false,
+                        needs_drop: false,
                     });
                     enum_defs.push((module, variants, *span));
                     (name, *span, Symbol::Enum(id), *public)
@@ -108,7 +112,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ));
             }
             let ty = names.ty(*module, &field.ty)?;
-            if contains_view(&ty) {
+            if contains_borrow(&ty) {
                 return Err(Diagnostic::new(
                     field.span,
                     "T010",
@@ -136,7 +140,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 .as_ref()
                 .map(|ty| names.ty(*module, ty))
                 .transpose()?;
-            if payload.as_ref().is_some_and(contains_view) {
+            if payload.as_ref().is_some_and(contains_borrow) {
                 return Err(Diagnostic::new(
                     variant.span,
                     "T010",
@@ -153,14 +157,24 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut classifications =
         vec![Classification::Unvisited; program.records.len() + program.enums.len()];
     for (id, (_, _, span)) in record_defs.iter().enumerate() {
-        program.records[id].copyable =
-            classify(&program, &Ty::Record(id), &mut classifications, *span)?;
+        let properties = classify(&program, &Ty::Record(id), &mut classifications, *span)?;
+        program.records[id].copyable = properties.copyable;
+        program.records[id].needs_drop = properties.needs_drop;
     }
     for (id, (_, _, span)) in enum_defs.iter().enumerate() {
-        program.enums[id].copyable =
-            classify(&program, &Ty::Enum(id), &mut classifications, *span)?;
+        let properties = classify(&program, &Ty::Enum(id), &mut classifications, *span)?;
+        program.enums[id].copyable = properties.copyable;
+        program.enums[id].needs_drop = properties.needs_drop;
     }
-    for (module, function) in &functions {
+    for (function_id, (module, function)) in functions.iter().enumerate() {
+        let mut origins = Origins::declaration(function_id, &function.origins)?;
+        let mut bounds = Bounds::default();
+        for bound in &function.bounds {
+            bounds.require(
+                origins.named(&bound.longer)?,
+                origins.named(&bound.shorter)?,
+            );
+        }
         let mut params = Vec::new();
         let mut seen = BTreeSet::new();
         for parameter in &function.params {
@@ -171,14 +185,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     "duplicate or unnamed parameter",
                 ));
             }
-            let ty = names.ty(*module, &parameter.ty)?;
-            if parameter.mode == Mode::Mut && ty == Ty::View {
-                return Err(Diagnostic::new(
-                    parameter.span,
-                    "T010",
-                    "mutable view descriptors are not supported yet",
-                ));
-            }
+            let ty = names.type_in(*module, &parameter.ty, &mut origins, Position::Input)?;
+            types::well_formed(&ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
                 passing: passing(&program, parameter.mode, &ty),
@@ -186,16 +194,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ty,
             });
         }
-        let result = names.ty(*module, &function.result)?;
-        if contains_view(&result) {
-            return Err(Diagnostic::new(
-                function.result.span,
-                "B003",
-                "borrowed returns need an expressible origin contract; they are not supported yet",
-            ));
-        }
+        let result = names.type_in(*module, &function.result, &mut origins, Position::Output)?;
+        types::well_formed(&result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
             name: function.name.clone(),
+            origins: origins.labels,
+            bounds,
             params,
             result,
         });
@@ -282,20 +286,26 @@ fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
     }
 }
 
-fn contains_view(ty: &Ty) -> bool {
+fn contains_borrow(ty: &Ty) -> bool {
     match ty {
-        Ty::View => true,
-        Ty::List(item) => contains_view(item),
-        Ty::Result(ok, err) => contains_view(ok) || contains_view(err),
+        Ty::View(_) | Ty::Reference { .. } => true,
+        Ty::List(item) => contains_borrow(item),
+        Ty::Result(ok, err) => contains_borrow(ok) || contains_borrow(err),
         _ => false,
     }
+}
+
+#[derive(Clone, Copy)]
+struct Properties {
+    copyable: bool,
+    needs_drop: bool,
 }
 
 #[derive(Clone, Copy)]
 enum Classification {
     Unvisited,
     Visiting,
-    Done(bool),
+    Done(Properties),
 }
 
 fn classify(
@@ -303,7 +313,7 @@ fn classify(
     ty: &Ty,
     states: &mut [Classification],
     span: Span,
-) -> Result<bool> {
+) -> Result<Properties> {
     let nominal = match ty {
         Ty::Record(id) => Some(*id),
         Ty::Enum(id) => Some(program.records.len() + id),
@@ -322,38 +332,65 @@ fn classify(
             Classification::Unvisited => states[id] = Classification::Visiting,
         }
     }
-    let copyable = match ty {
-        Ty::Bytes => false,
+    let properties = match ty {
+        Ty::Bytes => Properties {
+            copyable: false,
+            needs_drop: true,
+        },
+        Ty::Reference { access, .. } => Properties {
+            copyable: *access == ir::loans::Access::Shared,
+            needs_drop: false,
+        },
         Ty::List(item) => {
             classify(program, item, states, span)?;
-            false
+            Properties {
+                copyable: false,
+                needs_drop: true,
+            }
         }
-        Ty::Result(ok, err) => {
-            classify(program, ok, states, span)? & classify(program, err, states, span)?
+        Ty::Result(ok, error) => {
+            let ok = classify(program, ok, states, span)?;
+            let error = classify(program, error, states, span)?;
+            Properties {
+                copyable: ok.copyable && error.copyable,
+                needs_drop: ok.needs_drop || error.needs_drop,
+            }
         }
         Ty::Record(id) => {
-            let mut copyable = true;
+            let mut result = Properties {
+                copyable: true,
+                needs_drop: false,
+            };
             for (_, field) in &program.records[*id].fields {
-                // Every edge must be checked even after an affine field.
-                copyable &= classify(program, field, states, span)?;
+                let field = classify(program, field, states, span)?;
+                result.copyable &= field.copyable;
+                result.needs_drop |= field.needs_drop;
             }
-            copyable
+            result
         }
         Ty::Enum(id) => {
-            let mut copyable = true;
+            let mut result = Properties {
+                copyable: true,
+                needs_drop: false,
+            };
             for (_, payload) in &program.enums[*id].variants {
                 if let Some(ty) = payload {
-                    copyable &= classify(program, ty, states, span)?;
+                    let payload = classify(program, ty, states, span)?;
+                    result.copyable &= payload.copyable;
+                    result.needs_drop |= payload.needs_drop;
                 }
             }
-            copyable
+            result
         }
-        _ => true,
+        _ => Properties {
+            copyable: true,
+            needs_drop: false,
+        },
     };
     if let Some(id) = nominal {
-        states[id] = Classification::Done(copyable);
+        states[id] = Classification::Done(properties);
     }
-    Ok(copyable)
+    Ok(properties)
 }
 
 struct Names<'a> {
@@ -397,47 +434,12 @@ impl Names<'_> {
     }
 
     fn ty(&self, module: usize, syntax: &ast::TypeExpr) -> Result<Ty> {
-        let ty = match syntax.path.as_slice() {
-            [name] if name == "List" && syntax.args.len() == 1 => {
-                Ty::List(Box::new(self.ty(module, &syntax.args[0])?))
-            }
-            [name] if name == "Result" && syntax.args.len() == 2 => result(
-                self.ty(module, &syntax.args[0])?,
-                self.ty(module, &syntax.args[1])?,
-            ),
-            _ if !syntax.args.is_empty() => {
-                return Err(Diagnostic::new(
-                    syntax.span,
-                    "T010",
-                    "only List[T] and Result[T, E] type applications are supported",
-                ));
-            }
-            [name] => match name.as_str() {
-                "Unit" => Ty::Unit,
-                "Never" => {
-                    return Err(Diagnostic::new(
-                        syntax.span,
-                        "T010",
-                        "Never is an internal control-flow type, not a supported source type",
-                    ));
-                }
-                "I64" => Ty::I64,
-                "Bool" => Ty::Bool,
-                "Bytes" => Ty::Bytes,
-                "View" => Ty::View,
-                "IoError" => Ty::IoError,
-                _ => self.nominal(module, &syntax.path, syntax.span)?,
-            },
-            _ => self.nominal(module, &syntax.path, syntax.span)?,
-        };
-        if ty != Ty::View && contains_view(&ty) {
-            return Err(Diagnostic::new(
-                syntax.span,
-                "T010",
-                "containers/results of borrowed views are not supported yet",
-            ));
-        }
-        Ok(ty)
+        self.type_in(
+            module,
+            syntax,
+            &mut Origins::declaration(usize::MAX, &[])?,
+            Position::Local,
+        )
     }
 
     fn nominal(&self, module: usize, path: &[String], span: Span) -> Result<Ty> {

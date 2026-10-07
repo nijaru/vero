@@ -1,7 +1,10 @@
 pub(crate) mod loans;
+pub(crate) mod origins;
 
 use crate::ast::{Binary, Unary};
 use crate::source::Span;
+use loans::Access;
+use origins::Origin;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ty {
@@ -10,7 +13,12 @@ pub(crate) enum Ty {
     I64,
     Bool,
     Bytes,
-    View,
+    View(Origin),
+    Reference {
+        origin: Origin,
+        access: Access,
+        referent: Box<Ty>,
+    },
     IoError,
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
@@ -23,6 +31,7 @@ pub(crate) struct Record {
     pub name: String,
     pub fields: Vec<(String, Ty)>,
     pub copyable: bool,
+    pub needs_drop: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +39,7 @@ pub(crate) struct Enum {
     pub name: String,
     pub variants: Vec<(String, Option<Ty>)>,
     pub copyable: bool,
+    pub needs_drop: bool,
 }
 
 // Resolved during checking, never reclassified by native lowering. Taking
@@ -60,6 +70,8 @@ pub(crate) struct Param {
 #[derive(Clone, Debug)]
 pub(crate) struct Signature {
     pub name: String,
+    pub origins: Vec<String>,
+    pub bounds: origins::Bounds,
     pub params: Vec<Param>,
     pub result: Ty,
 }
@@ -76,10 +88,21 @@ impl CheckedProgram {
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
+            Ty::Reference { access, .. } => *access == Access::Shared,
             Ty::Record(id) => self.records[*id].copyable,
             Ty::Enum(id) => self.enums[*id].copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
             _ => true,
+        }
+    }
+
+    pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Bytes | Ty::List(_) => true,
+            Ty::Record(id) => self.records[*id].needs_drop,
+            Ty::Enum(id) => self.enums[*id].needs_drop,
+            Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
+            _ => false,
         }
     }
 
@@ -90,7 +113,21 @@ impl CheckedProgram {
             Ty::I64 => "I64".into(),
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
-            Ty::View => "View".into(),
+            Ty::View(origin) => format!("View[{}]", self.origin_name(*origin)),
+            Ty::Reference {
+                origin,
+                access,
+                referent,
+            } => format!(
+                "&{} {}{}",
+                self.origin_name(*origin),
+                if *access == Access::Exclusive {
+                    "mut "
+                } else {
+                    ""
+                },
+                self.type_name(referent)
+            ),
             Ty::IoError => "IoError".into(),
             Ty::List(item) => format!("List[{}]", self.type_name(item)),
             Ty::Result(ok, error) => {
@@ -100,17 +137,101 @@ impl CheckedProgram {
             Ty::Enum(id) => self.enums[*id].name.clone(),
         }
     }
+
+    pub(crate) fn origin_name(&self, origin: Origin) -> String {
+        match origin {
+            Origin::Static => "'static".into(),
+            Origin::Parameter { function, index } => {
+                let name = &self.signatures[function].origins[index];
+                if name.is_empty() {
+                    "'_".into()
+                } else {
+                    format!("'{name}")
+                }
+            }
+            Origin::Inferred { .. } => "'_".into(),
+        }
+    }
+}
+
+impl Ty {
+    pub fn borrow(&self) -> Option<(Origin, Access)> {
+        match self {
+            Self::View(origin) => Some((*origin, Access::Shared)),
+            Self::Reference { origin, access, .. } => Some((*origin, *access)),
+            _ => None,
+        }
+    }
+
+    pub fn substitute(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
+        match self {
+            Self::View(origin) => Self::View(origins(*origin)),
+            Self::Reference {
+                origin,
+                access,
+                referent,
+            } => Self::Reference {
+                origin: origins(*origin),
+                access: *access,
+                referent: Box::new(referent.substitute(origins)),
+            },
+            Self::List(item) => Self::List(Box::new(item.substitute(origins))),
+            Self::Result(ok, error) => Self::Result(
+                Box::new(ok.substitute(origins)),
+                Box::new(error.substitute(origins)),
+            ),
+            _ => self.clone(),
+        }
+    }
+
+    // Physical erasure is used only by native layout after checking. It never
+    // participates in semantic equality, access classification, or substitution.
+    pub fn physical(&self) -> Self {
+        match self {
+            Self::View(_) => Self::View(Origin::Static),
+            Self::Reference {
+                access, referent, ..
+            } => Self::Reference {
+                origin: Origin::Static,
+                access: *access,
+                referent: Box::new(referent.physical()),
+            },
+            Self::List(item) => Self::List(Box::new(item.physical())),
+            Self::Result(ok, error) => {
+                Self::Result(Box::new(ok.physical()), Box::new(error.physical()))
+            }
+            _ => self.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
-    pub local: usize,
+    pub root: PlaceRoot,
     pub fields: Vec<usize>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PlaceRoot {
+    Local(usize),
+    Through {
+        loans: Vec<loans::LoanId>,
+        access: Access,
+        holder: Option<usize>,
+    },
+    Incoming(usize),
+}
+
 impl Place {
+    pub fn local(&self) -> Option<usize> {
+        match self.root {
+            PlaceRoot::Local(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn overlaps(&self, other: &Self) -> bool {
-        self.local == other.local
+        self.root == other.root
             && self
                 .fields
                 .iter()
@@ -141,7 +262,7 @@ pub(crate) struct Block {
 
 pub(crate) enum Stmt {
     Let { local: usize, value: Expr },
-    Assign { target: Expr, value: Expr },
+    Assign { target: Box<Expr>, value: Expr },
     Return(Expr),
     While { condition: Expr, body: Block },
     Expr(Expr),
@@ -158,7 +279,8 @@ pub(crate) struct Expr {
 impl Expr {
     pub fn is_value(&self) -> bool {
         match &self.kind {
-            ExprKind::Local(_) | ExprKind::Field(..) => false,
+            ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Deref(_) => false,
+            ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Call { target, .. } => match target {
                 Call::Function(_) => true,
                 Call::Builtin(builtin) => match builtin {
@@ -184,6 +306,7 @@ impl Expr {
             | ExprKind::Unit
             | ExprKind::Copy(_)
             | ExprKind::Move(_)
+            | ExprKind::Borrow(_)
             | ExprKind::Unary(..)
             | ExprKind::Binary(..)
             | ExprKind::Record { .. }
@@ -211,11 +334,15 @@ pub(crate) enum ExprKind {
     Local(usize),
     Copy(Box<Expr>),
     Move(Box<Expr>),
+    Coerce(Box<Expr>),
+    Borrow(Box<Expr>),
+    Deref(Box<Expr>),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Field(Box<Expr>, usize),
     Call {
         target: Call,
+        origins: Vec<Origin>,
         args: Vec<Expr>,
         passes: Vec<Passing>,
     },

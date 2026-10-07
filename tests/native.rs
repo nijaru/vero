@@ -340,6 +340,102 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn explicit_references_forward_and_resume_checked_capabilities() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "references.kero",
+        r#"
+struct Row { left: I64, right: I64, data: Bytes }
+fn read(value: &I64) -> I64 { *value }
+fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
+fn field(row: &Row) -> &Bytes { &row.data }
+fn left(move row: &mut Row) -> &mut I64 { &mut row.left }
+fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
+where 'a: 'out, 'b: 'out { if first { a } else { b } }
+fn prefix(view: View, end: I64) -> View { view.slice(0, end) }
+fn shared_child(mut parent: &mut I64) -> &I64 { &*parent }
+fn exclusive_child(mut parent: &mut I64) -> &mut I64 { &mut *parent }
+fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
+fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
+fn save_child['a](mut target: &'a I64, source: &'a mut I64) -> Unit { target = &*source }
+fn main() -> Result[I64, IoError] {
+    var count = 1
+    print_i64(read(&count))?
+    edit(&mut count)
+    let whole = &mut count
+    let shared = &*whole
+    print_i64(*shared)?
+    let moved = move whole
+    *moved = *moved + 3
+    let child = &mut *moved
+    *child = *child + 2
+    *moved = *moved + 4
+    print_i64(count)?
+    var row = Row { left: 10, right: 20, data: bytes() }
+    row.data.push(65)
+    print_view(field(&row).view())?
+    print_view("\n")?
+    let parent = &mut row
+    let a = &mut parent.left
+    let b = &mut parent.right
+    *a = *a + *b
+    *b = *b + 1
+    print_i64(parent.left + parent.right)?
+    let selected = left(&mut *parent)
+    *selected = *selected + 1
+    print_i64(row.left)?
+    print_i64(*choose(&row.left, &row.right, false))?
+    print_view(prefix("hello", 2))?
+    print_view("\n")?
+    let one = 1
+    let two = 2
+    var selected_ref = &one
+    print_i64(snapshot(selected_ref, { selected_ref = &two
+0 }))?
+    print_i64(*selected_ref)?
+    var saved = ""
+    save(saved, row.data.view())
+    print_view(saved)?
+    print_view("\n")?
+    var datum = 7
+    let exclusive = &mut datum
+    var saved_child = &one
+    save_child(saved_child, exclusive)
+    print_i64(*saved_child)?
+    print_i64(*exclusive)?
+    *exclusive = 8
+    print_i64(datum)?
+    var data = bytes()
+    data.push(65)
+    let data_ref = &mut data
+    *data_ref = bytes()
+    data_ref.push(66)
+    print_view(data_ref.view())?
+    print_view("\n")?
+    print_i64(read(&9))?
+    var local = 1
+    var local_parent = &mut local
+    let local_shared = shared_child(local_parent)
+    print_i64(*local_shared)?
+    let local_exclusive = exclusive_child(local_parent)
+    *local_exclusive = 3
+    print_i64(*local_exclusive)?
+    *local_parent = 4
+    print_i64(local)?
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "references");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n11\nA\n51\n31\n21\nhe\n1\n2\nA\n7\n7\n8\nB\n9\n1\n3\n4\n",
+        b"",
+    );
+}
+
+#[test]
 fn taken_parameters_have_independent_storage_permissions() {
     let directory = Directory::new();
     let source = directory.write(

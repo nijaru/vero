@@ -27,7 +27,8 @@ fn main() -> Result[I64, IoError] {
 }
 ```
 
-Functions have explicit parameter and return types. `let` binds immutable
+Functions have explicit parameter and return types. Declaration headers allow
+newlines through their types and `where` bounds, up to the body. `let` binds immutable
 storage; `var` permits assignment and exclusive mutation. Type annotations
 are optional when the initializer supplies an unambiguous type. `return value`
 exits early; `return` returns `Unit`. `()` is the unit value.
@@ -57,12 +58,14 @@ shadow these names in value expressions.
 
 ## Types and access
 
-Types include `Unit`, `I64`, `Bool`, `Bytes`, `View`, `IoError`, `List[T]`,
-`Result[T, E]`, records, and enums. `Never` is the compiler's internal type for
+Types include `Unit`, `I64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
+`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, and enums. `Never` is the compiler's internal type for
 nonreturning expressions; it cannot be named in source type annotations.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
 aggregates containing either are affine. Scalars and all-copy aggregates are
 copyable. A `View` is a copyable read-only byte descriptor, not an owner.
+Shared references are Copy; exclusive references are affine. Neither owns or
+destroys its referent.
 
 Parameter access is explicit at the declaration:
 
@@ -81,7 +84,8 @@ Copyable arguments still copy in either taking form. Use canonical `move mut`,
 not `mut move`. All View arguments borrow their referent storage regardless of
 how their descriptors are passed. A `move mut` View descriptor may be replaced
 without modifying its read-only referent or invalidating copied descriptors.
-Mutably borrowed View descriptor parameters (`mut view: View`) remain unsupported.
+Mutably borrowed descriptor slots may be replaced under their declared origin
+contract; this does not grant mutation of a shared descriptor's referent.
 
 Calls use ordinary expressions: `append(buffer, 65)` and
 `consume(move buffer)`. Fresh affine values transfer directly. Existing affine
@@ -104,16 +108,68 @@ argument such as `view.len()` does not retain the view's borrow through later
 arguments. Passing the view itself retains its call loan through later
 arguments and the invocation.
 
-View origins join the actual continuing paths; assigning a view replaces its
-old origins. Loop joins include entry and backedges, including the zero-iteration
+Retained loan identities join the actual continuing paths; assigning a descriptor
+replaces its old loan roots. Loop joins include entry and backedges, including the zero-iteration
 exit. Loops are checked conservatively, even when conditions appear constant.
 A possibly moved owner must be reinitialized before its next read or transfer,
 including on subsequent iterations.
 
-Bind an owner before retaining a view. A view of a temporary is usable only
-within its expression, for example an immediate read call. Borrowed returns,
-borrowed aggregate fields, and views escaping ended owner scopes are not
-supported.
+Bind an owner before retaining a borrow. A temporary may support an immediate
+expression-local read, but cannot be retained by a binding or borrowed result.
+Scope exits check live retained loans, including loop backedges; reusing a local
+binding in another iteration does not revive an earlier borrow.
+
+### References and function origins
+
+`&place` borrows shared storage. `&mut place` requires writable authority and
+creates exclusive access. `*reference` denotes storage, not an owned value.
+Field and builtin method access dereference references automatically.
+
+```kero
+struct Row { payload: Bytes }
+fn field(row: &Row) -> &Bytes { &row.payload }
+fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
+fn prefix(input: View, end: I64) -> View { input.slice(0, end) }
+```
+
+Taking an exclusive descriptor permits referent mutation even through an
+immutable binding. An unmarked read of an exclusive descriptor cannot exercise
+exclusive authority. A writable shared descriptor slot still cannot modify its
+referent. Shared children suspend parent writes; exclusive children suspend
+conflicting parent reads and writes. Parent access resumes after the children's
+last use. Moving a descriptor to another local preserves these obligations;
+passing it to an exercising callee requires unsuspended authority. Record fields
+can be disjoint; collection indexes overlap conservatively.
+
+Function origin binders and outlives bounds express borrowing across calls:
+
+```kero
+fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
+where 'a: 'out, 'b: 'out {
+    if first { a } else { b }
+}
+fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
+```
+
+Each omitted input origin is distinct. An omitted output origin requires exactly
+one distinct origin in explicit incoming references/views. Implicit read/mut
+parameter-storage loans cannot escape. `'static` requires static provenance;
+local annotations may omit origins or use `'_` for inference. Inferred local
+borrows must cover their actual uses, not the entire binding's lexical scope.
+Returned and stored descriptors conservatively retain all compatible incoming
+candidates permitted by the signature, even if the body always chooses one.
+Mutably borrowed descriptor storage preserves its origin requirements.
+
+This slice permits references to borrow-free referents. Nested references,
+references to View storage, borrowed fields/payloads, and containers/results
+holding borrows remain unsupported pending component tracking. A borrowed
+exclusive descriptor slot can authorize referent access and child returns, but
+cannot itself be rebound yet; that needs stored-capability relationships. Owned
+exclusive descriptor bindings can be replaced. Origin parameters
+on nominal definitions and ordinary type generics are not implemented. `View`
+remains the byte-only descriptor API; the canonical generic slice and byte-type
+migration in the next-core contract is still unfinished. Lexing always treats
+`&&` as logical-and, so nested reference tokens must be separated.
 
 ## Expressions, control flow, and errors
 
@@ -190,7 +246,7 @@ preserve bytes.
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
 
 Mutable list-element access is not implemented. Lists and other aggregates
-containing Views are rejected. Owning collections use the hosted allocator; allocation
+containing Views or references are rejected. Owning collections use the hosted allocator; allocation
 failure is not a typed error.
 
 ## Cleanup and execution limits

@@ -1,14 +1,23 @@
 mod calls;
+mod functions;
+mod references;
 
-use super::{Names, Symbol, flow::Flow, result};
+use super::{
+    Names, Symbol,
+    flow::Flow,
+    result,
+    types::{Origins, Position},
+};
 use crate::ast::{self, Binary};
 use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
-use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, Ty};
+use crate::ir::origins::Origin;
+use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
 struct State {
+    alive: bool,
     moved: bool,
     borrow_ids: Vec<LoanId>,
 }
@@ -52,15 +61,24 @@ impl<'a> FunctionChecker<'a> {
             checker.bind(
                 id,
                 &parameter.name,
-                parameter.ty.clone(),
+                if parameter.mutable && !parameter.passing.borrowed() {
+                    parameter
+                        .ty
+                        .substitute(&|_| Origin::inferred(function, syntax.params[id].span, 0))
+                } else {
+                    parameter.ty.clone()
+                },
                 parameter.mutable,
                 Some(parameter.passing),
                 vec![],
             );
-            if parameter.ty == Ty::View {
+            if matches!(parameter.ty, Ty::View(_) | Ty::Reference { .. }) {
                 let loan = checker.loans.issue(
                     Site::Incoming(syntax.params[id].span),
-                    Access::Shared,
+                    match parameter.ty {
+                        Ty::Reference { access, .. } => access,
+                        _ => Access::Shared,
+                    },
                     Some(Target::Incoming(id)),
                     [],
                 );
@@ -102,6 +120,7 @@ impl<'a> FunctionChecker<'a> {
         self.states.insert(
             id,
             State {
+                alive: true,
                 moved: false,
                 borrow_ids,
             },
@@ -132,7 +151,17 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn expect(&self, expression: &Expr, expected: &Ty) -> Result<()> {
-        if expression.ty != *expected && expression.ty != Ty::Never {
+        if !self.compatible(expression, expected) && expression.ty != Ty::Never {
+            if expression.ty.borrow().is_some()
+                && expected.borrow().is_some()
+                && expression.ty.physical() == expected.physical()
+            {
+                return Err(Diagnostic::new(
+                    expression.span,
+                    "B003",
+                    "borrow does not outlive the required origin",
+                ));
+            }
             return Err(self.mismatch(expression.span, &expression.ty, expected));
         }
         Ok(())
@@ -175,9 +204,10 @@ impl<'a> FunctionChecker<'a> {
                 "cannot extract ownership from a borrowed temporary",
             )
         })?;
-        if !place.fields.is_empty()
+        if place.local().is_none()
+            || !place.fields.is_empty()
             || matches!(
-                self.locals[place.local].parameter,
+                self.locals[place.local().expect("whole owned place")].parameter,
                 Some(Passing::Shared | Passing::Exclusive)
             )
         {
@@ -188,53 +218,112 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         self.conflict(place, true, value.span)?;
-        self.states.get_mut(&place.local).expect("binding").moved = true;
+        self.states
+            .get_mut(&place.local().expect("whole owned place"))
+            .expect("binding")
+            .moved = true;
         Ok(self.acquisition(value, ExprKind::Move))
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
-        if self.states[&place.local].moved {
-            return Err(Diagnostic::new(
-                span,
-                "B001",
-                format!("{} was moved", self.locals[place.local].name),
-            ));
+        for place in self.loans.resolve(place) {
+            if let Some(id) = place.local() {
+                let Some(state) = self.states.get(&id) else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B003",
+                        "borrow would outlive its owner",
+                    ));
+                };
+                if !state.alive {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B003",
+                        "borrow would outlive its owner",
+                    ));
+                }
+                if state.moved {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B001",
+                        format!("{} was moved", self.locals[id].name),
+                    ));
+                }
+            }
         }
         Ok(())
     }
 
     fn conflict(&self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
-        if self.active_arguments.iter().any(|&id| {
-            (exclusive || self.loans.access(id) == Access::Exclusive)
-                && self
-                    .loans
-                    .places(&[id])
-                    .iter()
-                    .any(|target| target.overlaps(place))
-        }) {
+        let places = self.loans.resolve(place);
+        let overlaps = |loan| {
+            self.loans
+                .places(&[loan])
+                .iter()
+                .any(|target| places.iter().any(|place| target.overlaps(place)))
+        };
+        if self
+            .active_arguments
+            .iter()
+            .any(|&id| (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id))
+        {
             return Err(Diagnostic::new(
                 span,
                 "B002",
                 "overlapping call arguments violate exclusive access",
             ));
         }
-        if exclusive
-            && self.live.iter().any(|id| {
-                self.states.get(id).is_some_and(|state| {
-                    !state.moved
-                        && self
-                            .loans
-                            .places(&state.borrow_ids)
-                            .iter()
-                            .any(|target| target.overlaps(place))
-                })
-            })
-        {
-            return Err(Diagnostic::new(
-                span,
-                "B002",
-                "cannot mutate or move storage while a live view borrows it",
-            ));
+        let (authorized, holder) = match &place.root {
+            PlaceRoot::Through { loans, holder, .. } => (loans.as_slice(), *holder),
+            _ => (&[][..], None),
+        };
+        // A checked shared descriptor already grants reading its referent.
+        // Exclusive holders may be suspended parents (including opaque call
+        // stores), not competing children. Shared authority cannot create an
+        // exclusive child; conflicting exclusive issuance is checked at its
+        // source. This does not authorize a read through an exclusive parent.
+        let shared = !exclusive
+            && !authorized.is_empty()
+            && authorized
+                .iter()
+                .all(|&id| self.loans.access(id) == Access::Shared);
+        if shared {
+            return Ok(());
+        }
+        for &local in &self.live {
+            if Some(local) == holder {
+                continue;
+            }
+            if let Some(state) = self.states.get(&local) {
+                if state.moved {
+                    continue;
+                }
+                for &id in &state.borrow_ids {
+                    let retained = self.loans.places(&[id]);
+                    let relevant = authorized
+                        .iter()
+                        .copied()
+                        .filter(|&child| {
+                            self.loans
+                                .places(&[child])
+                                .iter()
+                                .any(|place| retained.iter().any(|target| place.overlaps(target)))
+                        })
+                        .collect::<Vec<_>>();
+                    let parent = !relevant.is_empty()
+                        && relevant.iter().all(|&child| self.loans.ancestor(id, child));
+                    if !parent
+                        && (exclusive || self.loans.access(id) == Access::Exclusive)
+                        && overlaps(id)
+                    {
+                        return Err(Diagnostic::new(
+                            span,
+                            "B002",
+                            "live loan prevents conflicting storage access",
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -253,7 +342,12 @@ impl<'a> FunctionChecker<'a> {
                 "at() lends read-only elements; mutable element access is not supported yet",
             ));
         }
-        if !self.locals[place.local].mutable {
+        let writable = match &place.root {
+            PlaceRoot::Local(id) => self.locals[*id].mutable,
+            PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
+            PlaceRoot::Incoming(_) => unreachable!("canonical provenance is not a source place"),
+        };
+        if !writable {
             return Err(Diagnostic::new(
                 span,
                 "B004",
@@ -269,6 +363,7 @@ impl<'a> FunctionChecker<'a> {
         expected: Option<&Ty>,
     ) -> Result<ir::Block> {
         self.depth += 1;
+        let first_local = self.locals.len();
         let mut statements = Vec::new();
         let mut terminated = false;
         for statement in &syntax.statements {
@@ -288,9 +383,27 @@ impl<'a> FunctionChecker<'a> {
                 } => {
                     let annotation = annotation
                         .as_ref()
-                        .map(|ty| self.names.ty(self.module, ty))
+                        .map(|ty| {
+                            self.names.type_in(
+                                self.module,
+                                ty,
+                                &mut Origins::body(
+                                    self.function,
+                                    &self.program.signatures[self.function].origins,
+                                ),
+                                Position::Local,
+                            )
+                        })
                         .transpose()?;
                     let value = self.expr(value, annotation.as_ref())?;
+                    let value = if annotation.is_none() && value.ty.borrow().is_some() {
+                        let inferred = value
+                            .ty
+                            .substitute(&|_| Origin::inferred(self.function, statement.span, 0));
+                        self.coerce(value, &inferred)?
+                    } else {
+                        value
+                    };
                     let value = self.own(value)?;
                     if self.loans.temporary(&value.borrow_ids) {
                         return Err(Diagnostic::new(
@@ -321,38 +434,55 @@ impl<'a> FunctionChecker<'a> {
                         Diagnostic::new(target.span, "B004", "assignment needs a storage place")
                     })?;
                     self.writable_storage(place, target.span)?;
+                    if matches!(
+                        target.ty,
+                        Ty::Reference {
+                            access: Access::Exclusive,
+                            ..
+                        }
+                    ) && place
+                        .local()
+                        .is_some_and(|id| self.locals[id].parameter == Some(Passing::Exclusive))
+                    {
+                        return Err(Diagnostic::new(
+                            target.span,
+                            "T010",
+                            "replacing a borrowed exclusive descriptor slot requires stored-capability tracking; not supported yet",
+                        ));
+                    }
                     let value = self.expr(value, Some(&target.ty))?;
                     let value = self.own(value)?;
                     if value.ty == Ty::Never {
                         // No replacement occurs after a nonreturning RHS.
                         ir::Stmt::Expr(value)
                     } else {
-                        if !place.fields.is_empty() {
+                        if place.local().is_none() || !place.fields.is_empty() {
                             self.available(place, target.span)?;
                         }
                         self.conflict(place, true, target.span)?;
-                        if target.ty == Ty::View {
-                            if !place.fields.is_empty()
-                                || self.loans.temporary(&value.borrow_ids)
-                                || self.loans.places(&value.borrow_ids).iter().any(|p| {
-                                    self.locals[p.local].depth > self.locals[place.local].depth
-                                })
-                            {
+                        if target.ty.borrow().is_some() {
+                            if self.loans.temporary(&value.borrow_ids) {
                                 return Err(Diagnostic::new(
                                     value.span,
                                     "B003",
                                     "view would outlive its owner",
                                 ));
                             }
+                            if let Some(id) = place.local() {
+                                self.states.get_mut(&id).expect("binding").borrow_ids =
+                                    value.borrow_ids.clone();
+                            }
+                        }
+                        if place.local().is_some() && place.fields.is_empty() {
                             self.states
-                                .get_mut(&place.local)
+                                .get_mut(&place.local().expect("whole local destination"))
                                 .expect("binding")
-                                .borrow_ids = value.borrow_ids.clone();
+                                .moved = false;
                         }
-                        if place.fields.is_empty() {
-                            self.states.get_mut(&place.local).expect("binding").moved = false;
+                        ir::Stmt::Assign {
+                            target: Box::new(target),
+                            value,
                         }
-                        ir::Stmt::Assign { target, value }
                     }
                 }
                 ast::StmtKind::Return(value) => {
@@ -387,13 +517,12 @@ impl<'a> FunctionChecker<'a> {
             }
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
-            if value.ty == Ty::View
+            if value.ty.borrow().is_some()
                 && (self.loans.temporary(&value.borrow_ids)
-                    || self
-                        .loans
-                        .places(&value.borrow_ids)
-                        .iter()
-                        .any(|p| self.locals[p.local].depth >= self.depth))
+                    || self.loans.places(&value.borrow_ids).iter().any(|p| {
+                        p.local()
+                            .is_some_and(|id| self.locals[id].depth >= self.depth)
+                    }))
             {
                 return Err(Diagnostic::new(
                     value.span,
@@ -415,6 +544,33 @@ impl<'a> FunctionChecker<'a> {
             && ty != Ty::Never
         {
             return Err(self.mismatch(syntax.span, &ty, expected));
+        }
+        let ended = (first_local..self.locals.len())
+            .filter(|&id| self.locals[id].depth == self.depth)
+            .collect::<BTreeSet<_>>();
+        if ty != Ty::Never {
+            for &holder in &self.flow.after[&syntax.span] {
+                if let Some(state) = self.states.get(&holder)
+                    && !state.moved
+                    && state.alive
+                    && self
+                        .loans
+                        .places(&state.borrow_ids)
+                        .iter()
+                        .any(|place| place.local().is_some_and(|id| ended.contains(&id)))
+                {
+                    return Err(Diagnostic::new(
+                        syntax.span,
+                        "B003",
+                        "live borrow would outlive its owner at scope exit",
+                    ));
+                }
+            }
+        }
+        for id in ended {
+            if let Some(state) = self.states.get_mut(&id) {
+                state.alive = false;
+            }
         }
         self.depth -= 1;
         Ok(ir::Block {
@@ -477,7 +633,11 @@ impl<'a> FunctionChecker<'a> {
                     Some(Target::Static),
                     [],
                 );
-                let mut value = self.expression(Ty::View, ExprKind::Bytes(value.clone()), span);
+                let mut value = self.expression(
+                    Ty::View(Origin::Static),
+                    ExprKind::Bytes(value.clone()),
+                    span,
+                );
                 value.borrow_ids.push(loan);
                 value
             }
@@ -487,7 +647,7 @@ impl<'a> FunctionChecker<'a> {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
                 let place = Place {
-                    local: id,
+                    root: PlaceRoot::Local(id),
                     fields: vec![],
                 };
                 if reading {
@@ -501,6 +661,68 @@ impl<'a> FunctionChecker<'a> {
                 value.borrow_ids = self.states[&id].borrow_ids.clone();
                 value.place = Some(place);
                 value
+            }
+            ast::ExprKind::Borrow { exclusive, place } => {
+                let value = self.expr_access(place, None, false)?;
+                if value.ty == Ty::Never {
+                    return Ok(value);
+                }
+                if super::contains_borrow(&value.ty) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "references to borrow-containing storage need component tracking; not supported yet",
+                    ));
+                }
+                if let Some(place) = &value.place {
+                    self.available(place, span)?;
+                    if *exclusive {
+                        self.writable(place, span)?;
+                    } else {
+                        self.conflict(place, false, span)?;
+                    }
+                } else if *exclusive {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B004",
+                        "exclusive reference needs writable storage",
+                    ));
+                }
+                let access = if *exclusive {
+                    Access::Exclusive
+                } else {
+                    Access::Shared
+                };
+                let parents = value
+                    .place
+                    .as_ref()
+                    .map_or(vec![], |place| match &place.root {
+                        PlaceRoot::Through { loans, .. } => loans.clone(),
+                        _ => vec![],
+                    });
+                let target = value
+                    .place
+                    .clone()
+                    .map_or(Target::Temporary, Target::Storage);
+                let id = self
+                    .loans
+                    .issue(Site::Borrow(span), access, Some(target), parents);
+                let ty = Ty::Reference {
+                    origin: Origin::inferred(self.function, span, 0),
+                    access,
+                    referent: Box::new(value.ty.clone()),
+                };
+                let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
+                borrowed.borrow_ids.push(id);
+                borrowed
+            }
+            ast::ExprKind::Deref(inner) => {
+                let value = self.expr(inner, None)?;
+                if value.ty == Ty::Never {
+                    value
+                } else {
+                    self.dereference(value, span, reading)?
+                }
             }
             ast::ExprKind::Move(inner) => {
                 let inner = self.expr(inner, expected)?;
@@ -520,7 +742,7 @@ impl<'a> FunctionChecker<'a> {
                         ));
                     }
                     if matches!(
-                        self.locals[place.local].parameter,
+                        self.locals[place.local().expect("whole owned place")].parameter,
                         Some(Passing::Shared | Passing::Exclusive)
                     ) {
                         return Err(Diagnostic::new(
@@ -530,7 +752,10 @@ impl<'a> FunctionChecker<'a> {
                         ));
                     }
                     self.conflict(place, true, span)?;
-                    self.states.get_mut(&place.local).expect("binding").moved = true;
+                    self.states
+                        .get_mut(&place.local().expect("whole local destination"))
+                        .expect("binding")
+                        .moved = true;
                     let mut value = self.acquisition(inner, ExprKind::Move);
                     value.span = span;
                     value
@@ -610,7 +835,10 @@ impl<'a> FunctionChecker<'a> {
                     }
                     return Ok(value);
                 }
-                let base = self.expr_access(base, None, false)?;
+                let mut base = self.expr_access(base, None, false)?;
+                while matches!(base.ty, Ty::Reference { .. }) {
+                    base = self.dereference(base, span, false)?;
+                }
                 if let Some(place) = &base.place {
                     self.available(place, span)?;
                 }
@@ -880,12 +1108,13 @@ impl<'a> FunctionChecker<'a> {
             }
         };
         self.live = self.flow.after[&span].clone();
-        if checked.ty == Ty::View
-            && self
-                .loans
-                .places(&checked.borrow_ids)
-                .iter()
-                .any(|place| self.locals[place.local].depth > self.depth)
+        if reading
+            && checked.ty.borrow().is_some()
+            && self.loans.places(&checked.borrow_ids).iter().any(|place| {
+                place
+                    .local()
+                    .is_some_and(|id| self.locals[id].depth > self.depth)
+            })
         {
             return Err(Diagnostic::new(
                 span,
@@ -893,10 +1122,16 @@ impl<'a> FunctionChecker<'a> {
                 "view escapes the scope of its owner",
             ));
         }
-        if let Some(expected) = expected {
-            self.expect(&checked, expected)?;
+        if reading {
+            for place in self.loans.places(&checked.borrow_ids) {
+                self.available(&place, span)?;
+            }
         }
-        Ok(checked)
+        if let Some(expected) = expected {
+            self.coerce(checked, expected)
+        } else {
+            Ok(checked)
+        }
     }
 
     fn join(&mut self, before: &BTreeMap<usize, State>, paths: &[BTreeMap<usize, State>]) {
@@ -908,6 +1143,7 @@ impl<'a> FunctionChecker<'a> {
             *state = first[id].clone();
             for path in rest {
                 let after = &path[id];
+                state.alive &= after.alive;
                 state.moved |= after.moved;
                 for &loan in &after.borrow_ids {
                     if !state.borrow_ids.contains(&loan) {

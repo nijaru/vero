@@ -1,7 +1,7 @@
 # Kero
 
 Kero is an experimental systems language with braced syntax, affine owned data,
-borrowed byte views, and typed errors. Its current CPU subset compiles a real
+explicit references, borrowed byte views, and typed errors. Its current CPU subset compiles a real
 two-module file parser into a native executable. Humans and agents use the same
 language.
 
@@ -58,12 +58,15 @@ output. Set `RUSTC` to select the runtime compiler executable.
 
 The subset includes ordinary functions, relative file imports, records and
 payload variants, exhaustive matches, `while`, owned `Bytes` and `List[T]`,
-read-only `View`, checked `I64` arithmetic, and `Result[T, E]` with `?`.
+read-only `View`, shared/exclusive references to borrow-free types, function
+origin contracts and borrowed returns, checked `I64` arithmetic, and
+`Result[T, E]` with `?`.
 Existing affine owners transfer with `move`; `move mut` gives the taken
 parameter writable storage. Read and mutable parameters borrow. Normal exits
 clean up lexical owners; traps have no cleanup guarantee.
 
-Borrowed returns/fields, partial moves, recursive types, user generics,
+Borrowed fields/containers, nested references, replacing borrowed exclusive
+descriptor slots, partial moves, recursive types, user generics,
 closures, floating point, FFI, concurrency, hardware, and freestanding
 execution are unsupported. Unknown names and operations are rejected.
 Linux qualification uses containers, not bare-metal Fedora. Other targets remain

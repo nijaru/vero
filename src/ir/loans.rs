@@ -1,16 +1,16 @@
-use super::Place;
+use super::{Place, PlaceRoot};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type LoanId = usize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Access {
     Shared,
     Exclusive,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     Storage(Place),
     Incoming(usize),
@@ -18,22 +18,23 @@ pub(crate) enum Target {
     Temporary,
 }
 
-// Issuance sites are stable across control-flow fixed-point passes. Descriptor
-// dependencies and implicit call-local storage access are different loans even
-// when they arise from the same source expression.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Site {
     Incoming(Span),
     Literal(Span),
     Descriptor(Span),
     Argument(Span),
+    Prepared(Span),
+    Borrow(Span),
+    Output(Span),
+    Stored(Span, usize),
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Loan {
     pub access: Access,
-    pub target: Option<Target>,
-    pub parents: BTreeSet<LoanId>,
+    targets: BTreeSet<Target>,
+    parents: BTreeSet<LoanId>,
 }
 
 #[derive(Default)]
@@ -53,16 +54,14 @@ impl Loans {
     ) -> LoanId {
         let id = match self.sites.get(&site) {
             Some(&id) => {
-                let loan = &self.entries[id];
-                assert_eq!(loan.access, access, "stable loan access");
-                assert_eq!(loan.target, target, "stable loan storage");
+                assert_eq!(self.entries[id].access, access, "stable loan access");
                 id
             }
             None => {
                 let id = self.entries.len();
                 self.entries.push(Loan {
                     access,
-                    target,
+                    targets: BTreeSet::new(),
                     parents: BTreeSet::new(),
                 });
                 self.sites.insert(site, id);
@@ -70,10 +69,14 @@ impl Loans {
                 id
             }
         };
+        if let Some(target) = target
+            && self.entries[id].targets.insert(target)
+        {
+            self.revision += 1;
+        }
         for parent in parents {
             assert!(parent < self.entries.len(), "resolved parent loan");
-            // Repeated descriptors at one loop site summarize successive runtime
-            // instances. Preserve earlier dependencies, not a self-parent edge.
+            // A site summarizes loop instances, not a unique runtime token.
             if parent != id && self.entries[id].parents.insert(parent) {
                 self.revision += 1;
             }
@@ -84,12 +87,32 @@ impl Loans {
     pub fn revision(&self) -> usize {
         self.revision
     }
-
     pub fn access(&self, id: LoanId) -> Access {
         self.entries[id].access
     }
 
-    fn targets(&self, roots: &[LoanId]) -> Vec<&Target> {
+    fn reaches(&self, child: LoanId, parent: LoanId) -> bool {
+        let mut pending = vec![child];
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if id == parent {
+                return true;
+            }
+            pending.extend(&self.entries[id].parents);
+        }
+        false
+    }
+
+    // Only strict, acyclic lineage can exempt a retained parent holder. Equal
+    // site IDs and cycles do not prove that two runtime capabilities coincide.
+    pub fn ancestor(&self, parent: LoanId, child: LoanId) -> bool {
+        parent != child && self.reaches(child, parent) && !self.reaches(parent, child)
+    }
+
+    pub fn targets(&self, roots: &[LoanId]) -> Vec<&Target> {
         let mut pending = roots.to_vec();
         let mut seen = BTreeSet::new();
         let mut targets = Vec::new();
@@ -98,22 +121,84 @@ impl Loans {
                 continue;
             }
             let loan = &self.entries[id];
-            if let Some(target) = &loan.target {
+            for target in &loan.targets {
                 targets.push(target);
+                if let Target::Storage(Place {
+                    root: PlaceRoot::Through { loans, .. },
+                    ..
+                }) = target
+                {
+                    pending.extend(loans);
+                }
             }
             pending.extend(&loan.parents);
         }
         targets
     }
 
-    pub fn places(&self, roots: &[LoanId]) -> Vec<&Place> {
-        self.targets(roots)
-            .into_iter()
-            .filter_map(|target| match target {
-                Target::Storage(place) => Some(place),
-                Target::Incoming(_) | Target::Static | Target::Temporary => None,
-            })
-            .collect()
+    pub fn places(&self, roots: &[LoanId]) -> Vec<Place> {
+        let mut places = BTreeSet::new();
+        for &id in roots {
+            self.project(id, &[], &mut BTreeSet::new(), &mut places);
+        }
+        places.into_iter().collect()
+    }
+
+    pub fn resolve(&self, place: &Place) -> Vec<Place> {
+        match &place.root {
+            PlaceRoot::Through { loans, .. } => {
+                let mut places = BTreeSet::new();
+                for &id in loans {
+                    self.project(id, &place.fields, &mut BTreeSet::new(), &mut places);
+                }
+                places.into_iter().collect()
+            }
+            _ => vec![place.clone()],
+        }
+    }
+
+    fn project(
+        &self,
+        id: LoanId,
+        suffix: &[usize],
+        visiting: &mut BTreeSet<LoanId>,
+        places: &mut BTreeSet<Place>,
+    ) {
+        if !visiting.insert(id) {
+            return;
+        }
+        let loan = &self.entries[id];
+        if loan.targets.is_empty() {
+            for &parent in &loan.parents {
+                self.project(parent, suffix, visiting, places);
+            }
+        }
+        for target in &loan.targets {
+            match target {
+                Target::Storage(place) => {
+                    let mut fields = place.fields.clone();
+                    fields.extend(suffix);
+                    if let PlaceRoot::Through { loans, .. } = &place.root {
+                        for &parent in loans {
+                            self.project(parent, &fields, visiting, places);
+                        }
+                    } else {
+                        places.insert(Place {
+                            root: place.root.clone(),
+                            fields,
+                        });
+                    }
+                }
+                Target::Incoming(parameter) => {
+                    places.insert(Place {
+                        root: PlaceRoot::Incoming(*parameter),
+                        fields: suffix.to_vec(),
+                    });
+                }
+                Target::Static | Target::Temporary => {}
+            }
+        }
+        visiting.remove(&id);
     }
 
     pub fn temporary(&self, roots: &[LoanId]) -> bool {
@@ -125,10 +210,19 @@ impl Loans {
     pub fn check_roots(&self, locals: usize, parameters: usize) {
         for loan in &self.entries {
             assert!(loan.parents.iter().all(|id| *id < self.entries.len()));
-            match &loan.target {
-                Some(Target::Storage(place)) => assert!(place.local < locals),
-                Some(Target::Incoming(parameter)) => assert!(*parameter < parameters),
-                Some(Target::Static | Target::Temporary) | None => {}
+            for target in &loan.targets {
+                match target {
+                    Target::Storage(place) => match &place.root {
+                        PlaceRoot::Local(id) => assert!(*id < locals),
+                        PlaceRoot::Through { loans, holder, .. } => {
+                            assert!(loans.iter().all(|id| *id < self.entries.len()));
+                            assert!(holder.is_none_or(|id| id < locals));
+                        }
+                        PlaceRoot::Incoming(id) => assert!(*id < parameters),
+                    },
+                    Target::Incoming(id) => assert!(*id < parameters),
+                    Target::Static | Target::Temporary => {}
+                }
             }
         }
     }

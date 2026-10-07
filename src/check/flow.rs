@@ -38,6 +38,7 @@ impl Flow {
     }
 
     fn block(&mut self, block: &ast::Block, mut live: Live) -> Live {
+        self.after.insert(block.span, live.clone());
         if let Some(tail) = &block.tail {
             live = self.expression(tail, live);
         }
@@ -92,7 +93,9 @@ impl Flow {
                 }
                 live
             }
-            ExprKind::Move(inner)
+            ExprKind::Borrow { place: inner, .. }
+            | ExprKind::Deref(inner)
+            | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
             | ExprKind::Try(inner) => self.expression(inner, live),
@@ -211,7 +214,9 @@ impl Resolver {
                     self.flow.uses.insert(expression.span, *id);
                 }
             }
-            ExprKind::Move(inner)
+            ExprKind::Borrow { place: inner, .. }
+            | ExprKind::Deref(inner)
+            | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
             | ExprKind::Try(inner) => self.expression(inner)?,

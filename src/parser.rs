@@ -53,6 +53,20 @@ impl<'a> Parser<'a> {
         Ok((name.into(), token.span))
     }
 
+    fn origin(&mut self) -> Result<OriginExpr> {
+        if !matches!(self.peek().kind, Kind::Origin(_)) {
+            return Err(self.error("expected an apostrophe origin name"));
+        }
+        let token = self.bump();
+        let Kind::Origin(name) = token.kind else {
+            unreachable!()
+        };
+        Ok(OriginExpr {
+            name: name.into(),
+            span: token.span,
+        })
+    }
+
     fn newlines(&mut self) {
         while self.eat(&Kind::Newline).is_some() {}
     }
@@ -111,6 +125,7 @@ impl<'a> Parser<'a> {
             } else {
                 let start = self.peek().span;
                 let public = self.eat(&Kind::Pub).is_some();
+                self.newlines();
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public)?),
                     Kind::Struct => self.record_decl(start, public)?,
@@ -126,8 +141,26 @@ impl<'a> Parser<'a> {
 
     fn function(&mut self, start: Span, public: bool) -> Result<Function> {
         self.bump(); // fn
+        self.newlines();
         let (name, _) = self.name()?;
-        self.expect(&Kind::LParen, "'(' after function name")?;
+        self.newlines();
+        let mut origins = Vec::new();
+        if self.eat(&Kind::LBracket).is_some() {
+            self.newlines();
+            origins.push(self.origin()?);
+            self.newlines();
+            while self.eat(&Kind::Comma).is_some() {
+                self.newlines();
+                if self.at(&Kind::RBracket) {
+                    break;
+                }
+                origins.push(self.origin()?);
+                self.newlines();
+            }
+            self.expect(&Kind::RBracket, "']' after function origins")?;
+            self.newlines();
+        }
+        self.expect(&Kind::LParen, "'(' after function name or origins")?;
         self.newlines();
         let mut params = Vec::new();
         while !self.at(&Kind::RParen) {
@@ -167,14 +200,37 @@ impl<'a> Parser<'a> {
             self.newlines();
         }
         self.expect(&Kind::RParen, "')'")?;
-        self.expect(&Kind::Arrow, "'->' and an explicit return type")?;
-        let result = self.ty(false)?;
         self.newlines();
+        self.expect(&Kind::Arrow, "'->' and an explicit return type")?;
+        self.newlines();
+        let result = self.ty(true)?;
+        let mut bounds = Vec::new();
+        if self.eat(&Kind::Where).is_some() {
+            loop {
+                self.newlines();
+                let longer = self.origin()?;
+                self.newlines();
+                self.expect(&Kind::Colon, "':' between origin bounds")?;
+                self.newlines();
+                let shorter = self.origin()?;
+                bounds.push(OriginBound { longer, shorter });
+                self.newlines();
+                if self.eat(&Kind::Comma).is_none() {
+                    break;
+                }
+                self.newlines();
+                if self.at(&Kind::LBrace) {
+                    break;
+                }
+            }
+        }
         let body = self.block()?;
         let span = start.join(body.span);
         Ok(Function {
             name,
             public,
+            origins,
+            bounds,
             params,
             result,
             body,
@@ -184,6 +240,7 @@ impl<'a> Parser<'a> {
 
     fn record_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
         self.bump(); // struct
+        self.newlines();
         let (name, _) = self.name()?;
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before fields")?;
@@ -209,6 +266,7 @@ impl<'a> Parser<'a> {
 
     fn enum_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
         self.bump(); // enum
+        self.newlines();
         let (name, _) = self.name()?;
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before variants")?;
@@ -263,24 +321,64 @@ impl<'a> Parser<'a> {
     }
 
     fn ty(&mut self, multiline: bool) -> Result<TypeExpr> {
+        if multiline {
+            self.newlines();
+        }
+        if let Some(start) = self.eat(&Kind::Amp) {
+            if multiline {
+                self.newlines();
+            }
+            let origin = if matches!(self.peek().kind, Kind::Origin(_)) {
+                Some(self.origin()?)
+            } else {
+                None
+            };
+            if multiline {
+                self.newlines();
+            }
+            let exclusive = self.eat(&Kind::Mut).is_some();
+            let referent = self.ty(multiline)?;
+            return Ok(TypeExpr {
+                span: start.join(referent.span),
+                kind: TypeExprKind::Reference {
+                    origin,
+                    exclusive,
+                    referent: Box::new(referent),
+                },
+            });
+        }
         let (path, mut span) = self.path(multiline)?;
         let mut args = Vec::new();
         if self.eat(&Kind::LBracket).is_some() {
             self.newlines();
             // Empty generic lists are not a type application.
-            args.push(self.ty(true)?);
+            args.push(self.type_arg()?);
             self.newlines();
             while self.eat(&Kind::Comma).is_some() {
                 self.newlines();
                 if self.at(&Kind::RBracket) {
                     break;
                 }
-                args.push(self.ty(true)?);
+                args.push(self.type_arg()?);
                 self.newlines();
             }
             span = span.join(self.expect(&Kind::RBracket, "']' after type arguments")?);
         }
-        Ok(TypeExpr { path, args, span })
+        if multiline {
+            self.newlines();
+        }
+        Ok(TypeExpr {
+            kind: TypeExprKind::Named { path, args },
+            span,
+        })
+    }
+
+    fn type_arg(&mut self) -> Result<TypeArg> {
+        if matches!(self.peek().kind, Kind::Origin(_)) {
+            Ok(TypeArg::Origin(self.origin()?))
+        } else {
+            Ok(TypeArg::Type(self.ty(true)?))
+        }
     }
 
     fn block(&mut self) -> Result<Block> {
@@ -346,11 +444,14 @@ impl<'a> Parser<'a> {
                 _ => {
                     let value = self.expr(0, true, false)?;
                     if self.eat(&Kind::Assign).is_some() {
-                        if !matches!(value.kind, ExprKind::Name(_) | ExprKind::Field(_, _)) {
+                        if !matches!(
+                            value.kind,
+                            ExprKind::Name(_) | ExprKind::Field(_, _) | ExprKind::Deref(_)
+                        ) {
                             return Err(Diagnostic::new(
                                 value.span,
                                 "parse",
-                                "assignment target must be a name or field",
+                                "assignment target must be a name, field, or dereference",
                             ));
                         }
                         let rhs = self.expr(0, true, false)?;
@@ -493,7 +594,7 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
-            Kind::Minus | Kind::Bang | Kind::Move => {
+            Kind::Minus | Kind::Bang | Kind::Move | Kind::Amp | Kind::Star => {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
@@ -505,12 +606,19 @@ impl<'a> Parser<'a> {
                     };
                     return integer(digits, true, start.join(number.span));
                 }
+                let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
                 let value = self.expr(13, records, multiline)?;
                 let span = start.join(value.span);
                 let kind = match token.kind {
                     Kind::Move => ExprKind::Move(Box::new(value)),
+                    Kind::Amp => ExprKind::Borrow {
+                        exclusive,
+                        place: Box::new(value),
+                    },
+                    Kind::Star => ExprKind::Deref(Box::new(value)),
                     Kind::Minus => ExprKind::Unary(Unary::Neg, Box::new(value)),
-                    _ => ExprKind::Unary(Unary::Not, Box::new(value)),
+                    Kind::Bang => ExprKind::Unary(Unary::Not, Box::new(value)),
+                    _ => unreachable!("prefix token was checked before consumption"),
                 };
                 return Ok(Expr { kind, span });
             }
@@ -723,6 +831,20 @@ mod tests {
         function.body
     }
 
+    fn named(ty: &TypeExpr) -> (&[String], &[TypeArg]) {
+        let TypeExprKind::Named { path, args } = &ty.kind else {
+            panic!("expected named type: {ty:?}");
+        };
+        (path, args)
+    }
+
+    fn type_arg(arg: &TypeArg) -> &TypeExpr {
+        let TypeArg::Type(ty) = arg else {
+            panic!("expected type argument: {arg:?}");
+        };
+        ty
+    }
+
     fn bin(expr: &Expr, expected: Binary) -> (&Expr, &Expr) {
         let ExprKind::Binary(op, left, right) = &expr.kind else {
             panic!("expected binary expression: {expr:?}");
@@ -824,8 +946,8 @@ pub fn handle(mut
             panic!()
         };
         assert!(*public);
-        assert_eq!(fields[0].ty.path, ["rows", "Index"]);
-        assert_eq!(fields[1].ty.args[0].args.len(), 2);
+        assert_eq!(named(&fields[0].ty).0, ["rows", "Index"]);
+        assert_eq!(named(type_arg(&named(&fields[1].ty).1[0])).1.len(), 2);
         let Decl::Enum {
             variants, public, ..
         } = &module.declarations[1]
@@ -834,7 +956,7 @@ pub fn handle(mut
         };
         assert!(*public);
         assert!(variants[0].payload.is_none());
-        assert_eq!(variants[1].payload.as_ref().unwrap().path, ["Entry"]);
+        assert_eq!(named(variants[1].payload.as_ref().unwrap()).0, ["Entry"]);
         let Decl::Function(function) = &module.declarations[2] else {
             panic!()
         };
@@ -851,7 +973,9 @@ pub fn handle(mut
                 .collect::<Vec<_>>(),
             [true, false, false, true]
         );
-        assert_eq!(function.result.args.len(), 2);
+        assert!(function.origins.is_empty());
+        assert!(function.bounds.is_empty());
+        assert_eq!(named(&function.result).1.len(), 2);
         let StmtKind::Let {
             value, annotation, ..
         } = &function.body.statements[0].kind
@@ -887,6 +1011,235 @@ pub fn handle(mut
             text[text.find("pub fn").unwrap()..].trim_end()
         );
         assert_eq!(value.span.source, 4);
+    }
+
+    #[test]
+    fn nested_references_and_heterogeneous_type_arguments_preserve_spans() {
+        let text = "fn f['a](x: &'a mut & &mut rows.Item, y: Slice['a, List[Result[&Item, E]]]) -> View['_] {}";
+        let module = parse(text, 5).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!()
+        };
+        let ty = &function.params[0].ty;
+        assert_eq!(
+            &text[ty.span.start..ty.span.end],
+            "&'a mut & &mut rows.Item"
+        );
+        let TypeExprKind::Reference {
+            origin: Some(origin),
+            exclusive: true,
+            referent,
+        } = &ty.kind
+        else {
+            panic!()
+        };
+        assert_eq!(origin.name, "a");
+        assert_eq!(origin.span.source, 5);
+        assert_eq!(&text[origin.span.start..origin.span.end], "'a");
+        let TypeExprKind::Reference {
+            origin: None,
+            exclusive: false,
+            referent,
+        } = &referent.kind
+        else {
+            panic!()
+        };
+        let TypeExprKind::Reference {
+            origin: None,
+            exclusive: true,
+            referent,
+        } = &referent.kind
+        else {
+            panic!()
+        };
+        assert_eq!(named(referent).0, ["rows", "Item"]);
+        let (path, args) = named(&function.params[1].ty);
+        assert_eq!(path, ["Slice"]);
+        assert!(matches!(&args[0], TypeArg::Origin(origin) if origin.name == "a"));
+        let (path, args) = named(type_arg(&args[1]));
+        assert_eq!(path, ["List"]);
+        let (path, args) = named(type_arg(&args[0]));
+        assert_eq!(path, ["Result"]);
+        assert!(matches!(
+            type_arg(&args[0]).kind,
+            TypeExprKind::Reference { .. }
+        ));
+        assert_eq!(named(type_arg(&args[1])).0, ["E"]);
+        assert!(
+            matches!(&named(&function.result).1[0], TypeArg::Origin(origin) if origin.name == "_")
+        );
+    }
+
+    #[test]
+    fn function_origin_headers_treat_newlines_as_whitespace_until_body() {
+        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nmove\nmut\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: View\n[\n'b\n],\n)\n->\nView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
+        let module = parse(text, 8).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!()
+        };
+        assert!(function.public);
+        assert_eq!(function.name, "choose");
+        assert_eq!(
+            function
+                .origins
+                .iter()
+                .map(|o| o.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b", "out"]
+        );
+        assert_eq!(
+            function
+                .bounds
+                .iter()
+                .map(|b| (b.longer.name.as_str(), b.shorter.name.as_str()))
+                .collect::<Vec<_>>(),
+            [("a", "out"), ("b", "out")]
+        );
+        assert_eq!(function.params[0].mode, Mode::Take);
+        assert!(function.params[0].mutable);
+        assert_eq!(named(&function.result).0, ["View"]);
+        assert_eq!(&text[function.span.start..function.span.end], text);
+        let ExprKind::Borrow {
+            exclusive: true,
+            place,
+        } = &function.body.tail.as_ref().unwrap().kind
+        else {
+            panic!()
+        };
+        assert!(matches!(place.kind, ExprKind::Deref(_)));
+
+        let compact = "fn choose['a,'b,'out](left: View['a], right: View['b]) -> View['out] where 'a:'out, 'b:'out { left }";
+        assert!(parse(compact, 0).is_ok());
+    }
+
+    #[test]
+    fn borrow_and_deref_prefixes_bind_below_suffixes_above_binary_operators() {
+        let block = body("&mut *get().field + *other * factor");
+        let (borrow, product) = bin(block.tail.as_ref().unwrap(), Binary::Add);
+        let ExprKind::Borrow {
+            exclusive: true,
+            place,
+        } = &borrow.kind
+        else {
+            panic!()
+        };
+        let ExprKind::Deref(field) = &place.kind else {
+            panic!()
+        };
+        let ExprKind::Field(call, name) = &field.kind else {
+            panic!()
+        };
+        assert_eq!(name, "field");
+        assert!(matches!(call.kind, ExprKind::Call { .. }));
+        assert!(matches!(
+            bin(product, Binary::Mul).0.kind,
+            ExprKind::Deref(_)
+        ));
+
+        let block = body("*slot = & &value\n(*slot).field = *other\n(*slot).method()");
+        let StmtKind::Assign { target, value } = &block.statements[0].kind else {
+            panic!()
+        };
+        assert!(matches!(target.kind, ExprKind::Deref(_)));
+        let ExprKind::Borrow {
+            exclusive: false,
+            place,
+        } = &value.kind
+        else {
+            panic!()
+        };
+        assert!(matches!(
+            place.kind,
+            ExprKind::Borrow {
+                exclusive: false,
+                ..
+            }
+        ));
+        let StmtKind::Assign { target, .. } = &block.statements[1].kind else {
+            panic!()
+        };
+        let ExprKind::Field(base, _) = &target.kind else {
+            panic!()
+        };
+        assert!(matches!(base.kind, ExprKind::Deref(_)));
+        assert!(matches!(
+            block.tail.as_ref().unwrap().kind,
+            ExprKind::Call { .. }
+        ));
+    }
+
+    #[test]
+    fn reference_prefixes_do_not_change_expression_newline_or_semicolon_rules() {
+        let block = body("&value\n*reference\n");
+        assert_eq!(block.statements.len(), 1);
+        assert!(matches!(
+            block.statements[0].kind,
+            StmtKind::Expr(Expr {
+                kind: ExprKind::Borrow { .. },
+                ..
+            })
+        ));
+        assert!(matches!(block.tail.unwrap().kind, ExprKind::Deref(_)));
+        assert!(body("&value;\n").tail.is_none());
+        assert!(body("*reference;\n").tail.is_none());
+        assert!(matches!(
+            body("(&\nmut\n*reference)").tail.unwrap().kind,
+            ExprKind::Borrow {
+                exclusive: true,
+                ..
+            }
+        ));
+        let block = body("a && &value");
+        assert!(matches!(
+            bin(block.tail.as_ref().unwrap(), Binary::And).1.kind,
+            ExprKind::Borrow { .. }
+        ));
+        for expression in [
+            "&\nvalue",
+            "&mut\nvalue",
+            "*\nreference",
+            "&&value",
+            "a\n&& b",
+        ] {
+            assert!(
+                parse(&format!("fn f() -> Unit {{ {expression} }}"), 0).is_err(),
+                "{expression}"
+            );
+        }
+    }
+
+    #[test]
+    fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
+        for text in [
+            "fn f[]() -> Unit {}",
+            "fn f['a, T]() -> Unit {}",
+            "fn f['a: 'b]() -> Unit {}",
+            "fn f() -> Unit where T: 'a {}",
+            "fn f() -> Unit where 'a: T {}",
+            "fn f() -> Unit where {}",
+            "fn f() -> Unit where 'a {}",
+            "fn f() -> Unit where 'a: {}",
+            "fn f() -> Unit where 'a:'b 'c:'d {}",
+            "fn f(x: &&Item) -> Unit {}",
+            "fn f(x: &mut 'a Item) -> Unit {}",
+            "fn f(x: View[]) -> Unit {}",
+            "fn f(mut move x: Item) -> Unit {}",
+            "fn f() -> Unit { g['a](x) }",
+            "fn f() -> Unit { &'a x }",
+            "struct Item['a] {}",
+            "enum Item['a] {}",
+        ] {
+            assert!(parse(text, 0).is_err(), "{text}");
+        }
+        // The parser preserves nominal origin applications; their support and
+        // origin relationships are deliberately decided by the checker.
+        assert!(parse("fn f(x: Custom['a]) -> Custom['static] {}", 0).is_ok());
+        let text = "fn f['a](x: &mut List[&'a Item]) -> View['a] where 'a:'a { &mut *x }";
+        for (end, _) in text.char_indices() {
+            if let Err(error) = parse(&text[..end], 0) {
+                assert!(error.span.end <= end);
+            }
+        }
     }
 
     #[test]

@@ -22,11 +22,14 @@ programs and runtime use optimization level 2 even in the debug test profile.
 ## Retained protection
 
 - Lexer/parser tests cover UTF-8 byte spans, boundaries, precedence, braced
-  declarations/control flow, separators, and unsupported syntax.
+  declarations/control flow, reference/operator boundaries, origin headers and
+  bounds, separators, and unsupported syntax.
 - `tests/checking.rs` exercises real source checking for name/type resolution,
   exhaustive matches, affine transfer, aliasing, view origins and scope escape,
   evaluation-point last use, shadowing, reinitialization, loop joins, disjoint
-  fields, shared nominal graphs, and recursive-type rejection.
+  fields, shared nominal graphs, and recursive-type rejection. Reference cases
+  cover authority, child suspension, descriptor relocation, output elision,
+  declared bounds, conservative retention, and ended scope/iteration storage.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
@@ -42,7 +45,10 @@ programs and runtime use optimization level 2 even in the debug test profile.
   overwritten views, expression-local last use, owner reinitialization, and
   nonreturning operands/conditions without phantom continuation or invocation,
   owning error payloads through `?`, partially prepared constructors, mixed-layout
-  owning lists, owning branch joins, and zero-sized list elements.
+  owning lists, owning branch joins, and zero-sized list elements. Reference
+  integration covers shared/exclusive getters and child returns, origin-bound
+  forwarding, stored shared descriptors, snapshots, referent replacement, and
+  parent resumption without referent destruction by descriptor cleanup.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
@@ -80,7 +86,8 @@ not establish performance parity.
 
 ## CPU qualification
 
-Full gates and the actual parser CLI pass on these routes with LLVM 23.1.2:
+Backend qualification passed full gates and the actual parser CLI on these
+routes with LLVM 23.1.2:
 
 | Route | Rust versions | Execution environment |
 |---|---|---|
@@ -91,6 +98,10 @@ Linux tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
 `mlir-23-tools`; `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. The container mounted source
 read-only and kept build artifacts separate from the host's Cargo target.
+Subsequent ownership, loan-graph, and reference/origin changes have passed fresh
+macOS debug, release, minimum-Rust, and strict Clippy gates; Linux and Miri have
+not been rerun for those semantic changes. Miri's earlier runtime evidence does
+not qualify generated reference code.
 
 A translated Linux x86-64 Debian 13 container also passed formatting, strict
 Clippy, checking/layout suites, eight native integration tests, the standalone

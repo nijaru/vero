@@ -33,7 +33,7 @@ pub(crate) fn emit(
     functions.push_str(&Emitter::main(&mut module));
     // Preflight qualified every nominal and anonymous layout before emission.
     for id in 0..module.types.entries.len() {
-        if !program.copyable(&module.types.entries[id].ty) {
+        if program.needs_drop(&module.types.entries[id].ty) {
             functions.push_str(&Emitter::drop_function(&mut module, id));
         }
     }
@@ -60,7 +60,7 @@ impl Module<'_> {
         self.types
             .entries
             .iter()
-            .position(|entry| entry.ty == *ty)
+            .position(|entry| entry.ty == ty.physical())
             .expect("whole-program layout qualification covers every lowering type")
     }
     fn llvm(&self, ty: &Ty) -> String {
@@ -334,7 +334,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let id = self.module.ty(ty);
         let align = self.module.types.entries[id].align;
         let ptr = self.alloca(&llvm, align);
-        let flag = if self.module.program.copyable(ty) {
+        let flag = if !self.module.program.needs_drop(ty) {
             None
         } else {
             let flag = self.alloca("i1", 1);
@@ -377,7 +377,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
             source.owned(),
             "transfer requires independently owned storage"
         );
-        assert_eq!(target.ty, source.ty, "checked transfer type");
+        assert_eq!(
+            target.ty.physical(),
+            source.ty.physical(),
+            "checked transfer type"
+        );
         let loaded = self.load(source);
         let llvm = self.module.llvm(&source.ty);
         self.store_raw(&target.ptr, &loaded, &llvm);
@@ -423,7 +427,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn return_value(&mut self, value: &Value) {
         assert!(value.owned(), "return requires an acquired value");
-        assert_eq!(value.ty, self.result);
+        assert_eq!(value.ty.physical(), self.result.physical());
         let result = self.load(value);
         self.initialized(value, false);
         self.cleanup();
@@ -544,7 +548,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         .expect("checked assignment place continues");
                     if target_value.cleanup_flag().is_some() {
                         self.drop_value(&target_value);
-                    } else if !self.module.program.copyable(&target_value.ty) {
+                    } else if self.module.program.needs_drop(&target_value.ty) {
                         let id = self.module.ty(&target_value.ty);
                         self.rt(&format!("k_drop_{id}"), &[(&target_value.ptr, PTR)], None);
                     }
@@ -629,6 +633,29 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.transfer(&output, &value);
                 output
             }
+            ExprKind::Coerce(inner) => {
+                let mut value = self.expr(inner)?;
+                assert_eq!(
+                    value.ty.physical(),
+                    expr.ty.physical(),
+                    "checked origin coercion"
+                );
+                value.ty = expr.ty.clone();
+                value
+            }
+            ExprKind::Borrow(inner) => {
+                let place = self.expr(inner)?;
+                self.materialize(&expr.ty, &place.ptr)
+            }
+            ExprKind::Deref(inner) => {
+                let reference = self.expr(inner)?;
+                let ptr = self.load(&reference);
+                Value {
+                    ty: expr.ty.clone(),
+                    ptr,
+                    storage: Storage::Borrowed,
+                }
+            }
             ExprKind::Field(inner, field) => {
                 let inner = self.expr(inner)?;
                 self.field(&inner, *field)
@@ -650,6 +677,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 target,
                 args,
                 passes,
+                origins: _,
             } => return self.invocation(*target, args, passes, &expr.ty),
             ExprKind::Record { id, fields } => {
                 let mut prepared = Vec::new();
@@ -950,7 +978,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
     }
     fn view(&mut self, data: &str, len: &str) -> Value {
-        let value = self.slot(&Ty::View, true);
+        let value = self.slot(&Ty::View(crate::ir::origins::Origin::Static), true);
         self.store_raw(&value.ptr, data, PTR);
         let length = self.offset(&value.ptr, 8);
         self.store_raw(&length, len, "i64");
@@ -976,7 +1004,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 (data, length)
             }
-            Ty::View => {
+            Ty::View(_) => {
                 let data = self.load_raw(&value.ptr, PTR);
                 let length_ptr = self.offset(&value.ptr, 8);
                 let length = self.load_raw(&length_ptr, "i64");
@@ -1041,7 +1069,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let (size, align) = (layout.size, layout.align);
                 let size = self.constant(size as i64);
                 let align = self.constant(align as i64);
-                let drop = if self.module.program.copyable(item) {
+                let drop = if !self.module.program.needs_drop(item) {
                     self.op(format!("llvm.mlir.zero : {PTR}"))
                 } else {
                     self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
@@ -1096,7 +1124,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.runtime_result(&status, None, ty)
             }
             Builtin::Len => {
-                let length = if args[0].ty == Ty::View {
+                let length = if matches!(args[0].ty, Ty::View(_)) {
                     self.descriptor(&args[0]).1
                 } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
                     length.clone()
@@ -1198,7 +1226,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         )
     }
     fn drop_at(&mut self, ty: &Ty, ptr: &str) {
-        if self.module.program.copyable(ty) {
+        if !self.module.program.needs_drop(ty) {
             return;
         }
         match ty {
@@ -1219,7 +1247,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let layout = self.module.ty(ty);
                 let offsets = self.module.types.entries[layout].offsets.clone();
                 for ((_, field), offset) in fields.iter().zip(offsets) {
-                    if !self.module.program.copyable(field) {
+                    if self.module.program.needs_drop(field) {
                         let ptr = self.offset(ptr, offset);
                         let id = self.module.ty(field);
                         self.rt(&format!("k_drop_{id}"), &[(&ptr, PTR)], None);
@@ -1251,7 +1279,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             self.cond(&test, &selected, &next);
             self.mark(&selected);
             if let Some(ty) = payload
-                && !self.module.program.copyable(ty)
+                && self.module.program.needs_drop(ty)
             {
                 let ptr = self.offset(ptr, 8);
                 let id = self.module.ty(ty);

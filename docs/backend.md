@@ -49,8 +49,9 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 ## Internal runtime boundary
 
 The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
-byte in memory, and integers and opaque owner handles occupy eight bytes. Views
-contain a data pointer and length. Records use naturally aligned fields; enums
+byte in memory, and integers and opaque owner handles occupy eight bytes.
+References contain a storage pointer; Views contain a data pointer and length.
+Checked origins erase from native layouts and signatures, not from source checks. Records use naturally aligned fields; enums
 and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
 language layout or a public interoperability ABI.
@@ -62,7 +63,7 @@ borrowed native argument pointers through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
-for affine elements, a generated C-ABI destructor callback. Push transfers an
+for elements requiring cleanup, a generated C-ABI destructor callback. Push transfers an
 initialized value without cloning. Indexed affine elements remain borrowed;
 they are not boxed individually or independently destroyed. Byte indexing lowers
 into an unsigned bounds check and native byte load. Immutable byte parameters
@@ -73,7 +74,8 @@ Moves disarm the previous owner; completed calls and constructors transfer
 prepared values. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
-order. Borrow last use is not a destruction point.
+order. Exclusive descriptors are affine but require no cleanup; destroying a
+descriptor never destroys its referent. Borrow last use is not a destruction point.
 
 The allocator and opaque-handle boundary requires narrowly scoped unsafe Rust
 and generated native memory operations. Their validity depends on the checked
@@ -95,7 +97,9 @@ write and flush failures even when stdout is invalid. Flushing is not disk
 synchronization, and destruction is not successful finalization. Entry errors
 report their variant best-effort to stderr and return status 1.
 
-Full gates pass on macOS arm64 and Debian 13 Linux arm64 in an OrbStack container.
+Backend qualification passed full gates on macOS arm64 and Debian 13 Linux
+arm64 in an OrbStack container. Subsequent reference/origin changes have been
+requalified on macOS only.
 Translated Linux x86-64 has partial execution evidence, but its runner reports
 missing executables as child exit 127 rather than a spawn error, failing the
 missing-tool diagnostic contract. It is not fully qualified. See
