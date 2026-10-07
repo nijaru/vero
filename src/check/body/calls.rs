@@ -1,6 +1,6 @@
 use super::{FunctionChecker, Loan, Symbol, path, result};
 use crate::ast::{self, Mode};
-use crate::ir::{self, Builtin, Call, Expr, ExprKind, Tag, Ty};
+use crate::ir::{self, Builtin, Call, Expr, ExprKind, Origin, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -141,11 +141,11 @@ impl FunctionChecker<'_> {
                 let base = self.loans.len();
                 let mut values = Vec::new();
                 let mut modes = Vec::new();
-                for (syntax, (_, mode, ty)) in args.iter().zip(&signature.params) {
-                    let value = self.expr(syntax, Some(ty))?;
-                    self.argument(&value, *mode)?;
+                for (syntax, parameter) in args.iter().zip(&signature.params) {
+                    let value = self.expr(syntax, Some(&parameter.ty))?;
+                    self.argument(&value, parameter.mode)?;
                     values.push(value);
-                    modes.push(*mode);
+                    modes.push(parameter.mode);
                 }
                 self.loans.truncate(base);
                 return Ok(self.invocation(
@@ -199,7 +199,7 @@ impl FunctionChecker<'_> {
         }
         // Copying/taking a View descriptor never takes its borrowed storage.
         if value.ty == Ty::View {
-            for origin in &value.origins {
+            for origin in value.origins.iter().filter_map(Origin::place) {
                 self.conflict(origin, false, value.span)?;
                 self.loans.push(Loan {
                     place: origin.clone(),
@@ -368,7 +368,7 @@ impl FunctionChecker<'_> {
                 expression.origins = if owner.ty == Ty::View {
                     owner.origins.clone()
                 } else {
-                    owner.place.iter().cloned().collect()
+                    owner.place.iter().cloned().map(Origin::Local).collect()
                 };
                 expression.temporary_view =
                     owner.temporary_view || (owner.ty != Ty::View && owner.place.is_none());

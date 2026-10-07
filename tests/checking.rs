@@ -59,6 +59,46 @@ fn affine_transfer_and_exclusive_access() {
 }
 
 #[test]
+fn taking_writable_storage_preserves_ownership_and_view_rules() {
+    check_source(
+        "fn rewrite(move mut input: View) -> I64 { let prior = input\nvar owner = bytes()\nowner.push(65)\ninput = owner.view()\nprior.len() + input.at(0) }\nfn normalize(move mut input: Bytes) -> Bytes { input.push(65)\nlet n = input.len()\nlet old = move input\ninput = bytes()\ninput.push(n)\ninput }\nfn main() -> I64 { let input = normalize(bytes())\nrewrite(input.view()) }",
+    )
+    .unwrap_or_else(|error| panic!("{}", error.message));
+    for (source, code) in [
+        (
+            "fn edit(move input: Bytes) -> Unit { input.push(65) }\nfn main() -> I64 { 0 }",
+            "B004",
+        ),
+        (
+            "fn edit(move mut input: Bytes) -> Bytes { input }\nfn main() -> I64 { let input = bytes()\nlet output = edit(input)\noutput.len() }",
+            "B001",
+        ),
+        (
+            "fn edit(move mut input: Bytes) -> Bytes { input }\nfn main() -> I64 { let input = bytes()\nlet output = edit(move input)\ninput.len() }",
+            "B001",
+        ),
+        (
+            "fn edit(move mut input: Bytes) -> I64 { let view = input.view()\ninput.push(65)\nview.len() }\nfn main() -> I64 { 0 }",
+            "B002",
+        ),
+        (
+            "fn edit(move mut input: Bytes) -> Bytes { let prior = move input\ninput.push(65)\ninput }\nfn main() -> I64 { 0 }",
+            "B001",
+        ),
+        (
+            "fn edit(move mut input: View) -> I64 { { let owner = bytes()\ninput = owner.view() }\ninput.len() }\nfn main() -> I64 { 0 }",
+            "B003",
+        ),
+        (
+            "fn edit(mut move input: Bytes) -> Unit {}\nfn main() -> I64 { 0 }",
+            "parse",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn view_provenance_survives_control_flow() {
     rejects(
         "fn main() -> Result[I64, IoError] { var x = bytes()\nlet v = if true { x.view() } else { x.view() }\nx.push(1)\nprint_view(v)?\nOk(0) }",

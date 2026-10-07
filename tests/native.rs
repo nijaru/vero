@@ -226,6 +226,92 @@ print_view("\n")? },
 }
 
 #[test]
+fn taken_parameters_have_independent_storage_permissions() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "main.kero",
+        r#"
+struct Packet { data: Bytes, count: I64 }
+fn grow(move mut data: Bytes) -> Bytes {
+    data.push(65)
+    data.push(66)
+    if data.len() != 2 || data.at(1) != 66 { return bytes() }
+    data.set(0, 67)
+    data
+}
+fn consume(move data: Bytes) -> I64 { data.len() }
+fn reset(move mut data: Bytes) -> Bytes {
+    let previous = consume(move data)
+    data = bytes()
+    data.push(previous)
+    data
+}
+fn extend(move mut items: List[Bytes]) -> List[Bytes] {
+    items.push(bytes())
+    items
+}
+fn replace_field(move mut packet: Packet) -> Packet {
+    packet.data = bytes()
+    packet.data.push(68)
+    packet.count = packet.count + 1
+    packet
+}
+fn increment(move mut value: I64) -> I64 { value = value + 1
+value }
+fn rewrite(move mut view: View) -> I64 {
+    let prior = view
+    view = "changed"
+    let before = prior.len() * 10 + view.len()
+    var owner = bytes()
+    owner.push(68)
+    view = owner.view()
+    before + view.at(0)
+}
+fn fail(move mut data: Bytes) -> Result[Bytes, IoError] {
+    data.push(1)
+    let unused = argument(9)?
+    Ok(move data)
+}
+fn main() -> Result[I64, IoError] {
+    let data = grow(bytes())
+    print_view(data.view())?
+    print_view("\n")?
+    let replacement = reset(move data)
+    print_i64(replacement.at(0))?
+    let items: List[Bytes] = list()
+    let extended = extend(move items)
+    print_i64(extended.len())?
+    let packet = Packet { data: bytes(), count: 4 }
+    let replaced = replace_field(move packet)
+    print_i64(replaced.count + replaced.data.at(0))?
+    let count = 5
+    print_i64(increment(count))?
+    print_i64(count)?
+    print_i64(rewrite("ab"))?
+    match fail(bytes()) {
+        Ok(_) => { return Ok(99) },
+        Err(error) => { match error {
+            IoError.Argument => { print_i64(9)? },
+            IoError.Open => { return Ok(98) },
+            IoError.Read => { return Ok(98) },
+            IoError.TooLarge => { return Ok(98) },
+            IoError.Write => { return Ok(98) }
+        } }
+    }
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "taken-writable");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"CB\n2\n1\n73\n6\n5\n95\n9\n",
+        b"",
+    );
+}
+
+#[test]
 fn resolved_last_use_overwrites_and_reinitialization_execute_natively() {
     let directory = Directory::new();
     let source = directory.write(

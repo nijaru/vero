@@ -30,8 +30,8 @@ impl Types {
             types.intern(program, &Ty::Enum(id))?;
         }
         for signature in &program.signatures {
-            for (_, _, ty) in &signature.params {
-                types.intern(program, ty)?;
+            for parameter in &signature.params {
+                types.intern(program, &parameter.ty)?;
             }
             types.intern(program, &signature.result)?;
         }

@@ -71,6 +71,7 @@ pub struct Function {
 pub struct Param {
     pub name: String,
     pub mode: Mode,
+    pub mutable: bool,
     pub ty: TypeExpr,
     pub span: Span,
 }

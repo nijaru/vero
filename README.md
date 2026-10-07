@@ -59,8 +59,9 @@ output. Set `RUSTC` to select the runtime compiler executable.
 The subset includes ordinary functions, relative file imports, records and
 payload variants, exhaustive matches, `while`, owned `Bytes` and `List[T]`,
 read-only `View`, checked `I64` arithmetic, and `Result[T, E]` with `?`.
-Existing affine owners transfer with `move`; read and mutable parameters
-borrow. Normal exits clean up lexical owners; traps have no cleanup guarantee.
+Existing affine owners transfer with `move`; `move mut` gives the taken
+parameter writable storage. Read and mutable parameters borrow. Normal exits
+clean up lexical owners; traps have no cleanup guarantee.
 
 Borrowed returns/fields, partial moves, recursive types, user generics,
 closures, floating point, FFI, concurrency, hardware, and freestanding

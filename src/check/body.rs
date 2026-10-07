@@ -2,14 +2,14 @@ mod calls;
 
 use super::{Names, Symbol, flow::Flow, result};
 use crate::ast::{self, Binary, Mode};
-use crate::ir::{self, CheckedProgram, Expr, ExprKind, Place, Ty};
+use crate::ir::{self, CheckedProgram, Expr, ExprKind, Origin, Place, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
 struct State {
     moved: bool,
-    origins: Vec<Place>,
+    origins: Vec<Origin>,
 }
 
 struct Loan {
@@ -50,25 +50,22 @@ impl<'a> FunctionChecker<'a> {
             live: BTreeSet::new(),
             loans: vec![],
         };
-        for (id, (name, mode, ty)) in program.signatures[function].params.iter().enumerate() {
+        for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(
                 id,
-                name,
-                ty.clone(),
-                *mode == Mode::Mut,
-                Some(*mode),
+                &parameter.name,
+                parameter.ty.clone(),
+                parameter.mutable,
+                Some(parameter.mode),
                 vec![],
             );
-            if *ty == Ty::View {
+            if parameter.ty == Ty::View {
                 checker
                     .states
                     .get_mut(&id)
                     .expect("new binding")
                     .origins
-                    .push(Place {
-                        local: id,
-                        fields: vec![],
-                    });
+                    .push(Origin::Parameter(id));
             }
         }
         Ok(checker)
@@ -81,15 +78,22 @@ impl<'a> FunctionChecker<'a> {
         ty: Ty,
         mutable: bool,
         parameter: Option<Mode>,
-        origins: Vec<Place>,
+        origins: Vec<Origin>,
     ) -> usize {
         assert_eq!(id, self.locals.len(), "resolved binding order");
+        // Copied/taken parameter slots are function-local storage. Borrowed
+        // slots denote caller storage; they cannot retain body-local views.
+        let depth = match parameter {
+            Some(Mode::Take) => 1,
+            Some(Mode::Read) if self.program.copyable(&ty) => 1,
+            _ => self.depth,
+        };
         self.locals.push(ir::Local {
             name: name.into(),
             ty,
             mutable,
             parameter,
-            depth: self.depth,
+            depth,
         });
         self.states.insert(
             id,
@@ -201,7 +205,12 @@ impl<'a> FunctionChecker<'a> {
         if exclusive
             && self.live.iter().any(|id| {
                 self.states.get(id).is_some_and(|state| {
-                    !state.moved && state.origins.iter().any(|origin| origin.overlaps(place))
+                    !state.moved
+                        && state
+                            .origins
+                            .iter()
+                            .filter_map(Origin::place)
+                            .any(|origin| origin.overlaps(place))
                 })
             })
         {
@@ -232,7 +241,7 @@ impl<'a> FunctionChecker<'a> {
             return Err(Diagnostic::new(
                 span,
                 "B004",
-                "modification requires var storage or a mut parameter",
+                "modification requires var storage, a mut parameter, or a move mut parameter",
             ));
         }
         Ok(())
@@ -309,7 +318,7 @@ impl<'a> FunctionChecker<'a> {
                         if target.ty == Ty::View {
                             if !place.fields.is_empty()
                                 || value.temporary_view
-                                || value.origins.iter().any(|p| {
+                                || value.origins.iter().filter_map(Origin::place).any(|p| {
                                     self.locals[p.local].depth > self.locals[place.local].depth
                                 })
                             {
@@ -365,6 +374,7 @@ impl<'a> FunctionChecker<'a> {
                     || value
                         .origins
                         .iter()
+                        .filter_map(Origin::place)
                         .any(|p| self.locals[p.local].depth >= self.depth))
             {
                 return Err(Diagnostic::new(
@@ -854,6 +864,7 @@ impl<'a> FunctionChecker<'a> {
             && checked
                 .origins
                 .iter()
+                .filter_map(Origin::place)
                 .any(|place| self.locals[place.local].depth > self.depth)
         {
             return Err(Diagnostic::new(

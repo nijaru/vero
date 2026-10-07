@@ -155,8 +155,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let mut param = 0;
         for local in &function.locals {
             if let Some(mode) = local.parameter {
-                let (_, declared_mode, ty) = &params[param];
-                assert_eq!(mode, *declared_mode);
+                let parameter = &params[param];
+                let ty = &parameter.ty;
+                assert_eq!(mode, parameter.mode);
+                assert_eq!(local.mutable, parameter.mutable);
                 let borrowed =
                     mode == Mode::Mut || (mode == Mode::Read && !this.module.program.copyable(ty));
                 let llvm = if borrowed {
@@ -187,7 +189,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     slot
                 };
                 if !local.mutable && *ty == Ty::Bytes {
-                    // Read/take parameters cannot mutate their buffer. Snapshot
+                    // Immutable parameter bindings cannot mutate their buffer. Snapshot
                     // while initialized; a later ownership transfer forbids any
                     // further reads through this local. Unrelated runtime calls
                     // cannot invalidate that checked immutability.

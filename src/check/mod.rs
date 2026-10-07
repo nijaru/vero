@@ -179,7 +179,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     "mutable view descriptors are not supported yet",
                 ));
             }
-            params.push((parameter.name.clone(), parameter.mode, ty));
+            params.push(ir::Param {
+                name: parameter.name.clone(),
+                mode: parameter.mode,
+                mutable: parameter.mutable,
+                ty,
+            });
         }
         let result = names.ty(*module, &function.result)?;
         if contains_view(&result) {

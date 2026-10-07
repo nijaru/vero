@@ -31,9 +31,17 @@ pub(crate) struct Enum {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct Param {
+    pub name: String,
+    pub mode: Mode,
+    pub mutable: bool,
+    pub ty: Ty,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Signature {
     pub name: String,
-    pub params: Vec<(String, Mode, Ty)>,
+    pub params: Vec<Param>,
     pub result: Ty,
 }
 
@@ -92,6 +100,24 @@ impl Place {
     }
 }
 
+// A parameter view refers to caller storage, not its copied descriptor slot.
+// Local origins participate in storage conflicts; parameter origins survive
+// descriptor copies/replacement for the duration guaranteed by the caller.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Origin {
+    Local(Place),
+    Parameter(usize),
+}
+
+impl Origin {
+    pub fn place(&self) -> Option<&Place> {
+        match self {
+            Self::Local(place) => Some(place),
+            Self::Parameter(_) => None,
+        }
+    }
+}
+
 pub(crate) struct Local {
     pub name: String,
     pub ty: Ty,
@@ -125,7 +151,7 @@ pub(crate) struct Expr {
     pub span: Span,
     pub place: Option<Place>,
     pub fresh: bool,
-    pub origins: Vec<Place>,
+    pub origins: Vec<Origin>,
     pub temporary_view: bool,
 }
 

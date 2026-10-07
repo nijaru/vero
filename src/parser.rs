@@ -140,6 +140,12 @@ impl<'a> Parser<'a> {
                 Mode::Read
             };
             self.newlines();
+            let mutable =
+                mode == Mode::Mut || (mode == Mode::Take && self.eat(&Kind::Mut).is_some());
+            if mode == Mode::Mut && self.at(&Kind::Move) {
+                return Err(self.error("use move mut, not mut move, for writable ownership"));
+            }
+            self.newlines();
             let (name, _) = self.name()?;
             self.newlines();
             self.expect(&Kind::Colon, "':' after parameter name")?;
@@ -149,6 +155,7 @@ impl<'a> Parser<'a> {
             params.push(Param {
                 name,
                 mode,
+                mutable,
                 ty,
                 span,
             });
@@ -800,7 +807,8 @@ pub enum Event {
     Data(Entry)
 }
 pub fn handle(mut
-    state: rows.Index, move items: List[Int], event: Event) -> Result[Int, Error] {
+    state: rows.Index, move items: List[Int], event: Event, move
+    mut delta: I64) -> Result[Int, Error] {
     let entry: Entry = rows.Entry{index: state, values: items}
     state.offset = 1
     match entry.read(move items)? {
@@ -833,7 +841,15 @@ pub fn handle(mut
         assert!(function.public);
         assert_eq!(
             function.params.iter().map(|p| p.mode).collect::<Vec<_>>(),
-            [Mode::Mut, Mode::Take, Mode::Read]
+            [Mode::Mut, Mode::Take, Mode::Read, Mode::Take]
+        );
+        assert_eq!(
+            function
+                .params
+                .iter()
+                .map(|p| p.mutable)
+                .collect::<Vec<_>>(),
+            [true, false, false, true]
         );
         assert_eq!(function.result.args.len(), 2);
         let StmtKind::Let {

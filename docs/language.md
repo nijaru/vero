@@ -70,22 +70,27 @@ Parameter access is explicit at the declaration:
 fn size(input: Bytes) -> I64 { input.len() }
 fn append(mut input: Bytes, byte: I64) -> Unit { input.push(byte) }
 fn consume(move input: Bytes) -> I64 { input.len() }
+fn extend(move mut input: Bytes) -> Bytes { input.push(65)
+input }
 ```
 
 An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
 `mut` borrows writable storage exclusively. `move` takes ownership of an affine
-argument; copyable arguments still copy. All View arguments borrow their
-storage regardless of how their descriptors are passed. Mutable View
-parameters are unsupported.
+argument into an immutable binding; `move mut` takes it into writable storage.
+Copyable arguments still copy in either taking form. Use canonical `move mut`,
+not `mut move`. All View arguments borrow their referent storage regardless of
+how their descriptors are passed. A `move mut` View descriptor may be replaced
+without modifying its read-only referent or invalidating copied descriptors.
+Mutably borrowed View descriptor parameters (`mut view: View`) remain unsupported.
 
 Calls use ordinary expressions: `append(buffer, 65)` and
 `consume(move buffer)`. Fresh affine values transfer directly. Existing affine
 owners require `move` when passed to take parameters, bound to another owner,
 or stored in constructors. Return values, block results, `?`, and consuming
 matches inherently extract ownership and elaborate to the same move operation.
-A moved owner cannot be read or transferred until its whole `var` storage is
-reinitialized by assignment. Assigning a field still requires an initialized
-record, including after evaluation of the RHS. The RHS evaluates before
+A moved owner cannot be read or transferred until its whole writable storage
+(`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
+still requires an initialized record, including after evaluation of the RHS. The RHS evaluates before
 replacement; a nonreturning RHS performs no replacement. After branching, an
 owner must be initialized on every continuing path.
 Partial moves and consuming borrowed parameters or borrowed list elements are

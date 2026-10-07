@@ -40,8 +40,13 @@ whole owners and field-disjoint places. Partial owner extraction and mutable
 list-element access are deliberately unsupported.
 
 Read parameters borrow affine values; mutable parameters require exclusive
-writable storage; take parameters consume. Call loans remain active while later
-arguments are evaluated. Existing affine values require `move` in bindings,
+writable storage; take parameters consume. Taken binding writability is checked
+separately (`move` versus `move mut`) and retained in the signature and locals.
+Caller-backed View origins are distinct from their copied parameter slots;
+descriptor replacement does not invalidate surviving copies of the same view.
+Copied/taken parameter slots are local to the function body; borrowed slots
+remain caller storage. View assignment still rejects nested-scope escapes.
+Call loans remain active while later arguments are evaluated. Existing affine values require `move` in bindings,
 take arguments, and constructors. Inherently consuming return/block results,
 matches, and `?` elaborate to the same IR move operation.
 
