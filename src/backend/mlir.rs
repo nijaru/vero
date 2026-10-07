@@ -6,8 +6,10 @@
 //! nested lexical locals, enclosing operands, and finally parameters.
 mod layout;
 
-use crate::ast::{Binary, Mode, Unary};
-use crate::ir::{Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Function, Stmt, Tag, Ty};
+use crate::ast::{Binary, Unary};
+use crate::ir::{
+    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Function, Passing, Stmt, Tag, Ty,
+};
 use layout::Types;
 use std::fmt::Write;
 
@@ -154,13 +156,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let mut header = format!("  llvm.func internal @k_fn_{id}(%ctx: {PTR}");
         let mut param = 0;
         for local in &function.locals {
-            if let Some(mode) = local.parameter {
+            if let Some(passing) = local.parameter {
                 let parameter = &params[param];
                 let ty = &parameter.ty;
-                assert_eq!(mode, parameter.mode);
+                assert_eq!(passing, parameter.passing);
                 assert_eq!(local.mutable, parameter.mutable);
-                let borrowed =
-                    mode == Mode::Mut || (mode == Mode::Read && !this.module.program.copyable(ty));
+                let borrowed = passing.borrowed();
                 let llvm = if borrowed {
                     PTR.into()
                 } else {
@@ -552,12 +553,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let value = match &expr.kind {
             ExprKind::Sequence {
                 prefix,
-                modes,
+                passes,
                 terminal,
             } => {
-                assert_eq!(prefix.len(), modes.len());
-                for value in prefix {
-                    self.expr(value)?;
+                assert_eq!(prefix.len(), passes.len());
+                for (value, passing) in prefix.iter().zip(passes) {
+                    self.prepare(value, *passing)?;
                 }
                 return self.expr(terminal);
             }
@@ -602,21 +603,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ExprKind::Call {
                 target,
                 args,
-                modes,
-            } => return self.invocation(*target, args, modes, &expr.ty),
+                passes,
+            } => return self.invocation(*target, args, passes, &expr.ty),
             ExprKind::Record { id, fields } => {
                 let mut prepared = Vec::new();
-                // Written-order evaluation snapshots copies before later fields
-                // can mutate their source; affine preparations remain owners.
+                // Constructor fields take values, with the same written-order
+                // preparation and early-exit cleanup as taking call arguments.
                 for (field, value) in fields {
-                    let value = self.expr(value)?;
-                    let value = if self.module.program.copyable(&value.ty) {
-                        let ssa = self.load(&value);
-                        self.materialize(&value.ty, &ssa)
-                    } else {
-                        value
-                    };
-                    prepared.push((*field, value));
+                    prepared.push((*field, self.prepare(value, Passing::Take)?));
                 }
                 let output = self.slot(&Ty::Record(*id), true);
                 let llvm = self.module.llvm(&output.ty);
@@ -845,39 +839,55 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(&value, false);
         Some(output)
     }
+    fn prepare(&mut self, arg: &Expr, passing: Passing) -> Option<Value> {
+        let value = self.expr(arg)?;
+        match passing {
+            Passing::ReadCopy => {
+                let ssa = self.load(&value);
+                Some(self.materialize(&arg.ty, &ssa))
+            }
+            Passing::Take => {
+                let prepared = self.slot(&arg.ty, true);
+                self.transfer(&prepared, &value);
+                Some(prepared)
+            }
+            Passing::Shared | Passing::Exclusive => Some(value),
+        }
+    }
     fn invocation(
         &mut self,
         target: Call,
         args: &[Expr],
-        modes: &[Mode],
+        passes: &[Passing],
         ty: &Ty,
     ) -> Option<Value> {
-        assert_eq!(args.len(), modes.len());
+        assert_eq!(args.len(), passes.len());
+        if let Call::Function(id) = target {
+            assert!(
+                passes.iter().copied().eq(self.module.program.signatures[id]
+                    .params
+                    .iter()
+                    .map(|parameter| parameter.passing)),
+                "call passing must match its checked signature"
+            );
+        }
         let mut prepared = Vec::new();
-        // Snapshot copy arguments when evaluated, not after later mutations.
-        for (arg, mode) in args.iter().zip(modes) {
-            let value = self.expr(arg)?;
-            if *mode != Mode::Mut && self.module.program.copyable(&arg.ty) {
-                let ssa = self.load(&value);
-                prepared.push(self.materialize(&arg.ty, &ssa));
-            } else {
-                prepared.push(value);
-            }
+        // Value arguments are fixed when evaluated, before later mutations.
+        for (arg, passing) in args.iter().zip(passes) {
+            prepared.push(self.prepare(arg, *passing)?);
         }
         match target {
             Call::Function(id) => {
                 let mut arguments = vec![("%ctx".into(), PTR.into())];
-                for (value, mode) in prepared.iter().zip(modes) {
-                    if *mode == Mode::Mut
-                        || (*mode == Mode::Read && !self.module.program.copyable(&value.ty))
-                    {
+                for (value, passing) in prepared.iter().zip(passes) {
+                    if passing.borrowed() {
                         arguments.push((value.ptr.clone(), PTR.into()));
                     } else {
                         arguments.push((self.load(value), self.module.llvm(&value.ty)));
                     }
                 }
-                for (value, mode) in prepared.iter().zip(modes) {
-                    if *mode == Mode::Take {
+                for (value, passing) in prepared.iter().zip(passes) {
+                    if *passing == Passing::Take {
                         self.initialized(value, false);
                     }
                 }

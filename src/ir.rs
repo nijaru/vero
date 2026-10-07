@@ -1,4 +1,4 @@
-use crate::ast::{Binary, Mode, Unary};
+use crate::ast::{Binary, Unary};
 use crate::source::Span;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,10 +30,27 @@ pub(crate) struct Enum {
     pub copyable: bool,
 }
 
+// Resolved during checking, never reclassified by native lowering. Taking
+// always passes an owned value; its concrete Copy/affine representation affects
+// cleanup, not whether caller storage is borrowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Passing {
+    ReadCopy,
+    Shared,
+    Exclusive,
+    Take,
+}
+
+impl Passing {
+    pub fn borrowed(self) -> bool {
+        matches!(self, Self::Shared | Self::Exclusive)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
-    pub mode: Mode,
+    pub passing: Passing,
     pub mutable: bool,
     pub ty: Ty,
 }
@@ -122,7 +139,7 @@ pub(crate) struct Local {
     pub name: String,
     pub ty: Ty,
     pub mutable: bool,
-    pub parameter: Option<Mode>,
+    pub parameter: Option<Passing>,
     pub depth: usize,
 }
 
@@ -160,7 +177,7 @@ pub(crate) enum ExprKind {
     // terminal expression exits; the enclosing operation is never invoked.
     Sequence {
         prefix: Vec<Expr>,
-        modes: Vec<Mode>,
+        passes: Vec<Passing>,
         terminal: Box<Expr>,
     },
     Int(i64),
@@ -175,7 +192,7 @@ pub(crate) enum ExprKind {
     Call {
         target: Call,
         args: Vec<Expr>,
-        modes: Vec<Mode>,
+        passes: Vec<Passing>,
     },
     Record {
         id: usize,

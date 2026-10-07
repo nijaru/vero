@@ -181,7 +181,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             }
             params.push(ir::Param {
                 name: parameter.name.clone(),
-                mode: parameter.mode,
+                passing: passing(&program, parameter.mode, &ty),
                 mutable: parameter.mutable,
                 ty,
             });
@@ -268,6 +268,17 @@ pub(crate) fn reserved_name(name: &str) -> bool {
             | "print_view"
             | "print_i64"
     )
+}
+
+// Freeze access under the declaration's known Copy facts. Call checking uses
+// the signature's result; it does not resolve a new pass kind from the argument.
+fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
+    match mode {
+        Mode::Read if program.copyable(ty) => ir::Passing::ReadCopy,
+        Mode::Read => ir::Passing::Shared,
+        Mode::Mut => ir::Passing::Exclusive,
+        Mode::Take => ir::Passing::Take,
+    }
 }
 
 fn contains_view(ty: &Ty) -> bool {

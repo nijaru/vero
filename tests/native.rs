@@ -226,6 +226,44 @@ print_view("\n")? },
 }
 
 #[test]
+fn value_arguments_snapshot_before_later_argument_mutation() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "main.kero",
+        r#"
+struct Counter { value: I64 }
+fn bump(mut counter: Counter) -> I64 {
+    counter.value = counter.value + 1
+    counter.value
+}
+fn read(before: Counter, later: I64) -> I64 { before.value * 10 + later }
+fn take(move before: Counter, later: I64) -> I64 { before.value * 10 + later }
+fn scalar(before: I64, later: I64) -> I64 { before * 10 + later }
+fn descriptor(before: View, ignored: I64) -> I64 { before.len() }
+fn main() -> Result[I64, IoError] {
+    var counter = Counter { value: 1 }
+    print_i64(read(counter, bump(counter)))?
+    print_i64(take(counter, bump(counter)))?
+    print_i64(scalar(counter.value, bump(counter)))?
+    print_i64(counter.value)?
+    var view = "ab"
+    print_i64(descriptor(view, { view = "longer"
+0 }))?
+    print_i64(view.len())?
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "value-snapshots");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"12\n23\n34\n4\n2\n6\n",
+        b"",
+    );
+}
+
+#[test]
 fn taken_parameters_have_independent_storage_permissions() {
     let directory = Directory::new();
     let source = directory.write(

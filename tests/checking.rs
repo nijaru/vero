@@ -49,6 +49,10 @@ fn affine_transfer_and_exclusive_access() {
         "B004",
     );
     rejects(
+        "fn size(input: Bytes, later: I64) -> I64 { input.len() + later }\nfn main() -> I64 { var input = bytes()\nsize(input, { input.push(1)\n0 }) }",
+        "B002",
+    );
+    rejects(
         "fn use(mut x: Bytes, y: View) -> I64 { y.len() }\nfn main() -> I64 { var x = bytes()\nuse(x, x.view()) }",
         "B002",
     );

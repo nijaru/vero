@@ -19,7 +19,7 @@ not assumed to exist in the current IR.
    fixed points. `src/check/body.rs` owns types, initialization, view origins,
    and continuing-path state joins. `body/calls.rs` checks resolved calls and
    transient argument loans against that same state.
-5. `src/ir.rs` holds typed expressions, resolved IDs, access modes, lexical
+5. `src/ir.rs` holds typed expressions, resolved IDs, logical pass kinds, lexical
    scopes, explicit extraction/move nodes, and prepared-value sequences ending
    in a nonreturning expression. Only the checker constructs the
    opaque public `CheckedProgram`.
@@ -38,6 +38,13 @@ Copyability is structural: scalars and all-copy records/variants are copyable;
 bytes, lists, and aggregates containing them are affine. The checker tracks
 whole owners and field-disjoint places. Partial owner extraction and mutable
 list-element access are deliberately unsupported.
+
+At declaration checking, source modes resolve to four logical pass kinds:
+read-copy, shared borrow, exclusive borrow, or taking a value. Signatures, locals,
+calls, and prepared-operand sequences retain those facts. Native lowering does
+not reclassify a read from concrete type copyability. Taking always prepares an
+owned value, including a snapshot when its representation is Copy; affinity
+determines cleanup rather than whether caller storage is borrowed.
 
 Read parameters borrow affine values; mutable parameters require exclusive
 writable storage; take parameters consume. Taken binding writability is checked

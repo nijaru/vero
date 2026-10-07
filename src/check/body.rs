@@ -1,8 +1,8 @@
 mod calls;
 
 use super::{Names, Symbol, flow::Flow, result};
-use crate::ast::{self, Binary, Mode};
-use crate::ir::{self, CheckedProgram, Expr, ExprKind, Origin, Place, Ty};
+use crate::ast::{self, Binary};
+use crate::ir::{self, CheckedProgram, Expr, ExprKind, Origin, Passing, Place, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,7 +56,7 @@ impl<'a> FunctionChecker<'a> {
                 &parameter.name,
                 parameter.ty.clone(),
                 parameter.mutable,
-                Some(parameter.mode),
+                Some(parameter.passing),
                 vec![],
             );
             if parameter.ty == Ty::View {
@@ -77,16 +77,16 @@ impl<'a> FunctionChecker<'a> {
         name: &str,
         ty: Ty,
         mutable: bool,
-        parameter: Option<Mode>,
+        parameter: Option<Passing>,
         origins: Vec<Origin>,
     ) -> usize {
         assert_eq!(id, self.locals.len(), "resolved binding order");
         // Copied/taken parameter slots are function-local storage. Borrowed
         // slots denote caller storage; they cannot retain body-local views.
-        let depth = match parameter {
-            Some(Mode::Take) => 1,
-            Some(Mode::Read) if self.program.copyable(&ty) => 1,
-            _ => self.depth,
+        let depth = if parameter.is_some_and(|passing| !passing.borrowed()) {
+            1
+        } else {
+            self.depth
         };
         self.locals.push(ir::Local {
             name: name.into(),
@@ -164,7 +164,7 @@ impl<'a> FunctionChecker<'a> {
         if !place.fields.is_empty()
             || matches!(
                 self.locals[place.local].parameter,
-                Some(Mode::Read | Mode::Mut)
+                Some(Passing::Shared | Passing::Exclusive)
             )
         {
             return Err(Diagnostic::new(
@@ -491,7 +491,7 @@ impl<'a> FunctionChecker<'a> {
                     }
                     if matches!(
                         self.locals[place.local].parameter,
-                        Some(Mode::Read | Mode::Mut)
+                        Some(Passing::Shared | Passing::Exclusive)
                     ) {
                         return Err(Diagnostic::new(
                             span,
@@ -555,7 +555,7 @@ impl<'a> FunctionChecker<'a> {
                         Ty::Never,
                         ExprKind::Sequence {
                             prefix: vec![left],
-                            modes: vec![Mode::Read],
+                            passes: vec![Passing::ReadCopy],
                             terminal: Box::new(right),
                         },
                         span,
@@ -659,11 +659,12 @@ impl<'a> FunctionChecker<'a> {
                 if let Some(index) = values.iter().position(|(_, value)| value.ty == Ty::Never) {
                     values.truncate(index + 1);
                     let terminal = values.pop().expect("diverging initializer").1;
+                    let passes = vec![Passing::Take; index];
                     self.expression(
                         Ty::Never,
                         ExprKind::Sequence {
                             prefix: values.into_iter().map(|(_, value)| value).collect(),
-                            modes: vec![Mode::Take; index],
+                            passes,
                             terminal: Box::new(terminal),
                         },
                         span,

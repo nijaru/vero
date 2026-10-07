@@ -1,6 +1,7 @@
+use super::super::passing;
 use super::{FunctionChecker, Loan, Symbol, path, result};
 use crate::ast::{self, Mode};
-use crate::ir::{self, Builtin, Call, Expr, ExprKind, Origin, Tag, Ty};
+use crate::ir::{self, Builtin, Call, Expr, ExprKind, Origin, Passing, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -140,18 +141,18 @@ impl FunctionChecker<'_> {
                 }
                 let base = self.loans.len();
                 let mut values = Vec::new();
-                let mut modes = Vec::new();
+                let mut passes = Vec::new();
                 for (syntax, parameter) in args.iter().zip(&signature.params) {
                     let value = self.expr(syntax, Some(&parameter.ty))?;
-                    self.argument(&value, parameter.mode)?;
+                    self.argument(&value, parameter.passing)?;
                     values.push(value);
-                    modes.push(parameter.mode);
+                    passes.push(parameter.passing);
                 }
                 self.loans.truncate(base);
                 return Ok(self.invocation(
                     Call::Function(id),
                     values,
-                    modes,
+                    passes,
                     signature.result.clone(),
                     span,
                 ));
@@ -193,7 +194,7 @@ impl FunctionChecker<'_> {
         ))
     }
 
-    fn argument(&mut self, value: &Expr, mode: Mode) -> Result<()> {
+    fn argument(&mut self, value: &Expr, passing: Passing) -> Result<()> {
         if value.ty == Ty::Never {
             return Ok(());
         }
@@ -207,9 +208,9 @@ impl FunctionChecker<'_> {
                 });
             }
         }
-        match mode {
-            Mode::Take => self.own(value)?,
-            Mode::Mut => {
+        match passing {
+            Passing::Take => self.own(value)?,
+            Passing::Exclusive => {
                 let place = value.place.as_ref().ok_or_else(|| {
                     Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
                 })?;
@@ -219,10 +220,8 @@ impl FunctionChecker<'_> {
                     exclusive: true,
                 });
             }
-            Mode::Read => {
-                if !self.program.copyable(&value.ty)
-                    && let Some(place) = &value.place
-                {
+            Passing::Shared => {
+                if let Some(place) = &value.place {
                     self.conflict(place, false, value.span)?;
                     self.loans.push(Loan {
                         place: place.clone(),
@@ -230,6 +229,7 @@ impl FunctionChecker<'_> {
                     });
                 }
             }
+            Passing::ReadCopy => {}
         }
         Ok(())
     }
@@ -238,19 +238,19 @@ impl FunctionChecker<'_> {
         &self,
         target: Call,
         mut args: Vec<Expr>,
-        mut modes: Vec<Mode>,
+        mut passes: Vec<Passing>,
         output: Ty,
         span: Span,
     ) -> Expr {
         if let Some(index) = args.iter().position(|value| value.ty == Ty::Never) {
             args.truncate(index + 1);
             let terminal = args.pop().expect("diverging argument");
-            modes.truncate(index);
+            passes.truncate(index);
             self.expression(
                 Ty::Never,
                 ExprKind::Sequence {
                     prefix: args,
-                    modes,
+                    passes,
                     terminal: Box::new(terminal),
                 },
                 span,
@@ -261,7 +261,7 @@ impl FunctionChecker<'_> {
                 ExprKind::Call {
                     target,
                     args,
-                    modes,
+                    passes,
                 },
                 span,
             )
@@ -343,25 +343,27 @@ impl FunctionChecker<'_> {
         }
         let base = self.loans.len();
         let mut args = Vec::new();
-        let mut modes = Vec::new();
+        let mut passes = Vec::new();
         if let Some(receiver) = receiver {
             let mode = if matches!(builtin, Builtin::Push | Builtin::Set) {
                 Mode::Mut
             } else {
                 Mode::Read
             };
-            self.argument(&receiver, mode)?;
+            let pass = passing(self.program, mode, &receiver.ty);
+            self.argument(&receiver, pass)?;
             args.push(receiver);
-            modes.push(mode);
+            passes.push(pass);
         }
         for (syntax, (mode, ty)) in syntax_args.iter().zip(parameters) {
+            let pass = passing(self.program, mode, &ty);
             let value = self.expr(syntax, Some(&ty))?;
-            self.argument(&value, mode)?;
+            self.argument(&value, pass)?;
             args.push(value);
-            modes.push(mode);
+            passes.push(pass);
         }
         self.loans.truncate(base);
-        let mut expression = self.invocation(Call::Builtin(builtin), args, modes, output, span);
+        let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
             if expression.ty == Ty::View {
                 let owner = &args[0];
