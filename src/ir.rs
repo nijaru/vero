@@ -308,6 +308,7 @@ pub(crate) enum PlaceRoot {
         holder: Option<borrowing::Holder>,
     },
     Incoming(incoming::Incoming),
+    Temporary(Span),
 }
 
 impl Place {

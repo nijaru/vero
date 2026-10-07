@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Snapshot {
     pub locals: BTreeMap<usize, State>,
     pub incoming: BTreeMap<Incoming, Borrowing>,
+    pub temporaries: BTreeMap<Span, Borrowing>,
 }
 
 impl FunctionChecker<'_> {
@@ -19,15 +20,17 @@ impl FunctionChecker<'_> {
         Snapshot {
             locals: self.states.clone(),
             incoming: self.incoming_contents.clone(),
+            temporaries: self.temporary_contents.clone(),
         }
     }
 
     pub(super) fn restore(&mut self, snapshot: Snapshot) {
         self.states = snapshot.locals;
         self.incoming_contents = snapshot.incoming;
+        self.temporary_contents = snapshot.temporaries;
     }
 
-    fn seed_incoming(&mut self, incoming: &Incoming) {
+    pub(super) fn seed_incoming(&mut self, incoming: &Incoming) {
         if self.incoming_contents.contains_key(incoming) {
             return;
         }
@@ -61,6 +64,7 @@ impl FunctionChecker<'_> {
                     self.seed_incoming(incoming);
                     &self.incoming_contents[incoming]
                 }
+                PlaceRoot::Temporary(owner) => &self.temporary_contents[owner],
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
             contents.merge(&stored.subtree(&target.fields));
@@ -81,6 +85,7 @@ impl FunctionChecker<'_> {
                 let contents = match &target.root {
                     PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),
                     PlaceRoot::Incoming(incoming) => self.incoming_contents.get(incoming),
+                    PlaceRoot::Temporary(owner) => self.temporary_contents.get(owner),
                     PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
                 };
                 if let Some(contents) = contents {
@@ -133,6 +138,7 @@ impl FunctionChecker<'_> {
                     }
                     continue;
                 }
+                PlaceRoot::Temporary(_) => unreachable!("temporary storage is not writable"),
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
             if strong {

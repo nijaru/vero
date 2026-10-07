@@ -53,7 +53,7 @@ impl FunctionChecker<'_> {
         let base = self.active_arguments.len();
         let mut values = Vec::new();
         let mut passes = Vec::new();
-        for (syntax, parameter) in args.iter().zip(&signature.params) {
+        for (parameter_id, (syntax, parameter)) in args.iter().zip(&signature.params).enumerate() {
             let contextual = parameter.ty.substitute(&incoming);
             let value = self.expr(
                 syntax,
@@ -100,10 +100,15 @@ impl FunctionChecker<'_> {
             }
             // Keep evidence for the call's variables even for ordinary root
             // descriptors, whose local slots may independently shorten later.
-            for (path, leaf) in self.program.borrow_components(&parameter.ty) {
+            for input in self.input_descriptors(
+                parameter_id,
+                parameter.passing,
+                &parameter.ty,
+                &value.borrowing,
+            ) {
                 self.inference.supply(
-                    incoming(leaf.borrow().expect("borrow component").0),
-                    value.borrowing.at(&path).iter().copied(),
+                    incoming(input.ty.borrow().expect("incoming descriptor").0),
+                    input.roots,
                 );
             }
             self.validate_inference(value.span)?;
@@ -128,23 +133,15 @@ impl FunctionChecker<'_> {
             .zip(values)
             .map(|(parameter, value)| self.coerce(value, &parameter.ty.substitute(&substitute)))
             .collect::<crate::source::Result<Vec<_>>>()?;
-        let candidates = |origin: Origin, access: Access, output: &Ty| -> Vec<_> {
-            let mut parents = vec![];
-            for (parameter, value) in signature.params.iter().zip(&values) {
-                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
-                    let (incoming, capability) = leaf.borrow().expect("borrow component");
-                    if signature.bounds.outlives(incoming, origin)
-                        && (access == Access::Shared
-                            || (capability == Access::Exclusive
-                                && parameter.passing != Passing::Shared))
-                        && self.can_lend(&leaf, output)
-                    {
-                        parents.extend_from_slice(value.borrowing.at(&path));
-                    }
-                }
-            }
-            parents
-        };
+        let mut inputs = vec![];
+        for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
+            inputs.extend(self.input_descriptors(
+                parameter_id,
+                parameter.passing,
+                &parameter.ty,
+                &value.borrowing,
+            ));
+        }
         let mut stored = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
             if parameter.passing == Passing::Exclusive
@@ -156,7 +153,7 @@ impl FunctionChecker<'_> {
                     .into_iter()
                     .enumerate()
                 {
-                    let (origin, access) = leaf.borrow().expect("borrow component");
+                    let (_, access) = leaf.borrow().expect("borrow component");
                     // Exclusive descriptor slots remain immutable at this boundary.
                     if access == Access::Shared {
                         stored.push((
@@ -164,21 +161,79 @@ impl FunctionChecker<'_> {
                             parameter_id,
                             index,
                             path,
-                            candidates(origin, access, &leaf),
+                            self.candidate_parents(
+                                &inputs,
+                                &signature.bounds,
+                                &leaf,
+                                span,
+                                stored.len(),
+                                None,
+                            ),
                         ));
                     }
                 }
             }
         }
-        let output = self
-            .program
-            .borrow_components(&signature.result)
-            .into_iter()
-            .map(|(path, leaf)| {
-                let (origin, access) = leaf.borrow().expect("borrow component");
-                (path, access, candidates(origin, access, &leaf))
-            })
-            .collect::<Vec<_>>();
+        for input in &inputs {
+            let Ty::Reference {
+                access: Access::Exclusive,
+                referent,
+                ..
+            } = &input.ty
+            else {
+                continue;
+            };
+            if input.passing == Passing::Shared || input.roots.is_empty() {
+                continue;
+            }
+            let destination = crate::ir::Place {
+                root: crate::ir::PlaceRoot::Through {
+                    loans: input.roots.clone(),
+                    access: Access::Exclusive,
+                    holder: None,
+                },
+                fields: vec![],
+            };
+            let offset = self
+                .program
+                .borrow_components(&signature.params[input.source.parameter].ty)
+                .len();
+            for (index, (path, leaf)) in self
+                .program
+                .borrow_components(referent)
+                .into_iter()
+                .enumerate()
+            {
+                let parents = self.candidate_parents(
+                    &inputs,
+                    &signature.bounds,
+                    &leaf,
+                    span,
+                    stored.len(),
+                    Some(&input.source),
+                );
+                stored.push((
+                    destination.clone(),
+                    input.source.parameter,
+                    offset + index,
+                    path,
+                    parents,
+                ));
+            }
+        }
+        let mut output = vec![];
+        for (path, leaf) in self.program.borrow_components(&signature.result) {
+            let (_, access) = leaf.borrow().expect("borrow component");
+            let parents = self.candidate_parents(
+                &inputs,
+                &signature.bounds,
+                &leaf,
+                span,
+                stored.len() + output.len(),
+                None,
+            );
+            output.push((path, access, parents));
+        }
         let returning = values.iter().all(|value| value.ty != Ty::Never);
         if returning
             && stored.iter().any(|(_, _, _, _, parents)| {
@@ -248,47 +303,5 @@ impl FunctionChecker<'_> {
             }
         }
         Ok(invocation)
-    }
-
-    fn can_lend(&self, input: &Ty, output: &Ty) -> bool {
-        let wanted = match output {
-            Ty::View(_) => &Ty::Bytes,
-            Ty::Reference { referent, .. } => referent.as_ref(),
-            _ => return false,
-        };
-        let mut pending = match input {
-            Ty::View(_) => return matches!(output, Ty::View(_)),
-            Ty::Reference { referent, .. } => vec![referent.as_ref().clone()],
-            _ => return false,
-        };
-        let mut seen = std::collections::BTreeSet::new();
-        while let Some(ty) = pending.pop() {
-            if &ty == wanted {
-                return true;
-            }
-            match ty {
-                Ty::Record(id, args) if seen.insert((Owner::Record(id), args.clone())) => {
-                    let ty = Ty::Record(id, args);
-                    pending.extend(
-                        (0..self.program.records[id].fields.len())
-                            .map(|field| self.program.field_type(&ty, field)),
-                    );
-                }
-                Ty::Enum(id, args) if seen.insert((Owner::Enum(id), args.clone())) => {
-                    let ty = Ty::Enum(id, args);
-                    pending.extend(
-                        (0..self.program.enums[id].variants.len())
-                            .filter_map(|variant| self.program.variant_type(&ty, variant)),
-                    );
-                }
-                Ty::List(item) => pending.push(*item),
-                Ty::Result(ok, error) => {
-                    pending.push(*ok);
-                    pending.push(*error);
-                }
-                _ => {}
-            }
-        }
-        false
     }
 }

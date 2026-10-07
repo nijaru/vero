@@ -316,7 +316,11 @@ fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
             "struct T{level} {{ left: T{child}, right: T{child} }}\n"
         ));
     }
-    source.push_str("fn main() -> I64 { 0 }");
+    source.push_str("fn first(value:&T24)->&I64{&value");
+    for _ in 0..24 {
+        source.push_str(".left");
+    }
+    source.push_str(".value}\nfn forward(value:&T24)->&I64{first(value)}\nfn main()->I64{0}");
     check_source(&source).unwrap_or_else(|error| panic!("{}", error.message));
     for source in [
         "struct R { data: Bytes, cycle: List[R] }\nfn main() -> I64 { 0 }",
@@ -477,10 +481,6 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "fn f(saved:List[&mut I64])->Unit{()}\nfn main()->I64{0}",
             "T010",
         ),
-        (
-            "fn f(saved:&List[View])->Unit{()}\nfn main()->I64{0}",
-            "T010",
-        ),
     ] {
         rejects(source, code);
     }
@@ -577,6 +577,191 @@ fn main()->I64{0}
     rejects(&transitive, "B003");
     let valid = invalid.replace("Ok(short.view())", "Ok(long)");
     check_source(&valid).unwrap();
+}
+
+#[test]
+fn referenced_shared_contents_preserve_origins_aliases_and_storage_effects() {
+    for source in [
+        r#"struct Row['a]{piece:View['a],payload:Bytes}
+fn save['a](move row:&'a mut Row['a],piece:View['a])->Unit{row.piece=piece}
+fn main()->Result[I64,IoError]{var row=Row{piece:"A",payload:bytes()};save(&mut row,"B");print_view(row.piece)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn copy['rho,'a](row:&'rho Row['a])->View['a]{row.piece}
+fn main()->Result[I64,IoError]{var data=bytes(); data.push(65); let row=Row{piece:data.view()}; let result=copy(&row); print_view(result)?; Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn slot['rho,'a](row:&'rho Row['a])->&'rho View['a]{&row.piece}
+fn main()->Result[I64,IoError]{let row:Row['static]=Row{piece:"A"}; let result=slot(&row); print_view(*result)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a],other:View['a]}
+fn main()->Result[I64,IoError]{var first=bytes();first.push(65);var second=bytes();second.push(66);var row=Row{piece:first.view(),other:second.view()};let alias=&mut row;alias.piece="C";first.push(68);print_view(alias.piece)?;print_view(alias.other)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn save['rho,'a](move target:&'rho mut Row['a], value:View['a])->Unit{target.piece=value}
+fn main()->Result[I64,IoError]{var row:Row['static]=Row{piece:"A"};save(&mut row,"B"); print_view(row.piece)?;Ok(0)}
+"#,
+        r#"fn add['rho,'a](move values:&'rho mut List[View['a]],value:View['a])->Unit{values.push(value)}
+fn main()->Result[I64,IoError]{var values:List[View['static]]=list();add(&mut values,"A");print_view(values.at(0))?;Ok(0)}
+"#,
+        r#"fn copy['rho,'a](value:&'rho View['a])->View['a]{*value}
+fn main()->Result[I64,IoError]{let value="A";let slot=&value;let outer=&slot;print_view(copy(*outer))?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn main()->Result[I64,IoError]{let result=(&Row{piece:"A"}).piece;print_view(result)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+struct Outer['a]{row:Row['a],count:I64}
+fn get['rho,'a](outer:&'rho Outer['a])->&'rho Row['a]{&outer.row}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var outer=Outer{row:Row{piece:data.view()},count:0};let row=get(&outer);outer.count=9;print_view(row.piece)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn copy['rho,'a](row:&'rho Row['a])->View['a]{row.piece}
+fn forward['a](input:View['a])->View['a]{let row=Row{piece:input};copy(&row)}
+fn main()->I64{0}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn copy['r,'s,'a](row:&'r &'s Row['a])->View['a]{row.piece}
+fn main()->Result[I64,IoError]{let row=Row{piece:"A"};let slot=&row;print_view(copy(&slot))?;Ok(0)}
+"#,
+        r#"struct Row['a]{payload:Bytes,piece:View['a]}
+fn owned['rho,'a](row:&'rho Row['a])->View['rho]{row.payload.view()}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);let row=Row{payload:move data,piece:"B"};let result=owned(&row);print_view(result)?;Ok(0)}
+"#,
+        r#"struct Row['a]{piece:View['a]}
+fn main()->Result[I64,IoError]{
+var first=Row{piece:"A"}
+var second=Row{piece:"B"}
+var parent=&mut first
+let child=&*parent
+parent=&mut second
+print_view(child.piece)?
+parent.piece="C"
+print_view(parent.piece)?
+Ok(0)
+}"#,
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{}: {}", error.code, error.message));
+    }
+    for (source, code) in [
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn slot['rho,'a](row:&'rho Row['a])->&'a View['a]{&row.piece}
+fn main()->I64{0}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn slot['rho,'a](row:&'rho Row['a])->&'rho View['a]{&row.piece}
+fn bad['a](input:View['a])->&'a View['a]{let row=Row{piece:input};slot(&row)}
+fn main()->I64{0}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var left=Row{piece:data.view()};var right=Row{piece:"B"};let chosen=if true{&mut left}else{&mut right};chosen.piece="C";data.push(66);print_view(left.piece)?;print_view(right.piece)?;Ok(0)}
+"#,
+            "B002",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn save['rho,'a](move target:&'rho mut Row['a],value:View['a])->Unit{target.piece=value}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var row=Row{piece:""};save(&mut row,data.view());data.push(66);print_view(row.piece)?;Ok(0)}
+"#,
+            "B002",
+        ),
+        (
+            r#"struct Row['a]{payload:Bytes,piece:View['a]}
+fn self_store['a](move row:&'a mut Row['a])->Unit{row.piece=row.payload.view()}
+fn main()->I64{0}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn main()->Result[I64,IoError]{var row=Row{piece:""};let alias=&mut row;{var data=bytes();data.push(65);alias.piece=data.view();}; print_view(alias.piece)?;Ok(0)}
+"#,
+            "B003",
+        ),
+        (
+            r#"fn main()->Result[I64,IoError]{
+var data=bytes()
+data.push(65)
+var saved:List[View]=list()
+let alias=&mut saved
+var done=false
+while !done {alias.push(data.view());done=true}
+data.push(66)
+print_view(alias.at(0))?
+Ok(0)
+}"#,
+            "B002",
+        ),
+        (
+            "enum Chain['a]{Empty, Next(&'a Chain['a])}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "fn read['a](slot:& &'a mut I64)->Unit{}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a],payload:Bytes}
+fn save['a](mut piece:View['a],payload:&'a Bytes)->Unit{piece=payload.view()}
+fn main()->Result[I64,IoError]{
+var data=bytes()
+data.push(65)
+var row=Row{piece:"old",payload:move data}
+save(row.piece,&row.payload)
+row.payload=bytes()
+print_view(row.piece)?
+Ok(0)
+}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{pointer:&'a I64,data:I64}
+fn save['a](mut pointer:&'a I64,value:&'a I64)->Unit{pointer=value}
+fn main()->Result[I64,IoError]{
+let external=0
+var row=Row{pointer:&external,data:65}
+save(row.pointer,&row.data)
+row.data=66
+print_i64(*row.pointer)?
+Ok(0)
+}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Token['a] {}
+fn get['r,'a,'b](value:&'r Token['a])->&'r Token['b] where 'a:'b,'b:'a {value}
+fn bad()->&'static Token['static]{let token:Token['static]=Token{};get(&token)}
+fn main()->I64{0}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a]}
+fn get['r,'a,'b](value:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {value}
+fn bad()->&'static Row['static]{let row:Row['static]=Row{piece:"A"};get(&row)}
+fn main()->I64{0}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a]{piece:View['a],data:Bytes}
+fn f(row:&Row['static])->Unit{let owned=move *row}
+fn main()->I64{0}
+"#,
+            "B001",
+        ),
+    ] {
+        rejects(source, code);
+    }
 }
 
 #[test]
@@ -784,12 +969,6 @@ fn main()->Result[I64,IoError] {
         ),
         (
             r#"struct Exclusive['a]{value:&'a mut I64}
-fn main()->I64{0}"#,
-            "T010",
-        ),
-        (
-            r#"struct Entry['a]{piece:View['a]}
-fn read(value:&Entry['static])->Unit{}
 fn main()->I64{0}"#,
             "T010",
         ),

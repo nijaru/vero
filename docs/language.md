@@ -1,10 +1,8 @@
 # Implemented language subset
 
-This is the executable CPU subset, not a stable or complete language
-specification. [core-design.md](core-design.md) defines deliberate changes for
-the next core; its examples are not promises about current acceptance.
-Unsupported forms diagnose; the compiler does not substitute an interpreter
-or guessed operation.
+This reference describes the implemented CPU subset. The language is unstable
+and incomplete; [core-design.md](core-design.md) specifies the accepted core
+being implemented. Unsupported forms produce diagnostics.
 
 ## Source and declarations
 
@@ -28,8 +26,8 @@ fn main() -> Result[I64, IoError] {
 ```
 
 Functions have explicit parameter and return types. Declaration headers allow
-newlines through their types and `where` bounds, up to the body. `let` binds immutable
-storage; `var` permits assignment and exclusive mutation. Type annotations
+newlines through their types and `where` bounds, up to the body. `let` binds
+immutable storage; `var` permits assignment and exclusive mutation. Type annotations
 are optional when the initializer supplies an unambiguous type. `return value`
 exits early; `return` returns `Unit`. `()` is the unit value.
 
@@ -59,8 +57,8 @@ shadow these names in value expressions.
 ## Types and access
 
 Types include `Unit`, `I64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
-`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, and enums. `Never` is the compiler's internal type for
-nonreturning expressions; it cannot be named in source type annotations.
+`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, and enums. `Never`
+is the compiler's internal type for nonreturning expressions; it cannot be named in source type annotations.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
 aggregates containing either are affine. Scalars and all-copy aggregates are
 copyable. A `View` is a copyable read-only byte descriptor, not an owner.
@@ -73,8 +71,10 @@ Parameter access is explicit at the declaration:
 fn size(input: Bytes) -> I64 { input.len() }
 fn append(mut input: Bytes, byte: I64) -> Unit { input.push(byte) }
 fn consume(move input: Bytes) -> I64 { input.len() }
-fn extend(move mut input: Bytes) -> Bytes { input.push(65)
-input }
+fn extend(move mut input: Bytes) -> Bytes {
+    input.push(65)
+    input
+}
 ```
 
 An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
@@ -95,8 +95,8 @@ matches inherently acquire their results: Copy storage is copied, while whole
 affine owners transfer ownership.
 A moved owner cannot be read or transferred until its whole writable storage
 (`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
-still requires an initialized record, including after evaluation of the RHS. The RHS evaluates before
-replacement; a nonreturning RHS performs no replacement. After branching, an
+still requires an initialized record, including after evaluation of the RHS.
+The RHS evaluates before replacement; a nonreturning RHS performs no replacement. After branching, an
 owner must be initialized on every continuing path.
 Partial moves and consuming borrowed parameters or borrowed list elements are
 rejected.
@@ -109,8 +109,8 @@ arguments. Passing the view itself retains its call loan through later
 arguments and the invocation.
 
 Retained loan identities join the actual continuing paths; assigning a descriptor
-replaces its old loan roots. Loop joins include entry and backedges, including the zero-iteration
-exit. Loops are checked conservatively, even when conditions appear constant.
+replaces its old loan roots. Loop joins include entry and backedges, including
+the zero-iteration exit. Loops are checked conservatively, even when conditions appear constant.
 A possibly moved owner must be reinitialized before its next read or transfer,
 including on subsequent iterations.
 
@@ -162,15 +162,15 @@ candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
 
 Records, enums, Lists, and Results may contain Views, shared references to
-borrow-free types, or further aggregates with such borrows. Copies, moves, projections, calls, and mutation
-preserve retained component loans. Origin arguments in these applications are
+finite referent types, or further aggregates with such borrows. Copies, moves,
+projections, calls, and mutation preserve retained component loans. Origin arguments in these applications are
 invariant; contextual inference does not erase a rigid element or payload type.
 Fresh construction and local inferred origins may resolve from context.
 Invariant applications tied by a repeated origin parameter share their inferred
 constraints; a later rigid requirement checks every supplying borrow. Declared
 outlives bounds also remain in force when inferred arguments are fixed by later
-uses, without turning outlives into equality. Standalone
-descriptor copies may shorten independently. `?` checks escaping error origins
+uses, without turning outlives into equality. Standalone descriptor copies may
+shorten independently. `?` checks escaping error origins
 and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.
 
@@ -216,18 +216,35 @@ projection retains the selected component; opaque calls conservatively retain
 every signature-compatible candidate. Field replacement preserves sibling
 loans and must satisfy the whole application's requirements. A value cannot
 retain a borrow of its own destination storage, including an owned sibling
-field. This also prevents whole replacement from freeing a borrowed payload
-retained by the replacement; no self-reference or pinning repair is implied.
+field. Whole replacement therefore cannot free a payload that its replacement
+still borrows.
 
-References still require borrow-free referents. Nested references, references
-to borrowing aggregate/View storage, and aggregate components containing
-exclusive references remain unsupported. A borrowed
-exclusive descriptor slot can authorize referent access and child returns, but
-cannot itself be rebound yet; that needs stored-capability relationships. Owned
-exclusive descriptor bindings can be replaced. Ordinary type generics are
-not implemented. `View`
-remains the byte-only descriptor API; the canonical generic slice and byte-type
-migration in the next-core contract is still unfinished. Lexing always treats
+References may point to Views, Lists, Results, and nominal values containing
+shared descriptors, including nested shared references. A descriptor copy
+forwards its data loans; borrowing its slot retains the slot's storage instead.
+For `&'slot Link['a, 'b]`, input well-formedness supplies `'a: 'slot` and
+`'b: 'slot`, not their converses.
+
+```kero
+fn copy['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> View['a] { row.first }
+fn slot['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> &'slot View['a] {
+    &row.first
+}
+```
+
+Dereferencing reads current owner contents, not a snapshot captured when the
+reference was created. A precise local write replaces only its component;
+uncertain destinations and opaque callee stores retain all possible contents.
+A live reference keeps the referent's embedded loans live even after the owner's
+last direct use. Copying a stored descriptor does not keep its container alive.
+Temporary containers can lend an immediate read, but their slots cannot escape.
+
+Exclusive descriptors stored inside an aggregate or beneath another reference
+remain unsupported, as do recursive referent schemas. A borrowed exclusive
+descriptor slot can authorize referent access and child returns but cannot be
+rebound. Owned exclusive descriptor bindings can be replaced. Ordinary type
+generics are not implemented. `View` remains a byte-only descriptor; generic
+slices and byte types are specified in the core design but not implemented. Lexing always treats
 `&&` as logical-and, so nested reference tokens must be separated.
 
 ## Expressions, control flow, and errors
@@ -268,8 +285,8 @@ other binding and retains it until its lexical scope ends.
 `I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
 minimum-integer negation trap even in optimized output. Division truncates
 toward zero; remainder has the dividend's sign. The current implementation
-traps for both minimum-integer division and remainder by `-1`; the next-core
-contract deliberately specifies zero for the latter. Indexing/slicing and byte
+traps for both minimum-integer division and remainder by `-1`. The accepted
+core specifies zero for the latter; that change is not yet implemented. Indexing/slicing and byte
 writes check their bounds. Wrapping/saturating operations, floating point, and
 implicit integer conversions are not implemented.
 
@@ -305,8 +322,8 @@ preserve bytes.
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
 
 Mutable list-element access is not implemented. Shared descriptors in nominal
-values and containers retain their referent loans. Owning collections use the hosted allocator; allocation failure is not
-a typed error.
+values and containers retain their referent loans. Owning collections use the
+hosted allocator; allocation failure is not a typed error.
 
 ## Cleanup and execution limits
 
@@ -324,5 +341,5 @@ and process termination have no cleanup guarantee.
 Recursive data types, including recursion through `List`, are unsupported.
 User generics, closures, pipes, iterators, shared ownership,
 foreign calls, concurrency, hardware access, and freestanding execution are
-outside this subset. See [design direction](constitution.md) for accepted
-intent and [backend](backend.md) for host/target limitations.
+outside this subset. See [core design](core-design.md) for accepted language
+contracts and [backend](backend.md) for host/target limitations.

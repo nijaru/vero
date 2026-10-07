@@ -1,0 +1,217 @@
+use super::FunctionChecker;
+use crate::ir::{
+    Passing, Place, PlaceRoot, Ty,
+    borrowing::{Borrowing, Component},
+    incoming::{Incoming, Step},
+    loans::{Access, LoanId, Site, Target},
+    origins::{Bounds, Owner},
+};
+use crate::source::Span;
+
+pub(super) struct Input {
+    pub source: Incoming,
+    pub ty: Ty,
+    pub roots: Vec<LoanId>,
+    pub passing: Passing,
+}
+
+impl FunctionChecker<'_> {
+    pub(super) fn input_descriptors(
+        &mut self,
+        parameter: usize,
+        passing: Passing,
+        ty: &Ty,
+        borrowing: &Borrowing,
+    ) -> Vec<Input> {
+        let mut inputs = vec![];
+        let mut pending = vec![(
+            Incoming::new(parameter, vec![]),
+            ty.clone(),
+            borrowing.clone(),
+        )];
+        while let Some((base, ty, borrowing)) = pending.pop() {
+            for (path, leaf) in self.program.borrow_components(&ty) {
+                let mut source = base.clone();
+                source
+                    .route
+                    .extend(path.iter().cloned().map(Step::Component));
+                let roots = borrowing.at(&path).to_vec();
+                if let Ty::Reference {
+                    access, referent, ..
+                } = &leaf
+                    && !roots.is_empty()
+                    && self.program.contains_borrow(referent)
+                {
+                    let place = Place {
+                        root: PlaceRoot::Through {
+                            loans: roots.clone(),
+                            access: *access,
+                            holder: None,
+                        },
+                        fields: vec![],
+                    };
+                    let contents = self.contents(&place, referent);
+                    pending.push((source.contents(&[]), *referent.clone(), contents));
+                }
+                inputs.push(Input {
+                    source,
+                    ty: leaf,
+                    roots,
+                    passing,
+                });
+            }
+        }
+        inputs
+    }
+
+    pub(super) fn candidate_parents(
+        &mut self,
+        inputs: &[Input],
+        bounds: &Bounds,
+        output: &Ty,
+        span: Span,
+        destination: usize,
+        referent_destination: Option<&Incoming>,
+    ) -> Vec<LoanId> {
+        let (origin, access) = output.borrow().expect("outgoing descriptor");
+        let mut parents = vec![];
+        for input in inputs {
+            let (incoming, capability) = input.ty.borrow().expect("incoming descriptor");
+            if input.roots.is_empty()
+                || !bounds.outlives(incoming, origin)
+                || (access == Access::Exclusive
+                    && (capability != Access::Exclusive || input.passing == Passing::Shared))
+            {
+                continue;
+            }
+            let wanted = match output {
+                Ty::View(_) => &Ty::Bytes,
+                Ty::Reference { referent, .. } => referent.as_ref(),
+                _ => unreachable!("outgoing descriptor shape"),
+            };
+            match &input.ty {
+                Ty::View(_) if matches!(output, Ty::View(_)) => {
+                    parents.extend_from_slice(&input.roots);
+                }
+                Ty::Reference { referent, .. } => {
+                    for path in self.lending_paths(referent, wanted, bounds) {
+                        let place = Place {
+                            root: PlaceRoot::Through {
+                                loans: input.roots.clone(),
+                                access,
+                                holder: None,
+                            },
+                            fields: path.clone(),
+                        };
+                        // A callee cannot borrow a parameter's own referent
+                        // into that referent. Only this SAME formal capability
+                        // supplies that guarantee; caller-side owner overlap
+                        // across distinct arguments must still diagnose.
+                        if referent_destination == Some(&input.source) {
+                            continue;
+                        }
+                        let root = self.loans.issue(
+                            Site::Lend(span, destination, input.source.clone(), path),
+                            access,
+                            Some(Target::Storage(place)),
+                            input.roots.iter().copied(),
+                        );
+                        parents.push(root);
+                    }
+                }
+                _ => {}
+            }
+        }
+        parents.sort_unstable();
+        parents.dedup();
+        parents
+    }
+
+    fn lending_paths(&mut self, ty: &Ty, wanted: &Ty, bounds: &Bounds) -> Vec<Vec<Component>> {
+        // With no stored descriptors on either side, retaining the enclosing
+        // owner is sufficient and preserves sharing in nominal schema DAGs.
+        // Borrow-containing addresses require exact paths for content queries.
+        let mut matching = vec![];
+        let mut pending = vec![(vec![], ty.clone())];
+        while let Some((path, ty)) = pending.pop() {
+            if !self.program.contains_borrow(&ty) {
+                if !self.program.contains_borrow(wanted) && self.lends_type(&ty, wanted, bounds) {
+                    matching.push(path);
+                }
+                continue;
+            }
+            if self.inference.applications(&ty, wanted, true, bounds) {
+                matching.push(path.clone());
+            }
+            match ty {
+                Ty::Record(id, args) => {
+                    let ty = Ty::Record(id, args);
+                    for field in 0..self.program.records[id].fields.len() {
+                        let mut path = path.clone();
+                        path.push(Component::Field(field));
+                        pending.push((path, self.program.field_type(&ty, field)));
+                    }
+                }
+                Ty::Enum(id, args) => {
+                    let ty = Ty::Enum(id, args);
+                    for variant in 0..self.program.enums[id].variants.len() {
+                        if let Some(payload) = self.program.variant_type(&ty, variant) {
+                            let mut path = path.clone();
+                            path.push(Component::Variant(variant));
+                            pending.push((path, payload));
+                        }
+                    }
+                }
+                Ty::Result(ok, error) => {
+                    for (variant, ty) in [*ok, *error].into_iter().enumerate() {
+                        let mut path = path.clone();
+                        path.push(Component::Variant(variant));
+                        pending.push((path, ty));
+                    }
+                }
+                Ty::List(item) => {
+                    let mut path = path;
+                    path.push(Component::Element);
+                    pending.push((path, *item));
+                }
+                // A stored reference is a value, not an inline referent. Its
+                // separately enumerated capability supplies further lending.
+                _ => {}
+            }
+        }
+        matching
+    }
+
+    fn lends_type(&mut self, ty: &Ty, wanted: &Ty, bounds: &Bounds) -> bool {
+        let mut pending = vec![ty.clone()];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(ty) = pending.pop() {
+            if self.inference.applications(&ty, wanted, true, bounds) {
+                return true;
+            }
+            match ty {
+                Ty::Record(id, args) if seen.insert((Owner::Record(id), args.clone())) => {
+                    let ty = Ty::Record(id, args);
+                    pending.extend(
+                        (0..self.program.records[id].fields.len())
+                            .map(|field| self.program.field_type(&ty, field)),
+                    );
+                }
+                Ty::Enum(id, args) if seen.insert((Owner::Enum(id), args.clone())) => {
+                    let ty = Ty::Enum(id, args);
+                    pending.extend(
+                        (0..self.program.enums[id].variants.len())
+                            .filter_map(|variant| self.program.variant_type(&ty, variant)),
+                    );
+                }
+                Ty::List(item) => pending.push(*item),
+                Ty::Result(ok, error) => {
+                    pending.push(*ok);
+                    pending.push(*error);
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+}

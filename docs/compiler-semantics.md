@@ -1,213 +1,187 @@
-# Compiler semantic boundary
+# Compiler architecture
 
-All executable behavior comes from one checked semantic program. This document
-describes the current implementation. [core-design.md](core-design.md) owns the
-next-core contract; its additional type/loan facts must be implemented explicitly,
-not assumed to exist in the current IR.
+The checker produces one `CheckedProgram` for source checking and native
+execution. This document describes the current implementation;
+[core-design.md](core-design.md) specifies the accepted language beyond it.
 
-## Pipeline and owners
+## Pipeline
 
-1. `src/lib.rs` loads UTF-8 sources with byte spans. Relative imports form an
-   explicit graph, canonical paths deduplicate files, and cycles are rejected.
-2. `src/lexer.rs` and `src/parser.rs` construct a braced AST. Unsupported
-   syntax diagnoses rather than selecting a legacy dialect.
-3. `src/check/mod.rs` registers declaration identity and visibility before
-   resolving types/signatures. Copyability, cleanup requirements, and embedded
-   borrowing are separate memoized nominal properties; every field is checked
-   for unsupported recursion. Borrow-component enumeration consults the checked
-   declarations, and supported-type validation runs against that resolved schema.
-   `src/check/types.rs` resolves explicit/elided origins and declaration-owned
-   field templates. `src/check/well_formed.rs` derives nominal application
-   requirements and checks input assumptions versus output proofs.
-4. `src/check/flow.rs` resolves lexical local IDs once and computes backward
-   liveness at expression evaluation points, with binding/write kills and loop
-   fixed points. `src/check/body.rs` owns types, initialization, retained loan
-   identities, storage liveness, and continuing-path joins. `body/references.rs`
-   checks referent authority and origin coercions. `src/check/inference.rs`
-   owns inferred application equality, deferred outlives obligations, and their
-   supplying-loan evidence, then
-   canonicalizes checked types before publication. `body/functions.rs` substitutes
-   function contracts and retains candidate loans. `body/calls.rs` prepares
-   arguments and checks builtins. `body/memory.rs` owns canonical content reads,
-   replacement/weak stores, transitive retention, and flow snapshots of local
-   and abstract incoming storage. Local contents remain in the owning binding;
-   reference descriptors do not cache their referents. All use
-   `src/ir/loans.rs`, not parallel provenance tables.
-5. `src/ir.rs` holds typed expressions, resolved IDs, logical pass kinds, lexical
-   scopes, explicit copy/whole-move acquisition nodes, and prepared-value
-   sequences ending in a nonreturning expression. Functions retain the checked
-   loan graph; `src/ir/borrowing.rs` associates descriptor loan identities with
-   stored-value component paths rather than owner-name guesses.
-   `src/ir/incoming.rs` keeps typed incoming source routes distinct from those
-   paths: loading a contained descriptor and borrowing its slot have different
-   origins. Source routes are checked against declaration-owned types.
-   Checked types retain symbolic origins from `src/ir/origins.rs`, signatures
-   retain bounds, and calls retain their origin substitutions. Rigid identities
-   distinguish function, record, and enum declarations. Nominal application
-   vectors are preserved in types; field and payload access instantiate the
-   declaration's templates. Effective nominal requirements combine explicit
-   bounds with every field and variant's well-formedness, including nested and
-   phantom applications. Their finite closure precedes function checking and
-   does not depend on an active enum variant or stored loan. Constructors
-   instantiate full origin vectors from context or local inference.
-   `src/check/body/applications.rs` checks body well-formedness as obligations,
-   not new header assumptions, and rejects unresolved phantom arguments.
-   Only the checker constructs the opaque public `CheckedProgram`.
-6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
-   explicit initialization/cleanup regions, and the internal runtime ABI.
-   `src/backend.rs` verifies, translates, links, and optimizes it with the
-   standalone `src/runtime.rs`. Neither path reparses source, classifies token
-   ranges, or supplies missing operation semantics.
+`check`, `build`, and `run` share loading, parsing, resolution, and checking.
+Only `build` and `run` invoke the native toolchain.
 
-`check`, `build`, and `run` share this pipeline. Unknown API-shaped names are
-ordinary resolution errors, not names tolerated by a blacklist-based scanner.
+| Stage | Implementation | Responsibility |
+|---|---|---|
+| Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, cycle rejection |
+| Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
+| Declarations | `src/check/mod.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
+| Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
+| Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
+| Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
+| Native emission | `src/backend/mlir.rs`, `src/backend.rs`, `src/runtime.rs` | MLIR lowering, runtime compilation, verification, linking, optimization, and installation |
 
-## Access and flow
+Only the checker constructs the opaque public `CheckedProgram`. Lowering
+consumes resolved operations and checked facts; it does not reparse source or
+supply missing semantics. Unknown names and unsupported operations are source
+diagnostics.
 
-Copyability is structural: scalars and all-copy records/variants are copyable;
-bytes, lists, and aggregates containing them are affine. The checker tracks
-whole owners and field-disjoint places. Partial owner extraction and mutable
-list-element access are deliberately unsupported.
+Copyability, cleanup requirements, and embedded borrowing are separate,
+memoized nominal properties. Field and payload access instantiate templates
+from checked declarations. Nominal types retain their full origin vectors,
+including phantom positions. Effective requirements combine explicit bounds
+with well-formedness of every field and variant, independent of active payloads
+or stored loans. Their finite closure precedes body checking. Body requirements
+are obligations, not new assumptions for callers.
 
-At declaration checking, source modes resolve to four logical pass kinds:
-read-copy, shared borrow, exclusive borrow, or taking a value. Signatures, locals,
-calls, and prepared-operand sequences retain those facts. Native lowering does
-not reclassify a read from concrete type copyability. Taking always prepares an
-owned value, including a snapshot when its representation is Copy. Affinity
-controls logical acquisition; cleanup requirements control destruction, not
-whether caller storage is borrowed. Exclusive descriptors are affine but dropless.
+## Access and acquisition
 
-Read parameters borrow affine values; mutable parameters require exclusive
-writable storage; take parameters consume. Taken binding writability is checked
-separately (`move` versus `move mut`) and retained in the signature and locals.
-Caller-backed View loans are distinct from their copied parameter slots;
-descriptor replacement does not invalidate surviving copies or derived slices.
-Copied/taken parameter slots are local to the function body; borrowed slots
-remain caller storage. Local descriptor origins follow actual uses; assigning an
-inner borrow is permitted only if it is not retained across its owner's scope exit.
-Call loans remain active while later arguments are evaluated. Existing affine
-values require `move` in bindings, take arguments, and constructors. Inherently
-consuming return/block results, matches, and `?` acquire independent values.
-The checker emits a Copy operation only when Copy is proved; affine whole-place
-extraction emits a move after
-checking ownership, availability, and conflicts. Field projections and list
-element addresses remain storage access. Copy list-element acquisition is an
-explicit checked operation, never a lowering-time copyability decision.
+Source parameter modes resolve to four logical pass kinds: read-copy, shared
+borrow, exclusive borrow, and take. Signatures, locals, calls, and prepared
+operands retain those facts. Lowering does not reclassify them from physical
+representation or concrete copyability.
 
-The loan graph distinguishes local storage, explicit incoming referents,
-projected storage through capabilities, static storage, and expression temporaries.
-Concrete projected provenance is distinct from retained parent dependencies;
-borrowing one record field does not borrow every sibling. Derived descriptors
-retain parent identities; replacing a slot never retargets surviving copies.
-Implicit argument-storage loans use separate sites and remain call-local.
-Symbolic origins describe validity constraints, not addresses or disjointness.
+Read parameters copy Copy values and borrow affine values. Mutable parameters
+borrow writable storage exclusively. Taken parameters receive owned values;
+`move mut` separately grants binding writability. Copied and taken parameter
+slots are local to the callee; borrowed slots remain caller storage. Caller-backed
+View loans are distinct from copied descriptor slots.
 
-Owned/taken exclusive descriptors authorize referent access independently of
-binding writability. Shared reads of exclusive descriptors do not. Access checks
-account for the requesting holder's local and component path, strict acyclic
-parent lineage, and conflicting live children. A holder exemption does not
-exempt other descriptor components in the same local. A stable site ID summarizes loop instances; equality or cyclic
-reachability cannot authorize another holder. Pure relocation and exercising
-calls have different checks. Prepared shared reads of exclusive descriptors
-retain shared call authority rather than granting the callee exclusivity.
+The checker emits Copy acquisition only after proving Copy. Whole affine
+extraction checks ownership, availability, and conflicts. Existing affine owners
+require explicit `move` in bindings, take arguments, and constructors; consuming
+return/block results, matches, and `?` acquire their values directly. Fields and
+list elements denote storage until a checked acquisition copies them. Partial
+moves and mutable list-element access are unsupported.
 
-Borrowing contents preserve component paths through acquisition, construction,
-projection, conditionals, matches, assignments, and conservative loop joins.
-Replacement changes only the selected component subtree; sibling obligations
-remain retained. These contents identify holders, not referent addresses. Stable sites and monotone target/parent
-sets bound graph growth; convergence includes local/incoming contents and graph
-revision. Canonical precise local replacement is strong; wildcard, uncertain,
-incoming, and opaque effects merge weakly. Descriptor retention follows current
-referent contents separately from authority lineage. These internal foundations
-do not yet lift the borrow-containing-reference source restriction below.
-An initially empty/static output or store still follows real parents acquired
-on later loop passes; a static alternative cannot hide their storage. A live
-loan prevents conflicting access. Last use ends borrowing, not destruction.
-Temporary and scope checks follow retained dependencies, not a temporary-view
-flag. Scope exits verify live holders before marking local storage ended, so a
-later loop binding cannot revive a previous instance's pointer.
+Exclusive descriptors are affine but need no destructor. Owning or taking one
+authorizes exclusive referent access even through an immutable binding; a shared
+read grants only shared access. Moving a descriptor preserves its obligations.
+Replacing its slot never retargets surviving copies or children.
 
-Function origin parameters are rigid. Explicit bounds justify shortening; elided
-inputs introduce distinct parameters and output elision needs one incoming
-origin. Local inferred origins are checked against retained provenance and uses.
-Rigid origin requirements are proved even when type spellings already agree.
-Calls preserve mutable storage's origin requirements and validate declared
-bounds for each borrowed component. Incoming, output, and stored loan sites
-distinguish typed components, so sibling validity proofs do not mix. List/Result
-applications are invariant: contextual inference does not erase rigid payload
-arguments through copies, moves, or blocks. Inferred arguments become equal only
-when invariant application constraints require it; one-way outlives bounds do
-not equate rigid arguments. A rigid anchor must satisfy every borrow supplying
-the inferred equivalence class, including earlier operands and later stores.
-Instantiated call bounds remain obligations while their endpoints are inferred.
-When a destination becomes rigid, transitive outlives demands check every
-supplying loan without equating the regions. Coercion records the destination's
-raw inference variables before application equality or later operands can fix
-them; canonical types cannot erase earlier reference/view evidence.
-Requested relations cannot prove
-missing rigid header bounds; a static demand requires static supplier evidence.
-Opening a standalone descriptor does not equate its source origin or reopen
-invariant referent arguments. Borrowed outputs and stores
-retain every compatible explicit input component; implicit slot loans are
-excluded. Prepared arguments retain all embedded shared loans through later
-operands, including when the source wrapper has moved. Body inspection is not a caller
-contract. Header checking and provenance prevent local/owned parameter slots
-from escaping. Nominal fields and payloads, Lists, and Results support shared
-descriptors and nested aggregates; empty lists and inactive variants carry no
-stored holders. Nominal requirements still constrain every type argument.
-Record initialization retains completed fields through later operand effects;
-field replacement preserves sibling loans and rechecks the whole application.
-Assignments and signature-permitted stores resolve provenance addresses before
-retaining roots: a destination cannot retain a loan of its own owner storage,
-including a sibling or payload destroyed by whole replacement. List
-insertion weakly merges inserted component loans under the any-element path;
-projection selects that path before copying a copyable item. Direct insertion
-and outgoing writable-store candidates reject temporary owners. A nonreturning
-argument prevents both invocation and outgoing-store effects. Propagation validates the escaping error component
-and coerces extracted success rather than shortening a rigid wrapper application.
-References to borrowed referents and exclusive aggregate components remain
-rejected pending aliased storage contents and outgoing capability relationships.
-Rebinding a borrowed exclusive descriptor slot is also rejected until outgoing
-stored capabilities have checked relationships. Such a slot can still lend
-referent access and return children; its existing capability is not retargeted.
+## Loans and storage contents
 
-State joins include only actual continuing predecessors. Whole-local assignment
-reinitializes writable storage and replaces view provenance; locating storage
-is not a read of its old value. Replacement conflicts are checked after RHS
-evaluation and revalidate partial-place initialization. A nonreturning RHS does
-not replace storage; a nonreturning short-circuit RHS has no continuing edge.
-Never-valued conditions elaborate to their evaluation, without branch/loop
-execution. Loop headers join entry and backedges to a fixed point for
-initialization, provenance, and inferred origin equality. A next-iteration read still requires an initialized
-owner; reinitialization before use is permitted. Constant conditions do not
-exempt invalid branches. The subset has no general effect calculus, callbacks,
-or user-defined destruction.
+`src/ir/loans.rs` records capability access, targets, and parent lineage. Targets
+distinguish local storage, explicit incoming referents, projected storage, static
+storage, and expression temporaries. Symbolic origins describe validity, not
+addresses or disjointness. A projected field address is distinct from retained
+parent dependencies, so borrowing a field need not borrow every sibling.
+
+Access checks use the requesting holder's local and component path. Its exemption
+does not extend to sibling descriptors or transitively retained data. Conflicting
+live children suspend parent access. Stable sites summarize loop instances;
+site equality or cyclic reachability does not confer authority. Relocating a
+descriptor and exercising its capability have different checks. Prepared shared
+reads of exclusive descriptors retain shared authority.
+
+`src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs.
+Acquisition, construction, projection, control-flow joins, and mutation preserve
+that map. `body/memory.rs` reads and updates canonical contents in local,
+incoming, and temporary storage. References carry capability roots, not cached
+referent contents. Typed incoming source routes in `src/ir/incoming.rs`
+distinguish loading a descriptor from entering its referent; copying a stored
+View and borrowing its slot therefore retain different roots and origins.
+
+A precise known-local replacement changes only its component subtree. Wildcard,
+uncertain, incoming, and opaque effects merge possible contents. List insertion
+merges under an any-element path; element projection selects that path before
+Copy acquisition. Empty lists and inactive variants have no fabricated holders,
+though their type arguments still satisfy nominal requirements.
+
+Live descriptors retain loans reachable through current referent contents.
+This retention is separate from access lineage: reaching an inner descriptor
+does not grant additional authority. Temporary-owner markers prohibit retaining
+references to temporary slots; loading an independently valid stored descriptor
+retains its own data roots. Scope exits check live holders before ending local
+storage, so another loop iteration cannot revive an earlier pointer.
+
+A store cannot retain a borrow of its own destination's owner, including sibling
+storage or a payload displaced by whole replacement. Completed constructor
+fields retain their loans while later initializers run. Field replacement
+preserves siblings and revalidates the whole application's requirements.
+
+## Origins and inference
+
+Function origins are rigid. Declared bounds justify shortening; omitted input
+origins are distinct, and output elision requires one incoming origin. Local
+inference checks actual suppliers and uses rather than extending every loan to
+its binding's lexical scope. Matching type spellings alone does not prove a
+rigid validity requirement.
+
+List, Result, nominal, and reference-referent applications are invariant,
+including phantom arguments. Invariant constraints can equate inferred
+arguments; a one-way outlives relation cannot equate rigid ones. Opening a
+standalone shared descriptor may shorten its root without reopening its
+invariant referent arguments.
+
+Every supplying loan must satisfy a later rigid anchor. Coercion retains raw
+destination evidence before application equality, so canonicalization cannot
+erase earlier suppliers. Deferred call bounds remain obligations while their
+endpoints are inferred. Transitive demands validate every supplier when a
+region becomes rigid. Requested relations cannot supply missing header bounds;
+a static demand needs static provenance. Unresolved phantom arguments diagnose.
+
+## Call contracts
+
+`body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
+incoming descriptors and current referenced contents. Each component keeps its
+own origin. `&'slot Row['data]` does not make a stored `View['data]` depend on the
+slot's lifetime, nor permit a reference to that slot to escape for `'data`.
+
+Returns and stores retain all signature-compatible candidates, not a selection
+based on private body inspection. Implicit argument-slot loans are call-local
+and cannot escape. Prepared arguments retain embedded loans through later
+operands, including after their source wrapper has moved.
+
+Returned references preserve projected addresses for later content queries.
+Matching uses the same invariant application equality as coercion, including
+mutually equivalent header origins. Borrow-free subtrees may conservatively
+retain an enclosing address; memoized reachability avoids expanding shared
+schema DAGs.
+
+Writable explicit references receive signature-permitted weak referent stores.
+All candidate sets are computed before effects are installed. A referent store
+excludes new borrows from that same formal reference's own referent, which no
+checked callee can install. Other inputs keep every candidate even when their
+caller-side addresses share an owner; actual self-retaining RHS values still
+diagnose. Direct insertion and outgoing stores also reject temporary owners.
+
+A nonreturning argument prevents invocation and outgoing-store effects. `?`
+validates the escaping error component and coerces extracted success without
+shortening a rigid Result application.
+
+Stored exclusive descriptors and recursive reference schemas remain guarded
+pending outgoing capability relationships and finite recursive summaries.
+Borrowed exclusive slots can lend referent access and children but cannot be
+rebound; owned exclusive descriptor bindings can be replaced.
+
+## Control flow
+
+Backward liveness uses resolved lexical IDs and expression evaluation points,
+with binding/write kills and loop fixed points. Joins include only continuing
+predecessors. A whole-local assignment can reinitialize writable storage;
+locating its destination does not read the old value. Replacement checks run
+after RHS evaluation and revalidate partial-place initialization.
+
+A nonreturning RHS performs no replacement. Nonreturning operands retain already
+prepared values in a checked sequence, without invoking the enclosing operation.
+Nonreturning conditions do not select branches or enter loops. Loop convergence
+includes entry and backedges, initialization, canonical contents, loan revisions,
+and inferred-origin constraints. A next-iteration read needs initialized storage;
+constant conditions do not excuse invalid branches.
 
 ## Lowering boundary
 
-Typed errors remain explicit `Result` constructors, exhaustive matches, and
-same-error-type propagation. Native storage distinguishes independently owned
-slots from borrowed addresses; an optional initialization flag controls cleanup,
-not transfer authority. Installing a prepared value requires an owned source.
-Consuming a variant acquires its selected payload and retires the parent;
-ordinary field/payload address calculation cannot transfer ownership.
-Copy acquisition does not invalidate its source or the temporary aggregate
-backing a projected field. Destructor selection still follows type cleanup
-requirements, without changing checked acquisition or call access. Borrow nodes
-materialize owned pointer descriptors; dereference nodes lend referent addresses.
-Origin coercions preserve representation. Native layout erases origins only
-after checking, without using physical equality to decide source access.
+Native storage distinguishes owned slots from borrowed addresses. Initialization
+flags control cleanup, not transfer authority. Installing a prepared value
+requires an owned source. Consuming a variant acquires its selected payload and
+retires the parent; calculating a field or payload address cannot transfer it.
+Copy acquisition leaves its source and backing aggregate initialized.
 
-Numeric operations have checked fixed-width semantics. Lexical scopes and
-resolved logical pass kinds retain the information needed for native borrows,
-evaluation, ownership, and ordinary cleanup. When a mandatory operand does not return, a checked sequence retains completed
-argument/initializer preparations with their access modes through that exit;
-the enclosing operation is not invoked.
+Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
+Origin coercions preserve representation, and layout erases origins only after
+checking. Destructor selection follows cleanup requirements without changing
+acquisition or access. Numeric operations retain checked fixed-width semantics.
+Resolved scopes and pass kinds determine evaluation and normal cleanup.
 
-The in-process IR is not a serialization, cache, or public ABI commitment.
-Host representations are not portable layouts. Future platform lowering must
-add the facts its real boundary needs, not infer them from source names or
-assume that a hosted function is device/freestanding eligible.
-
-See [language](language.md), [backend](backend.md), and
-[verification](conformance.md) for the current supported contract and evidence.
+The in-process IR and hosted representations are not a public serialization or
+portable ABI. See [language](language.md), [backend](backend.md), and
+[verification](conformance.md) for supported behavior and qualification.

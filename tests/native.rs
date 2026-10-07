@@ -1228,6 +1228,89 @@ Ok(0)
 }
 
 #[test]
+fn referenced_shared_contents_execute_alias_updates_forwarding_and_cleanup() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "aliased.kero",
+        r#"struct Row['a]{piece:View['a], other:View['a]}
+struct Outer['a]{row:Row['a],count:I64}
+struct Owned['a]{piece:View['a],payload:Bytes}
+fn copy['r,'a](row:&'r Row['a])->View['a]{row.piece}
+fn slot['r,'a](row:&'r Row['a])->&'r View['a]{&row.piece}
+fn project['r,'a](outer:&'r Outer['a])->&'r Row['a]{&outer.row}
+fn save['r,'a](move row:&'r mut Row['a],piece:View['a])->Unit{row.piece=piece}
+fn add['r,'a](move values:&'r mut List[View['a]],piece:View['a])->Unit{values.push(piece)}
+fn nested['r,'s,'a](row:&'r &'s Row['a])->View['a]{row.piece}
+fn equivalent['r,'a,'b](row:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {row}
+fn independent['a](piece:View['a])->View['a]{
+    let owned=Owned{piece:piece,payload:bytes()}
+    owned_piece(&owned)
+}
+fn owned_piece['r,'a](owned:&'r Owned['a])->View['a]{owned.piece}
+fn save_owned['a](move owned:&'a mut Owned['a],piece:View['a])->Unit{owned.piece=piece}
+fn main()->Result[I64,IoError] {
+    let escaped={let row=Row{piece:"A",other:"unused"}
+copy(&row)}
+    print_view(escaped)?
+    let row:Row['static]=Row{piece:"B",other:"unused"}
+    let pointer=&row
+    print_view(nested(&pointer))?
+    print_view(*slot(pointer))?
+    let equal:&Row['static]=equivalent(pointer)
+    print_view(equal.piece)?
+    var left=bytes()
+    left.push(67)
+    var right=bytes()
+    right.push(68)
+    var pair=Row{piece:left.view(),other:right.view()}
+    let alias=&mut pair
+    alias.piece="E"
+    left.push(70)
+    print_view(alias.piece)?
+    print_view(alias.other)?
+    var target:Row['static]=Row{piece:"old",other:"unused"}
+    save(&mut target,"F")
+    print_view(target.piece)?
+    var values:List[View['static]]=list()
+    add(&mut values,"G")
+    print_view(values.at(0))?
+    let temporary=(&Row{piece:"H",other:"unused"}).piece
+    print_view(temporary)?
+    var outer=Outer{row:Row{piece:"I",other:"unused"},count:0}
+    let inside=project(&outer)
+    outer.count=9
+    print_view(inside.piece)?
+    print_i64(outer.count)?
+    var first=Row{piece:"J",other:"unused"}
+    var second=Row{piece:"K",other:"unused"}
+    var parent=&mut first
+    let child=&*parent
+    parent=&mut second
+    print_view(child.piece)?
+    parent.piece="L"
+    print_view(parent.piece)?
+    print_view(independent("M"))?
+    let wrapped:Result[Row['static],Unit]=Ok(Row{piece:"N",other:"unused"})
+    let reference=&wrapped
+    let selected=match *reference {Ok(payload)=>{payload.piece},Err(error)=>{"bad"}}
+    print_view(selected)?
+    var owned=Owned{piece:"old",payload:bytes()}
+    save_owned(&mut owned,"O")
+    print_view(owned.piece)?
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "aliased");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"ABBBEDFGHI9\nJLMNO",
+        b"",
+    );
+}
+
+#[test]
 fn nominal_borrowed_components_execute_construction_replacement_and_nested_cleanup() {
     let directory = Directory::new();
     let source = directory.write(

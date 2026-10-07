@@ -1,6 +1,8 @@
 mod applications;
 mod calls;
+mod fields;
 mod functions;
+mod inputs;
 mod memory;
 mod references;
 
@@ -37,6 +39,7 @@ pub(super) struct FunctionChecker<'a> {
     flow: Flow,
     states: BTreeMap<usize, State>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
+    temporary_contents: BTreeMap<Span, Borrowing>,
     live: BTreeSet<usize>,
     loans: Loans,
     inference: Inference,
@@ -62,6 +65,7 @@ impl<'a> FunctionChecker<'a> {
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
             incoming_contents: BTreeMap::new(),
+            temporary_contents: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
             inference: Inference::default(),
@@ -92,6 +96,9 @@ impl<'a> FunctionChecker<'a> {
                     Some(Target::Incoming(incoming)),
                     [],
                 );
+                if matches!(leaf, Ty::Reference { .. }) {
+                    checker.seed_incoming(&Incoming::new(id, component.clone()));
+                }
                 checker
                     .states
                     .get_mut(&id)
@@ -412,6 +419,7 @@ impl<'a> FunctionChecker<'a> {
         let writable = match &place.root {
             PlaceRoot::Local(id) => self.locals[*id].mutable,
             PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
+            PlaceRoot::Temporary(_) => false,
             PlaceRoot::Incoming(_) => {
                 unreachable!("canonical provenance is not a source place")
             }
@@ -686,6 +694,7 @@ impl<'a> FunctionChecker<'a> {
             self.join(&entry, &[entry.clone(), backedge]);
             if self.states == header.locals
                 && self.incoming_contents == header.incoming
+                && self.temporary_contents == header.temporaries
                 && (self.loans.revision(), self.inference.revision()) == revision
             {
                 self.restore(exit);
@@ -705,8 +714,23 @@ impl<'a> FunctionChecker<'a> {
         expected: Option<&Ty>,
         reading: bool,
     ) -> Result<Expr> {
+        self.live = self.flow.after[&syntax.span].clone();
+        // Keep field-chain recursion outside the large expression dispatcher's
+        // debug stack frame, which would otherwise grow with every suffix.
+        if let ast::ExprKind::Field(base, name) = &syntax.kind {
+            let checked = self.field(syntax, base, name, expected, reading)?;
+            return self.finish_expression(checked, expected, reading, syntax.span);
+        }
+        self.nonfield_expression(syntax, expected, reading)
+    }
+
+    fn nonfield_expression(
+        &mut self,
+        syntax: &ast::Expr,
+        expected: Option<&Ty>,
+        reading: bool,
+    ) -> Result<Expr> {
         let span = syntax.span;
-        self.live = self.flow.after[&span].clone();
         let checked = match &syntax.kind {
             ast::ExprKind::Int(value) => self.expression(Ty::I64, ExprKind::Int(*value), span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
@@ -751,13 +775,6 @@ impl<'a> FunctionChecker<'a> {
                 if value.ty == Ty::Never {
                     return Ok(value);
                 }
-                if self.program.contains_borrow(&value.ty) {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T010",
-                        "references to borrow-containing storage need component tracking; not supported yet",
-                    ));
-                }
                 if let Some(place) = &value.place {
                     self.available(place, span)?;
                     if *exclusive {
@@ -784,13 +801,25 @@ impl<'a> FunctionChecker<'a> {
                         PlaceRoot::Through { loans, .. } => loans.clone(),
                         _ => vec![],
                     });
-                let target = value
-                    .place
-                    .clone()
-                    .map_or(Target::Temporary, Target::Storage);
+                let temporary = value.place.is_none();
+                let place = value.place.clone().unwrap_or_else(|| {
+                    self.temporary_contents
+                        .entry(span)
+                        .or_default()
+                        .merge(&value.borrowing);
+                    Place {
+                        root: PlaceRoot::Temporary(span),
+                        fields: vec![],
+                    }
+                });
+                let target = Target::Storage(place);
                 let id = self
                     .loans
                     .issue(Site::Borrow(span), access, Some(target), parents);
+                if temporary {
+                    self.loans
+                        .issue(Site::Borrow(span), access, Some(Target::Temporary), []);
+                }
                 let ty = Ty::Reference {
                     origin: Origin::inferred(self.function, span, 0),
                     access,
@@ -815,32 +844,14 @@ impl<'a> FunctionChecker<'a> {
                     value.span = span;
                     value
                 } else {
-                    let place = inner.place.as_ref().ok_or_else(|| {
-                        Diagnostic::new(span, "B001", "fresh values already transfer ownership")
-                    })?;
-                    if !place.fields.is_empty() {
+                    if inner.place.is_none() {
                         return Err(Diagnostic::new(
                             span,
                             "B001",
-                            "partial moves are not supported yet",
+                            "fresh values already transfer ownership",
                         ));
                     }
-                    if matches!(
-                        self.locals[place.local().expect("whole owned place")].parameter,
-                        Some(Passing::Shared | Passing::Exclusive)
-                    ) {
-                        return Err(Diagnostic::new(
-                            span,
-                            "B001",
-                            "cannot move borrowed parameter storage",
-                        ));
-                    }
-                    self.conflict(place, true, span)?;
-                    self.states
-                        .get_mut(&place.local().expect("whole local destination"))
-                        .expect("binding")
-                        .moved = true;
-                    let mut value = self.acquisition(inner, ExprKind::Move);
+                    let mut value = self.extract(inner)?;
                     value.span = span;
                     value
                 }
@@ -904,63 +915,7 @@ impl<'a> FunctionChecker<'a> {
                     )
                 }
             }
-            ast::ExprKind::Field(base, name) => {
-                if let Some(path) = path(syntax)
-                    && self.flow.local(syntax).is_none()
-                    && let Some((tag, ty, payload)) = self.constructor(&path, span, expected)?
-                {
-                    if payload.is_some() {
-                        return Err(Diagnostic::new(span, "T001", "variant needs a payload"));
-                    }
-                    let value =
-                        self.expression(ty, ExprKind::Construct { tag, payload: None }, span);
-                    self.require_type(&value.ty, span)?;
-                    self.validate_inference(span)?;
-                    return if let Some(expected) = expected {
-                        self.coerce(value, expected)
-                    } else {
-                        Ok(value)
-                    };
-                }
-                let mut base = self.expr_access(base, None, false)?;
-                while matches!(base.ty, Ty::Reference { .. }) {
-                    base = self.dereference(base, span, false)?;
-                }
-                if let Some(place) = &base.place {
-                    self.available(place, span)?;
-                }
-                let Ty::Record(id, _) = &base.ty else {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "field access requires a record",
-                    ));
-                };
-                let field = self.program.records[*id]
-                    .fields
-                    .iter()
-                    .position(|(field, _)| field == name)
-                    .ok_or_else(|| {
-                        Diagnostic::new(span, "N002", format!("unknown field {name}"))
-                    })?;
-                let ty = self.program.field_type(&base.ty, field);
-                let place = base.place.as_ref().map(|p| {
-                    let mut p = p.clone();
-                    p.fields.push(Component::Field(field));
-                    p
-                });
-                if reading
-                    && self.program.copyable(&ty)
-                    && let Some(place) = &place
-                {
-                    self.conflict(place, false, span)?;
-                }
-                let borrowing = base.borrowing.project(Component::Field(field));
-                let mut value = self.expression(ty, ExprKind::Field(Box::new(base), field), span);
-                value.borrowing = borrowing;
-                value.place = place;
-                value
-            }
+            ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
             ast::ExprKind::Record { path, fields } => {
                 let Symbol::Record(id) = self.names.symbol(self.module, path, span)? else {
@@ -1235,6 +1190,16 @@ impl<'a> FunctionChecker<'a> {
                 value
             }
         };
+        self.finish_expression(checked, expected, reading, span)
+    }
+
+    fn finish_expression(
+        &mut self,
+        checked: Expr,
+        expected: Option<&Ty>,
+        reading: bool,
+        span: Span,
+    ) -> Result<Expr> {
         self.live = self.flow.after[&span].clone();
         if reading
             && !checked.borrowing.is_empty()
@@ -1287,10 +1252,17 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         self.incoming_contents.clear();
+        self.temporary_contents.clear();
         for path in paths {
             for (address, contents) in &path.incoming {
                 self.incoming_contents
                     .entry(address.clone())
+                    .or_default()
+                    .merge(contents);
+            }
+            for (owner, contents) in &path.temporaries {
+                self.temporary_contents
+                    .entry(*owner)
                     .or_default()
                     .merge(contents);
             }

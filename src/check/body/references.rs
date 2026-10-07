@@ -66,7 +66,7 @@ impl FunctionChecker<'_> {
                                 PlaceRoot::Incoming(ref incoming) => {
                                     self.incoming_origin(incoming, required)
                                 }
-                                PlaceRoot::Local(_) => false,
+                                PlaceRoot::Local(_) | PlaceRoot::Temporary(_) => false,
                                 PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
                             })
                     }

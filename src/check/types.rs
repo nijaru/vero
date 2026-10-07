@@ -277,38 +277,44 @@ impl Names<'_> {
 }
 
 pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
-    if !program.contains_borrow(ty) {
-        return Ok(());
-    }
-    match ty {
-        Ty::Reference { referent, .. } => {
-            if program.contains_borrow(referent) {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "references to borrow-containing storage need aliased component contents; not supported yet",
-                ));
-            }
+    fn visit(
+        program: &crate::ir::CheckedProgram,
+        ty: &Ty,
+        span: Span,
+        stored: bool,
+        active: &mut Vec<Ty>,
+    ) -> Result<()> {
+        if !program.contains_borrow(ty) {
+            return Ok(());
         }
-        Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
-            let components = program.borrow_components(ty);
-            if components
-                .iter()
-                .any(|(_, leaf)| leaf.borrow().expect("borrow component").1 == Access::Exclusive)
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "exclusive borrowed components in containers are not supported yet",
-                ));
-            }
-            for (_, leaf) in components {
-                supported(program, &leaf, span)?;
-            }
+        if stored && matches!(ty.borrow(), Some((_, Access::Exclusive))) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "exclusive borrowed components in stored or referenced values are not supported yet",
+            ));
         }
-        _ => {}
+        if active.contains(ty) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "recursive referenced data needs finite alias summaries; not supported yet",
+            ));
+        }
+        active.push(ty.clone());
+        match ty {
+            Ty::Reference { referent, .. } => visit(program, referent, span, true, active)?,
+            Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
+                for (_, leaf) in program.borrow_components(ty) {
+                    visit(program, &leaf, span, true, active)?;
+                }
+            }
+            _ => {}
+        }
+        active.pop();
+        Ok(())
     }
-    Ok(())
+    visit(program, ty, span, false, &mut Vec::new())
 }
 
 pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {

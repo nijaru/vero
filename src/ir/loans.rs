@@ -27,6 +27,7 @@ pub(crate) enum Site {
     Prepared(Span),
     Borrow(Span),
     Output(Span, usize),
+    Lend(Span, usize, Incoming, Vec<Component>),
     Stored(Span, usize, usize),
 }
 
@@ -227,6 +228,7 @@ impl Loans {
                         PlaceRoot::Incoming(incoming) => {
                             program.incoming_type(function, incoming);
                         }
+                        PlaceRoot::Temporary(_) => {}
                     },
                     Target::Incoming(incoming) => {
                         program.incoming_type(function, incoming);
