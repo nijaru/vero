@@ -94,6 +94,10 @@ impl Ty {
         ) {
             if ty.borrow().is_some() {
                 leaves.push((path.clone(), ty));
+            } else if let Ty::List(item) = ty {
+                path.push(Component::Element);
+                visit(item, path, leaves);
+                path.pop();
             } else if let Ty::Result(ok, error) = ty {
                 for (variant, payload) in [ok, error].into_iter().enumerate() {
                     path.push(Component::Variant(variant));

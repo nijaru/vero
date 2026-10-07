@@ -412,3 +412,69 @@ fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
         );
     }
 }
+
+#[test]
+fn shared_list_components_check_storage_and_invariant_applications() {
+    for (source, code) in [
+        (
+            "fn main()->I64{var saved:List[View]=list()\n{let data=bytes()\nsaved.push(data.view())}\nsaved.at(0).len()}",
+            "B003",
+        ),
+        (
+            "fn append['a](mut saved:List[View['a]],v:View['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[View]=list()\n{let data=bytes()\nappend(saved,data.view())}\nsaved.at(0).len()}",
+            "B003",
+        ),
+        (
+            "fn main()->I64{var saved:List[View]=list()\nsaved.push(bytes().view())\nsaved.at(0).len()}",
+            "B003",
+        ),
+        (
+            "fn append['a](mut saved:List[View['a]],v:View['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[View]=list()\nappend(saved,bytes().view())\nsaved.at(0).len()}",
+            "B003",
+        ),
+        (
+            "fn save['a](mut target:View['a],v:View['a])->Unit{target=v}\nfn fresh()->Bytes{var data=bytes()\ndata.push(65)\nmove data}\nfn main()->I64{var target=\"\"\nsave(target,fresh().view())\ntarget.at(0)}",
+            "B003",
+        ),
+        (
+            "fn take(move saved:List[View],n:I64)->I64{n}\nfn main()->I64{var data=bytes()\nvar saved:List[View]=list()\nsaved.push(data.view())\ntake(move saved,{data.push(65)\n0})}",
+            "B002",
+        ),
+        (
+            "fn main()->I64{var owners:List[Bytes]=list()\nowners.push(bytes())\nlet view=owners.at(0).view()\nowners.push(bytes())\nview.len()}",
+            "B002",
+        ),
+        (
+            "fn same['a](move saved:List[Result[View['a],View['a]]])->Unit{()}\nfn bad['a,'b](move saved:List[Result[View['a],View['b]]])->Unit{same({let relocated=move saved\nmove relocated})}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn main()->I64{var saved:List[View['static]]=list()\nlet data=bytes()\nsaved.push(data.view())\n0}",
+            "B003",
+        ),
+        (
+            "fn f(saved:List[&mut I64])->Unit{()}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "fn f(saved:&List[View])->Unit{()}\nfn main()->I64{0}",
+            "T010",
+        ),
+    ] {
+        rejects(source, code);
+    }
+    check_source("fn save['a](mut target:View['a],v:View['a],n:I64)->Unit{target=v}\nfn main()->I64{var target=\"\"\nsave(target,bytes().view(),{return 0})}").unwrap();
+}
+
+#[test]
+fn loop_stable_list_outputs_and_stores_retain_appended_components() {
+    for call in [
+        "result=identity(move saved)\nsaved=list()",
+        "save(result,saved)",
+    ] {
+        let source = format!(
+            "fn identity['a](move saved:List[View['a]])->List[View['a]]{{move saved}}\nfn save['a](mut target:List[View['a]],source:List[View['a]])->Unit{{if source.len()>0 {{target.push(source.at(0))}}}}\nfn main()->I64{{var result:List[View]=list()\n{{var data=bytes()\ndata.push(65)\nvar saved:List[View]=list()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\nresult.at(0).len()}}"
+        );
+        rejects(&source, "B003");
+    }
+}

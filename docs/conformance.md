@@ -33,6 +33,9 @@ programs and runtime use optimization level 2 even in the debug test profile.
   Shared Result cases cover per-variant origins, repeated binder constraints,
   prepared moved wrappers, stored candidates, error-origin escape, loop-stable
   empty-to-borrowed transitions, and invariant arguments through expression wrappers.
+  Shared List cases cover insertion, nested components, invariant element origins,
+  prepared transfers, element-loan growth conflicts, and temporary-owner stores.
+  Nonreturning arguments have no outgoing-store effect.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
@@ -103,7 +106,7 @@ Linux tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
 `mlir-23-tools`; `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. The container mounted source
 read-only and kept build artifacts separate from the host's Cargo target.
-Subsequent ownership, loan-graph, reference/origin, and shared-Result changes have
+Subsequent ownership, loan-graph, reference/origin, and shared-container changes have
 passed fresh
 macOS debug, release, minimum-Rust, and strict Clippy gates; Linux and Miri have
 not been rerun for those semantic changes. Miri's earlier runtime evidence does

@@ -57,7 +57,9 @@ impl FunctionChecker<'_> {
                 },
             )?;
             let actual = &value.ty;
-            if parameter.passing == Passing::Exclusive || matches!(parameter.ty, Ty::Result(..)) {
+            if parameter.passing == Passing::Exclusive
+                || matches!(parameter.ty, Ty::List(_) | Ty::Result(..))
+            {
                 for (path, leaf) in parameter.ty.borrow_components() {
                     let Some((_, actual_leaf)) = actual
                         .borrow_components()
@@ -180,6 +182,18 @@ impl FunctionChecker<'_> {
                 (path, access, candidates(origin, access, leaf))
             })
             .collect::<Vec<_>>();
+        let returning = values.iter().all(|value| value.ty != Ty::Never);
+        if returning
+            && stored
+                .iter()
+                .any(|(_, _, _, parents)| self.loans.temporary(parents.iter().copied()))
+        {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "writable storage cannot retain a temporary owner; bind the owner first",
+            ));
+        }
         let stored = stored
             .into_iter()
             .map(|(holder, index, path, parents)| {
@@ -204,14 +218,16 @@ impl FunctionChecker<'_> {
                 (path, root)
             })
             .collect::<Vec<_>>();
-        for (holder, path, root) in stored {
-            let mut component = holder.component;
-            component.extend(path);
-            self.states
-                .get_mut(&holder.local)
-                .expect("initialized mutable storage")
-                .borrowing
-                .insert(component, [root]);
+        if returning {
+            for (holder, path, root) in stored {
+                let mut component = holder.component;
+                component.extend(path);
+                self.states
+                    .get_mut(&holder.local)
+                    .expect("initialized mutable storage")
+                    .borrowing
+                    .insert(component, [root]);
+            }
         }
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(

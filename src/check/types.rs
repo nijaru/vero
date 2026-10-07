@@ -210,16 +210,16 @@ impl Names<'_> {
                 }
             }
         };
-        if (matches!(&ty, Ty::List(_)) && contains_borrow(&ty))
-            || (matches!(&ty, Ty::Result(_, _))
-                && ty.borrow_components().iter().any(|(_, leaf)| {
-                    leaf.borrow().expect("borrow component").1 == Access::Exclusive
-                }))
+        if matches!(&ty, Ty::List(_) | Ty::Result(_, _))
+            && ty
+                .borrow_components()
+                .iter()
+                .any(|(_, leaf)| leaf.borrow().expect("borrow component").1 == Access::Exclusive)
         {
             return Err(Diagnostic::new(
                 syntax.span,
                 "T010",
-                "borrow-containing lists and exclusive borrowed Result payloads are not supported yet",
+                "exclusive borrowed components in containers are not supported yet",
             ));
         }
         Ok(ty)

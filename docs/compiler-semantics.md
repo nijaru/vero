@@ -107,7 +107,7 @@ origin. Local inferred origins are checked against retained provenance and uses.
 Rigid origin requirements are proved even when type spellings already agree.
 Calls preserve mutable storage's origin requirements and validate declared
 bounds for each borrowed component. Incoming, output, and stored loan sites
-distinguish typed components, so sibling validity proofs do not mix. Result
+distinguish typed components, so sibling validity proofs do not mix. List/Result
 applications are invariant: contextual inference does not erase rigid payload
 arguments through copies, moves, or blocks. Independent inferred origins remain
 distinct and repeated declared binders share their constraints. Borrowed outputs and stores
@@ -115,11 +115,15 @@ retain every compatible explicit input component; implicit slot loans are
 excluded. Prepared arguments retain all embedded shared loans through later
 operands, including when the source wrapper has moved. Body inspection is not a caller
 contract. Header checking and provenance prevent local/owned parameter slots
-from escaping. Result supports shared descriptors and nested Results; inactive
-variants carry no holders. Propagation validates the escaping error component
+from escaping. Lists and Results support shared descriptors and nested
+containers; empty lists and inactive variants carry no stored holders. List
+insertion weakly merges inserted component loans under the any-element path;
+projection selects that path before copying a copyable item. Direct insertion
+and outgoing writable-store candidates reject temporary owners. A nonreturning
+argument prevents both invocation and outgoing-store effects. Propagation validates the escaping error component
 and coerces extracted success rather than shortening a rigid wrapper application.
-References to borrowed referents, borrowing nominal/list components, exclusive
-Result payloads, and nominal origin parameters remain rejected pending typed
+References to borrowed referents, borrowing nominal components, exclusive
+container components, and nominal origin parameters remain rejected pending typed
 aggregate origins, aliased storage contents, and outgoing capability relationships.
 Rebinding a borrowed exclusive descriptor slot is also rejected until outgoing
 stored capabilities have checked relationships. Such a slot can still lend

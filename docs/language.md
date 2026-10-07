@@ -152,7 +152,8 @@ fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
 ```
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
-one distinct origin in explicit incoming references/views. Implicit read/mut
+one distinct origin in explicit incoming references/views, including embedded
+shared descriptors in Lists and Results. Implicit read/mut
 parameter-storage loans cannot escape. `'static` requires static provenance;
 local annotations may omit origins or use `'_` for inference. Inferred local
 borrows must cover their actual uses, not the entire binding's lexical scope.
@@ -160,10 +161,11 @@ Returned and stored descriptors conservatively retain all compatible incoming
 candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
 
-`Result` payloads may contain Views, shared references, or further Results with
-such borrows. Copies, moves, matches, calls, and mutable replacement preserve
-retained component loans. Origin arguments in Result applications are invariant;
-local inferred origins may resolve from context. `?` checks escaping error origins
+Lists and Results may contain Views, shared references, or further Lists and
+Results with such borrows. Copies, moves, projections, calls, and mutation
+preserve retained component loans. Origin arguments in these applications are
+invariant; contextual inference does not erase a rigid element or payload type.
+Fresh construction and local inferred origins may resolve from context. `?` checks escaping error origins
 and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.
 
@@ -174,9 +176,23 @@ fn save['a](mut target: Result[View['a], Unit], input: View['a]) -> Unit {
 }
 ```
 
+A list owns its allocation and stored descriptors, not their referents. `push`
+retains the inserted value's loans; moving a list retains its obligations.
+Copying a stored View or shared reference with `at` does not borrow the list's
+descriptor slot. Borrowing owned element data, however, prevents conflicting
+list growth or movement. Direct insertion and signature-permitted callee stores
+cannot retain temporary owners; bind the owner first.
+
+```kero
+fn append['a](mut saved: List[View['a]], value: View['a]) -> Unit {
+    saved.push(value)
+}
+fn first['a](saved: List[View['a]]) -> View['a] { saved.at(0) }
+```
+
 References still require borrow-free referents. Nested references, references
-to View storage, borrowing record fields or enum payloads, borrowing List elements,
-and Result payloads containing exclusive references remain unsupported. A borrowed
+to borrowing container/View storage, borrowing record fields or enum payloads,
+and container components containing exclusive references remain unsupported. A borrowed
 exclusive descriptor slot can authorize referent access and child returns, but
 cannot itself be rebound yet; that needs stored-capability relationships. Owned
 exclusive descriptor bindings can be replaced. Origin parameters
@@ -259,9 +275,10 @@ preserve bytes.
 | `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
 
-Mutable list-element access is not implemented. Lists, records, and user enums
-containing Views or references are rejected; Result supports shared borrows. Owning collections use the hosted allocator; allocation
-failure is not a typed error.
+Mutable list-element access is not implemented. Records and user enums
+containing Views or references are rejected; Lists and Results support shared
+borrows. Owning collections use the hosted allocator; allocation failure is not
+a typed error.
 
 ## Cleanup and execution limits
 

@@ -405,6 +405,34 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
+            if matches!(builtin, Builtin::Push)
+                && matches!(args[0].ty, Ty::List(_))
+                && !args[1].borrowing.is_empty()
+            {
+                let value = &args[1];
+                if self.loans.temporary(value.borrowing.loans()) {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "B003",
+                        "a collection cannot retain a temporary owner; bind the owner first",
+                    ));
+                }
+                let holder = args[0]
+                    .place
+                    .as_ref()
+                    .and_then(crate::ir::Place::holder)
+                    .expect("writable list storage has a local holder");
+                for (path, roots) in value.borrowing.components() {
+                    let mut stored = holder.component.clone();
+                    stored.push(crate::ir::borrowing::Component::Element);
+                    stored.extend_from_slice(path);
+                    self.states
+                        .get_mut(&holder.local)
+                        .expect("initialized list storage")
+                        .borrowing
+                        .insert(stored, roots.iter().copied());
+                }
+            }
             if matches!(builtin, Builtin::View | Builtin::Slice)
                 && matches!(expression.ty, Ty::View(_))
             {

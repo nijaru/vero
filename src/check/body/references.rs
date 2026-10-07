@@ -74,6 +74,14 @@ impl FunctionChecker<'_> {
         if *actual == Ty::Never {
             return true;
         }
+        if let (Ty::List(a), Ty::List(b)) = (actual, expected) {
+            return self.compatible_contents(
+                a,
+                &borrowing.project(crate::ir::borrowing::Component::Element),
+                b,
+                true,
+            );
+        }
         if let (Ty::Result(a, b), Ty::Result(c, d)) = (actual, expected) {
             return self.compatible_contents(
                 a,
@@ -121,7 +129,7 @@ impl FunctionChecker<'_> {
         // A contextual inference variable does not erase an already rigid
         // argument inside an invariant application. Fresh constructors may
         // infer their payloads; existing wrappers retain their checked types.
-        let resolved = if matches!(value.ty, Ty::Result(..)) {
+        let resolved = if matches!(value.ty, Ty::List(_) | Ty::Result(..)) {
             resolve_application(&value.ty, expected)
         } else {
             expected.clone()
@@ -202,6 +210,7 @@ impl FunctionChecker<'_> {
 
 fn resolve_application(actual: &Ty, expected: &Ty) -> Ty {
     match (actual, expected) {
+        (Ty::List(a), Ty::List(b)) => Ty::List(Box::new(resolve_application(a, b))),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(
             Box::new(resolve_application(a, c)),
             Box::new(resolve_application(b, d)),

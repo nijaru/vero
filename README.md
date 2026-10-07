@@ -60,14 +60,14 @@ The subset includes ordinary functions, relative file imports, records and
 payload variants, exhaustive matches, `while`, owned `Bytes` and `List[T]`,
 read-only `View`, shared/exclusive references to borrow-free types, function
 origin contracts and borrowed returns, checked `I64` arithmetic, and
-`Result[T, E]` with `?` and retained shared-borrow payloads.
+`Result[T, E]` with `?`. Lists and Results retain shared-borrow components.
 Existing affine owners transfer with `move`; `move mut` gives the taken
 parameter writable storage. Read and mutable parameters borrow. Normal exits
 clean up lexical owners; traps have no cleanup guarantee.
 
-Borrowed nominal/list components, exclusive Result payloads, nested references,
-replacing borrowed exclusive
-descriptor slots, partial moves, recursive types, user generics,
+Borrowed nominal fields, exclusive container components, nested references,
+replacing borrowed exclusive descriptor slots, partial moves, recursive types,
+user generics,
 closures, floating point, FFI, concurrency, hardware, and freestanding
 execution are unsupported. Unknown names and operations are rejected.
 Linux qualification uses containers, not bare-metal Fedora. Other targets remain

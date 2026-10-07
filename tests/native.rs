@@ -1099,3 +1099,59 @@ Ok(0)
         b"",
     );
 }
+
+#[test]
+fn shared_list_components_execute_growth_transfer_and_nested_cleanup() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "shared-lists.kero",
+        r#"
+fn append['a](mut saved:List[View['a]], value:View['a])->Unit{saved.push(value)}
+fn first['a](saved:List[View['a]])->View['a]{saved.at(0)}
+fn forward['a](move saved:List[View['a]])->List[View['a]]{move saved}
+fn append_number(move saved:&mut List[I64])->Unit{saved.push(9)}
+fn main()->Result[I64,IoError]{
+var data=bytes()
+data.push(65)
+var saved:List[View]=list()
+append(saved,data.view())
+let view=first(saved)
+saved.push("second\n")
+print_view(view)?
+print_view("\n")?
+let relocated=forward(move saved)
+print_view(relocated.at(1))?
+let after={var local:List[View]=list()
+local.push(data.view())
+local.at(0)}
+print_view(after)?
+print_view("\n")?
+let n=7
+var refs:List[&I64]=list()
+refs.push(&n)
+print_i64(*refs.at(0))?
+var wrapped:List[Result[View,Unit]]=list()
+wrapped.push(Ok("wrapped\n"))
+wrapped.push(Err(()))
+match wrapped.at(0){Ok(v)=>{print_view(v)?},Err(e)=>{()}}
+var inner:List[View]=list()
+inner.push(data.view())
+var outer:List[List[View]]=list()
+outer.push(move inner)
+print_view(outer.at(0).at(0))?
+print_view("\n")?
+var numbers:List[I64]=list()
+append_number(&mut numbers)
+print_i64(numbers.at(0))?
+Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "shared-lists");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"A\nsecond\nA\n7\nwrapped\nA\n9\n",
+        b"",
+    );
+}
