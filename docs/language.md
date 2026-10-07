@@ -141,8 +141,9 @@ last use. Moving a descriptor to another local preserves these obligations;
 passing it to an exercising callee requires unsuspended authority. Record fields
 can be disjoint; collection indexes overlap conservatively. Exclusive selections
 through `if` or `match` preserve their relationships with current descriptor
-locals across alternatives. Correlation at repeated loop sites remains
-conservative.
+locals across alternatives. Loops retain only relationships valid at entry and
+on every backedge; a reused call site does not give old and new results the same
+peer guarantees.
 
 Function origin binders and outlives bounds express borrowing across calls:
 
@@ -164,8 +165,11 @@ Returned and stored descriptors conservatively retain all compatible incoming
 candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
 Exclusive outputs need body-checked transport to remain usable beneath a
-retained caller ancestor. These facts are independent of declaration order;
-recursive cycles without grounded outgoing authority cannot establish them.
+retained caller ancestor. Private facts also describe relationships between a
+returned descriptor and current mutably borrowed slots. These apply to the
+current invocation, not an older result retained across another call. The facts
+are independent of declaration order; recursive cycles without grounded
+outgoing authority cannot establish them.
 
 Records, enums, Lists, and Results may contain Views, shared references to
 finite referent types, or further aggregates with such borrows. Copies, moves,
@@ -249,9 +253,11 @@ last direct use. Copying a stored descriptor does not keep its container alive.
 Temporary containers can lend an immediate read, but their slots cannot escape.
 
 Exclusive descriptors stored inside an aggregate or beneath another reference
-remain unsupported, as do recursive referent schemas. A borrowed exclusive
-descriptor slot can authorize referent access and child returns but cannot be
-rebound. Owned exclusive descriptor bindings can be replaced. Ordinary type
+remain unsupported, as do recursive referent schemas. A borrowed exclusive root
+descriptor slot can be rebound if its referent contains no borrows. Surviving
+children retain their old referent; children of the replacement suspend the new
+parent. Rebinding slots whose referents contain borrows remains unsupported.
+Owned exclusive descriptor bindings can be replaced. Ordinary type
 generics are not implemented. `View` remains a byte-only descriptor; generic
 slices and byte types are specified in the core design but not implemented. Lexing always treats
 `&&` as logical-and, so nested reference tokens must be separated.

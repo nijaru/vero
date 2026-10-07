@@ -1,4 +1,5 @@
 use super::{CheckedProgram, Passing, borrowing::Component, incoming::Incoming, loans::Access};
+use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 // Interface positions, not a summary of the callee's selected physical owner.
@@ -6,6 +7,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Port {
     Result(Vec<Component>),
     Slot(Incoming),
+}
+
+// Finite value positions within one checked function frame. A binding's value
+// can change without changing its issuance site's retention summary.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Position {
+    Local(usize, Vec<Component>),
+    Incoming(Incoming, Vec<Component>),
+    Temporary(Span, Vec<Component>),
+    Expression(Span, Vec<Component>),
+    Prepared(Span, Vec<Component>),
+    Argument(Span),
 }
 
 #[derive(Default)]

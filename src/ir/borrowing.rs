@@ -1,5 +1,5 @@
-use super::{CheckedProgram, Ty, loans::LoanId};
-use std::collections::BTreeMap;
+use super::{CheckedProgram, Ty, capabilities::Position, loans::LoanId};
+use std::collections::{BTreeMap, BTreeSet};
 
 // Paths locate descriptor values inside owned storage. They are not referent
 // projections: a stored reference and the storage it lends are distinct places.
@@ -13,6 +13,7 @@ pub(crate) enum Component {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Borrowing {
     components: BTreeMap<Vec<Component>, Vec<LoanId>>,
+    positions: BTreeMap<Vec<Component>, BTreeSet<Position>>,
 }
 
 impl Borrowing {
@@ -34,6 +35,20 @@ impl Borrowing {
             .map(|(path, loans)| (path.as_slice(), loans.as_slice()))
     }
 
+    pub fn positions_at(&self, path: &[Component]) -> impl Iterator<Item = &Position> {
+        self.positions.get(path).into_iter().flatten()
+    }
+
+    pub fn positions(&self) -> impl Iterator<Item = &Position> {
+        self.positions.values().flatten()
+    }
+
+    pub fn locate(&mut self, path: &[Component], positions: impl IntoIterator<Item = Position>) {
+        assert!(!self.at(path).is_empty(), "live descriptor position");
+        self.positions
+            .insert(path.to_vec(), positions.into_iter().collect());
+    }
+
     pub fn is_empty(&self) -> bool {
         self.components.is_empty()
     }
@@ -52,6 +67,10 @@ impl Borrowing {
     pub fn merge(&mut self, other: &Self) {
         for (path, loans) in &other.components {
             self.insert(path.clone(), loans.iter().copied());
+            self.positions
+                .entry(path.clone())
+                .or_default()
+                .extend(other.positions_at(path).cloned());
         }
     }
 
@@ -60,7 +79,11 @@ impl Borrowing {
             let mut nested = Vec::with_capacity(path.len() + 1);
             nested.push(component.clone());
             nested.extend_from_slice(path);
-            self.insert(nested, loans.iter().copied());
+            self.insert(nested.clone(), loans.iter().copied());
+            self.positions
+                .entry(nested)
+                .or_default()
+                .extend(value.positions_at(path).cloned());
         }
     }
 
@@ -72,7 +95,11 @@ impl Borrowing {
         let mut selected = Self::default();
         for (path, loans) in &self.components {
             if path.starts_with(prefix) {
-                selected.insert(path[prefix.len()..].to_vec(), loans.iter().copied());
+                let suffix = path[prefix.len()..].to_vec();
+                selected.insert(suffix.clone(), loans.iter().copied());
+                selected
+                    .positions
+                    .insert(suffix, self.positions_at(path).cloned().collect());
             }
         }
         selected
@@ -81,10 +108,13 @@ impl Borrowing {
     pub fn replace(&mut self, path: &[Component], value: &Self) {
         self.components
             .retain(|stored, _| !stored.starts_with(path));
+        self.positions.retain(|stored, _| !stored.starts_with(path));
         for (suffix, loans) in &value.components {
             let mut stored = path.to_vec();
             stored.extend_from_slice(suffix);
-            self.insert(stored, loans.iter().copied());
+            self.insert(stored.clone(), loans.iter().copied());
+            self.positions
+                .insert(stored, value.positions_at(suffix).cloned().collect());
         }
     }
 }

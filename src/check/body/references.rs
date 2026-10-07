@@ -255,6 +255,7 @@ impl FunctionChecker<'_> {
         let place = Place {
             root: PlaceRoot::Through {
                 loans: value.borrowing.roots().to_vec(),
+                positions: value.borrowing.positions_at(&[]).cloned().collect(),
                 access,
                 holder,
             },
@@ -283,6 +284,7 @@ impl FunctionChecker<'_> {
         let place = Place {
             root: PlaceRoot::Through {
                 loans: value.borrowing.loans().collect(),
+                positions: value.borrowing.positions().cloned().collect(),
                 access,
                 holder,
             },

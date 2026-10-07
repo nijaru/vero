@@ -305,6 +305,7 @@ pub(crate) enum PlaceRoot {
     Local(usize),
     Through {
         loans: Vec<loans::LoanId>,
+        positions: Vec<capabilities::Position>,
         access: Access,
         holder: Option<borrowing::Holder>,
     },

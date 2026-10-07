@@ -142,36 +142,54 @@ impl FunctionChecker<'_> {
                 &value.borrowing,
             ));
         }
+
+        use super::capabilities::{Outgoing, Value};
+        use crate::check::authority::proof::{Fact, Proof};
+        use crate::ir::capabilities::{Port, Position};
+        struct Store {
+            destination: crate::ir::Place,
+            parameter: usize,
+            index: usize,
+            path: Vec<crate::ir::borrowing::Component>,
+            access: Access,
+            port: Option<Port>,
+            candidates: super::inputs::Candidates,
+        }
         let mut stored = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
-            if parameter.passing == Passing::Exclusive
-                && let Some(destination) = &value.place
+            if parameter.passing != Passing::Exclusive {
+                continue;
+            }
+            let Some(destination) = &value.place else {
+                continue;
+            };
+            for (index, (path, leaf)) in self
+                .program
+                .borrow_components(&parameter.ty)
+                .into_iter()
+                .enumerate()
             {
-                for (index, (path, leaf)) in self
-                    .program
-                    .borrow_components(&parameter.ty)
-                    .into_iter()
-                    .enumerate()
-                {
-                    let (_, access) = leaf.borrow().expect("borrow component");
-                    // Exclusive descriptor slots remain immutable at this boundary.
-                    if access == Access::Shared {
-                        stored.push((
-                            destination.clone(),
-                            parameter_id,
-                            index,
-                            path,
-                            self.candidate_parents(
-                                &inputs,
-                                &signature.bounds,
-                                &leaf,
-                                span,
-                                stored.len(),
-                                None,
-                            ),
-                        ));
-                    }
-                }
+                let access = leaf.borrow().expect("caller-slot descriptor").1;
+                let candidates = self.candidate_parents(
+                    &inputs,
+                    &signature.bounds,
+                    &leaf,
+                    span,
+                    stored.len(),
+                    None,
+                );
+                stored.push(Store {
+                    destination: destination.clone(),
+                    parameter: parameter_id,
+                    index,
+                    port: Some(Port::Slot(crate::ir::incoming::Incoming::new(
+                        parameter_id,
+                        path.clone(),
+                    ))),
+                    path,
+                    access,
+                    candidates,
+                });
             }
         }
         for input in &inputs {
@@ -189,6 +207,7 @@ impl FunctionChecker<'_> {
             let destination = crate::ir::Place {
                 root: crate::ir::PlaceRoot::Through {
                     loans: input.roots.clone(),
+                    positions: input.positions.iter().cloned().collect(),
                     access: Access::Exclusive,
                     holder: None,
                 },
@@ -204,7 +223,7 @@ impl FunctionChecker<'_> {
                 .into_iter()
                 .enumerate()
             {
-                let parents = self.candidate_parents(
+                let candidates = self.candidate_parents(
                     &inputs,
                     &signature.bounds,
                     &leaf,
@@ -212,19 +231,20 @@ impl FunctionChecker<'_> {
                     stored.len(),
                     Some(&input.source),
                 );
-                stored.push((
-                    destination.clone(),
-                    input.source.parameter,
-                    offset + index,
+                stored.push(Store {
+                    destination: destination.clone(),
+                    parameter: input.source.parameter,
+                    index: offset + index,
                     path,
-                    parents,
-                ));
+                    access: leaf.borrow().expect("referent descriptor").1,
+                    port: None,
+                    candidates,
+                });
             }
         }
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_components(&signature.result) {
-            let (_, access) = leaf.borrow().expect("borrow component");
-            let parents = self.candidate_parents(
+            let candidates = self.candidate_parents(
                 &inputs,
                 &signature.bounds,
                 &leaf,
@@ -232,13 +252,17 @@ impl FunctionChecker<'_> {
                 stored.len() + output.len(),
                 None,
             );
-            output.push((path, access, parents));
+            output.push((
+                path,
+                leaf.borrow().expect("result descriptor").1,
+                candidates,
+            ));
         }
         let returning = values.iter().all(|value| value.ty != Ty::Never);
         if returning
-            && stored.iter().any(|(_, _, _, _, parents)| {
+            && stored.iter().any(|store| {
                 self.loans
-                    .temporary(self.retained_loans(parents.iter().copied()))
+                    .temporary(self.retained_loans(store.candidates.roots.iter().copied()))
             })
         {
             return Err(Diagnostic::new(
@@ -248,57 +272,122 @@ impl FunctionChecker<'_> {
             ));
         }
         if returning {
-            for (destination, _, _, _, parents) in &stored {
-                self.check_storage_retention(destination, parents.iter().copied(), span)?;
+            for store in &stored {
+                self.check_storage_retention(
+                    &store.destination,
+                    store.candidates.roots.iter().copied(),
+                    span,
+                )?;
             }
         }
-        let stored = stored
-            .into_iter()
-            .map(|(destination, parameter, index, path, parents)| {
-                let target = parents.is_empty().then_some(Target::Static);
-                let root = self.loans.issue(
-                    Site::Stored(span, parameter, index),
-                    Access::Shared,
+
+        // All before-call candidates and relationships are computed before any
+        // current slot changes. Fresh sibling permissions never attach to an
+        // older value merely because its issuance site is reused.
+        let mut outgoing = vec![];
+        let mut writes = vec![];
+        for store in stored {
+            let target = store.candidates.roots.is_empty().then_some(Target::Static);
+            let site = Site::Stored(span, store.parameter, store.index);
+            let root = if let Some(port) = &store.port {
+                self.loans.issue_output(
+                    site,
+                    store.access,
                     target,
-                    parents,
-                );
-                (destination, path, root)
-            })
-            .collect::<Vec<_>>();
-        let borrowed_inputs = signature
-            .params
-            .iter()
-            .zip(&values)
-            .filter(|(parameter, _)| {
-                parameter.passing == Passing::Exclusive
-                    && parameter
-                        .ty
-                        .borrow()
-                        .is_some_and(|(_, access)| access == Access::Exclusive)
-            })
-            .flat_map(|(_, value)| value.borrowing.roots().iter().copied())
-            .collect::<Vec<_>>();
-        let output = output
-            .into_iter()
-            .enumerate()
-            .map(|(index, (path, access, parents))| {
-                let target = parents.is_empty().then_some(Target::Static);
-                let root = self.loans.issue_output(
-                    Site::Output(span, index),
-                    access,
-                    target,
-                    parents,
-                    (id, crate::ir::capabilities::Port::Result(path.clone())),
-                    borrowed_inputs.iter().copied(),
-                );
-                (path, root)
-            })
-            .collect::<Vec<_>>();
-        if returning {
-            for (destination, path, root) in stored {
+                    store.candidates.roots,
+                    (id, port.clone()),
+                )
+            } else {
+                self.loans
+                    .issue(site, store.access, target, store.candidates.roots)
+            };
+            if !returning {
+                continue;
+            }
+            let targets = self.physical(&store.destination);
+            let exact = targets.len() == 1
+                && targets.iter().all(|target| {
+                    target.fields.iter().chain(&store.path).all(|part| {
+                        !matches!(
+                            part,
+                            crate::ir::borrowing::Component::Element
+                                | crate::ir::borrowing::Component::Variant(_)
+                        )
+                    })
+                });
+            for target in targets {
+                let mut prefix = target.fields.clone();
+                prefix.extend_from_slice(&store.path);
+                let position = Self::storage_position(&target.root, prefix);
+                let port = exact.then_some(store.port.clone()).flatten();
+                let mut sources = store.candidates.positions.clone();
+                let mut places = store.candidates.places.clone();
+                if self.capabilities.values.contains_key(&position) {
+                    sources.insert(position.clone());
+                    places.extend(self.capabilities.value(&position).places.iter().cloned());
+                }
+                let mut derived = port.as_ref().map_or_else(Proof::no, |port| {
+                    Proof::fact(Fact::Derived(id, port.clone()))
+                });
+                for source in &sources {
+                    derived = derived.and(&self.capabilities.value(source).derived);
+                }
+                outgoing.push(Outgoing {
+                    position: position.clone(),
+                    port,
+                    value: Value {
+                        access: store.access,
+                        places,
+                        derived,
+                    },
+                    sources,
+                });
                 let mut borrowing = crate::ir::borrowing::Borrowing::default();
                 borrowing.insert(vec![], [root]);
-                self.store_contents(&destination, &path, &borrowing, true, span)?;
+                borrowing.locate(&[], [position]);
+                writes.push((
+                    target,
+                    store.path.clone(),
+                    borrowing,
+                    store.access == Access::Shared,
+                ));
+            }
+        }
+        let mut result = crate::ir::borrowing::Borrowing::default();
+        for (index, (path, access, candidates)) in output.into_iter().enumerate() {
+            let port = Port::Result(path.clone());
+            let root = self.loans.issue_output(
+                Site::Output(span, index),
+                access,
+                candidates.roots.is_empty().then_some(Target::Static),
+                candidates.roots,
+                (id, port.clone()),
+            );
+            if !returning {
+                continue;
+            }
+            let position = Position::Expression(span, path.clone());
+            let mut derived = Proof::fact(Fact::Derived(id, port.clone()));
+            for source in &candidates.positions {
+                derived = derived.and(&self.capabilities.value(source).derived);
+            }
+            outgoing.push(Outgoing {
+                position: position.clone(),
+                port: Some(port),
+                value: Value {
+                    access,
+                    places: candidates.places,
+                    derived,
+                },
+                sources: candidates.positions,
+            });
+            result.insert(path.clone(), [root]);
+            result.locate(&path, [position]);
+        }
+        if returning {
+            self.capabilities.invoke(id, outgoing);
+            for (target, path, borrowing, weak) in writes {
+                self.store_contents(&target, &path, &borrowing, weak, span)?;
             }
         }
         self.active_arguments.truncate(base);
@@ -316,9 +405,7 @@ impl FunctionChecker<'_> {
             *actual = origins;
         }
         if invocation.ty != Ty::Never {
-            for (path, root) in output {
-                invocation.borrowing.insert(path, [root]);
-            }
+            invocation.borrowing = result;
         }
         Ok(invocation)
     }

@@ -1,6 +1,5 @@
-use super::{FunctionChecker, memory};
-use crate::ir::borrowing::Borrowing;
-use crate::ir::loans::{Access, LoanId};
+use super::{FunctionChecker, capabilities::Frame, memory};
+use crate::ir::{borrowing::Borrowing, capabilities::Position};
 use crate::source::Span;
 use std::collections::BTreeSet;
 
@@ -17,8 +16,25 @@ impl FunctionChecker<'_> {
             "synchronized values and storage"
         );
         let mut value = Borrowing::default();
-        for borrowing in values.iter().flatten() {
+        let mut frames = paths
+            .iter()
+            .map(|path| path.capabilities.clone())
+            .collect::<Vec<_>>();
+        for (index, borrowing) in values.iter().enumerate() {
+            let Some(borrowing) = borrowing else {
+                continue;
+            };
             value.merge(borrowing);
+            for (path, _) in borrowing.components() {
+                let position = Position::Expression(span, path.to_vec());
+                let sources = borrowing
+                    .positions_at(path)
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
+                assert!(!sources.is_empty(), "continuing result value");
+                frames[index].copy(position.clone(), &sources);
+                value.locate(path, [position]);
+            }
         }
         self.restore(before.clone());
         let Some((first, rest)) = paths.split_first() else {
@@ -49,68 +65,7 @@ impl FunctionChecker<'_> {
                     .merge(contents);
             }
         }
-        // A loop site summarizes different dynamic evaluations. It cannot
-        // correlate a retained previous result with a newly selected local.
-        // Keep the ordinary conservative union there until recurrence facts
-        // can establish the relationship without assuming site identity.
-        if self.loop_depth != 0 || paths.len() < 2 {
-            return value;
-        }
-        for (&id, state) in &mut self.states {
-            if state.moved
-                || !state.alive
-                || !self.locals[id]
-                    .ty
-                    .borrow()
-                    .is_some_and(|(_, access)| access == Access::Exclusive)
-            {
-                continue;
-            }
-            let alternatives = paths
-                .iter()
-                .map(|path| {
-                    path.locals[&id]
-                        .borrowing
-                        .roots()
-                        .iter()
-                        .copied()
-                        .collect::<BTreeSet<_>>()
-                })
-                .collect::<Vec<_>>();
-            if different(&alternatives) {
-                let root = self.loans.issue_join(span, Some(id), alternatives);
-                let mut borrowing = Borrowing::default();
-                borrowing.insert(vec![], [root]);
-                state.borrowing = borrowing;
-            }
-        }
-        let alternatives = values
-            .iter()
-            .map(|value| {
-                value.map_or_else(BTreeSet::new, |value| {
-                    value.roots().iter().copied().collect()
-                })
-            })
-            .collect::<Vec<_>>();
-        if different(&alternatives)
-            && alternatives
-                .iter()
-                .flatten()
-                .all(|&id| self.loans.access(id) == Access::Exclusive)
-        {
-            let root = self.loans.issue_join(span, None, alternatives);
-            let mut borrowing = Borrowing::default();
-            borrowing.insert(vec![], [root]);
-            value = borrowing;
-        }
+        self.capabilities = Frame::join(&frames);
         value
     }
-}
-
-fn different(alternatives: &[BTreeSet<LoanId>]) -> bool {
-    alternatives.first().is_some_and(|first| {
-        !first.is_empty()
-            && alternatives.iter().all(|roots| !roots.is_empty())
-            && alternatives.iter().any(|roots| roots != first)
-    })
 }

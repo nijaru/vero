@@ -1,5 +1,6 @@
 mod applications;
 mod calls;
+mod capabilities;
 mod fields;
 mod functions;
 mod inputs;
@@ -19,7 +20,7 @@ use super::{
 use crate::ast::{self, Binary};
 use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::incoming::Incoming;
-use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
+use crate::ir::loans::{Access, Loans, Site, Target};
 use crate::ir::origins::{Origin, Owner};
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
@@ -39,16 +40,16 @@ pub(super) struct FunctionChecker<'a> {
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
-    loop_depth: usize,
     flow: Flow,
     states: BTreeMap<usize, State>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, Borrowing>,
     live: BTreeSet<usize>,
     loans: Loans,
+    capabilities: capabilities::Frame,
     inference: Inference,
     inferred_applications: BTreeSet<(Span, Origin)>,
-    active_arguments: Vec<LoanId>,
+    active_arguments: Vec<ir::capabilities::Position>,
     proofs: Proofs,
 }
 
@@ -67,13 +68,13 @@ impl<'a> FunctionChecker<'a> {
             function,
             locals: vec![],
             depth: 0,
-            loop_depth: 0,
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
+            capabilities: capabilities::Frame::default(),
             inference: Inference::default(),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
@@ -103,20 +104,27 @@ impl<'a> FunctionChecker<'a> {
                     Some(Target::Incoming(incoming)),
                     [],
                 );
-                if leaf.borrow().expect("borrow component").1 == Access::Exclusive
-                    && parameter.passing != Passing::Shared
-                {
-                    checker.proofs.inputs.insert(loan);
-                }
                 if matches!(leaf, Ty::Reference { .. }) {
                     checker.seed_incoming(&Incoming::new(id, component.clone()));
                 }
-                checker
-                    .states
-                    .get_mut(&id)
-                    .expect("new binding")
-                    .borrowing
-                    .insert(component, [loan]);
+                let position = ir::capabilities::Position::Local(id, component.clone());
+                checker.capabilities.seed(
+                    position.clone(),
+                    capabilities::Value {
+                        access: leaf.borrow().expect("input descriptor").1,
+                        places: checker.loans.places([loan]).into_iter().collect(),
+                        derived: if leaf.borrow().expect("input descriptor").1 == Access::Exclusive
+                            && parameter.passing != Passing::Shared
+                        {
+                            authority::proof::Proof::yes()
+                        } else {
+                            authority::proof::Proof::no()
+                        },
+                    },
+                );
+                let borrowing = &mut checker.states.get_mut(&id).expect("new binding").borrowing;
+                borrowing.insert(component.clone(), [loan]);
+                borrowing.locate(&component, [position]);
             }
         }
         Ok(checker)
@@ -168,6 +176,7 @@ impl<'a> FunctionChecker<'a> {
             parameter,
             depth,
         });
+        let borrowing = self.locate_storage(&PlaceRoot::Local(id), &[], &borrowing, false);
         self.states.insert(
             id,
             State {
@@ -255,16 +264,16 @@ impl<'a> FunctionChecker<'a> {
         result(infer(ok), infer(error))
     }
 
-    fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
+    fn acquisition(&mut self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
         let ty = value.ty.clone();
         let span = value.span;
-        let borrowing = value.borrowing.clone();
+        let borrowing = self.freeze_value(&value.borrowing, span);
         let mut acquired = self.expression(ty, kind(Box::new(value)), span);
         acquired.borrowing = borrowing;
         acquired
     }
 
-    fn own(&self, value: Expr) -> Result<Expr> {
+    fn own(&mut self, value: Expr) -> Result<Expr> {
         if value.is_value() {
             Ok(value)
         } else if self.program.copyable(&value.ty) {
@@ -343,100 +352,133 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn conflict(&mut self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
-        let places = self.loans.resolve(place);
-        let overlaps = |loan| {
-            self.loans
-                .places([loan])
+        use authority::proof::Proof;
+        let places = self.physical(place);
+        let overlaps = |value: &capabilities::Value| {
+            value
+                .places
                 .iter()
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
-        if self
-            .retained_loans(self.active_arguments.iter().copied())
-            .iter()
-            .any(|&id| (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id))
-        {
-            return Err(Diagnostic::new(
-                span,
-                "B002",
-                "overlapping call arguments violate exclusive access",
-            ));
-        }
+        let active = self.active_arguments.clone();
         let (authorized, holder) = match &place.root {
-            PlaceRoot::Through { loans, holder, .. } => (loans.as_slice(), holder.as_ref()),
+            PlaceRoot::Through {
+                positions, holder, ..
+            } => (positions.as_slice(), holder.as_ref()),
             _ => (&[][..], None),
         };
-        // A checked shared descriptor already grants reading its referent.
-        // Exclusive holders may be suspended parents (including opaque call
-        // stores), not competing children. Shared authority cannot create an
-        // exclusive child; conflicting exclusive issuance is checked at its
-        // source. This does not authorize a read through an exclusive parent.
-        let shared = !exclusive
+        for position in self.retained_positions(active) {
+            let value = self.capabilities.value(&position);
+            if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
+                continue;
+            }
+            let relevant = authorized
+                .iter()
+                .filter(|accessed| {
+                    self.capabilities
+                        .value(accessed)
+                        .places
+                        .iter()
+                        .any(|place| value.places.iter().any(|other| place.overlaps(other)))
+                })
+                .collect::<Vec<_>>();
+            // Reservations cannot use ancestry: both directions must prove
+            // peers, even when signature candidate footprints overlap.
+            let permission = if relevant.is_empty() {
+                Proof::no()
+            } else {
+                relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
+                    proof
+                        .and(&self.capabilities.permission(&position, accessed))
+                        .and(&self.capabilities.permission(accessed, &position))
+                })
+            };
+            if permission == Proof::yes() {
+                continue;
+            }
+            if permission == Proof::no() {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "overlapping call arguments violate exclusive access",
+                ));
+            }
+            self.proofs
+                .accesses
+                .push(authority::Access { permission, span });
+        }
+        if !exclusive
             && !authorized.is_empty()
             && authorized
                 .iter()
-                .all(|&id| self.loans.access(id) == Access::Shared);
-        if shared {
+                .all(|position| self.capabilities.value(position).access == Access::Shared)
+        {
             return Ok(());
         }
-        // Caller storage survives the callee's last use of its pointer or
-        // implicit borrowed slot. Its current contents remain outgoing holders.
-        let mut retained =
-            self.retained_loans(self.incoming_contents.values().flat_map(Borrowing::loans));
+        let mut retained = self.retained_positions(
+            self.incoming_contents
+                .values()
+                .flat_map(Borrowing::positions)
+                .cloned(),
+        );
         for (&local, state) in &self.states {
             let caller_slot = self.locals[local].parameter.is_some_and(Passing::borrowed);
             if state.moved || !state.alive || (!self.live.contains(&local) && !caller_slot) {
                 continue;
             }
-            for (component, roots) in state.borrowing.components() {
-                for id in self.retained_loans(roots.iter().copied()) {
-                    if roots.contains(&id)
+            for (component, _) in state.borrowing.components() {
+                let roots = state
+                    .borrowing
+                    .positions_at(component)
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
+                for position in self.retained_positions(roots.iter().cloned()) {
+                    if roots.contains(&position)
                         && holder.is_some_and(|holder| {
                             holder.local == local && holder.component == component
                         })
                     {
                         continue;
                     }
-                    retained.insert(id);
+                    retained.insert(position);
                 }
             }
         }
-        for id in retained {
-            let targets = self.loans.places([id]);
+        for position in retained {
+            let value = self.capabilities.value(&position);
+            if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
+                continue;
+            }
             let relevant = authorized
                 .iter()
-                .copied()
-                .filter(|&child| {
-                    self.loans
-                        .places([child])
+                .filter(|accessed| {
+                    self.capabilities
+                        .value(accessed)
+                        .places
                         .iter()
-                        .any(|place| targets.iter().any(|target| place.overlaps(target)))
+                        .any(|place| value.places.iter().any(|other| place.overlaps(other)))
                 })
                 .collect::<Vec<_>>();
-            let parent = !relevant.is_empty()
-                && relevant
-                    .iter()
-                    .all(|&child| self.loans.permits(id, child, None));
-            if !parent && (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id)
-            {
-                if !relevant.is_empty()
-                    && (self.loans.needs_publication(id)
-                        || relevant
-                            .iter()
-                            .any(|&child| self.loans.needs_publication(child)))
-                {
-                    self.proofs.accesses.push(authority::Access {
-                        retained: id,
-                        accessed: relevant,
-                        span,
-                    });
-                } else {
-                    return Err(Diagnostic::new(
-                        span,
-                        "B002",
-                        "live loan prevents conflicting storage access",
-                    ));
-                }
+            let permission = if relevant.is_empty() {
+                Proof::no()
+            } else {
+                relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
+                    proof.and(&self.capabilities.permission(&position, accessed))
+                })
+            };
+            if permission == Proof::yes() {
+                continue;
             }
+            if permission == Proof::no() {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "live loan prevents conflicting storage access",
+                ));
+            }
+            self.proofs
+                .accesses
+                .push(authority::Access { permission, span });
         }
         Ok(())
     }
@@ -556,11 +598,11 @@ impl<'a> FunctionChecker<'a> {
                     })?;
                     self.writable_storage(place, target.span)?;
                     if matches!(
-                        target.ty,
+                        &target.ty,
                         Ty::Reference {
                             access: Access::Exclusive,
-                            ..
-                        }
+                            referent, ..
+                        } if self.program.contains_borrow(referent)
                     ) && place
                         .local()
                         .is_some_and(|id| self.locals[id].parameter == Some(Passing::Exclusive))
@@ -568,7 +610,7 @@ impl<'a> FunctionChecker<'a> {
                         return Err(Diagnostic::new(
                             target.span,
                             "T010",
-                            "replacing a borrowed exclusive descriptor slot requires stored-capability tracking; not supported yet",
+                            "replacing exclusive slots with borrow-containing referents requires nested capability tracking; not supported yet",
                         ));
                     }
                     let value = self.expr(value, Some(&target.ty))?;
@@ -710,17 +752,6 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn check_loop(&mut self, condition: &ast::Expr, body: &ast::Block) -> Result<ir::Stmt> {
-        self.loop_depth += 1;
-        let checked = self.check_loop_fixed_point(condition, body);
-        self.loop_depth -= 1;
-        checked
-    }
-
-    fn check_loop_fixed_point(
-        &mut self,
-        condition: &ast::Expr,
-        body: &ast::Block,
-    ) -> Result<ir::Stmt> {
         let span = body.span;
         let local_count = self.locals.len();
         let entry = self.snapshot();
@@ -751,6 +782,7 @@ impl<'a> FunctionChecker<'a> {
             if self.states == header.locals
                 && self.incoming_contents == header.incoming
                 && self.temporary_contents == header.temporaries
+                && self.capabilities == header.capabilities
                 && (self.loans.revision(), self.inference.revision()) == revision
             {
                 self.restore(exit);
@@ -770,6 +802,7 @@ impl<'a> FunctionChecker<'a> {
         expected: Option<&Ty>,
         reading: bool,
     ) -> Result<Expr> {
+        self.capabilities.forget_expression(syntax.span);
         self.live = self.flow.after[&syntax.span].clone();
         // Keep field-chain recursion outside the large expression dispatcher's
         // debug stack frame, which would otherwise grow with every suffix.
@@ -859,15 +892,26 @@ impl<'a> FunctionChecker<'a> {
                     });
                 let temporary = value.place.is_none();
                 let place = value.place.clone().unwrap_or_else(|| {
+                    let borrowing = self.locate_storage(
+                        &PlaceRoot::Temporary(span),
+                        &[],
+                        &value.borrowing,
+                        false,
+                    );
                     self.temporary_contents
                         .entry(span)
                         .or_default()
-                        .merge(&value.borrowing);
+                        .merge(&borrowing);
                     Place {
                         root: PlaceRoot::Temporary(span),
                         fields: vec![],
                     }
                 });
+                let positions = match &place.root {
+                    PlaceRoot::Through { positions, .. } => positions.iter().cloned().collect(),
+                    _ => BTreeSet::new(),
+                };
+                let physical = self.physical(&place);
                 let target = Target::Storage(place);
                 let id = self
                     .loans
@@ -882,7 +926,11 @@ impl<'a> FunctionChecker<'a> {
                     referent: Box::new(value.ty.clone()),
                 };
                 let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
+                let position = ir::capabilities::Position::Expression(span, vec![]);
+                self.capabilities
+                    .borrow(position.clone(), access, physical, &positions);
                 borrowed.borrowing.insert(vec![], [id]);
+                borrowed.borrowing.locate(&[], [position]);
                 borrowed
             }
             ast::ExprKind::Deref(inner) => {
@@ -1003,7 +1051,8 @@ impl<'a> FunctionChecker<'a> {
                     let field_ty = self.program.field_type(&ty, field);
                     let value = self.expr(syntax, Some(&field_ty))?;
                     let value = self.own(value)?;
-                    self.active_arguments.extend(value.borrowing.loans());
+                    self.active_arguments
+                        .extend(value.borrowing.positions().cloned());
                     values.push((field, value));
                 }
                 if seen.len() != self.program.records[id].fields.len() {
@@ -1253,11 +1302,12 @@ impl<'a> FunctionChecker<'a> {
 
     fn finish_expression(
         &mut self,
-        checked: Expr,
+        mut checked: Expr,
         expected: Option<&Ty>,
         reading: bool,
         span: Span,
     ) -> Result<Expr> {
+        self.locate_constants(&mut checked.borrowing, span);
         self.live = self.flow.after[&span].clone();
         if reading
             && !checked.borrowing.is_empty()

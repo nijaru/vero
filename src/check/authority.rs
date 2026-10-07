@@ -1,23 +1,28 @@
+pub(super) mod proof;
+
 use crate::ir::{
     Function,
     capabilities::{Capabilities, Port},
-    loans::{Access as LoanAccess, LoanId},
 };
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Access {
-    pub retained: LoanId,
-    pub accessed: Vec<LoanId>,
+    pub permission: proof::Proof,
     pub span: Span,
 }
 
 #[derive(Default)]
+pub(super) struct Outcome {
+    pub derived: BTreeMap<Port, proof::Proof>,
+    pub permissions: BTreeMap<(Port, Port), proof::Proof>,
+}
+
+#[derive(Default)]
 pub(super) struct Proofs {
-    pub inputs: BTreeSet<LoanId>,
     // Each observation freezes the result and continuing caller slots together
     // at one exit. Success-path effects cannot discharge an earlier `?` edge.
-    pub outgoing: Vec<BTreeMap<Port, Vec<LoanId>>>,
+    pub outgoing: Vec<Outcome>,
     pub accesses: Vec<Access>,
 }
 
@@ -28,13 +33,10 @@ pub(super) struct Draft {
 
 impl Draft {
     fn accesses_valid(&self, published: &[Capabilities]) -> bool {
-        self.proofs.accesses.iter().all(|access| {
-            access.accessed.iter().all(|&loan| {
-                self.function
-                    .loans
-                    .permits(access.retained, loan, Some(published))
-            })
-        })
+        self.proofs
+            .accesses
+            .iter()
+            .all(|access| access.permission.evaluate(published))
     }
 
     fn guarantees(&self, published: &[Capabilities]) -> Capabilities {
@@ -42,7 +44,7 @@ impl Draft {
             .proofs
             .outgoing
             .iter()
-            .flat_map(|frame| frame.keys().cloned())
+            .flat_map(|frame| frame.derived.keys().cloned())
             .collect::<BTreeSet<_>>();
         let mut facts = Capabilities::default();
         for port in &ports {
@@ -50,16 +52,8 @@ impl Draft {
                 .proofs
                 .outgoing
                 .iter()
-                .filter_map(|frame| frame.get(port))
-                .all(|roots| {
-                    roots.iter().all(|&loan| {
-                        self.function.loans.derived_from_inputs(
-                            loan,
-                            &self.proofs.inputs,
-                            published,
-                        )
-                    })
-                })
+                .filter_map(|frame| frame.derived.get(port))
+                .all(|proof| proof.evaluate(published))
             {
                 facts.derived.insert(port.clone());
             }
@@ -69,20 +63,11 @@ impl Draft {
                 }
                 let mut observed = false;
                 let valid = self.proofs.outgoing.iter().all(|frame| {
-                    let (Some(held), Some(exercised)) = (frame.get(port), frame.get(other)) else {
+                    if !(frame.derived.contains_key(port) && frame.derived.contains_key(other)) {
                         return true;
-                    };
+                    }
                     observed = true;
-                    held.iter().all(|&held| {
-                        exercised.iter().all(|&exercised| {
-                            (self.function.loans.access(held) == LoanAccess::Shared
-                                && self.function.loans.access(exercised) == LoanAccess::Shared)
-                                || self
-                                    .function
-                                    .loans
-                                    .permits(held, exercised, Some(published))
-                        })
-                    })
+                    frame.permissions[&(port.clone(), other.clone())].evaluate(published)
                 });
                 if observed && valid {
                     facts.permissions.insert((port.clone(), other.clone()));
@@ -118,12 +103,7 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
     }
     for draft in &drafts {
         for access in &draft.proofs.accesses {
-            if !access.accessed.iter().all(|&loan| {
-                draft
-                    .function
-                    .loans
-                    .permits(access.retained, loan, Some(&published))
-            }) {
+            if !access.permission.evaluate(&published) {
                 return Err(Diagnostic::new(
                     access.span,
                     "B002",
@@ -132,7 +112,6 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             }
         }
     }
-    // Move the authoritative facts only after every access is discharged.
     for (draft, facts) in drafts.iter_mut().zip(published) {
         draft.function.capabilities = facts;
     }

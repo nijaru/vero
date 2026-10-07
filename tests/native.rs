@@ -1232,6 +1232,102 @@ Ok(0)
 }
 
 #[test]
+fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "exclusive-slots.kero",
+        r#"
+fn replace['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
+parent=move replacement
+&mut *parent
+}
+fn old['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
+let child=&mut *parent
+parent=move replacement
+move child
+}
+fn ancestor['a](mut slot:&'a mut I64,move parent:&'a mut I64)->&'a mut I64{
+slot=&mut *parent
+move parent
+}
+fn reset['a](mut slot:&'a mut I64,move parent:&'a mut I64)->Unit{
+slot=move parent
+}
+fn write_pair(move left:&mut I64,move right:&mut I64)->Unit{
+*left=31
+*right=32
+}
+fn repeated(first:Bool)->I64{
+var a=1
+var b=2
+var parent=&mut a
+var replacement=&mut b
+var i=0
+while i<2{
+let child=if first{
+let previous=move parent
+let child=&mut *previous
+parent=move replacement
+replacement=move previous
+move child
+}else{&mut *replacement}
+*parent=10
+*child=20
+i=i+1
+}
+*parent
+}
+fn main()->Result[I64,IoError]{
+var a=1
+var b=2
+var parent=&mut a
+let child=replace(parent,&mut b)
+*child=12
+print_i64(*child)?
+*parent=13
+print_i64(*parent)?
+var c=3
+var d=4
+var peer=&mut c
+let previous=old(peer,&mut d)
+*previous=20
+*peer=30
+print_i64(*previous+*peer)?
+write_pair(&mut *peer,&mut *previous)
+print_i64(*previous+*peer)?
+var e=5
+var f=6
+var slot=&mut e
+let whole=ancestor(slot,&mut f)
+*slot=40
+print_i64(*slot)?
+*whole=41
+print_i64(*whole)?
+var g=7
+var h=8
+var continuing=&mut g
+let original=&mut h
+reset(continuing,&mut *original)
+*continuing=60
+print_i64(*continuing)?
+*original=61
+print_i64(*original)?
+print_i64(repeated(true))?
+print_i64(repeated(false))?
+Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "exclusive-slots");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"12\n13\n50\n63\n40\n41\n60\n61\n10\n10\n",
+        b"",
+    );
+}
+
+#[test]
 fn shared_list_components_execute_growth_transfer_and_nested_cleanup() {
     let directory = Directory::new();
     let source = directory.write(

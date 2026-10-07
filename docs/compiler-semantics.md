@@ -16,7 +16,7 @@ Only `build` and `run` invoke the native toolchain.
 | Declarations | `src/check/mod.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
-| Authority publication | `src/check/authority.rs`, `src/ir/loans/authority.rs` | Grounded outgoing transport and evaluation-point access obligations |
+| Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
 | Native emission | `src/backend/mlir.rs`, `src/backend.rs`, `src/runtime.rs` | MLIR lowering, runtime compilation, verification, linking, optimization, and installation |
 
@@ -60,7 +60,7 @@ Replacing its slot never retargets surviving copies or children.
 
 ## Loans and storage contents
 
-`src/ir/loans.rs` records capability access, targets, and parent lineage. Targets
+`src/ir/loans.rs` records access, possible targets, and retention dependencies. Targets
 distinguish local storage, explicit incoming referents, projected storage, static
 storage, and expression temporaries. Symbolic origins describe validity, not
 addresses or disjointness. A projected field address is distinct from retained
@@ -73,17 +73,22 @@ site equality or cyclic reachability does not confer authority. Relocating a
 descriptor and exercising its capability have different checks. Prepared shared
 reads of exclusive descriptors retain shared authority.
 
-`src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs.
-Acquisition, construction, projection, control-flow joins, and mutation preserve
-that map. `body/memory.rs` reads and updates canonical contents in local,
+`src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs and
+current value positions. A finite authority frame records each position's
+possible data regions, input derivation, and directed relationships to other
+current values. Copy, move, borrow, and storage replacement transfer these
+relationships; replacing a descriptor does not retarget old children. Loan-site
+IDs remain retention summaries, not value identity. `body/memory.rs` reads and updates canonical contents in local,
 incoming, and temporary storage. References carry capability roots, not cached
 referent contents. Typed incoming source routes in `src/ir/incoming.rs`
 distinguish loading a descriptor from entering its referent; copying a stored
 View and borrowing its slot therefore retain different roots and origins.
 
 A precise write to known local or incoming storage replaces only its component
-subtree. Wildcard, uncertain, and opaque effects merge possible contents. List insertion
-merges under an any-element path; element projection selects that path before
+subtree. Wildcard, uncertain, and opaque shared effects merge possible contents.
+Exact opaque exclusive slots replace the current descriptor while retaining
+all signature-compatible address dependencies. List insertion merges under an
+any-element path; element projection selects that path before
 Copy acquisition. Empty lists and inactive variants have no fabricated holders,
 though their type arguments still satisfy nominal requirements.
 
@@ -135,19 +140,25 @@ based on private body inspection. Implicit argument-slot loans are call-local
 and cannot escape. Prepared arguments retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Exclusive root outputs carry private, body-checked input transport facts.
-Loan dependencies preserve possible addresses and retention; they do not by
-themselves establish lineage. Body checking freezes each result together with
-continuing implicit caller-slot contents at explicit returns, `?` error exits,
-and normal fallthrough. Private interface positions carry input derivation and
-directed permissions common to every returning alternative; they do not expose
-physical owner selection. Slot permissions are not yet instantiated at calls,
-and borrowed exclusive-slot replacement remains guarded. Access obligations
-are recorded at evaluation points. Grounded publication validates them before
-exporting guarantees, independent of declaration order.
-A recursive promise cannot establish itself. Local loop transfers must remain
-grounded in incoming authority. Native lowering receives only the completed
-checked functions, not these temporary obligations.
+Private, body-checked interface facts describe exclusive input derivation and
+directed permissions. Body checking freezes each result together with continuing
+implicit caller-slot contents at explicit returns, `?` error exits, and normal
+fallthrough. Only guarantees common to every returning alternative are exported;
+they do not select physical owners.
+
+Calls introduce result and current-slot values simultaneously. Peer guarantees
+apply only among that invocation's new values. Relationships to retained older
+values come from the before-call frame and every compatible input, not a reused
+issuance site. Exact exclusive slots receive opaque current-value tokens even
+when a callee leaves their pointer bits unchanged. Prepared data and descriptor
+storage retain separate reservations through later operands.
+
+Access and exit obligations freeze conditional proofs at evaluation points.
+Proofs are normalized finite formulas over callee interface facts, independent
+of later changes to retention summaries. Grounded publication validates accesses
+before exporting guarantees, independent of declaration order. A recursive
+promise cannot establish itself. Native lowering receives only the completed
+checked functions, not these temporary frames or obligations.
 
 Returned references preserve projected addresses for later content queries.
 Matching uses the same invariant application equality as coercion, including
@@ -166,22 +177,20 @@ A nonreturning argument prevents invocation and outgoing-store effects. `?`
 validates the escaping error component and coerces extracted success without
 shortening a rigid Result application.
 
-Stored exclusive descriptors and recursive reference schemas remain guarded
-pending outgoing capability relationships and finite recursive summaries.
-Borrowed exclusive slots can lend referent access and children but cannot be
-rebound; owned exclusive descriptor bindings can be replaced.
+Stored exclusive descriptors and recursive reference schemas remain guarded.
+Borrowed exclusive root slots can be rebound when their referents contain no
+borrows. Rebinding slots with embedded borrowing needs nested capability
+tracking and remains unsupported.
 
 ## Control flow
 
 Backward liveness uses resolved lexical IDs and expression evaluation points,
 with binding/write kills and loop fixed points. Joins include only continuing
-predecessors. Single-evaluation joins preserve synchronized alternatives for
-exclusive descriptor locals and an exclusive result. Their private capabilities
-retain the union of candidate addresses but justify access from paired
-predecessors, not a Cartesian product. Disjointness remains valid for checked
-reborrowed descendants and outputs with checked input transport; a one-way
-child permission does not establish peers.
-Repeated loop sites retain conservative unions without this correlation.
+predecessors. Joins synchronize current storage and expression-result positions,
+union their possible addresses, and retain only authority proved on every
+coexisting predecessor. A one-way child permission does not establish peers.
+Loops intersect entry and backedge relationships; same-call sibling facts do
+not become permissions between old and new iterations.
 A whole-local assignment can reinitialize writable storage;
 locating its destination does not read the old value. Replacement checks run
 after RHS evaluation and revalidate partial-place initialization.
@@ -189,8 +198,8 @@ after RHS evaluation and revalidate partial-place initialization.
 A nonreturning RHS performs no replacement. Nonreturning operands retain already
 prepared values in a checked sequence, without invoking the enclosing operation.
 Nonreturning conditions do not select branches or enter loops. Loop convergence
-includes entry and backedges, initialization, canonical contents, loan revisions,
-and inferred-origin constraints. A next-iteration read needs initialized storage;
+includes entry and backedges, initialization, canonical contents, the complete
+authority frame, loan revisions, and inferred-origin constraints. A next-iteration read needs initialized storage;
 constant conditions do not excuse invalid branches.
 
 ## Lowering boundary

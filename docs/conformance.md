@@ -40,14 +40,16 @@ Tests use source checking, native execution, and independent expected results.
 | Lexer and parser | UTF-8 byte spans, precedence, reference/operator boundaries, declarations, origin headers, separators, and rejected syntax |
 | Type and access checking | Resolution, exhaustiveness, affine transfer, initialization, last use, scope escape, loop joins, authority, and child suspension |
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, invariant applications, all-supplier checks, and deferred outlives demands |
-| Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, header-equivalent lending, conservative stores, and self-retention rejection |
+| Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
 `tests/checking.rs` checks accepted source and invalid counterparts. Metadata
-unit tests also verify that incoming routes preserve each descriptor's origin
-and that different variant layouts cannot prove field disjointness.
+unit tests also verify that incoming routes preserve each descriptor's origin,
+that different variant layouts cannot prove field disjointness, and that a new
+invocation's peer facts do not authorize access to an older result. A source
+regression checks complete authority-frame convergence before a loop exit.
 `tests/native.rs` compiles and executes the checked programs, including alias
 updates, sibling preservation, mixed owning cleanup, and unchanged children
 after descriptor rebinding.

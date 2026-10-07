@@ -8,10 +8,18 @@ use crate::ir::{
 };
 use crate::source::Span;
 
+#[derive(Default)]
+pub(super) struct Candidates {
+    pub roots: Vec<LoanId>,
+    pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
+    pub places: std::collections::BTreeSet<Place>,
+}
+
 pub(super) struct Input {
     pub source: Incoming,
     pub ty: Ty,
     pub roots: Vec<LoanId>,
+    pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub passing: Passing,
 }
 
@@ -46,6 +54,7 @@ impl FunctionChecker<'_> {
                     let place = Place {
                         root: PlaceRoot::Through {
                             loans: roots.clone(),
+                            positions: borrowing.positions_at(&path).cloned().collect(),
                             access: *access,
                             holder: None,
                         },
@@ -69,6 +78,7 @@ impl FunctionChecker<'_> {
                     source,
                     ty: leaf,
                     roots,
+                    positions: borrowing.positions_at(&path).cloned().collect(),
                     passing,
                 });
             }
@@ -84,9 +94,9 @@ impl FunctionChecker<'_> {
         span: Span,
         destination: usize,
         referent_destination: Option<&Incoming>,
-    ) -> Vec<LoanId> {
+    ) -> Candidates {
         let (origin, access) = output.borrow().expect("outgoing descriptor");
-        let mut parents = vec![];
+        let mut parents = Candidates::default();
         for input in inputs {
             let (incoming, capability) = input.ty.borrow().expect("incoming descriptor");
             if input.roots.is_empty()
@@ -103,13 +113,20 @@ impl FunctionChecker<'_> {
             };
             match &input.ty {
                 Ty::View(_) if matches!(output, Ty::View(_)) => {
-                    parents.extend_from_slice(&input.roots);
+                    parents.roots.extend_from_slice(&input.roots);
+                    parents.positions.extend(input.positions.iter().cloned());
+                    for position in &input.positions {
+                        parents
+                            .places
+                            .extend(self.capabilities.value(position).places.iter().cloned());
+                    }
                 }
                 Ty::Reference { referent, .. } => {
                     for path in self.lending_paths(referent, wanted, bounds) {
                         let place = Place {
                             root: PlaceRoot::Through {
                                 loans: input.roots.clone(),
+                                positions: input.positions.iter().cloned().collect(),
                                 access,
                                 holder: None,
                             },
@@ -122,20 +139,22 @@ impl FunctionChecker<'_> {
                         if referent_destination == Some(&input.source) {
                             continue;
                         }
+                        parents.positions.extend(input.positions.iter().cloned());
+                        parents.places.extend(self.physical(&place));
                         let root = self.loans.issue(
                             Site::Lend(span, destination, input.source.clone(), path),
                             access,
                             Some(Target::Storage(place)),
                             input.roots.iter().copied(),
                         );
-                        parents.push(root);
+                        parents.roots.push(root);
                     }
                 }
                 _ => {}
             }
         }
-        parents.sort_unstable();
-        parents.dedup();
+        parents.roots.sort_unstable();
+        parents.roots.dedup();
         parents
     }
 

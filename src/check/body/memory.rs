@@ -13,6 +13,7 @@ pub(super) struct Snapshot {
     pub locals: BTreeMap<usize, State>,
     pub incoming: BTreeMap<Incoming, Borrowing>,
     pub temporaries: BTreeMap<Span, Borrowing>,
+    pub capabilities: super::capabilities::Frame,
 }
 
 impl FunctionChecker<'_> {
@@ -21,6 +22,7 @@ impl FunctionChecker<'_> {
             locals: self.states.clone(),
             incoming: self.incoming_contents.clone(),
             temporaries: self.temporary_contents.clone(),
+            capabilities: self.capabilities.clone(),
         }
     }
 
@@ -28,6 +30,7 @@ impl FunctionChecker<'_> {
         self.states = snapshot.locals;
         self.incoming_contents = snapshot.incoming;
         self.temporary_contents = snapshot.temporaries;
+        self.capabilities = snapshot.capabilities;
     }
 
     pub(super) fn seed_incoming(&mut self, incoming: &Incoming) {
@@ -47,7 +50,18 @@ impl FunctionChecker<'_> {
                 Some(Target::Incoming(source)),
                 [],
             );
-            contents.insert(path, [root]);
+            let position =
+                crate::ir::capabilities::Position::Incoming(incoming.clone(), path.clone());
+            self.capabilities.seed(
+                position.clone(),
+                super::capabilities::Value {
+                    access: leaf.borrow().expect("stored descriptor").1,
+                    places: self.loans.places([root]).into_iter().collect(),
+                    derived: crate::check::authority::proof::Proof::no(),
+                },
+            );
+            contents.insert(path.clone(), [root]);
+            contents.locate(&path, [position]);
         }
         self.incoming_contents.insert(incoming.clone(), contents);
     }
@@ -118,6 +132,7 @@ impl FunctionChecker<'_> {
                 && !prefix
                     .iter()
                     .any(|part| matches!(part, Component::Element | Component::Variant(_)));
+            let value = self.locate_storage(&target.root, &prefix, value, !strong);
             let stored = match target.root {
                 PlaceRoot::Local(local) => {
                     changed.insert(local);
@@ -140,12 +155,13 @@ impl FunctionChecker<'_> {
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
             if strong {
-                stored.replace(&prefix, value);
+                stored.replace(&prefix, &value);
             } else {
                 for (suffix, roots) in value.components() {
                     let mut path = prefix.clone();
                     path.extend_from_slice(suffix);
-                    stored.insert(path, roots.iter().copied());
+                    stored.insert(path.clone(), roots.iter().copied());
+                    stored.locate(&path, value.positions_at(suffix).cloned());
                 }
             }
         }

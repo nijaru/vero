@@ -1,0 +1,624 @@
+use crate::check::authority::proof::{Fact, Proof};
+use crate::ir::{
+    Place,
+    capabilities::{Port, Position},
+    loans::Access,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Value {
+    pub access: Access,
+    pub places: BTreeSet<Place>,
+    pub derived: Proof,
+}
+
+// Positions describe current values, not issuance sites. Relocation copies a
+// value's relationships; replacement changes only the destination's value.
+// Conditional permissions contain finite published-guarantee requirements.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Frame {
+    pub values: BTreeMap<Position, Value>,
+    permissions: BTreeMap<(Position, Position), Proof>,
+}
+
+pub(super) struct Outgoing {
+    pub position: Position,
+    pub port: Option<Port>,
+    pub value: Value,
+    pub sources: BTreeSet<Position>,
+}
+
+impl Frame {
+    pub fn forget_expression(&mut self, span: crate::source::Span) {
+        let removed = self
+            .values
+            .keys()
+            .filter(|position| matches!(position, Position::Expression(owner, _) if *owner == span))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        self.values
+            .retain(|position, _| !removed.contains(position));
+        self.permissions
+            .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
+    }
+
+    pub fn value(&self, position: &Position) -> &Value {
+        self.values.get(position).expect("current descriptor value")
+    }
+
+    pub fn permission(&self, held: &Position, exercised: &Position) -> Proof {
+        if self.value(exercised).access == Access::Shared {
+            // Checked shared descriptors retain readable authority. Argument
+            // reservations are enforced separately before this permission.
+            Proof::yes()
+        } else if held == exercised {
+            Proof::no()
+        } else {
+            self.permissions
+                .get(&(held.clone(), exercised.clone()))
+                .cloned()
+                .unwrap_or_default()
+        }
+    }
+
+    fn disjoint(left: &Value, right: &Value) -> bool {
+        !left
+            .places
+            .iter()
+            .any(|place| right.places.iter().any(|other| place.overlaps(other)))
+    }
+
+    fn replace(
+        &mut self,
+        position: Position,
+        value: Value,
+        permissions: BTreeMap<Position, (Proof, Proof)>,
+    ) {
+        self.permissions
+            .retain(|(held, exercised), _| *held != position && *exercised != position);
+        for (other, (forward, reverse)) in permissions {
+            if other != position {
+                self.permissions
+                    .insert((other.clone(), position.clone()), forward);
+                self.permissions.insert((position.clone(), other), reverse);
+            }
+        }
+        self.values.insert(position, value);
+    }
+
+    pub fn seed(&mut self, position: Position, value: Value) {
+        let permissions = self
+            .values
+            .iter()
+            .map(|(other, existing)| {
+                let disjoint = Self::disjoint(existing, &value);
+                (
+                    other.clone(),
+                    (
+                        if disjoint || value.access == Access::Shared {
+                            Proof::yes()
+                        } else {
+                            Proof::no()
+                        },
+                        if disjoint || existing.access == Access::Shared {
+                            Proof::yes()
+                        } else {
+                            Proof::no()
+                        },
+                    ),
+                )
+            })
+            .collect();
+        self.replace(position, value, permissions);
+    }
+
+    pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
+        assert!(!sources.is_empty(), "relocated descriptor sources");
+        let access = self
+            .value(sources.first().expect("descriptor source"))
+            .access;
+        let mut value = Value {
+            access,
+            places: BTreeSet::new(),
+            derived: Proof::yes(),
+        };
+        for source in sources {
+            let incoming = self.value(source);
+            assert_eq!(incoming.access, access, "descriptor access class");
+            value.places.extend(incoming.places.iter().cloned());
+            value.derived = value.derived.and(&incoming.derived);
+        }
+        let permissions = self
+            .values
+            .keys()
+            .map(|other| {
+                let mut forward = Proof::yes();
+                let mut reverse = Proof::yes();
+                for source in sources {
+                    forward = forward.and(&self.permission(other, source));
+                    reverse = reverse.and(&self.permission(source, other));
+                }
+                (other.clone(), (forward, reverse))
+            })
+            .collect();
+        self.replace(position, value, permissions);
+    }
+
+    pub fn borrow(
+        &mut self,
+        position: Position,
+        access: Access,
+        places: BTreeSet<Place>,
+        parents: &BTreeSet<Position>,
+    ) {
+        let mut derived = if access == Access::Exclusive && !parents.is_empty() {
+            Proof::yes()
+        } else {
+            Proof::no()
+        };
+        for parent in parents {
+            derived = derived.and(&self.value(parent).derived);
+        }
+        let value = Value {
+            access,
+            places,
+            derived,
+        };
+        let permissions = self
+            .values
+            .iter()
+            .map(|(other, existing)| {
+                if Self::disjoint(existing, &value) {
+                    return (other.clone(), (Proof::yes(), Proof::yes()));
+                }
+                let mut forward = if !parents.is_empty() {
+                    Proof::yes()
+                } else {
+                    Proof::no()
+                };
+                let mut reverse = forward.clone();
+                for parent in parents {
+                    if parent != other {
+                        forward = forward.and(&self.permission(other, parent));
+                    }
+                    // Only peers transport to a retained descendant. One-way
+                    // ancestry cannot invent access to another parent's child.
+                    reverse = reverse
+                        .and(&self.permission(parent, other))
+                        .and(&self.permission(other, parent));
+                }
+                if access == Access::Shared {
+                    forward = Proof::yes();
+                }
+                if existing.access == Access::Shared {
+                    reverse = Proof::yes();
+                }
+                (other.clone(), (forward, reverse))
+            })
+            .collect();
+        self.replace(position, value, permissions);
+    }
+
+    pub fn invoke(&mut self, function: usize, outgoing: Vec<Outgoing>) {
+        // Uncertain formal destinations can share a candidate address. One
+        // current position retains all their effects, never the last formal's
+        // candidates. Distinct formal ports cannot certify that merged value.
+        let mut positions = BTreeMap::<Position, Outgoing>::new();
+        for output in outgoing {
+            match positions.entry(output.position.clone()) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(output);
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    let current = entry.get_mut();
+                    assert_eq!(
+                        current.value.access, output.value.access,
+                        "destination descriptor class"
+                    );
+                    current.value.places.extend(output.value.places);
+                    current.value.derived = current.value.derived.and(&output.value.derived);
+                    current.sources.extend(output.sources);
+                    if current.port != output.port {
+                        current.port = None;
+                    }
+                }
+            }
+        }
+        let outgoing = positions.into_values().collect::<Vec<_>>();
+        // Compute old/new relationships from the before-call values. Private
+        // sibling guarantees relate ONLY this invocation's fresh roles.
+        let fresh = outgoing
+            .iter()
+            .map(|output| output.position.clone())
+            .collect::<BTreeSet<_>>();
+        let mut pairs = BTreeMap::new();
+        for output in &outgoing {
+            for (old, value) in &self.values {
+                if fresh.contains(old) {
+                    continue;
+                }
+                let mut forward = if output.sources.is_empty() {
+                    Proof::no()
+                } else {
+                    Proof::yes()
+                };
+                let mut reverse = forward.clone();
+                for source in &output.sources {
+                    forward = forward.and(&self.permission(old, source));
+                    reverse = reverse
+                        .and(&self.permission(source, old))
+                        .and(&self.permission(old, source));
+                }
+                let qualified = output.port.as_ref().map_or_else(Proof::no, |port| {
+                    Proof::fact(Fact::Derived(function, port.clone()))
+                });
+                forward = forward.and(&qualified);
+                reverse = reverse.and(&qualified);
+                if Self::disjoint(value, &output.value) {
+                    forward = Proof::yes();
+                    reverse = Proof::yes();
+                }
+                if output.value.access == Access::Shared {
+                    forward = Proof::yes();
+                }
+                if value.access == Access::Shared {
+                    reverse = Proof::yes();
+                }
+                pairs.insert((old.clone(), output.position.clone()), forward);
+                pairs.insert((output.position.clone(), old.clone()), reverse);
+            }
+        }
+        for left in &outgoing {
+            for right in &outgoing {
+                if left.position == right.position {
+                    continue;
+                }
+                let mut permission = if Self::disjoint(&left.value, &right.value)
+                    || right.value.access == Access::Shared
+                {
+                    Proof::yes()
+                } else {
+                    Proof::no()
+                };
+                if let (Some(held), Some(exercised)) = (&left.port, &right.port) {
+                    permission = permission.or(&Proof::fact(Fact::Permission(
+                        function,
+                        held.clone(),
+                        exercised.clone(),
+                    )));
+                }
+                pairs.insert((left.position.clone(), right.position.clone()), permission);
+            }
+        }
+        self.permissions
+            .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
+        self.permissions.extend(pairs);
+        for output in outgoing {
+            self.values.insert(output.position, output.value);
+        }
+    }
+
+    pub fn join(paths: &[Self]) -> Self {
+        assert!(!paths.is_empty(), "continuing authority frames");
+        let mut result = Self::default();
+        for path in paths {
+            for (position, value) in &path.values {
+                if let Some(joined) = result.values.get_mut(position) {
+                    assert_eq!(joined.access, value.access, "joined descriptor access");
+                    joined.places.extend(value.places.iter().cloned());
+                    joined.derived = joined.derived.and(&value.derived);
+                } else {
+                    result.values.insert(position.clone(), value.clone());
+                }
+            }
+        }
+        for held in result.values.keys() {
+            for exercised in result.values.keys() {
+                if held == exercised {
+                    continue;
+                }
+                let together = paths
+                    .iter()
+                    .filter(|path| {
+                        path.values.contains_key(held) && path.values.contains_key(exercised)
+                    })
+                    .collect::<Vec<_>>();
+                let permission = if together.is_empty() {
+                    Proof::no()
+                } else {
+                    together.into_iter().fold(Proof::yes(), |permission, path| {
+                        permission.and(&path.permission(held, exercised))
+                    })
+                };
+                result
+                    .permissions
+                    .insert((held.clone(), exercised.clone()), permission);
+            }
+        }
+        result
+    }
+}
+
+impl super::FunctionChecker<'_> {
+    pub(super) fn physical(&self, place: &Place) -> BTreeSet<Place> {
+        if let crate::ir::PlaceRoot::Through { positions, .. } = &place.root {
+            assert!(!positions.is_empty(), "explicit current referent values");
+            positions
+                .iter()
+                .flat_map(|position| self.capabilities.value(position).places.iter())
+                .map(|target| {
+                    let mut target = target.clone();
+                    target.fields.extend_from_slice(&place.fields);
+                    target
+                })
+                .collect()
+        } else {
+            BTreeSet::from([place.clone()])
+        }
+    }
+
+    pub(super) fn storage_position(
+        root: &crate::ir::PlaceRoot,
+        path: Vec<crate::ir::borrowing::Component>,
+    ) -> Position {
+        match root {
+            crate::ir::PlaceRoot::Local(local) => Position::Local(*local, path),
+            crate::ir::PlaceRoot::Incoming(incoming) => Position::Incoming(incoming.clone(), path),
+            crate::ir::PlaceRoot::Temporary(span) => Position::Temporary(*span, path),
+            crate::ir::PlaceRoot::Through { .. } => unreachable!("canonical descriptor storage"),
+        }
+    }
+
+    pub(super) fn locate_storage(
+        &mut self,
+        root: &crate::ir::PlaceRoot,
+        prefix: &[crate::ir::borrowing::Component],
+        borrowing: &crate::ir::borrowing::Borrowing,
+        weak: bool,
+    ) -> crate::ir::borrowing::Borrowing {
+        let mut located = borrowing.clone();
+        for (path, _) in borrowing.components() {
+            let mut destination = prefix.to_vec();
+            destination.extend_from_slice(path);
+            let position = Self::storage_position(root, destination);
+            let mut sources = borrowing
+                .positions_at(path)
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            if weak && self.capabilities.values.contains_key(&position) {
+                sources.insert(position.clone());
+            }
+            assert!(!sources.is_empty(), "stored descriptor source value");
+            self.capabilities.copy(position.clone(), &sources);
+            located.locate(path, [position]);
+        }
+        located
+    }
+
+    pub(super) fn freeze_value(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+    ) -> crate::ir::borrowing::Borrowing {
+        let mut located = borrowing.clone();
+        for (path, _) in borrowing.components() {
+            let position = Position::Expression(span, path.to_vec());
+            let sources = borrowing
+                .positions_at(path)
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            assert!(!sources.is_empty(), "acquired descriptor source value");
+            self.capabilities.copy(position.clone(), &sources);
+            located.locate(path, [position]);
+        }
+        located
+    }
+
+    pub(super) fn locate_constants(
+        &mut self,
+        borrowing: &mut crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+    ) {
+        let unlocated = borrowing
+            .components()
+            .filter(|(path, _)| borrowing.positions_at(path).next().is_none())
+            .map(|(path, roots)| (path.to_vec(), roots.to_vec()))
+            .collect::<Vec<_>>();
+        for (path, roots) in unlocated {
+            assert!(
+                roots
+                    .iter()
+                    .all(|&root| self.loans.access(root) == Access::Shared),
+                "exclusive descriptors require checked value transitions"
+            );
+            let position = Position::Expression(span, path.clone());
+            self.capabilities.seed(
+                position.clone(),
+                Value {
+                    access: Access::Shared,
+                    places: self.loans.places(roots).into_iter().collect(),
+                    derived: Proof::no(),
+                },
+            );
+            borrowing.locate(&path, [position]);
+        }
+    }
+    pub(super) fn retained_positions(
+        &self,
+        positions: impl IntoIterator<Item = Position>,
+    ) -> BTreeSet<Position> {
+        let mut pending = positions.into_iter().collect::<Vec<_>>();
+        let mut retained = BTreeSet::new();
+        while let Some(position) = pending.pop() {
+            if !retained.insert(position.clone()) {
+                continue;
+            }
+            for place in &self.capabilities.value(&position).places {
+                let contents = match &place.root {
+                    crate::ir::PlaceRoot::Local(local) => {
+                        self.states.get(local).map(|state| &state.borrowing)
+                    }
+                    crate::ir::PlaceRoot::Incoming(incoming) => {
+                        self.incoming_contents.get(incoming)
+                    }
+                    crate::ir::PlaceRoot::Temporary(owner) => self.temporary_contents.get(owner),
+                    crate::ir::PlaceRoot::Through { .. } => {
+                        unreachable!("frozen canonical data region")
+                    }
+                };
+                if let Some(contents) = contents {
+                    pending.extend(contents.subtree(&place.fields).positions().cloned());
+                }
+            }
+        }
+        retained
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ir::{PlaceRoot, borrowing::Component, capabilities::Capabilities, incoming::Incoming},
+        source::Span,
+    };
+    fn local(n: usize) -> Position {
+        Position::Local(n, vec![])
+    }
+    fn place(n: usize) -> Place {
+        Place {
+            root: PlaceRoot::Local(n),
+            fields: vec![],
+        }
+    }
+    fn value(places: BTreeSet<Place>) -> Value {
+        Value {
+            access: Access::Exclusive,
+            places,
+            derived: Proof::yes(),
+        }
+    }
+    #[test]
+    fn overlapping_weak_effects_preserve_every_candidate() {
+        let mut frame = Frame::default();
+        let a = local(0);
+        let b = local(1);
+        let current = Position::Local(2, vec![Component::Field(0)]);
+        frame.seed(a.clone(), value(BTreeSet::from([place(100)])));
+        frame.seed(b.clone(), value(BTreeSet::from([place(101)])));
+        let outgoing = [a.clone(), b.clone()]
+            .into_iter()
+            .map(|source| {
+                let mut contents = frame.value(&source).clone();
+                contents.access = Access::Shared;
+                Outgoing {
+                    position: current.clone(),
+                    port: None,
+                    value: contents,
+                    sources: BTreeSet::from([source]),
+                }
+            })
+            .collect();
+        frame.invoke(0, outgoing);
+        assert_eq!(
+            frame.value(&current).places,
+            BTreeSet::from([place(100), place(101)])
+        );
+        assert_eq!(frame.permission(&current, &a), Proof::no());
+        assert_eq!(frame.permission(&current, &b), Proof::no());
+    }
+
+    #[test]
+    fn repeated_call_peers_do_not_retarget_previous_results() {
+        let mut frame = Frame::default();
+        let call = Position::Expression(
+            Span {
+                source: 0,
+                start: 40,
+                end: 60,
+            },
+            vec![],
+        );
+        let p = local(0);
+        let old_result = local(1);
+        let incoming_a = local(2);
+        let scalar = local(3);
+        let rep = local(4);
+        let incoming_b = local(5);
+        let a = place(100);
+        let b = place(101);
+        let scalar_place = place(102);
+        frame.seed(incoming_a.clone(), value(BTreeSet::from([a.clone()])));
+        frame.seed(
+            scalar.clone(),
+            value(BTreeSet::from([scalar_place.clone()])),
+        );
+        let slot = Port::Slot(Incoming::new(0, vec![]));
+        let result = Port::Result(vec![]);
+        let mut published = [Capabilities::default()];
+        published[0].derived.extend([slot.clone(), result.clone()]);
+        published[0].permissions.extend([
+            (slot.clone(), result.clone()),
+            (result.clone(), slot.clone()),
+        ]);
+        frame.invoke(
+            0,
+            vec![
+                Outgoing {
+                    position: p.clone(),
+                    port: Some(slot.clone()),
+                    value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
+                    sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
+                },
+                Outgoing {
+                    position: call.clone(),
+                    port: Some(result.clone()),
+                    value: value(BTreeSet::from([a.clone()])),
+                    sources: BTreeSet::from([incoming_a.clone()]),
+                },
+            ],
+        );
+        frame.copy(old_result.clone(), &BTreeSet::from([call.clone()]));
+        assert!(frame.permission(&p, &old_result).evaluate(&published));
+        assert!(frame.permission(&old_result, &p).evaluate(&published));
+        frame.forget_expression(Span {
+            source: 0,
+            start: 40,
+            end: 60,
+        });
+        let mut left = a.clone();
+        left.fields.push(Component::Field(0));
+        frame.borrow(
+            rep.clone(),
+            Access::Exclusive,
+            BTreeSet::from([left.clone()]),
+            &BTreeSet::from([old_result.clone()]),
+        );
+        frame.seed(incoming_b.clone(), value(BTreeSet::from([b.clone()])));
+        frame.invoke(
+            0,
+            vec![
+                Outgoing {
+                    position: p.clone(),
+                    port: Some(slot.clone()),
+                    value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
+                    sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
+                },
+                Outgoing {
+                    position: call.clone(),
+                    port: Some(result),
+                    value: value(BTreeSet::from([b])),
+                    sources: BTreeSet::from([incoming_b]),
+                },
+            ],
+        );
+        assert!(
+            !frame.permission(&p, &old_result).evaluate(&published),
+            "new p is a child of old result, not its TT peer"
+        );
+        assert!(frame.permission(&old_result, &p).evaluate(&published));
+        assert!(frame.permission(&p, &call).evaluate(&published));
+        assert!(frame.permission(&call, &p).evaluate(&published));
+    }
+}

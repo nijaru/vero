@@ -1,8 +1,8 @@
-mod authority;
+mod outputs;
 
 use super::{CheckedProgram, Place, PlaceRoot, borrowing::Component, incoming::Incoming};
 use crate::source::Span;
-use authority::Authority;
+use outputs::Output;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type LoanId = usize;
@@ -26,13 +26,10 @@ pub(crate) enum Site {
     Incoming(Incoming),
     Literal(Span),
     Descriptor(Span),
-    Argument(Span),
-    Prepared(Span),
     Borrow(Span),
     Output(Span, usize),
     Lend(Span, usize, Incoming, Vec<Component>),
     Stored(Span, usize, usize),
-    Join(Span, Option<usize>),
 }
 
 #[derive(Clone, Debug)]
@@ -40,7 +37,7 @@ pub(crate) struct Loan {
     pub access: Access,
     targets: BTreeSet<Target>,
     dependencies: BTreeSet<LoanId>,
-    authority: Authority,
+    output: Option<Output>,
 }
 
 #[derive(Default)]
@@ -69,7 +66,7 @@ impl Loans {
                     access,
                     targets: BTreeSet::new(),
                     dependencies: BTreeSet::new(),
-                    authority: Authority::for_site(&site),
+                    output: None,
                 });
                 self.sites.insert(site, id);
                 self.revision += 1;
@@ -200,7 +197,7 @@ impl Loans {
     }
 
     pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
-        self.check_authority_roots(locals, program, function);
+        self.check_outputs(program);
         program.functions[function]
             .capabilities
             .check_schema(program, function);

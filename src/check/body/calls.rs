@@ -184,7 +184,7 @@ impl FunctionChecker<'_> {
         ))
     }
 
-    pub(super) fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
+    pub(super) fn argument(&mut self, mut value: Expr, passing: Passing) -> Result<Expr> {
         if value.ty == Ty::Never {
             return Ok(value);
         }
@@ -210,13 +210,25 @@ impl FunctionChecker<'_> {
                 Access::Shared
             };
             self.exercise(&value, access)?;
-            let root = self.loans.issue(
-                Site::Prepared(value.span),
-                access,
-                None,
-                value.borrowing.loans(),
-            );
-            self.active_arguments.push(root);
+            let mut positions = std::collections::BTreeSet::new();
+            for (path, _) in value.borrowing.components() {
+                let position =
+                    crate::ir::capabilities::Position::Prepared(value.span, path.to_vec());
+                let sources = value.borrowing.positions_at(path).cloned().collect();
+                self.capabilities.copy(position.clone(), &sources);
+                self.capabilities
+                    .values
+                    .get_mut(&position)
+                    .expect("prepared descriptor")
+                    .access = access;
+                positions.insert(position);
+            }
+            self.active_arguments.extend(positions);
+        }
+        // ReadCopy ABI values are evaluated now, not from the mutable source
+        // slot after later operands have run.
+        if passing == Passing::ReadCopy {
+            value.borrowing = self.freeze_value(&value.borrowing, value.span);
         }
 
         match passing {
@@ -226,30 +238,30 @@ impl FunctionChecker<'_> {
                     Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
                 })?;
                 self.writable(place, value.span)?;
-                let loan = self.loans.issue(
-                    Site::Argument(value.span),
-                    Access::Exclusive,
-                    Some(Target::Storage(place.clone())),
-                    match &place.root {
-                        PlaceRoot::Through { loans, .. } => loans.clone(),
-                        _ => vec![],
+                let position = crate::ir::capabilities::Position::Argument(value.span);
+                self.capabilities.seed(
+                    position.clone(),
+                    super::capabilities::Value {
+                        access: Access::Exclusive,
+                        places: self.physical(place),
+                        derived: crate::check::authority::proof::Proof::no(),
                     },
                 );
-                self.active_arguments.push(loan);
+                self.active_arguments.push(position);
             }
             Passing::Shared => {
                 if let Some(place) = &value.place {
                     self.conflict(place, false, value.span)?;
-                    let loan = self.loans.issue(
-                        Site::Argument(value.span),
-                        Access::Shared,
-                        Some(Target::Storage(place.clone())),
-                        match &place.root {
-                            PlaceRoot::Through { loans, .. } => loans.clone(),
-                            _ => vec![],
+                    let position = crate::ir::capabilities::Position::Argument(value.span);
+                    self.capabilities.seed(
+                        position.clone(),
+                        super::capabilities::Value {
+                            access: Access::Shared,
+                            places: self.physical(place),
+                            derived: crate::check::authority::proof::Proof::no(),
                         },
                     );
-                    self.active_arguments.push(loan);
+                    self.active_arguments.push(position);
                 }
             }
             Passing::ReadCopy => {}
@@ -458,7 +470,40 @@ impl FunctionChecker<'_> {
                 let loan =
                     self.loans
                         .issue(Site::Descriptor(span), Access::Shared, target, parents);
+                let position = crate::ir::capabilities::Position::Expression(span, vec![]);
+                let (physical, parents) = if matches!(owner.ty, Ty::View(_)) {
+                    let sources = owner
+                        .borrowing
+                        .positions_at(&[])
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>();
+                    let physical = sources
+                        .iter()
+                        .flat_map(|source| self.capabilities.value(source).places.iter().cloned())
+                        .collect();
+                    (physical, sources)
+                } else {
+                    let parents = owner.place.as_ref().map_or_else(
+                        std::collections::BTreeSet::new,
+                        |place| match &place.root {
+                            PlaceRoot::Through { positions, .. } => {
+                                positions.iter().cloned().collect()
+                            }
+                            _ => std::collections::BTreeSet::new(),
+                        },
+                    );
+                    let physical = owner
+                        .place
+                        .as_ref()
+                        .map_or_else(std::collections::BTreeSet::new, |place| {
+                            self.physical(place)
+                        });
+                    (physical, parents)
+                };
+                self.capabilities
+                    .borrow(position.clone(), Access::Shared, physical, &parents);
                 expression.borrowing.insert(vec![], [loan]);
+                expression.borrowing.locate(&[], [position]);
             }
             if matches!(builtin, Builtin::ListAt) {
                 expression.borrowing = args[0]

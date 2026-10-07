@@ -214,6 +214,7 @@ fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
 fn references_preserve_authority_origins_and_retained_candidates() {
     for source in [
         "fn identity(value: &I64) -> &I64 { value }\nfn main() -> I64 { let x = 3\n*identity(&x) }",
+        "fn rebind['a](mut target: &'a mut I64, move source: &'a mut I64) -> Unit { target = move source }\nfn main() -> I64 { 0 }",
         "fn edit(move value: &mut I64) -> Unit { *value = 4 }\nfn main() -> I64 { var x = 0\nedit(&mut x)\nx }",
         "fn main() -> I64 { var x = 0\nlet parent = &mut x\nlet child = &*parent\nlet relocated = move parent\nlet n = *child\n*relocated = 4\nn }",
         "struct Pair { left: I64, right: I64 }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nlet p = &mut pair\nlet a = &mut p.left\nlet b = &mut p.right\n*a = *b\n*a + *b }",
@@ -225,7 +226,7 @@ fn references_preserve_authority_origins_and_retained_candidates() {
     }
     for (source, code) in [
         (
-            "fn rebind['a](mut target: &'a mut I64, move source: &'a mut I64) -> Unit { target = move source }\nfn main() -> I64 { 0 }",
+            "struct Row['a]{piece:View['a]}\nfn rebind['a,'r](mut target:&'r mut Row['a],move source:&'r mut Row['a])->Unit{target=move source}\nfn main()->I64{0}",
             "T010",
         ),
         (
@@ -362,8 +363,9 @@ fn main()->I64{probe(Side.Left)+probe(Side.Right)}"#,
             "B002",
         );
     }
-    // A single-evaluation witness cannot be stamped on repeated loop sites.
-    rejects(
+    // Entry/backedge value relationships preserve this peer proof on both
+    // paths. Reused issuance IDs alone did not establish the permission.
+    check_source(
         r#"fn repeated(first:Bool)->I64{
 var a=1
 var b=2
@@ -381,8 +383,8 @@ move child}else{&mut *replacement}
 i=i+1}
 *parent}
 fn main()->I64{0}"#,
-        "B002",
-    );
+    )
+    .unwrap();
     // Exporting grounded input transport remains usable across invocations;
     // each call must acquire complete unsuspended incoming authority anew.
     check_source(
@@ -401,6 +403,75 @@ i=i+1}
 *parent_a+*parent_b}"#,
     )
     .unwrap();
+}
+
+#[test]
+fn loop_convergence_includes_current_capability_footprints() {
+    rejects(
+        r#"fn probe(count:I64)->I64 {
+    var a=10
+    var b=20
+    var c=30
+    var d=40
+    var p=&mut a
+    var q=&mut b
+    var r=&mut c
+    var s=&mut d
+    var i=0
+    while i<count {
+        p=&mut *q
+        q=&mut *r
+        r=&mut *s
+        s=&mut *p
+        i=i+1
+    }
+    d=99
+    *p
+}
+fn main()->I64 { probe(3) }
+"#,
+        "B002",
+    );
+}
+
+#[test]
+fn exclusive_slot_replacement_preserves_outgoing_lineage() {
+    let replace = "fn replace['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{parent=move replacement;&mut *parent}\n";
+    check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=replace(parent,&mut b);*child=3;*parent=4;*parent}}")).unwrap();
+    rejects(
+        &format!(
+            "{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=replace(parent,&mut b);*parent=4;*child}}"
+        ),
+        "B002",
+    );
+    let old = "fn old['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{let child=&mut *parent;parent=move replacement;move child}\n";
+    check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(parent,&mut b);*parent=10;*child=20;*parent+*child}}")).unwrap();
+    check_source(&format!("{old}fn write_pair(move left:&mut I64,move right:&mut I64)->Unit{{*left=31;*right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(parent,&mut b);write_pair(&mut *parent,&mut *child);*parent+*child}}")).unwrap();
+    let ancestor = "fn ancestor['a](mut slot:&'a mut I64,move parent:&'a mut I64)->&'a mut I64{slot=&mut *parent;move parent}\n";
+    check_source(&format!("{ancestor}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let parent=ancestor(slot,&mut b);*slot=3;let n=*slot;*parent=4;n+*parent}}")).unwrap();
+    rejects(
+        &format!(
+            "{ancestor}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let parent=ancestor(slot,&mut b);*parent=4;*slot}}"
+        ),
+        "B002",
+    );
+    let varying = "fn varying['a](mut slot:&'a mut I64,move parent:&'a mut I64,first:Bool)->&'a mut I64{if first{slot=&mut *parent;move parent}else{let child=&mut *parent;slot=move parent;move child}}\n";
+    for access in ["*slot=10;*returned", "*returned=10;*slot"] {
+        rejects(
+            &format!(
+                "{varying}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let returned=varying(slot,&mut b,true);{access}}}"
+            ),
+            "B002",
+        );
+    }
+    rejects(
+        "fn bad['a](mut slot:&'a mut I64)->Unit{var local=1;slot=&mut local}\nfn main()->I64{0}",
+        "B003",
+    );
+    rejects(
+        "fn readonly['a](source:&'a mut I64,mut slot:&'a mut I64)->Unit{slot=&mut *source}\nfn main()->I64{0}",
+        "B004",
+    );
 }
 
 #[test]
