@@ -2,19 +2,15 @@ mod calls;
 
 use super::{Names, Symbol, flow::Flow, result};
 use crate::ast::{self, Binary};
-use crate::ir::{self, CheckedProgram, Expr, ExprKind, Origin, Passing, Place, Ty};
+use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
+use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
 struct State {
     moved: bool,
-    origins: Vec<Origin>,
-}
-
-struct Loan {
-    place: Place,
-    exclusive: bool,
+    borrow_ids: Vec<LoanId>,
 }
 
 pub(super) struct FunctionChecker<'a> {
@@ -27,7 +23,8 @@ pub(super) struct FunctionChecker<'a> {
     flow: Flow,
     states: BTreeMap<usize, State>,
     live: BTreeSet<usize>,
-    loans: Vec<Loan>,
+    pub(super) loans: Loans,
+    active_arguments: Vec<LoanId>,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -48,7 +45,8 @@ impl<'a> FunctionChecker<'a> {
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
             live: BTreeSet::new(),
-            loans: vec![],
+            loans: Loans::default(),
+            active_arguments: vec![],
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(
@@ -60,12 +58,18 @@ impl<'a> FunctionChecker<'a> {
                 vec![],
             );
             if parameter.ty == Ty::View {
+                let loan = checker.loans.issue(
+                    Site::Incoming(syntax.params[id].span),
+                    Access::Shared,
+                    Some(Target::Incoming(id)),
+                    [],
+                );
                 checker
                     .states
                     .get_mut(&id)
                     .expect("new binding")
-                    .origins
-                    .push(Origin::Parameter(id));
+                    .borrow_ids
+                    .push(loan);
             }
         }
         Ok(checker)
@@ -78,7 +82,7 @@ impl<'a> FunctionChecker<'a> {
         ty: Ty,
         mutable: bool,
         parameter: Option<Passing>,
-        origins: Vec<Origin>,
+        borrow_ids: Vec<LoanId>,
     ) -> usize {
         assert_eq!(id, self.locals.len(), "resolved binding order");
         // Copied/taken parameter slots are function-local storage. Borrowed
@@ -99,7 +103,7 @@ impl<'a> FunctionChecker<'a> {
             id,
             State {
                 moved: false,
-                origins,
+                borrow_ids,
             },
         );
         id
@@ -111,8 +115,7 @@ impl<'a> FunctionChecker<'a> {
             kind,
             span,
             place: None,
-            origins: vec![],
-            temporary_view: false,
+            borrow_ids: vec![],
         }
     }
 
@@ -138,11 +141,9 @@ impl<'a> FunctionChecker<'a> {
     fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
         let ty = value.ty.clone();
         let span = value.span;
-        let origins = value.origins.clone();
-        let temporary_view = value.temporary_view;
+        let borrow_ids = value.borrow_ids.clone();
         let mut acquired = self.expression(ty, kind(Box::new(value)), span);
-        acquired.origins = origins;
-        acquired.temporary_view = temporary_view;
+        acquired.borrow_ids = borrow_ids;
         acquired
     }
 
@@ -203,11 +204,14 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn conflict(&self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
-        if self
-            .loans
-            .iter()
-            .any(|loan| (exclusive || loan.exclusive) && loan.place.overlaps(place))
-        {
+        if self.active_arguments.iter().any(|&id| {
+            (exclusive || self.loans.access(id) == Access::Exclusive)
+                && self
+                    .loans
+                    .places(&[id])
+                    .iter()
+                    .any(|target| target.overlaps(place))
+        }) {
             return Err(Diagnostic::new(
                 span,
                 "B002",
@@ -218,11 +222,11 @@ impl<'a> FunctionChecker<'a> {
             && self.live.iter().any(|id| {
                 self.states.get(id).is_some_and(|state| {
                     !state.moved
-                        && state
-                            .origins
+                        && self
+                            .loans
+                            .places(&state.borrow_ids)
                             .iter()
-                            .filter_map(Origin::place)
-                            .any(|origin| origin.overlaps(place))
+                            .any(|target| target.overlaps(place))
                 })
             })
         {
@@ -288,7 +292,7 @@ impl<'a> FunctionChecker<'a> {
                         .transpose()?;
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = self.own(value)?;
-                    if value.temporary_view {
+                    if self.loans.temporary(&value.borrow_ids) {
                         return Err(Diagnostic::new(
                             value.span,
                             "B003",
@@ -303,7 +307,7 @@ impl<'a> FunctionChecker<'a> {
                         value.ty.clone(),
                         *mutable,
                         None,
-                        value.origins.clone(),
+                        value.borrow_ids.clone(),
                     );
                     if value.ty == Ty::Never {
                         ir::Stmt::Expr(value)
@@ -329,8 +333,8 @@ impl<'a> FunctionChecker<'a> {
                         self.conflict(place, true, target.span)?;
                         if target.ty == Ty::View {
                             if !place.fields.is_empty()
-                                || value.temporary_view
-                                || value.origins.iter().filter_map(Origin::place).any(|p| {
+                                || self.loans.temporary(&value.borrow_ids)
+                                || self.loans.places(&value.borrow_ids).iter().any(|p| {
                                     self.locals[p.local].depth > self.locals[place.local].depth
                                 })
                             {
@@ -340,8 +344,10 @@ impl<'a> FunctionChecker<'a> {
                                     "view would outlive its owner",
                                 ));
                             }
-                            self.states.get_mut(&place.local).expect("binding").origins =
-                                value.origins.clone();
+                            self.states
+                                .get_mut(&place.local)
+                                .expect("binding")
+                                .borrow_ids = value.borrow_ids.clone();
                         }
                         if place.fields.is_empty() {
                             self.states.get_mut(&place.local).expect("binding").moved = false;
@@ -382,11 +388,11 @@ impl<'a> FunctionChecker<'a> {
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
             if value.ty == Ty::View
-                && (value.temporary_view
-                    || value
-                        .origins
+                && (self.loans.temporary(&value.borrow_ids)
+                    || self
+                        .loans
+                        .places(&value.borrow_ids)
                         .iter()
-                        .filter_map(Origin::place)
                         .any(|p| self.locals[p.local].depth >= self.depth))
             {
                 return Err(Diagnostic::new(
@@ -425,6 +431,7 @@ impl<'a> FunctionChecker<'a> {
         loop {
             // Recheck initialization and provenance over the actual entry and
             // backedge predecessors. Only the final pass contributes typed IR.
+            let revision = self.loans.revision();
             self.locals.truncate(local_count);
             self.states = header.clone();
             let condition = self.expr(condition, Some(&Ty::Bool))?;
@@ -440,7 +447,7 @@ impl<'a> FunctionChecker<'a> {
             }
             let backedge = self.states.clone();
             self.join(&entry, &[entry.clone(), backedge]);
-            if self.states == header {
+            if self.states == header && self.loans.revision() == revision {
                 self.states = exit;
                 return Ok(ir::Stmt::While { condition, body });
             }
@@ -464,7 +471,15 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Int(value) => self.expression(Ty::I64, ExprKind::Int(*value), span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
             ast::ExprKind::Bytes(value) => {
-                self.expression(Ty::View, ExprKind::Bytes(value.clone()), span)
+                let loan = self.loans.issue(
+                    Site::Literal(span),
+                    Access::Shared,
+                    Some(Target::Static),
+                    [],
+                );
+                let mut value = self.expression(Ty::View, ExprKind::Bytes(value.clone()), span);
+                value.borrow_ids.push(loan);
+                value
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
             ast::ExprKind::Name(name) => {
@@ -483,7 +498,7 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let mut value =
                     self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-                value.origins = self.states[&id].origins.clone();
+                value.borrow_ids = self.states[&id].borrow_ids.clone();
                 value.place = Some(place);
                 value
             }
@@ -751,12 +766,10 @@ impl<'a> FunctionChecker<'a> {
                     paths.push(self.states.clone());
                 }
                 self.join(&before, &paths);
-                let mut origins = Vec::new();
-                let mut temporary_view = false;
+                let mut borrow_ids = Vec::new();
                 for body in std::iter::once(&then_block).chain(else_block.iter()) {
                     if let Some(tail) = &body.tail {
-                        origins.extend(tail.origins.clone());
-                        temporary_view |= tail.temporary_view;
+                        borrow_ids.extend(tail.borrow_ids.clone());
                     }
                 }
                 if condition.ty == Ty::Never {
@@ -771,8 +784,7 @@ impl<'a> FunctionChecker<'a> {
                     },
                     span,
                 );
-                expression.origins = origins;
-                expression.temporary_view = temporary_view;
+                expression.borrow_ids = borrow_ids;
                 expression
             }
             ast::ExprKind::Match { value, arms } => {
@@ -839,12 +851,10 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 }
                 self.join(&before, &paths);
-                let mut origins = Vec::new();
-                let mut temporary_view = false;
+                let mut borrow_ids = Vec::new();
                 for arm in &checked_arms {
                     if let Some(tail) = &arm.body.tail {
-                        origins.extend(tail.origins.clone());
-                        temporary_view |= tail.temporary_view;
+                        borrow_ids.extend(tail.borrow_ids.clone());
                     }
                 }
                 let mut expression = self.expression(
@@ -855,8 +865,7 @@ impl<'a> FunctionChecker<'a> {
                     },
                     span,
                 );
-                expression.origins = origins;
-                expression.temporary_view = temporary_view;
+                expression.borrow_ids = borrow_ids;
                 expression
             }
             ast::ExprKind::Block(body) => {
@@ -865,18 +874,17 @@ impl<'a> FunctionChecker<'a> {
                 if let ExprKind::Block(body) = &value.kind
                     && let Some(tail) = &body.tail
                 {
-                    value.origins = tail.origins.clone();
-                    value.temporary_view = tail.temporary_view;
+                    value.borrow_ids = tail.borrow_ids.clone();
                 }
                 value
             }
         };
         self.live = self.flow.after[&span].clone();
         if checked.ty == Ty::View
-            && checked
-                .origins
+            && self
+                .loans
+                .places(&checked.borrow_ids)
                 .iter()
-                .filter_map(Origin::place)
                 .any(|place| self.locals[place.local].depth > self.depth)
         {
             return Err(Diagnostic::new(
@@ -901,14 +909,14 @@ impl<'a> FunctionChecker<'a> {
             for path in rest {
                 let after = &path[id];
                 state.moved |= after.moved;
-                for origin in &after.origins {
-                    if !state.origins.contains(origin) {
-                        state.origins.push(origin.clone());
+                for &loan in &after.borrow_ids {
+                    if !state.borrow_ids.contains(&loan) {
+                        state.borrow_ids.push(loan);
                     }
                 }
             }
-            state.origins.sort();
-            state.origins.dedup();
+            state.borrow_ids.sort();
+            state.borrow_ids.dedup();
         }
     }
 }

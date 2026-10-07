@@ -212,6 +212,22 @@ print_view("\n")? },
         i = i + 1
     }
     print_i64(view.len())?
+    var trimmed = "abcd"
+    var j = 0
+    while j < 3 {
+        trimmed = trimmed.slice(1, trimmed.len())
+        j = j + 1
+    }
+    print_i64(trimmed.len())?
+    var left = "a"
+    var right = "bb"
+    var k = 0
+    while k < 2 {
+        left = right.slice(0, right.len())
+        right = left.slice(0, left.len())
+        k = k + 1
+    }
+    print_i64(left.len() + right.len())?
     Ok(0)
 }
 "#,
@@ -220,7 +236,7 @@ print_view("\n")? },
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"12\n2\n43\n2\n5\n1\nA\n2\n",
+        b"12\n2\n43\n2\n5\n1\nA\n2\n1\n4\n",
         b"",
     );
 }
@@ -357,7 +373,7 @@ fn replace_field(move mut packet: Packet) -> Packet {
 fn increment(move mut value: I64) -> I64 { value = value + 1
 value }
 fn rewrite(move mut view: View) -> I64 {
-    let prior = view
+    let prior = view.slice(0, view.len())
     view = "changed"
     let before = prior.len() * 10 + view.len()
     var owner = bytes()

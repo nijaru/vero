@@ -1,3 +1,5 @@
+pub(crate) mod loans;
+
 use crate::ast::{Binary, Unary};
 use crate::source::Span;
 
@@ -117,24 +119,6 @@ impl Place {
     }
 }
 
-// A parameter view refers to caller storage, not its copied descriptor slot.
-// Local origins participate in storage conflicts; parameter origins survive
-// descriptor copies/replacement for the duration guaranteed by the caller.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Origin {
-    Local(Place),
-    Parameter(usize),
-}
-
-impl Origin {
-    pub fn place(&self) -> Option<&Place> {
-        match self {
-            Self::Local(place) => Some(place),
-            Self::Parameter(_) => None,
-        }
-    }
-}
-
 pub(crate) struct Local {
     pub name: String,
     pub ty: Ty,
@@ -144,6 +128,7 @@ pub(crate) struct Local {
 }
 
 pub(crate) struct Function {
+    pub loans: loans::Loans,
     pub locals: Vec<Local>,
     pub body: Block,
 }
@@ -167,8 +152,7 @@ pub(crate) struct Expr {
     pub kind: ExprKind,
     pub span: Span,
     pub place: Option<Place>,
-    pub origins: Vec<Origin>,
-    pub temporary_view: bool,
+    pub borrow_ids: Vec<loans::LoanId>,
 }
 
 impl Expr {

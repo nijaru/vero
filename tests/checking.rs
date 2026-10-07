@@ -131,6 +131,14 @@ fn view_provenance_survives_control_flow() {
         "fn view(x: Bytes) -> View { x.view() }\nfn main() -> I64 { 0 }",
         "B003",
     );
+    rejects(
+        "fn main() -> I64 { var owner = bytes()\nlet parent = owner.view()\nvar child = parent.slice(0, 0)\nlet kept = child.slice(0, 0)\nchild = \"\"\nowner.push(1)\nkept.len() }",
+        "B002",
+    );
+    rejects(
+        "fn main() -> I64 { let kept = bytes().view().slice(0, 0)\nkept.len() }",
+        "B003",
+    );
 }
 
 #[test]
@@ -146,6 +154,10 @@ fn loop_backedges_and_condition_exits_preserve_view_origins() {
 
 #[test]
 fn taking_a_view_still_borrows_its_storage_during_the_call() {
+    rejects(
+        "fn use(piece: View, later: I64) -> I64 { piece.len() + later }\nfn main() -> I64 { var owner = bytes()\nuse(owner.view().slice(0, 0), { owner.push(1)\n0 }) }",
+        "B002",
+    );
     rejects(
         "fn use(move v: View, mut owner: Bytes) -> I64 { owner.push(1)\nv.len() }\nfn main() -> I64 { var owner = bytes()\nuse(owner.view(), owner) }",
         "B002",

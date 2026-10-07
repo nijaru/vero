@@ -241,6 +241,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         let body = checker.block(&function.body, Some(&program.signatures[id].result))?;
         program.functions.push(ir::Function {
             locals: checker.locals,
+            loans: checker.loans,
             body,
         });
     }

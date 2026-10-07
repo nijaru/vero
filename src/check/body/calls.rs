@@ -1,7 +1,8 @@
 use super::super::passing;
-use super::{FunctionChecker, Loan, Symbol, path, result};
+use super::{FunctionChecker, Symbol, path, result};
 use crate::ast::{self, Mode};
-use crate::ir::{self, Builtin, Call, Expr, ExprKind, Origin, Passing, Tag, Ty};
+use crate::ir::loans::{Access, Site, Target};
+use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -139,7 +140,7 @@ impl FunctionChecker<'_> {
                         ),
                     ));
                 }
-                let base = self.loans.len();
+                let base = self.active_arguments.len();
                 let mut values = Vec::new();
                 let mut passes = Vec::new();
                 for (syntax, parameter) in args.iter().zip(&signature.params) {
@@ -148,7 +149,7 @@ impl FunctionChecker<'_> {
                     values.push(value);
                     passes.push(parameter.passing);
                 }
-                self.loans.truncate(base);
+                self.active_arguments.truncate(base);
                 return Ok(self.invocation(
                     Call::Function(id),
                     values,
@@ -199,16 +200,12 @@ impl FunctionChecker<'_> {
         if value.ty == Ty::Never {
             return Ok(value);
         }
-        // Copying/taking a View descriptor never takes its borrowed storage.
-        if value.ty == Ty::View {
-            for origin in value.origins.iter().filter_map(Origin::place) {
-                self.conflict(origin, false, value.span)?;
-                self.loans.push(Loan {
-                    place: origin.clone(),
-                    exclusive: false,
-                });
-            }
+        // Prepared descriptors retain their referent loans through all later
+        // argument evaluations, regardless of their own storage passing mode.
+        for place in self.loans.places(&value.borrow_ids) {
+            self.conflict(place, false, value.span)?;
         }
+        self.active_arguments.extend(&value.borrow_ids);
         match passing {
             Passing::Take => return self.own(value),
             Passing::Exclusive => {
@@ -216,18 +213,24 @@ impl FunctionChecker<'_> {
                     Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
                 })?;
                 self.writable(place, value.span)?;
-                self.loans.push(Loan {
-                    place: place.clone(),
-                    exclusive: true,
-                });
+                let loan = self.loans.issue(
+                    Site::Argument(value.span),
+                    Access::Exclusive,
+                    Some(Target::Storage(place.clone())),
+                    [],
+                );
+                self.active_arguments.push(loan);
             }
             Passing::Shared => {
                 if let Some(place) = &value.place {
                     self.conflict(place, false, value.span)?;
-                    self.loans.push(Loan {
-                        place: place.clone(),
-                        exclusive: false,
-                    });
+                    let loan = self.loans.issue(
+                        Site::Argument(value.span),
+                        Access::Shared,
+                        Some(Target::Storage(place.clone())),
+                        [],
+                    );
+                    self.active_arguments.push(loan);
                 }
             }
             Passing::ReadCopy => {}
@@ -344,7 +347,7 @@ impl FunctionChecker<'_> {
                 "wrong number of builtin arguments",
             ));
         }
-        let base = self.loans.len();
+        let base = self.active_arguments.len();
         let mut args = Vec::new();
         let mut passes = Vec::new();
         if let Some(receiver) = receiver {
@@ -365,18 +368,28 @@ impl FunctionChecker<'_> {
             args.push(value);
             passes.push(pass);
         }
-        self.loans.truncate(base);
+        self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
             if expression.ty == Ty::View {
                 let owner = &args[0];
-                expression.origins = if owner.ty == Ty::View {
-                    owner.origins.clone()
+                let (target, parents) = if owner.ty == Ty::View {
+                    (None, owner.borrow_ids.clone())
                 } else {
-                    owner.place.iter().cloned().map(Origin::Local).collect()
+                    (
+                        Some(
+                            owner
+                                .place
+                                .clone()
+                                .map_or(Target::Temporary, Target::Storage),
+                        ),
+                        vec![],
+                    )
                 };
-                expression.temporary_view =
-                    owner.temporary_view || (owner.ty != Ty::View && owner.place.is_none());
+                let loan =
+                    self.loans
+                        .issue(Site::Descriptor(span), Access::Shared, target, parents);
+                expression.borrow_ids.push(loan);
             }
             if matches!(builtin, Builtin::ListAt) {
                 expression.place = args[0].place.as_ref().map(|place| {
