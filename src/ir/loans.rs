@@ -1,4 +1,4 @@
-use super::{Place, PlaceRoot};
+use super::{Place, PlaceRoot, borrowing::Component};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,21 +13,24 @@ pub(crate) enum Access {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     Storage(Place),
-    Incoming(usize),
+    Incoming {
+        parameter: usize,
+        component: Vec<Component>,
+    },
     Static,
     Temporary,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Site {
-    Incoming(Span),
+    Incoming(Span, usize),
     Literal(Span),
     Descriptor(Span),
     Argument(Span),
     Prepared(Span),
     Borrow(Span),
-    Output(Span),
-    Stored(Span, usize),
+    Output(Span, usize),
+    Stored(Span, usize, usize),
 }
 
 #[derive(Clone, Debug)]
@@ -168,7 +171,13 @@ impl Loans {
             return;
         }
         let loan = &self.entries[id];
-        if loan.targets.is_empty() {
+        // Static is one possible value, not an address-bearing projection.
+        // A stable site may acquire real parents after an empty loop iteration.
+        if !loan
+            .targets
+            .iter()
+            .any(|target| matches!(target, Target::Storage(_) | Target::Incoming { .. }))
+        {
             for &parent in &loan.parents {
                 self.project(parent, suffix, visiting, places);
             }
@@ -189,9 +198,15 @@ impl Loans {
                         });
                     }
                 }
-                Target::Incoming(parameter) => {
+                Target::Incoming {
+                    parameter,
+                    component,
+                } => {
                     places.insert(Place {
-                        root: PlaceRoot::Incoming(*parameter),
+                        root: PlaceRoot::Incoming {
+                            parameter: *parameter,
+                            component: component.clone(),
+                        },
                         fields: suffix.to_vec(),
                     });
                 }
@@ -218,9 +233,9 @@ impl Loans {
                             assert!(loans.iter().all(|id| *id < self.entries.len()));
                             assert!(holder.as_ref().is_none_or(|holder| holder.local < locals));
                         }
-                        PlaceRoot::Incoming(id) => assert!(*id < parameters),
+                        PlaceRoot::Incoming { parameter, .. } => assert!(*parameter < parameters),
                     },
-                    Target::Incoming(id) => assert!(*id < parameters),
+                    Target::Incoming { parameter, .. } => assert!(*parameter < parameters),
                     Target::Static | Target::Temporary => {}
                 }
             }

@@ -321,3 +321,94 @@ fn last_use_and_disjoint_record_fields_are_useful() {
         check_source(source).unwrap_or_else(|error| panic!("{}", error.message));
     }
 }
+
+#[test]
+fn shared_result_components_preserve_origins_holders_and_preparations() {
+    for (source, code) in [
+        (
+            "fn same['a](r:Result[View['a],View['a]])->Unit{()}\nfn bad['a,'b](r:Result[View['a],View['b]])->Unit{same(move r)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn f['a,'b](r:Result[Result[View['a],Unit],Unit])->Result[Result[View['b],Unit],Unit] where 'a:'b {Ok(r?)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn f['a,'b](r:Result[I64,Result[View['a],Unit]])->Result[I64,Result[View['b],Unit]] where 'a:'b {let n:I64=r?\nOk(n)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn same['a](r:Result[View['a],View['a]])->Unit{()}\nfn bad['a,'b](r:Result[View['a],View['b]])->Unit{same({let copy=r\ncopy})}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn same['a](r:Result[View['a],View['a]])->Unit{()}\nfn bad['a,'b](r:Result[View['a],View['b]])->Unit{same(if true {r}else{r})}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn select['a,'b,'o](a:View['a], b:View['b])->Result[View['o],Unit] where 'a:'o,'b:'o { Ok(a) }\nfn main()->I64{var a=bytes()\nvar b=bytes()\nlet r=select(a.view(),b.view())\nb.push(65)\nmatch r{Ok(v)=>{v.len()},Err(e)=>{0}}}",
+            "B002",
+        ),
+        (
+            "fn take(move r:Result[View,Bytes], n:I64)->I64{n}\nfn main()->I64{var data=bytes()\nlet r:Result[View,Bytes]=Ok(data.view())\ntake(move r,{data.push(65)\n0})}",
+            "B002",
+        ),
+        (
+            "fn main()->I64{var r:Result[View,Unit]=Err(())\n{let data=bytes()\nr=Ok(data.view())}\nmatch r{Ok(v)=>{v.len()},Err(e)=>{0}}}",
+            "B003",
+        ),
+        (
+            "fn save['a](mut r:Result[View['a],Unit], v:View['a])->Unit{r=Ok(v)}\nfn main()->I64{var r:Result[View,Unit]=Err(())\n{let data=bytes()\nsave(r,data.view())}\nmatch r{Ok(v)=>{v.len()},Err(e)=>{0}}}",
+            "B003",
+        ),
+        (
+            "fn f['a,'b](r:Result[View['a],View['b]])->View['a]{match r{Ok(v)=>{v},Err(v)=>{v}}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn same['a](r:Result[View['a],View['a]])->Unit{()}\nfn bad['a,'b](r:Result[View['a],View['b]])->Unit{same(r)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn force['a](r:Result[View['a],Unit])->Result[View['a],Unit] where 'a:'static { r }\nfn f(data:Bytes)->I64{let r:Result[View,Unit]=Ok(data.view())\nlet x=force(r)\n0}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn bad['a]()->Result[I64,View['a]]{let data=bytes()\nlet r:Result[I64,View]=Err(data.view())\nlet n:I64=r?\nOk(n)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn main()->I64{let r:Result[View,Unit]=Ok(bytes().view())\n0}",
+            "B003",
+        ),
+        (
+            "fn f(r:Result[&mut I64,Unit])->Unit{()}\nfn main()->I64{0}",
+            "T010",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
+fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
+    for call in ["result=identity(saved)", "save(result,saved)"] {
+        let declarations = "fn identity(r:Result[View,Unit])->Result[View,Unit]{r}\nfn save['a](mut target:Result[View['a],Unit], r:Result[View['a],Unit])->Unit{target=r}\n";
+        let loop_body = format!(
+            "var saved:Result[View,Unit]=Err(())\nvar i=0\nwhile i<2 {{{call}\nsaved=Ok(data.view())\ni=i+1}}"
+        );
+        let read = "match result {Ok(v)=>{v.at(0)},Err(e)=>{0}}";
+        rejects(
+            &format!(
+                "{declarations}fn main()->I64{{var result:Result[View,Unit]=Err(())\n{{var data=bytes()\ndata.push(65)\n{loop_body}}}\n{read}}}"
+            ),
+            "B003",
+        );
+        rejects(
+            &format!(
+                "{declarations}fn main()->I64{{var result:Result[View,Unit]=Err(())\nvar data=bytes()\ndata.push(65)\n{{{loop_body}}}\ndata.push(66)\n{read}}}"
+            ),
+            "B002",
+        );
+    }
+}

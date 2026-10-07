@@ -93,7 +93,9 @@ Borrowing contents preserve component paths through acquisition, construction,
 projection, conditionals, matches, assignments, and conservative loop joins.
 Replacement changes only the selected component subtree; sibling obligations
 remain retained. These contents identify holders, not referent addresses. Stable sites and monotone target/parent
-sets bound graph growth; convergence includes state and graph revision. A live
+sets bound graph growth; convergence includes state and graph revision.
+An initially empty/static output or store still follows real parents acquired
+on later loop passes; a static alternative cannot hide their storage. A live
 loan prevents conflicting access. Last use ends borrowing, not destruction.
 Temporary and scope checks follow retained dependencies, not a temporary-view
 flag. Scope exits verify live holders before marking local storage ended, so a
@@ -103,13 +105,22 @@ Function origin parameters are rigid. Explicit bounds justify shortening; elided
 inputs introduce distinct parameters and output elision needs one incoming
 origin. Local inferred origins are checked against retained provenance and uses.
 Rigid origin requirements are proved even when type spellings already agree.
-Calls preserve mutable descriptor-slot origin requirements and validate declared
-bounds. Borrowed outputs and stores retain every compatible explicit input
-candidate; implicit slot loans are excluded. Body inspection is not a caller
+Calls preserve mutable storage's origin requirements and validate declared
+bounds for each borrowed component. Incoming, output, and stored loan sites
+distinguish typed components, so sibling validity proofs do not mix. Result
+applications are invariant: contextual inference does not erase rigid payload
+arguments through copies, moves, or blocks. Independent inferred origins remain
+distinct and repeated declared binders share their constraints. Borrowed outputs and stores
+retain every compatible explicit input component; implicit slot loans are
+excluded. Prepared arguments retain all embedded shared loans through later
+operands, including when the source wrapper has moved. Body inspection is not a caller
 contract. Header checking and provenance prevent local/owned parameter slots
-from escaping. References to borrowed referents, stored borrowed components,
-and nominal origin parameters remain rejected pending typed aggregate origins,
-aliased storage contents, and outgoing capability relationships.
+from escaping. Result supports shared descriptors and nested Results; inactive
+variants carry no holders. Propagation validates the escaping error component
+and coerces extracted success rather than shortening a rigid wrapper application.
+References to borrowed referents, borrowing nominal/list components, exclusive
+Result payloads, and nominal origin parameters remain rejected pending typed
+aggregate origins, aliased storage contents, and outgoing capability relationships.
 Rebinding a borrowed exclusive descriptor slot is also rejected until outgoing
 stored capabilities have checked relationships. Such a slot can still lend
 referent access and return children; its existing capability is not retargeted.

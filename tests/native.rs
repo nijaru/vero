@@ -1051,3 +1051,51 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     .unwrap();
     assert!(kero::compile(&main).err().unwrap().contains("N003"));
 }
+
+#[test]
+fn shared_result_components_execute_acquisition_projection_and_propagation() {
+    let directory = Directory::new();
+    let source = directory.write("shared-result.kero", r#"
+fn round['a, 'b](move mut r: Result[View['a], View['b]]) -> Result[View['a], View['b]] { let copy = r
+copy }
+fn unwrap['a, 'b](r: Result[View['a], Unit]) -> Result[View['b], Unit] where 'a: 'b { Ok(r?) }
+fn pass_error['a](r: Result[I64, View['a]]) -> Result[I64, View['a]] { let n: I64 = r?
+Ok(n + 1) }
+fn reference(r: Result[&I64, Unit]) -> Result[&I64, Unit] { r }
+fn mixed['a](move r: Result[View['a], Bytes]) -> Result[View['a], Bytes] { r }
+fn save['a](mut r: Result[View['a], Unit], v: View['a]) -> Unit { r = Ok(v) }
+fn main() -> Result[I64, IoError] {
+var data = bytes()
+data.push(65)
+let r1: Result[View, View] = Ok(data.view())
+match round(r1) { Ok(v) => { print_view(v)? }, Err(v) => { print_view(v)? } }
+print_view("\n")?
+let r2: Result[View, View] = Err("error\n")
+match round(r2) { Ok(v) => { print_view(v)? }, Err(v) => { print_view(v)? } }
+let r3: Result[View, Unit] = Ok("short\n")
+match unwrap(r3) { Ok(v) => { print_view(v)? }, Err(e) => { () } }
+let r4: Result[I64, View] = Err("propagated\n")
+match pass_error(r4) { Ok(n) => { print_i64(n)? }, Err(v) => { print_view(v)? } }
+let n = 7
+let r5: Result[&I64, Unit] = Ok(&n)
+match reference(r5) { Ok(p) => { print_i64(*p)? }, Err(e) => { () } }
+let r6: Result[View, Bytes] = Ok("affine\n")
+match mixed(move r6) { Ok(v) => { print_view(v)? }, Err(e) => { print_i64(e.len())? } }
+var r7: Result[View, Unit] = Err(())
+save(r7, "stored\n")
+match r7 { Ok(v) => { print_view(v)? }, Err(e) => { () } }
+let nested: Result[Result[View, Unit], Unit] = Ok(Ok("nested\n"))
+match nested { Ok(payload) => { match payload { Ok(v) => { print_view(v)? }, Err(e) => { () } } }, Err(e) => { () } }
+data.push(66)
+print_i64(data.len())?
+Ok(0)
+}
+"#);
+    let binary = directory.build(&source, "shared-result");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"A\nerror\nshort\npropagated\n7\naffine\nstored\nnested\n2\n",
+        b"",
+    );
+}

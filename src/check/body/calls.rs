@@ -112,6 +112,15 @@ impl FunctionChecker<'_> {
                         ));
                     }
                 };
+                let ty = match (tag, ty, &payload) {
+                    (Tag::Ok, Ty::Result(_, error), Some(payload)) => {
+                        Ty::Result(Box::new(payload.ty.clone()), error)
+                    }
+                    (Tag::Err, Ty::Result(ok, _), Some(payload)) => {
+                        Ty::Result(ok, Box::new(payload.ty.clone()))
+                    }
+                    (_, ty, _) => ty,
+                };
                 let mut borrowing = crate::ir::borrowing::Borrowing::default();
                 if let Some(payload) = &payload {
                     borrowing.embed(tag.component(), &payload.borrowing);
@@ -187,7 +196,11 @@ impl FunctionChecker<'_> {
         for place in self.loans.places(value.borrowing.loans()) {
             self.available(&place, value.span)?;
         }
-        if let Some((_, capability)) = value.ty.borrow() {
+        if !value.borrowing.is_empty() {
+            let capability = value
+                .ty
+                .borrow()
+                .map_or(Access::Shared, |(_, access)| access);
             let access = if capability == Access::Exclusive
                 && matches!(passing, Passing::Take | Passing::Exclusive)
             {
@@ -200,7 +213,7 @@ impl FunctionChecker<'_> {
                 Site::Prepared(value.span),
                 access,
                 None,
-                value.borrowing.roots().iter().copied(),
+                value.borrowing.loans(),
             );
             self.active_arguments.push(root);
         }
@@ -392,7 +405,9 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
-            if matches!(expression.ty, Ty::View(_)) {
+            if matches!(builtin, Builtin::View | Builtin::Slice)
+                && matches!(expression.ty, Ty::View(_))
+            {
                 let owner = &args[0];
                 let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
                     (None, owner.borrowing.roots().to_vec())

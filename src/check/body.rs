@@ -62,10 +62,11 @@ impl<'a> FunctionChecker<'a> {
             checker.bind(
                 id,
                 &parameter.name,
-                if parameter.mutable && !parameter.passing.borrowed() {
-                    parameter
-                        .ty
-                        .substitute(&|_| Origin::inferred(function, syntax.params[id].span, 0))
+                if parameter.mutable
+                    && !parameter.passing.borrowed()
+                    && parameter.ty.borrow().is_some()
+                {
+                    checker.inferred_type(&parameter.ty, syntax.params[id].span)
                 } else {
                     parameter.ty.clone()
                 },
@@ -73,14 +74,16 @@ impl<'a> FunctionChecker<'a> {
                 Some(parameter.passing),
                 Borrowing::default(),
             );
-            if matches!(parameter.ty, Ty::View(_) | Ty::Reference { .. }) {
+            for (index, (component, leaf)) in
+                parameter.ty.borrow_components().into_iter().enumerate()
+            {
                 let loan = checker.loans.issue(
-                    Site::Incoming(syntax.params[id].span),
-                    match parameter.ty {
-                        Ty::Reference { access, .. } => access,
-                        _ => Access::Shared,
-                    },
-                    Some(Target::Incoming(id)),
+                    Site::Incoming(syntax.params[id].span, index),
+                    leaf.borrow().expect("borrow component").1,
+                    Some(Target::Incoming {
+                        parameter: id,
+                        component: component.clone(),
+                    }),
                     [],
                 );
                 checker
@@ -88,7 +91,7 @@ impl<'a> FunctionChecker<'a> {
                     .get_mut(&id)
                     .expect("new binding")
                     .borrowing
-                    .insert(vec![], [loan]);
+                    .insert(component, [loan]);
             }
         }
         Ok(checker)
@@ -153,8 +156,8 @@ impl<'a> FunctionChecker<'a> {
 
     fn expect(&self, expression: &Expr, expected: &Ty) -> Result<()> {
         if !self.compatible(expression, expected) && expression.ty != Ty::Never {
-            if expression.ty.borrow().is_some()
-                && expected.borrow().is_some()
+            if !expression.ty.borrow_components().is_empty()
+                && !expected.borrow_components().is_empty()
                 && expression.ty.physical() == expected.physical()
             {
                 return Err(Diagnostic::new(
@@ -166,6 +169,20 @@ impl<'a> FunctionChecker<'a> {
             return Err(self.mismatch(expression.span, &expression.ty, expected));
         }
         Ok(())
+    }
+
+    fn inferred_type(&self, ty: &Ty, span: Span) -> Ty {
+        let origins = ty
+            .borrow_components()
+            .into_iter()
+            .map(|(_, leaf)| leaf.borrow().expect("borrow component").0)
+            .collect::<BTreeSet<_>>();
+        let substitutions = origins
+            .into_iter()
+            .enumerate()
+            .map(|(index, origin)| (origin, Origin::inferred(self.function, span, index)))
+            .collect::<BTreeMap<_, _>>();
+        ty.substitute(&|origin| substitutions[&origin])
     }
 
     fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
@@ -349,7 +366,9 @@ impl<'a> FunctionChecker<'a> {
         let writable = match &place.root {
             PlaceRoot::Local(id) => self.locals[*id].mutable,
             PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
-            PlaceRoot::Incoming(_) => unreachable!("canonical provenance is not a source place"),
+            PlaceRoot::Incoming { .. } => {
+                unreachable!("canonical provenance is not a source place")
+            }
         };
         if !writable {
             return Err(Diagnostic::new(
@@ -401,9 +420,7 @@ impl<'a> FunctionChecker<'a> {
                         .transpose()?;
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = if annotation.is_none() && value.ty.borrow().is_some() {
-                        let inferred = value
-                            .ty
-                            .substitute(&|_| Origin::inferred(self.function, statement.span, 0));
+                        let inferred = self.inferred_type(&value.ty, statement.span);
                         self.coerce(value, &inferred)?
                     } else {
                         value
@@ -547,6 +564,9 @@ impl<'a> FunctionChecker<'a> {
         if let Some(expected) = expected
             && ty != *expected
             && ty != Ty::Never
+            && !tail
+                .as_ref()
+                .is_some_and(|value| self.compatible(value, expected))
         {
             return Err(self.mismatch(syntax.span, &ty, expected));
         }
@@ -947,7 +967,9 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Try(inner) => {
                 let expected_inner =
                     expected.map(|ok| match &self.program.signatures[self.function].result {
-                        Ty::Result(_, error) => result(ok.clone(), *error.clone()),
+                        Ty::Result(_, error) => {
+                            self.inferred_type(&result(ok.clone(), *error.clone()), span)
+                        }
                         _ => Ty::Unit,
                     });
                 let inner = self.expr(inner, expected_inner.as_ref())?;
@@ -958,7 +980,23 @@ impl<'a> FunctionChecker<'a> {
                     return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                 };
                 match &self.program.signatures[self.function].result {
-                    Ty::Result(_, target) if target == error => {}
+                    Ty::Result(_, target)
+                        if self.compatible_contents(
+                            error,
+                            &inner.borrowing.project(Component::Variant(1)),
+                            target,
+                            false,
+                        ) => {}
+                    Ty::Result(_, target)
+                        if !error.borrow_components().is_empty()
+                            && error.physical() == target.physical() =>
+                    {
+                        return Err(Diagnostic::new(
+                            span,
+                            "B003",
+                            "error borrow does not satisfy the enclosing origin contract",
+                        ));
+                    }
                     _ => {
                         return Err(Diagnostic::new(
                             span,

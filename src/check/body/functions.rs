@@ -44,33 +44,51 @@ impl FunctionChecker<'_> {
         let mut values = Vec::new();
         let mut passes = Vec::new();
         for (syntax, parameter) in args.iter().zip(&signature.params) {
-            let value = if parameter.ty.borrow().is_some() {
-                self.expr(syntax, None)?
-            } else {
-                self.expr(syntax, Some(&parameter.ty))?
-            };
-            if parameter.passing == Passing::Exclusive
-                && value.ty != Ty::Never
-                && let (Some((Origin::Parameter { function, index }, _)), Some((actual, _))) =
-                    (parameter.ty.borrow(), value.ty.borrow())
-            {
-                assert_eq!(function, id);
-                let bound = origins[index];
-                if matches!(bound, Origin::Inferred { .. }) {
-                    origins[index] = actual;
-                } else if !matches!(actual, Origin::Inferred { .. })
-                    && !(self.program.signatures[self.function]
-                        .bounds
-                        .outlives(actual, bound)
-                        && self.program.signatures[self.function]
-                            .bounds
-                            .outlives(bound, actual))
-                {
-                    return Err(Diagnostic::new(
-                        value.span,
-                        "B003",
-                        "mutable descriptor storage requires invariant origins",
-                    ));
+            let contextual = parameter.ty.substitute(&|origin| match origin {
+                Origin::Parameter { function, index } if function == id => origins[index],
+                other => other,
+            });
+            let value = self.expr(
+                syntax,
+                if parameter.ty.borrow().is_some() {
+                    None
+                } else {
+                    Some(&contextual)
+                },
+            )?;
+            let actual = &value.ty;
+            if parameter.passing == Passing::Exclusive || matches!(parameter.ty, Ty::Result(..)) {
+                for (path, leaf) in parameter.ty.borrow_components() {
+                    let Some((_, actual_leaf)) = actual
+                        .borrow_components()
+                        .into_iter()
+                        .find(|(component, _)| component == &path)
+                    else {
+                        continue;
+                    };
+                    if let Origin::Parameter { function, index } =
+                        leaf.borrow().expect("borrow component").0
+                    {
+                        assert_eq!(function, id);
+                        let actual = actual_leaf.borrow().expect("matching borrow component").0;
+                        let bound = origins[index];
+                        if matches!(bound, Origin::Inferred { .. }) {
+                            origins[index] = actual;
+                        } else if !matches!(actual, Origin::Inferred { .. })
+                            && !(self.program.signatures[self.function]
+                                .bounds
+                                .outlives(actual, bound)
+                                && self.program.signatures[self.function]
+                                    .bounds
+                                    .outlives(bound, actual))
+                        {
+                            return Err(Diagnostic::new(
+                                value.span,
+                                "B003",
+                                "borrow-containing applications require invariant origins",
+                            ));
+                        }
+                    }
                 }
             }
             let value = self.argument(value, parameter.passing)?;
@@ -86,7 +104,8 @@ impl FunctionChecker<'_> {
             .iter()
             .zip(values)
             .map(|(parameter, value)| {
-                if let Some((incoming, _)) = parameter.ty.borrow() {
+                for (path, leaf) in parameter.ty.borrow_components() {
+                    let incoming = leaf.borrow().expect("borrow component").0;
                     let requirements =
                         std::iter::once(Origin::Static).chain((0..origins.len()).map(|index| {
                             Origin::Parameter {
@@ -96,9 +115,11 @@ impl FunctionChecker<'_> {
                         }));
                     for required in requirements {
                         let actual = substitute(required);
+                        let roots = value.borrowing.at(&path);
                         if !matches!(actual, Origin::Inferred { .. })
                             && signature.bounds.outlives(incoming, required)
-                            && !self.valid_origin(value.borrowing.roots(), actual)
+                            && !roots.is_empty()
+                            && !self.valid_origin(roots, actual)
                             && value.ty != Ty::Never
                         {
                             return Err(Diagnostic::new(
@@ -108,77 +129,89 @@ impl FunctionChecker<'_> {
                             ));
                         }
                     }
-                    self.coerce(value, &parameter.ty.substitute(&substitute))
-                } else {
-                    Ok(value)
                 }
+                self.coerce(value, &parameter.ty.substitute(&substitute))
             })
             .collect::<crate::source::Result<Vec<_>>>()?;
         let candidates = |origin: Origin, access: Access, output: &Ty| -> Vec<_> {
-            signature
-                .params
-                .iter()
-                .zip(&values)
-                .filter_map(|(parameter, value)| {
-                    let (incoming, capability) = parameter.ty.borrow()?;
-                    (signature.bounds.outlives(incoming, origin)
+            let mut parents = vec![];
+            for (parameter, value) in signature.params.iter().zip(&values) {
+                for (path, leaf) in parameter.ty.borrow_components() {
+                    let (incoming, capability) = leaf.borrow().expect("borrow component");
+                    if signature.bounds.outlives(incoming, origin)
                         && (access == Access::Shared
                             || (capability == Access::Exclusive
                                 && parameter.passing != Passing::Shared))
-                        && self.can_lend(&parameter.ty, output))
-                    .then_some(value.borrowing.roots())
-                })
-                .flatten()
-                .copied()
-                .collect()
+                        && self.can_lend(leaf, output)
+                    {
+                        parents.extend_from_slice(value.borrowing.at(&path));
+                    }
+                }
+            }
+            parents
         };
-        let mut stored = Vec::new();
-        // Shared descriptor slots may be replaced and retain all candidates.
-        // Borrowed exclusive descriptor slots cannot be replaced in this
-        // subset, so their existing capability remains the output's parent.
+        let mut stored = vec![];
         for (parameter, value) in signature.params.iter().zip(&values) {
             if parameter.passing == Passing::Exclusive
-                && let Some((origin, Access::Shared)) = parameter.ty.borrow()
-                && let Some(local) = value.place.as_ref().and_then(crate::ir::Place::local)
+                && let Some(holder) = value.place.as_ref().and_then(crate::ir::Place::holder)
             {
-                stored.push((local, candidates(origin, Access::Shared, &parameter.ty)));
+                for (index, (path, leaf)) in
+                    parameter.ty.borrow_components().into_iter().enumerate()
+                {
+                    let (origin, access) = leaf.borrow().expect("borrow component");
+                    // Exclusive descriptor slots remain immutable at this boundary.
+                    if access == Access::Shared {
+                        stored.push((
+                            holder.clone(),
+                            index,
+                            path,
+                            candidates(origin, access, leaf),
+                        ));
+                    }
+                }
             }
         }
         let output = signature
             .result
-            .borrow()
-            .map(|(origin, access)| (access, candidates(origin, access, &signature.result)));
-        let stored = stored
+            .borrow_components()
             .into_iter()
-            .map(|(local, parents)| {
-                let access = self.locals[local].ty.borrow().expect("descriptor origin").1;
-                let target = if parents.is_empty() {
-                    Some(Target::Static)
-                } else {
-                    None
-                };
-                let root = self
-                    .loans
-                    .issue(Site::Stored(span, local), access, target, parents);
-                (local, vec![root])
+            .map(|(path, leaf)| {
+                let (origin, access) = leaf.borrow().expect("borrow component");
+                (path, access, candidates(origin, access, leaf))
             })
             .collect::<Vec<_>>();
-
-        let output = output.map(|(access, parents)| {
-            let target = if parents.is_empty() {
-                Some(Target::Static)
-            } else {
-                None
-            };
-            self.loans
-                .issue(Site::Output(span), access, target, parents)
-        });
-        for (local, roots) in stored {
-            let state = self
-                .states
-                .get_mut(&local)
-                .expect("initialized mutable descriptor");
-            state.borrowing.insert(vec![], roots);
+        let stored = stored
+            .into_iter()
+            .map(|(holder, index, path, parents)| {
+                let target = parents.is_empty().then_some(Target::Static);
+                let root = self.loans.issue(
+                    Site::Stored(span, holder.local, index),
+                    Access::Shared,
+                    target,
+                    parents,
+                );
+                (holder, path, root)
+            })
+            .collect::<Vec<_>>();
+        let output = output
+            .into_iter()
+            .enumerate()
+            .map(|(index, (path, access, parents))| {
+                let target = parents.is_empty().then_some(Target::Static);
+                let root = self
+                    .loans
+                    .issue(Site::Output(span, index), access, target, parents);
+                (path, root)
+            })
+            .collect::<Vec<_>>();
+        for (holder, path, root) in stored {
+            let mut component = holder.component;
+            component.extend(path);
+            self.states
+                .get_mut(&holder.local)
+                .expect("initialized mutable storage")
+                .borrowing
+                .insert(component, [root]);
         }
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(
@@ -194,10 +227,10 @@ impl FunctionChecker<'_> {
         {
             *actual = origins;
         }
-        if invocation.ty.borrow().is_some()
-            && let Some(root) = output
-        {
-            invocation.borrowing.insert(vec![], [root]);
+        if invocation.ty != Ty::Never {
+            for (path, root) in output {
+                invocation.borrowing.insert(path, [root]);
+            }
         }
         Ok(invocation)
     }

@@ -30,6 +30,9 @@ programs and runtime use optimization level 2 even in the debug test profile.
   fields, shared nominal graphs, and recursive-type rejection. Reference cases
   cover authority, child suspension, descriptor relocation, output elision,
   declared bounds, conservative retention, and ended scope/iteration storage.
+  Shared Result cases cover per-variant origins, repeated binder constraints,
+  prepared moved wrappers, stored candidates, error-origin escape, loop-stable
+  empty-to-borrowed transitions, and invariant arguments through expression wrappers.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
@@ -48,7 +51,9 @@ programs and runtime use optimization level 2 even in the debug test profile.
   owning lists, owning branch joins, and zero-sized list elements. Reference
   integration covers shared/exclusive getters and child returns, origin-bound
   forwarding, stored shared descriptors, snapshots, referent replacement, and
-  parent resumption without referent destruction by descriptor cleanup.
+  parent resumption without referent destruction by descriptor cleanup. Shared
+  Result execution covers nested payloads, copying/affine transfer, origin
+  shortening after extraction, error propagation, and mutable replacement.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,
@@ -98,7 +103,8 @@ Linux tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
 `mlir-23-tools`; `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. The container mounted source
 read-only and kept build artifacts separate from the host's Cargo target.
-Subsequent ownership, loan-graph, and reference/origin changes have passed fresh
+Subsequent ownership, loan-graph, reference/origin, and shared-Result changes have
+passed fresh
 macOS debug, release, minimum-Rust, and strict Clippy gates; Linux and Miri have
 not been rerun for those semantic changes. Miri's earlier runtime evidence does
 not qualify generated reference code.

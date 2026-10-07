@@ -220,7 +220,10 @@ pub(crate) enum PlaceRoot {
         access: Access,
         holder: Option<borrowing::Holder>,
     },
-    Incoming(usize),
+    Incoming {
+        parameter: usize,
+        component: Vec<borrowing::Component>,
+    },
 }
 
 impl Place {

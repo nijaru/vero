@@ -160,9 +160,23 @@ Returned and stored descriptors conservatively retain all compatible incoming
 candidates permitted by the signature, even if the body always chooses one.
 Mutably borrowed descriptor storage preserves its origin requirements.
 
-This slice permits references to borrow-free referents. Nested references,
-references to View storage, borrowed fields/payloads, and containers/results
-holding borrows remain unsupported pending component tracking. A borrowed
+`Result` payloads may contain Views, shared references, or further Results with
+such borrows. Copies, moves, matches, calls, and mutable replacement preserve
+retained component loans. Origin arguments in Result applications are invariant;
+local inferred origins may resolve from context. `?` checks escaping error origins
+and may shorten an extracted shared success descriptor without reinterpreting a
+rigid Result application.
+
+```kero
+fn wrap['a](input: View['a]) -> Result[View['a], Unit] { Ok(input) }
+fn save['a](mut target: Result[View['a], Unit], input: View['a]) -> Unit {
+    target = Ok(input)
+}
+```
+
+References still require borrow-free referents. Nested references, references
+to View storage, borrowing record fields or enum payloads, borrowing List elements,
+and Result payloads containing exclusive references remain unsupported. A borrowed
 exclusive descriptor slot can authorize referent access and child returns, but
 cannot itself be rebound yet; that needs stored-capability relationships. Owned
 exclusive descriptor bindings can be replaced. Origin parameters
@@ -245,8 +259,8 @@ preserve bytes.
 | `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
 
-Mutable list-element access is not implemented. Lists and other aggregates
-containing Views or references are rejected. Owning collections use the hosted allocator; allocation
+Mutable list-element access is not implemented. Lists, records, and user enums
+containing Views or references are rejected; Result supports shared borrows. Owning collections use the hosted allocator; allocation
 failure is not a typed error.
 
 ## Cleanup and execution limits

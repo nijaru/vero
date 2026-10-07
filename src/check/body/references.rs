@@ -16,30 +16,19 @@ impl FunctionChecker<'_> {
                 .all(|target| match target {
                     Target::Static => true,
                     Target::Temporary => false,
-                    Target::Incoming(parameter) => self.program.signatures[self.function].params
-                        [*parameter]
-                        .ty
-                        .borrow()
-                        .is_some_and(|(origin, _)| {
-                            self.program.signatures[self.function]
-                                .bounds
-                                .outlives(origin, required)
-                        }),
+                    Target::Incoming {
+                        parameter,
+                        component,
+                    } => self.incoming_origin(*parameter, component, required),
                     Target::Storage(place) => {
                         self.loans
                             .resolve(place)
                             .iter()
                             .all(|place| match place.root {
-                                PlaceRoot::Incoming(parameter) => {
-                                    self.program.signatures[self.function].params[parameter]
-                                        .ty
-                                        .borrow()
-                                        .is_some_and(|(origin, _)| {
-                                            self.program.signatures[self.function]
-                                                .bounds
-                                                .outlives(origin, required)
-                                        })
-                                }
+                                PlaceRoot::Incoming {
+                                    ref component,
+                                    parameter,
+                                } => self.incoming_origin(parameter, component, required),
                                 PlaceRoot::Local(_) => false,
                                 PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
                             })
@@ -47,17 +36,58 @@ impl FunctionChecker<'_> {
                 })
     }
 
+    fn incoming_origin(
+        &self,
+        parameter: usize,
+        component: &[crate::ir::borrowing::Component],
+        required: Origin,
+    ) -> bool {
+        self.program.signatures[self.function].params[parameter]
+            .ty
+            .borrow_components()
+            .into_iter()
+            .find(|(path, _)| path == component)
+            .is_some_and(|(_, leaf)| {
+                self.program.signatures[self.function]
+                    .bounds
+                    .outlives(leaf.borrow().expect("borrow component").0, required)
+            })
+    }
+
     pub(super) fn compatible(&self, expression: &Expr, expected: &Ty) -> bool {
-        if expression.ty == Ty::Never {
+        if expression.ty != Ty::Never
+            && expected.borrow().is_some()
+            && expression.borrowing.is_empty()
+        {
+            return false;
+        }
+        self.compatible_contents(&expression.ty, &expression.borrowing, expected, false)
+    }
+
+    pub(super) fn compatible_contents(
+        &self,
+        actual: &Ty,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        expected: &Ty,
+        invariant: bool,
+    ) -> bool {
+        if *actual == Ty::Never {
             return true;
         }
-        if expression.ty == *expected {
-            return expected.borrow().is_none_or(|(origin, _)| {
-                matches!(origin, Origin::Inferred { .. })
-                    || self.valid_origin(expression.borrowing.roots(), origin)
-            });
+        if let (Ty::Result(a, b), Ty::Result(c, d)) = (actual, expected) {
+            return self.compatible_contents(
+                a,
+                &borrowing.project(crate::ir::borrowing::Component::Variant(0)),
+                c,
+                true,
+            ) && self.compatible_contents(
+                b,
+                &borrowing.project(crate::ir::borrowing::Component::Variant(1)),
+                d,
+                true,
+            );
         }
-        let same = match (&expression.ty, expected) {
+        let shape = match (actual, expected) {
             (Ty::View(_), Ty::View(_)) => true,
             (
                 Ty::Reference {
@@ -71,22 +101,37 @@ impl FunctionChecker<'_> {
                     ..
                 },
             ) => a == b && t == u,
-            _ => false,
+            _ => return actual == expected,
         };
-        same && expected.borrow().is_some_and(|(origin, _)| {
-            matches!(origin, Origin::Inferred { .. })
-                || self.valid_origin(expression.borrowing.roots(), origin)
-        })
+        shape
+            && expected.borrow().is_some_and(|(required, _)| {
+                let supplied = actual.borrow().expect("matching borrow shape").0;
+                (!invariant
+                    || supplied == required
+                    || matches!(supplied, Origin::Inferred { .. })
+                    || matches!(required, Origin::Inferred { .. }))
+                    && (matches!(required, Origin::Inferred { .. })
+                        || borrowing.is_empty()
+                        || self.valid_origin(borrowing.roots(), required))
+            })
     }
 
     pub(super) fn coerce(&self, value: Expr, expected: &Ty) -> Result<Expr> {
         self.expect(&value, expected)?;
-        if value.ty == *expected || value.ty == Ty::Never {
+        // A contextual inference variable does not erase an already rigid
+        // argument inside an invariant application. Fresh constructors may
+        // infer their payloads; existing wrappers retain their checked types.
+        let resolved = if matches!(value.ty, Ty::Result(..)) {
+            resolve_application(&value.ty, expected)
+        } else {
+            expected.clone()
+        };
+        if value.ty == resolved || value.ty == Ty::Never {
             return Ok(value);
         }
         let place = value.place.clone();
         let mut coerced = self.acquisition(value, ExprKind::Coerce);
-        coerced.ty = expected.clone();
+        coerced.ty = resolved;
         coerced.place = place;
         Ok(coerced)
     }
@@ -145,12 +190,31 @@ impl FunctionChecker<'_> {
         }
         let place = Place {
             root: PlaceRoot::Through {
-                loans: value.borrowing.roots().to_vec(),
+                loans: value.borrowing.loans().collect(),
                 access,
                 holder,
             },
             fields: vec![],
         };
         self.conflict(&place, access == Access::Exclusive, value.span)
+    }
+}
+
+fn resolve_application(actual: &Ty, expected: &Ty) -> Ty {
+    match (actual, expected) {
+        (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(
+            Box::new(resolve_application(a, c)),
+            Box::new(resolve_application(b, d)),
+        ),
+        _ if actual
+            .borrow()
+            .is_some_and(|(origin, _)| !matches!(origin, Origin::Inferred { .. }))
+            && expected
+                .borrow()
+                .is_some_and(|(origin, _)| matches!(origin, Origin::Inferred { .. })) =>
+        {
+            actual.clone()
+        }
+        _ => expected.clone(),
     }
 }

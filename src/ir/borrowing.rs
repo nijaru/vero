@@ -1,4 +1,4 @@
-use super::loans::LoanId;
+use super::{Ty, loans::LoanId};
 use std::collections::BTreeMap;
 
 // Paths locate descriptor values inside owned storage. They are not referent
@@ -17,7 +17,11 @@ pub(crate) struct Borrowing {
 
 impl Borrowing {
     pub fn roots(&self) -> &[LoanId] {
-        self.components.get(&[][..]).map_or(&[], Vec::as_slice)
+        self.at(&[])
+    }
+
+    pub fn at(&self, path: &[Component]) -> &[LoanId] {
+        self.components.get(path).map_or(&[], Vec::as_slice)
     }
 
     pub fn loans(&self) -> impl Iterator<Item = LoanId> + '_ {
@@ -78,6 +82,29 @@ impl Borrowing {
             stored.extend_from_slice(suffix);
             self.insert(stored, loans.iter().copied());
         }
+    }
+}
+
+impl Ty {
+    pub fn borrow_components(&self) -> Vec<(Vec<Component>, &Ty)> {
+        fn visit<'a>(
+            ty: &'a Ty,
+            path: &mut Vec<Component>,
+            leaves: &mut Vec<(Vec<Component>, &'a Ty)>,
+        ) {
+            if ty.borrow().is_some() {
+                leaves.push((path.clone(), ty));
+            } else if let Ty::Result(ok, error) = ty {
+                for (variant, payload) in [ok, error].into_iter().enumerate() {
+                    path.push(Component::Variant(variant));
+                    visit(payload, path, leaves);
+                    path.pop();
+                }
+            }
+        }
+        let mut leaves = vec![];
+        visit(self, &mut vec![], &mut leaves);
+        leaves
     }
 }
 
