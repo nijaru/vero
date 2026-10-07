@@ -276,17 +276,37 @@ retains every compatible explicit incoming capability or embedded loan that
 the declared relationship permits it to depend on. Call-local implicit
 parameter-storage loans are not eligible. A selector may therefore retain both
 possible parents, even though its runtime reference points to only one.
-Distinct exclusive outputs receive distinct opaque loan capabilities with a
-callee-checked disjointness guarantee; their parent candidate sets may overlap.
-They can be used independently but all keep conflicting parent access suspended.
-Origin equality neither proves nor disproves that disjointness. No public
-private-field provenance summary is needed.
+Distinct exclusive peer outputs receive distinct opaque loan capabilities with
+a callee-checked disjointness guarantee; their parent candidate sets may overlap.
+They can be used independently but all keep conflicting incoming access suspended.
+A continuing writable descriptor slot, including a replaced slot, may instead
+be a checked parent or child of a returned descriptor. Preserve that lineage:
+the child is usable while conflicting parent access remains suspended until
+the child ends. Replacing a slot never retargets children of its previous value.
+
+```kero
+fn replace_parent['a](mut parent: &'a mut I64, move replacement: &'a mut I64)
+    -> &'a mut I64 {
+    parent = move replacement
+    &mut *parent
+}
+```
+
+The returned child suspends the replacement now stored in `parent`, not the
+discarded descriptor. Authority relationships must be justified on every
+returning path. If alternatives disagree, permit only access justified by all
+of them; unknown relationships cannot grant independent exclusive access.
+Conservative input candidate sets justify retention, not authority lineage or
+disjointness. Origin equality proves neither. Recursive calls cannot assume
+unverified outgoing guarantees. No public private-field provenance summary or
+second source contract notation is needed.
 
 Record fields may be proven disjoint. Collection indexes overlap
 conservatively; unequal runtime indices do not prove disjointness. Safe slice
 splitting primitives check their split bounds and establish disjoint child
-capabilities. Several exclusive outputs must be proved disjoint by the callee,
-not guessed from equal or different origin parameters.
+capabilities. Several exclusive peer outputs must be proved disjoint by the
+callee; continuing-slot parent/child relationships must prove suspension
+instead. Neither is guessed from equal or different origin parameters.
 
 ## 4. Nominal data and ordinary containers
 
@@ -910,7 +930,8 @@ the combined contracts. Permanent conformance cases should cover at least:
 | List/record storing a view from a shorter owner | Reject any use after owner end |
 | Generic identity/push of a borrow-containing value | Preserve embedded obligations |
 | Shared child of exclusive reference | Parent writes blocked until child ends |
-| Exclusive child or disjoint outputs | Enforce suspension/disjointness and resumption |
+| Exclusive child or disjoint peer outputs | Enforce suspension/disjointness and resumption |
+| Replaced exclusive slot and returned child | Preserve checked lineage; suspend replacement parent |
 | Plain match versus match move/mut | Inspect, consume, or exclusively access as declared |
 | Early ?/break/continue after prepared owning operands | Correct continuing state and cleanup |
 | Destructor reads a borrowed field | Owner survives through cleanup use |
