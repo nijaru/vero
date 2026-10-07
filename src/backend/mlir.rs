@@ -116,10 +116,29 @@ fn tag_number(tag: Tag) -> usize {
 }
 
 #[derive(Clone)]
+enum Storage {
+    Owned { initialized: Option<String> },
+    Borrowed,
+}
+
+#[derive(Clone)]
 struct Value {
     ptr: String,
     ty: Ty,
-    flag: Option<String>,
+    storage: Storage,
+}
+
+impl Value {
+    fn owned(&self) -> bool {
+        matches!(self.storage, Storage::Owned { .. })
+    }
+
+    fn cleanup_flag(&self) -> Option<&str> {
+        match &self.storage {
+            Storage::Owned { initialized } => initialized.as_deref(),
+            Storage::Borrowed => None,
+        }
+    }
 }
 
 struct Emitter<'m, 'p> {
@@ -172,7 +191,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     Value {
                         ptr: format!("%arg{param}"),
                         ty: ty.clone(),
-                        flag: None,
+                        storage: Storage::Borrowed,
                     }
                 } else {
                     let slot = this.slot(ty, false);
@@ -183,7 +202,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         slot.ptr
                     )
                     .unwrap();
-                    if let Some(flag) = &slot.flag {
+                    if let Some(flag) = slot.cleanup_flag() {
                         writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
                         this.regions[0].push(slot.clone());
                     }
@@ -322,15 +341,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let value = Value {
             ptr,
             ty: ty.clone(),
-            flag,
+            storage: Storage::Owned { initialized: flag },
         };
-        if temporary && value.flag.is_some() {
+        if temporary && value.cleanup_flag().is_some() {
             self.regions.last_mut().unwrap().push(value.clone());
         }
         value
     }
     fn initialized(&mut self, value: &Value, yes: bool) {
-        if let Some(flag) = &value.flag {
+        if let Some(flag) = value.cleanup_flag() {
             self.store_raw(flag, if yes { "%true" } else { "%false" }, "i1");
         }
     }
@@ -346,7 +365,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
         self.materialize(&Ty::Unit, &zero)
     }
+    fn copy_value(&mut self, source: &Value) -> Value {
+        let loaded = self.load(source);
+        self.materialize(&source.ty, &loaded)
+    }
     fn transfer(&mut self, target: &Value, source: &Value) {
+        assert!(
+            source.owned(),
+            "transfer requires independently owned storage"
+        );
         assert_eq!(target.ty, source.ty, "checked transfer type");
         let loaded = self.load(source);
         let llvm = self.module.llvm(&source.ty);
@@ -355,7 +382,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(target, true);
     }
     fn drop_value(&mut self, value: &Value) {
-        if let Some(flag) = &value.flag {
+        if let Some(flag) = value.cleanup_flag() {
             let initialized = self.load_raw(flag, "i1");
             let drop = self.label();
             let done = self.label();
@@ -392,6 +419,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
     }
     fn return_value(&mut self, value: &Value) {
+        assert!(value.owned(), "return requires an acquired value");
         assert_eq!(value.ty, self.result);
         let result = self.load(value);
         self.initialized(value, false);
@@ -419,15 +447,26 @@ impl<'m, 'p> Emitter<'m, 'p> {
         Value {
             ptr: self.offset(&value.ptr, offset),
             ty,
-            flag: None,
+            storage: Storage::Borrowed,
         }
     }
     fn payload(&mut self, value: &Value, ty: &Ty) -> Value {
         Value {
             ptr: self.offset(&value.ptr, 8),
             ty: ty.clone(),
-            flag: None,
+            storage: Storage::Borrowed,
         }
+    }
+    fn consume_payload(&mut self, parent: &Value, ty: &Ty) -> Value {
+        assert!(
+            parent.owned(),
+            "variant consumption requires an acquired value"
+        );
+        let address = self.payload(parent, ty);
+        let loaded = self.load(&address);
+        let output = self.materialize(ty, &loaded);
+        self.initialized(parent, false);
+        output
     }
     fn construct(&mut self, ty: &Ty, tag: Tag, payload: Option<&Value>) -> Value {
         if *ty == Ty::IoError {
@@ -500,7 +539,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     let target_value = self
                         .expr(target)
                         .expect("checked assignment place continues");
-                    if target_value.flag.is_some() {
+                    if target_value.cleanup_flag().is_some() {
                         self.drop_value(&target_value);
                     } else if !self.module.program.copyable(&target_value.ty) {
                         let id = self.module.ty(&target_value.ty);
@@ -577,6 +616,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Unit => self.unit(),
             ExprKind::Local(id) => self.locals[*id].clone(),
+            ExprKind::Copy(inner) => {
+                let source = self.expr(inner)?;
+                self.copy_value(&source)
+            }
             ExprKind::Move(inner) => {
                 let value = self.expr(inner)?;
                 let output = self.slot(&expr.ty, true);
@@ -673,8 +716,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ExprKind::Match { value, arms } => {
                 let value = self.expr(value)?;
                 let tag = self.load_raw(&value.ptr, "i64");
+                assert!(value.owned(), "consuming match requires an acquired value");
                 // Payload ownership moves into exactly one arm, including `_`.
-                self.initialized(&value, false);
                 let output = if expr.ty != Ty::Never {
                     Some(self.slot(&expr.ty, true))
                 } else {
@@ -691,7 +734,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.mark(&selected);
                     self.push_region();
                     if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
-                        let payload = self.payload(&value, &ty);
+                        let payload = self.consume_payload(&value, &ty);
                         let binding = if let Some(local) = arm.binding {
                             self.locals[local].clone()
                         } else {
@@ -699,6 +742,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         };
                         self.regions.last_mut().unwrap().push(binding.clone());
                         self.transfer(&binding, &payload);
+                    } else {
+                        self.initialized(&value, false);
                     }
                     let result = self.block(&arm.body);
                     let continues = result.is_some();
@@ -827,26 +872,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&invalid);
         self.line("llvm.unreachable");
         self.mark(&error);
-        let payload = self.payload(&value, &error_ty);
+        let payload = self.consume_payload(&value, &error_ty);
         let result_ty = self.result.clone();
         let result = self.construct(&result_ty, Tag::Err, Some(&payload));
-        self.initialized(&value, false);
         self.return_value(&result);
         self.mark(&ok);
-        let payload = self.payload(&value, ty);
-        let output = self.slot(ty, true);
-        self.transfer(&output, &payload);
-        self.initialized(&value, false);
-        Some(output)
+        Some(self.consume_payload(&value, ty))
     }
     fn prepare(&mut self, arg: &Expr, passing: Passing) -> Option<Value> {
         let value = self.expr(arg)?;
         match passing {
-            Passing::ReadCopy => {
-                let ssa = self.load(&value);
-                Some(self.materialize(&arg.ty, &ssa))
-            }
+            Passing::ReadCopy => Some(self.copy_value(&value)),
             Passing::Take => {
+                assert!(
+                    arg.is_value(),
+                    "taking operands must be acquired during checking"
+                );
                 let prepared = self.slot(&arg.ty, true);
                 self.transfer(&prepared, &value);
                 Some(prepared)
@@ -1067,42 +1108,34 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.materialize(ty, &length)
             }
-            Builtin::At => {
+            Builtin::ListAt => {
+                let handle = self.load(&args[0]);
                 let index = self.load(&args[1]);
-                if matches!(args[0].ty, Ty::List(_)) {
-                    let handle = self.load(&args[0]);
-                    let ptr = self
-                        .rt(
-                            "k_rt_list_at",
-                            &[(&handle, PTR), (&index, "i64")],
-                            Some(PTR),
-                        )
-                        .unwrap();
-                    // This address is lent by the list, never independently owned.
-                    let borrowed = Value {
-                        ptr,
-                        ty: ty.clone(),
-                        flag: None,
-                    };
-                    if self.module.program.copyable(ty) {
-                        let value = self.load(&borrowed);
-                        self.materialize(ty, &value)
-                    } else {
-                        borrowed
-                    }
-                } else {
-                    let (data, length) = self.descriptor(&args[0]);
-                    // Descriptors always have nonnegative I64 lengths. Unsigned
-                    // comparison rejects negative indices too, before any access.
-                    let invalid = self.cmp("uge", &index, &length);
-                    self.trap_if(&invalid, 2);
-                    let address = self.op(format!(
-                        "llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, i8"
-                    ));
-                    let byte = self.load_raw(&address, "i8");
-                    let result = self.op(format!("arith.extui {byte} : i8 to i64"));
-                    self.materialize(ty, &result)
+                let ptr = self
+                    .rt(
+                        "k_rt_list_at",
+                        &[(&handle, PTR), (&index, "i64")],
+                        Some(PTR),
+                    )
+                    .unwrap();
+                Value {
+                    ptr,
+                    ty: ty.clone(),
+                    storage: Storage::Borrowed,
                 }
+            }
+            Builtin::ByteAt => {
+                let index = self.load(&args[1]);
+                let (data, length) = self.descriptor(&args[0]);
+                // Unsigned comparison also rejects negative indices.
+                let invalid = self.cmp("uge", &index, &length);
+                self.trap_if(&invalid, 2);
+                let address = self.op(format!(
+                    "llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, i8"
+                ));
+                let byte = self.load_raw(&address, "i8");
+                let result = self.op(format!("arith.extui {byte} : i8 to i64"));
+                self.materialize(ty, &result)
             }
             Builtin::View => {
                 let (data, len) = self.descriptor(&args[0]);

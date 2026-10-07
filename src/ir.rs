@@ -167,9 +167,49 @@ pub(crate) struct Expr {
     pub kind: ExprKind,
     pub span: Span,
     pub place: Option<Place>,
-    pub fresh: bool,
     pub origins: Vec<Origin>,
     pub temporary_view: bool,
+}
+
+impl Expr {
+    pub fn is_value(&self) -> bool {
+        match &self.kind {
+            ExprKind::Local(_) | ExprKind::Field(..) => false,
+            ExprKind::Call { target, .. } => match target {
+                Call::Function(_) => true,
+                Call::Builtin(builtin) => match builtin {
+                    Builtin::ListAt => false,
+                    Builtin::Bytes
+                    | Builtin::List
+                    | Builtin::Argument
+                    | Builtin::ReadFile
+                    | Builtin::PrintView
+                    | Builtin::PrintI64
+                    | Builtin::Len
+                    | Builtin::ByteAt
+                    | Builtin::Slice
+                    | Builtin::View
+                    | Builtin::Push
+                    | Builtin::Set => true,
+                },
+            },
+            ExprKind::Sequence { .. }
+            | ExprKind::Int(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Bytes(_)
+            | ExprKind::Unit
+            | ExprKind::Copy(_)
+            | ExprKind::Move(_)
+            | ExprKind::Unary(..)
+            | ExprKind::Binary(..)
+            | ExprKind::Record { .. }
+            | ExprKind::Construct { .. }
+            | ExprKind::Try(_)
+            | ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::Block(_) => true,
+        }
+    }
 }
 
 pub(crate) enum ExprKind {
@@ -185,6 +225,7 @@ pub(crate) enum ExprKind {
     Bytes(Vec<u8>),
     Unit,
     Local(usize),
+    Copy(Box<Expr>),
     Move(Box<Expr>),
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
@@ -230,7 +271,8 @@ pub(crate) enum Builtin {
     PrintView,
     PrintI64,
     Len,
-    At,
+    ByteAt,
+    ListAt,
     Slice,
     View,
     Push,

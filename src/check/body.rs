@@ -111,7 +111,6 @@ impl<'a> FunctionChecker<'a> {
             kind,
             span,
             place: None,
-            fresh: true,
             origins: vec![],
             temporary_view: false,
         }
@@ -136,23 +135,37 @@ impl<'a> FunctionChecker<'a> {
         Ok(())
     }
 
-    fn own(&self, expression: &Expr) -> Result<()> {
-        if !self.program.copyable(&expression.ty) && !expression.fresh {
-            return Err(Diagnostic::new(
-                expression.span,
-                "B001",
-                "ownership transfer requires move on an existing owner",
-            ));
-        }
-        Ok(())
+    fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
+        let ty = value.ty.clone();
+        let span = value.span;
+        let origins = value.origins.clone();
+        let temporary_view = value.temporary_view;
+        let mut acquired = self.expression(ty, kind(Box::new(value)), span);
+        acquired.origins = origins;
+        acquired.temporary_view = temporary_view;
+        acquired
     }
 
-    // Returns, block results, propagation, and consuming matches already make
-    // extraction visible. Elaborate their transfers to the same explicit IR move
-    // used by source move expressions; never copy or take borrowed storage.
+    fn own(&self, value: Expr) -> Result<Expr> {
+        if value.is_value() {
+            Ok(value)
+        } else if self.program.copyable(&value.ty) {
+            Ok(self.acquisition(value, ExprKind::Copy))
+        } else {
+            Err(Diagnostic::new(
+                value.span,
+                "B001",
+                "ownership transfer requires move on an existing owner",
+            ))
+        }
+    }
+
+    // Returns, block results, propagation, and consuming matches inherently
+    // acquire a value: copy proven-Copy storage, or take a whole affine owner.
+    // Borrowed affine storage is never a transferable value.
     fn extract(&mut self, value: Expr) -> Result<Expr> {
-        if self.program.copyable(&value.ty) || value.fresh {
-            return Ok(value);
+        if value.is_value() || self.program.copyable(&value.ty) {
+            return self.own(value);
         }
         let place = value.place.as_ref().ok_or_else(|| {
             Diagnostic::new(
@@ -175,8 +188,7 @@ impl<'a> FunctionChecker<'a> {
         }
         self.conflict(place, true, value.span)?;
         self.states.get_mut(&place.local).expect("binding").moved = true;
-        let span = value.span;
-        Ok(self.expression(value.ty.clone(), ExprKind::Move(Box::new(value)), span))
+        Ok(self.acquisition(value, ExprKind::Move))
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
@@ -275,7 +287,7 @@ impl<'a> FunctionChecker<'a> {
                         .map(|ty| self.names.ty(self.module, ty))
                         .transpose()?;
                     let value = self.expr(value, annotation.as_ref())?;
-                    self.own(&value)?;
+                    let value = self.own(value)?;
                     if value.temporary_view {
                         return Err(Diagnostic::new(
                             value.span,
@@ -306,7 +318,7 @@ impl<'a> FunctionChecker<'a> {
                     })?;
                     self.writable_storage(place, target.span)?;
                     let value = self.expr(value, Some(&target.ty))?;
-                    self.own(&value)?;
+                    let value = self.own(value)?;
                     if value.ty == Ty::Never {
                         // No replacement occurs after a nonreturning RHS.
                         ir::Stmt::Expr(value)
@@ -471,14 +483,17 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let mut value =
                     self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-                value.fresh = false;
                 value.origins = self.states[&id].origins.clone();
                 value.place = Some(place);
                 value
             }
             ast::ExprKind::Move(inner) => {
                 let inner = self.expr(inner, expected)?;
-                if !self.program.copyable(&inner.ty) {
+                if self.program.copyable(&inner.ty) {
+                    let mut value = self.acquisition(inner, ExprKind::Copy);
+                    value.span = span;
+                    value
+                } else {
                     let place = inner.place.as_ref().ok_or_else(|| {
                         Diagnostic::new(span, "B001", "fresh values already transfer ownership")
                     })?;
@@ -501,14 +516,10 @@ impl<'a> FunctionChecker<'a> {
                     }
                     self.conflict(place, true, span)?;
                     self.states.get_mut(&place.local).expect("binding").moved = true;
+                    let mut value = self.acquisition(inner, ExprKind::Move);
+                    value.span = span;
+                    value
                 }
-                let mut value =
-                    self.expression(inner.ty.clone(), ExprKind::Move(Box::new(inner)), span);
-                if let ExprKind::Move(inner) = &value.kind {
-                    value.origins = inner.origins.clone();
-                    value.temporary_view = inner.temporary_view;
-                }
-                value
             }
             ast::ExprKind::Unary(operator, inner) => {
                 let wanted = if *operator == ast::Unary::Not {
@@ -531,8 +542,9 @@ impl<'a> FunctionChecker<'a> {
                 };
                 let left = self.expr(left, Some(&wanted))?;
                 let before = self.states.clone();
-                let right = self.expr(right, Some(&wanted))?;
+                let mut right = self.expr(right, Some(&wanted))?;
                 if matches!(operator, Binary::And | Binary::Or) {
+                    right = self.own(right)?;
                     let after = self.states.clone();
                     let mut paths = vec![before.clone()];
                     if right.ty != Ty::Never {
@@ -615,7 +627,6 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let mut value = self.expression(ty, ExprKind::Field(Box::new(base), field), span);
                 value.place = place;
-                value.fresh = false;
                 value
             }
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
@@ -646,7 +657,7 @@ impl<'a> FunctionChecker<'a> {
                     }
                     let value =
                         self.expr(syntax, Some(&self.program.records[id].fields[field].1))?;
-                    self.own(&value)?;
+                    let value = self.own(value)?;
                     values.push((field, value));
                 }
                 if seen.len() != self.program.records[id].fields.len() {

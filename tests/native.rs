@@ -264,6 +264,66 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn acquired_copies_are_independent_of_borrowed_storage() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "main.kero",
+        r#"
+struct Row { count: I64 }
+struct Flags { enabled: Bool }
+struct Packet { data: Bytes, count: I64 }
+enum Choice { Value(Row), Empty }
+fn and_flag(mut flag: Bool) -> Bool { true && flag }
+fn or_field(flags: Flags) -> Bool { false || flags.enabled }
+fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
+fn copy_row(mut source: Row) -> Row {
+    let copy = source
+    source.count = 9
+    copy
+}
+fn copy_choice(mut source: Choice) -> Choice {
+    let copy = move source
+    source = Choice.Empty
+    copy
+}
+fn main() -> Result[I64, IoError] {
+    var row = Row { count: 3 }
+    let before = copy_row(row)
+    print_i64(before.count)?
+    print_i64(row.count)?
+    var rows: List[Row] = list()
+    rows.push(before)
+    let element = rows.at(0)
+    rows.push(Row { count: 7 })
+    print_i64(element.count)?
+    print_i64(packet().count)?
+    var choice = Choice.Value(Row { count: 5 })
+    let copied = copy_choice(choice)
+    match copied {
+        Choice.Value(value) => { print_i64(value.count)? },
+        Choice.Empty => { return Ok(99) }
+    }
+    match choice {
+        Choice.Value(value) => { return Ok(99) },
+        Choice.Empty => { print_i64(0)? }
+    }
+    var enabled = true
+    if and_flag(enabled) && or_field(Flags { enabled: true }) { print_i64(1)? }
+    else { return Ok(99) }
+    Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "acquired-copies");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"3\n9\n3\n4\n5\n0\n1\n",
+        b"",
+    );
+}
+
+#[test]
 fn taken_parameters_have_independent_storage_permissions() {
     let directory = Directory::new();
     let source = directory.write(

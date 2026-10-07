@@ -87,7 +87,8 @@ Calls use ordinary expressions: `append(buffer, 65)` and
 `consume(move buffer)`. Fresh affine values transfer directly. Existing affine
 owners require `move` when passed to take parameters, bound to another owner,
 or stored in constructors. Return values, block results, `?`, and consuming
-matches inherently extract ownership and elaborate to the same move operation.
+matches inherently acquire their results: Copy storage is copied, while whole
+affine owners transfer ownership.
 A moved owner cannot be read or transferred until its whole writable storage
 (`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
 still requires an initialized record, including after evaluation of the RHS. The RHS evaluates before

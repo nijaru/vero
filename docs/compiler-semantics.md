@@ -20,8 +20,8 @@ not assumed to exist in the current IR.
    and continuing-path state joins. `body/calls.rs` checks resolved calls and
    transient argument loans against that same state.
 5. `src/ir.rs` holds typed expressions, resolved IDs, logical pass kinds, lexical
-   scopes, explicit extraction/move nodes, and prepared-value sequences ending
-   in a nonreturning expression. Only the checker constructs the
+   scopes, explicit copy/whole-move acquisition nodes, and prepared-value
+   sequences ending in a nonreturning expression. Only the checker constructs the
    opaque public `CheckedProgram`.
 6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
    explicit initialization/cleanup regions, and the internal runtime ABI.
@@ -53,9 +53,14 @@ Caller-backed View origins are distinct from their copied parameter slots;
 descriptor replacement does not invalidate surviving copies of the same view.
 Copied/taken parameter slots are local to the function body; borrowed slots
 remain caller storage. View assignment still rejects nested-scope escapes.
-Call loans remain active while later arguments are evaluated. Existing affine values require `move` in bindings,
-take arguments, and constructors. Inherently consuming return/block results,
-matches, and `?` elaborate to the same IR move operation.
+Call loans remain active while later arguments are evaluated. Existing affine
+values require `move` in bindings, take arguments, and constructors. Inherently
+consuming return/block results,
+matches, and `?` acquire independent values. The checker emits a Copy operation
+only when Copy is proved; affine whole-place extraction emits a move after
+checking ownership, availability, and conflicts. Field projections and list
+element addresses remain storage access. Copy list-element acquisition is an
+explicit checked operation, never a lowering-time copyability decision.
 
 Views retain owner/field origins through conditionals, matches, assignments,
 and conservative loop joins. A live view prevents overlapping mutation or
@@ -78,8 +83,17 @@ language, callbacks, or user-defined destruction.
 ## Lowering boundary
 
 Typed errors remain explicit `Result` constructors, exhaustive matches, and
-same-error-type propagation. Numeric operations have checked fixed-width
-semantics. Lexical scopes and resolved argument modes retain the information
+same-error-type propagation. Native storage distinguishes independently owned
+slots from borrowed addresses; an optional initialization flag controls cleanup,
+not transfer authority. Installing a prepared value requires an owned source.
+Consuming a variant acquires its selected payload and retires the parent;
+ordinary field/payload address calculation cannot transfer ownership.
+Copy acquisition does not invalidate its source or the temporary aggregate
+backing a projected field. Destructor selection still follows type cleanup
+requirements, without changing checked acquisition or call access.
+
+Numeric operations have checked fixed-width semantics. Lexical scopes and
+resolved logical pass kinds retain the information
 needed for native borrows, evaluation, ownership, and ordinary cleanup. When a
 mandatory operand does not return, a checked sequence retains completed
 argument/initializer preparations with their access modes through that exit;

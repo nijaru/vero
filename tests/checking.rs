@@ -39,6 +39,9 @@ fn affine_transfer_and_exclusive_access() {
         "fn use(move x: Bytes) -> I64 { x.len() }\nfn main() -> I64 { let x = bytes()\nuse(x) }",
         "fn use(move x: Bytes) -> I64 { x.len() }\nfn main() -> I64 { let x = bytes()\nlet n = use(move x)\nx.len() }",
         "fn steal(x: Bytes) -> Bytes { move x }\nfn main() -> I64 { 0 }",
+        "struct Packet { data: Bytes }\nfn steal() -> Bytes { Packet { data: bytes() }.data }\nfn main() -> I64 { 0 }",
+        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = xs.at(0)\nstolen.len() }",
+        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = move xs.at(0)\nstolen.len() }",
         "fn use(move x: Bytes) -> Bool { true }\nfn main() -> I64 { let x = bytes()\nwhile use(move x) {}\n0 }",
     ] {
         rejects(source, "B001");

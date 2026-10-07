@@ -95,7 +95,7 @@ impl FunctionChecker<'_> {
                 let payload = match (payload, args) {
                     (Some(ty), [syntax]) => {
                         let value = self.expr(syntax, Some(&ty))?;
-                        self.own(&value)?;
+                        let value = self.own(value)?;
                         if value.ty == Ty::Never {
                             return Ok(value);
                         }
@@ -144,7 +144,7 @@ impl FunctionChecker<'_> {
                 let mut passes = Vec::new();
                 for (syntax, parameter) in args.iter().zip(&signature.params) {
                     let value = self.expr(syntax, Some(&parameter.ty))?;
-                    self.argument(&value, parameter.passing)?;
+                    let value = self.argument(value, parameter.passing)?;
                     values.push(value);
                     passes.push(parameter.passing);
                 }
@@ -172,7 +172,8 @@ impl FunctionChecker<'_> {
             let receiver = self.expr(receiver, None)?;
             let builtin = match method.as_str() {
                 "len" => Builtin::Len,
-                "at" => Builtin::At,
+                "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
+                "at" => Builtin::ByteAt,
                 "slice" => Builtin::Slice,
                 "view" => Builtin::View,
                 "push" => Builtin::Push,
@@ -194,9 +195,9 @@ impl FunctionChecker<'_> {
         ))
     }
 
-    fn argument(&mut self, value: &Expr, passing: Passing) -> Result<()> {
+    fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
         if value.ty == Ty::Never {
-            return Ok(());
+            return Ok(value);
         }
         // Copying/taking a View descriptor never takes its borrowed storage.
         if value.ty == Ty::View {
@@ -209,7 +210,7 @@ impl FunctionChecker<'_> {
             }
         }
         match passing {
-            Passing::Take => self.own(value)?,
+            Passing::Take => return self.own(value),
             Passing::Exclusive => {
                 let place = value.place.as_ref().ok_or_else(|| {
                     Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
@@ -231,7 +232,7 @@ impl FunctionChecker<'_> {
             }
             Passing::ReadCopy => {}
         }
-        Ok(())
+        Ok(value)
     }
 
     fn invocation(
@@ -300,13 +301,15 @@ impl FunctionChecker<'_> {
                 let collection = matches!(receiver.ty, Ty::Bytes | Ty::View | Ty::List(_));
                 match builtin {
                     Builtin::Len if collection => (Ty::I64, vec![]),
-                    Builtin::At if collection => (
-                        match &receiver.ty {
-                            Ty::List(item) => *item.clone(),
-                            _ => Ty::I64,
-                        },
-                        vec![(Mode::Read, Ty::I64)],
-                    ),
+                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View) => {
+                        (Ty::I64, vec![(Mode::Read, Ty::I64)])
+                    }
+                    Builtin::ListAt => {
+                        let Ty::List(item) = &receiver.ty else {
+                            unreachable!("resolved list element access requires a List")
+                        };
+                        (*item.clone(), vec![(Mode::Read, Ty::I64)])
+                    }
                     Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View) => {
                         (Ty::View, vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)])
                     }
@@ -351,14 +354,14 @@ impl FunctionChecker<'_> {
                 Mode::Read
             };
             let pass = passing(self.program, mode, &receiver.ty);
-            self.argument(&receiver, pass)?;
+            let receiver = self.argument(receiver, pass)?;
             args.push(receiver);
             passes.push(pass);
         }
         for (syntax, (mode, ty)) in syntax_args.iter().zip(parameters) {
             let pass = passing(self.program, mode, &ty);
             let value = self.expr(syntax, Some(&ty))?;
-            self.argument(&value, pass)?;
+            let value = self.argument(value, pass)?;
             args.push(value);
             passes.push(pass);
         }
@@ -375,14 +378,19 @@ impl FunctionChecker<'_> {
                 expression.temporary_view =
                     owner.temporary_view || (owner.ty != Ty::View && owner.place.is_none());
             }
-            if matches!(builtin, Builtin::At) && !self.program.copyable(&expression.ty) {
+            if matches!(builtin, Builtin::ListAt) {
                 expression.place = args[0].place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(usize::MAX);
                     place
                 });
-                expression.fresh = false;
             }
+        }
+        if matches!(builtin, Builtin::ListAt)
+            && expression.ty != Ty::Never
+            && self.program.copyable(&expression.ty)
+        {
+            expression = self.acquisition(expression, ExprKind::Copy);
         }
         Ok(expression)
     }

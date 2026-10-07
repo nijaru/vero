@@ -78,7 +78,8 @@ impl Types {
                 }
                 self.expr(program, terminal)?;
             }
-            ExprKind::Move(value)
+            ExprKind::Copy(value)
+            | ExprKind::Move(value)
             | ExprKind::Unary(_, value)
             | ExprKind::Field(value, _)
             | ExprKind::Try(value) => self.expr(program, value)?,
