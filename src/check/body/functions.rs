@@ -40,17 +40,21 @@ impl FunctionChecker<'_> {
                 }
             })
             .collect::<Vec<_>>();
+        let incoming = |origin| match origin {
+            Origin::Parameter {
+                owner: Owner::Function(function),
+                index,
+            } if function == id => origins[index],
+            other => other,
+        };
+        for (longer, shorter) in signature.bounds.iter() {
+            self.inference.require(incoming(longer), incoming(shorter));
+        }
         let base = self.active_arguments.len();
         let mut values = Vec::new();
         let mut passes = Vec::new();
         for (syntax, parameter) in args.iter().zip(&signature.params) {
-            let contextual = parameter.ty.substitute(&|origin| match origin {
-                Origin::Parameter {
-                    owner: Owner::Function(function),
-                    index,
-                } if function == id => origins[index],
-                other => other,
-            });
+            let contextual = parameter.ty.substitute(&incoming);
             let value = self.expr(
                 syntax,
                 if parameter.ty.borrow().is_some() {
@@ -93,8 +97,14 @@ impl FunctionChecker<'_> {
                         "borrow-containing applications require invariant origins",
                     ));
                 }
-                self.inference
-                    .supply(required, value.borrowing.roots().iter().copied());
+            }
+            // Keep evidence for the call's variables even for ordinary root
+            // descriptors, whose local slots may independently shorten later.
+            for (path, leaf) in self.program.borrow_components(&parameter.ty) {
+                self.inference.supply(
+                    incoming(leaf.borrow().expect("borrow component").0),
+                    value.borrowing.at(&path).iter().copied(),
+                );
             }
             self.validate_inference(value.span)?;
             let value = self.argument(value, parameter.passing)?;
@@ -116,35 +126,7 @@ impl FunctionChecker<'_> {
             .params
             .iter()
             .zip(values)
-            .map(|(parameter, value)| {
-                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
-                    let incoming = leaf.borrow().expect("borrow component").0;
-                    let requirements =
-                        std::iter::once(Origin::Static).chain((0..origins.len()).map(|index| {
-                            Origin::Parameter {
-                                owner: Owner::Function(id),
-                                index,
-                            }
-                        }));
-                    for required in requirements {
-                        let actual = substitute(required);
-                        let roots = value.borrowing.at(&path);
-                        if !matches!(actual, Origin::Inferred { .. })
-                            && signature.bounds.outlives(incoming, required)
-                            && !roots.is_empty()
-                            && !self.valid_origin(roots, actual)
-                            && value.ty != Ty::Never
-                        {
-                            return Err(Diagnostic::new(
-                                value.span,
-                                "B003",
-                                "argument does not satisfy the declared origin bounds",
-                            ));
-                        }
-                    }
-                }
-                self.coerce(value, &parameter.ty.substitute(&substitute))
-            })
+            .map(|(parameter, value)| self.coerce(value, &parameter.ty.substitute(&substitute)))
             .collect::<crate::source::Result<Vec<_>>>()?;
         let candidates = |origin: Origin, access: Access, output: &Ty| -> Vec<_> {
             let mut parents = vec![];

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Inference {
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
+    outlives: BTreeSet<(Origin, Origin)>,
     revision: usize,
 }
 
@@ -108,12 +109,80 @@ impl Inference {
         self.revision += usize::from(suppliers.len() != before);
     }
 
-    pub fn demands(&self) -> impl Iterator<Item = (Origin, &BTreeSet<LoanId>)> {
-        self.suppliers.iter().filter_map(|(&origin, roots)| {
-            let required = self.resolve(origin);
-            (!matches!(required, Origin::Inferred { .. }) && !roots.is_empty())
-                .then_some((required, roots))
-        })
+    pub fn require(&mut self, longer: Origin, shorter: Origin) {
+        self.revision += usize::from(self.outlives.insert((longer, shorter)));
+    }
+
+    fn constraints(&self, header: &Bounds) -> Bounds {
+        let mut constraints = header.clone();
+        for &(longer, shorter) in &self.outlives {
+            constraints.require(self.resolve(longer), self.resolve(shorter));
+        }
+        constraints
+    }
+
+    fn nodes(&self, constraints: &Bounds) -> BTreeSet<Origin> {
+        constraints
+            .iter()
+            .flat_map(|(longer, shorter)| [longer, shorter])
+            .chain(self.suppliers.keys().map(|&origin| self.resolve(origin)))
+            .collect()
+    }
+
+    // Requested outlives edges are obligations, not new header assumptions.
+    // Flexible regions remain distinct unless a real static demand forces one
+    // to be static. All other shortening is checked against supplying loans.
+    pub fn validate_relations(&mut self, header: &Bounds) -> bool {
+        loop {
+            let constraints = self.constraints(header);
+            let nodes = self.nodes(&constraints);
+            let before = self.revision;
+            for &origin in &nodes {
+                if matches!(origin, Origin::Inferred { .. })
+                    && constraints.outlives(origin, Origin::Static)
+                {
+                    self.equate(origin, Origin::Static, header);
+                }
+            }
+            if before != self.revision {
+                continue;
+            }
+            for &longer in &nodes {
+                if matches!(longer, Origin::Inferred { .. }) {
+                    continue;
+                }
+                for &shorter in &nodes {
+                    if !matches!(shorter, Origin::Inferred { .. })
+                        && constraints.outlives(longer, shorter)
+                        && !header.outlives(longer, shorter)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    pub fn demands(&self, header: &Bounds) -> Vec<(Origin, &BTreeSet<LoanId>)> {
+        let constraints = self.constraints(header);
+        let required = self
+            .nodes(&constraints)
+            .into_iter()
+            .filter(|origin| !matches!(origin, Origin::Inferred { .. }))
+            .collect::<Vec<_>>();
+        let mut demands = vec![];
+        for (&origin, roots) in &self.suppliers {
+            if !roots.is_empty() {
+                let supplied = self.resolve(origin);
+                for &required in &required {
+                    if constraints.outlives(supplied, required) {
+                        demands.push((required, roots));
+                    }
+                }
+            }
+        }
+        demands
     }
 
     // Publish canonical types once, after all body constraints and their
@@ -254,7 +323,8 @@ mod tests {
         );
         assert_eq!(
             inference
-                .demands()
+                .demands(&Bounds::default())
+                .into_iter()
                 .map(|(origin, roots)| (origin, roots.iter().copied().collect::<Vec<_>>()))
                 .collect::<Vec<_>>(),
             [(rigid, vec![1]), (rigid, vec![2])]
@@ -283,5 +353,62 @@ mod tests {
             revision,
             "rechecking a stable site converges"
         );
+    }
+
+    #[test]
+    fn deferred_outlives_rechecks_transitive_demands_without_equating_regions() {
+        let site = Span {
+            source: 0,
+            start: 0,
+            end: 1,
+        };
+        let a = Origin::inferred(0, site, 0);
+        let b = Origin::inferred(0, site, 1);
+        let c = Origin::inferred(0, site, 2);
+        let rigid = Origin::Parameter {
+            owner: Owner::Function(0),
+            index: 0,
+        };
+        let other = Origin::Parameter {
+            owner: Owner::Function(0),
+            index: 1,
+        };
+        let header = Bounds::default();
+        let mut inference = Inference::default();
+        inference.supply(a, [1, 2]);
+        inference.require(a, b);
+        inference.require(b, c);
+        inference.equate(c, rigid, &header);
+        assert!(inference.validate_relations(&header));
+        assert_eq!(inference.resolve(a), a, "outlives is not equality");
+        assert_eq!(inference.resolve(b), b);
+        assert_eq!(
+            inference.demands(&header),
+            vec![(rigid, &BTreeSet::from([1, 2]))]
+        );
+        inference.equate(a, other, &header);
+        assert!(
+            !inference.validate_relations(&header),
+            "requested edges cannot prove missing header bounds"
+        );
+        let mut bounded = Bounds::default();
+        bounded.require(other, rigid);
+        assert!(inference.validate_relations(&bounded));
+
+        let mut static_inference = Inference::default();
+        static_inference.supply(a, [3]);
+        static_inference.require(a, b);
+        static_inference.require(b, Origin::Static);
+        assert!(static_inference.validate_relations(&header));
+        assert_eq!(static_inference.resolve(a), Origin::Static);
+        assert_eq!(static_inference.resolve(b), Origin::Static);
+        assert_eq!(
+            static_inference.demands(&header),
+            vec![(Origin::Static, &BTreeSet::from([3]))]
+        );
+        let revision = static_inference.revision();
+        static_inference.require(a, b);
+        assert!(static_inference.validate_relations(&header));
+        assert_eq!(static_inference.revision(), revision);
     }
 }

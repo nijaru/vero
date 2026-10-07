@@ -24,7 +24,8 @@ not assumed to exist in the current IR.
    fixed points. `src/check/body.rs` owns types, initialization, retained loan
    identities, storage liveness, and continuing-path joins. `body/references.rs`
    checks referent authority and origin coercions. `src/check/inference.rs`
-   owns inferred application equality and its supplying-loan evidence, then
+   owns inferred application equality, deferred outlives obligations, and their
+   supplying-loan evidence, then
    canonicalizes checked types before publication. `body/functions.rs` substitutes
    function contracts and retains candidate loans. `body/calls.rs` prepares
    arguments and checks builtins. All use `src/ir/loans.rs`, not parallel
@@ -127,6 +128,10 @@ arguments through copies, moves, or blocks. Inferred arguments become equal only
 when invariant application constraints require it; one-way outlives bounds do
 not equate rigid arguments. A rigid anchor must satisfy every borrow supplying
 the inferred equivalence class, including earlier operands and later stores.
+Instantiated call bounds remain obligations while their endpoints are inferred.
+When a destination becomes rigid, transitive outlives demands check every
+supplying loan without equating the regions. Requested relations cannot prove
+missing rigid header bounds; a static demand requires static supplier evidence.
 Opening a standalone descriptor does not equate its source origin or reopen
 invariant referent arguments. Borrowed outputs and stores
 retain every compatible explicit input component; implicit slot loans are

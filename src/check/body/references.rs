@@ -26,8 +26,16 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn validate_inference(&self, span: Span) -> Result<()> {
-        for (required, roots) in self.inference.demands() {
+    pub(super) fn validate_inference(&mut self, span: Span) -> Result<()> {
+        let header = &self.program.signatures[self.function].bounds;
+        if !self.inference.validate_relations(header) {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "inferred outlives obligations require a declared origin bound",
+            ));
+        }
+        for (required, roots) in self.inference.demands(header) {
             if !self.valid_origin(&roots.iter().copied().collect::<Vec<_>>(), required) {
                 return Err(Diagnostic::new(
                     span,

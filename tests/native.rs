@@ -801,6 +801,16 @@ fn results['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I6
     anchor_result(x, witness)
     match x { Ok(v) => { v.at(0) }, Err(n) => { n } }
 }
+fn requires_result['a, 'b](x: Result[View['a], I64], y: Result[View['b], I64]) -> Unit where 'a: 'b {}
+fn ordered['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I64]) -> I64 where 'a: 'b {
+    let x: Result[View, I64] = Ok(left)
+    let y: Result[View, I64] = Ok(right)
+    var i = 0
+    while i < 2 { requires_result(x, y)
+        i = i + 1 }
+    anchor_result(y, witness)
+    match x { Ok(v) => { v.at(0) }, Err(n) => { n } }
+}
 fn same_list['a](x: List[View['a]], y: List[View['a]]) -> Unit {}
 fn anchor_list['a](x: List[View['a]], witness: List[View['a]]) -> Unit {}
 fn lists['a, 'b](left: View['a], right: View['b], witness: List[View['b]]) -> I64 where 'a: 'b {
@@ -830,6 +840,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(results("A", "B", witness))?
     print_i64(lists("A", "B", list_witness))?
     print_i64(descriptor("B", witness))?
+    print_i64(ordered("A", "B", witness))?
     let success: Result[View['static], View['static]] = Ok("C")
     let failure: Result[View['static], View['static]] = Err("D")
     print_i64(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } })?
@@ -841,7 +852,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"65\n66\n9\n67\n68\n",
+        b"65\n66\n9\n65\n67\n68\n",
         b"",
     );
 }

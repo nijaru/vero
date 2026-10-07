@@ -37,7 +37,10 @@ programs and runtime use optimization level 2 even in the debug test profile.
   prepared transfers, element-loan growth conflicts, and temporary-owner stores.
   Nonreturning arguments have no outgoing-store effect. Inferred application
   cases cover repeated-binder equality, all-supplier checks at rigid anchors,
-  and later insertion into an anchored application. Nominal schema diagnostics
+  and later insertion into an anchored application. Deferred outlives cases
+  recheck direct and transitive call constraints after later rigid anchoring;
+  native execution covers loop-stable ordering without forcing equality.
+  Nominal schema diagnostics
   check declaration-owned origin scope, explicit field origins, and argument
   arity/kind before the unsupported-feature boundary.
 - `tests/native.rs` builds the real two-module record parser through the CLI.

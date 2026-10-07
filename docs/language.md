@@ -167,7 +167,9 @@ preserve retained component loans. Origin arguments in these applications are
 invariant; contextual inference does not erase a rigid element or payload type.
 Fresh construction and local inferred origins may resolve from context.
 Invariant applications tied by a repeated origin parameter share their inferred
-constraints; a later rigid requirement checks every supplying borrow. Standalone
+constraints; a later rigid requirement checks every supplying borrow. Declared
+outlives bounds also remain in force when inferred arguments are fixed by later
+uses, without turning outlives into equality. Standalone
 descriptor copies may shorten independently. `?` checks escaping error origins
 and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.

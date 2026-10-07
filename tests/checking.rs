@@ -563,3 +563,26 @@ fn loop_stable_list_outputs_and_stores_retain_appended_components() {
         rejects(&source, "B003");
     }
 }
+
+#[test]
+fn deferred_outlives_constraints_recheck_later_rigid_destinations() {
+    let invalid = r#"fn requires['a,'b](x:Result[View['a],I64],y:Result[View['b],I64])->Unit where 'a:'b {}
+fn anchor['b](y:Result[View['b],I64],witness:Result[View['b],I64])->Unit {}
+fn probe['b](long:View['b],witness:Result[View['b],I64])->Unit {
+    let short=bytes()
+    let x:Result[View,I64]=Ok(short.view())
+    let y:Result[View,I64]=Ok(long)
+    requires(x,y)
+    anchor(y,witness)
+}
+fn main()->I64{0}
+"#;
+    rejects(invalid, "B003");
+    let transitive = invalid.replace(
+        "requires(x,y)",
+        "let middle:Result[View,I64]=Ok(long)\n    requires(x,middle)\n    requires(middle,y)",
+    );
+    rejects(&transitive, "B003");
+    let valid = invalid.replace("Ok(short.view())", "Ok(long)");
+    check_source(&valid).unwrap();
+}
