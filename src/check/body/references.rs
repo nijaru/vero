@@ -220,6 +220,27 @@ impl FunctionChecker<'_> {
         Ok(coerced)
     }
 
+    pub(super) fn check_storage_retention(
+        &self,
+        destination: &Place,
+        roots: impl IntoIterator<Item = LoanId>,
+        span: Span,
+    ) -> Result<()> {
+        let destinations = self.loans.resolve(destination);
+        if self.loans.places(roots).iter().any(|source| {
+            destinations
+                .iter()
+                .any(|destination| source.root == destination.root)
+        }) {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "a value cannot retain a borrow of its own destination storage",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn dereference(&mut self, value: Expr, span: Span, reading: bool) -> Result<Expr> {
         let Ty::Reference {
             access, referent, ..

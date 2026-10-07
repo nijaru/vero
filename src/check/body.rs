@@ -538,6 +538,7 @@ impl<'a> FunctionChecker<'a> {
                                 "view would outlive its owner",
                             ));
                         }
+                        self.check_storage_retention(place, value.borrowing.loans(), value.span)?;
                         if let Some(holder) = place.holder() {
                             self.states
                                 .get_mut(&holder.local)

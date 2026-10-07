@@ -214,7 +214,10 @@ argument requires an annotation; outlives alone does not choose it. Existing
 nominal applications remain invariant, including phantom arguments. Direct
 projection retains the selected component; opaque calls conservatively retain
 every signature-compatible candidate. Field replacement preserves sibling
-loans and must satisfy the whole application's requirements.
+loans and must satisfy the whole application's requirements. A value cannot
+retain a borrow of its own destination storage, including an owned sibling
+field. This also prevents whole replacement from freeing a borrowed payload
+retained by the replacement; no self-reference or pinning repair is implied.
 
 References still require borrow-free referents. Nested references, references
 to borrowing aggregate/View storage, and aggregate components containing

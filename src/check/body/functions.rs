@@ -190,6 +190,15 @@ impl FunctionChecker<'_> {
                 "writable storage cannot retain a temporary owner; bind the owner first",
             ));
         }
+        if returning {
+            for (holder, _, _, parents) in &stored {
+                let destination = crate::ir::Place {
+                    root: crate::ir::PlaceRoot::Local(holder.local),
+                    fields: vec![],
+                };
+                self.check_storage_retention(&destination, parents.iter().copied(), span)?;
+            }
+        }
         let stored = stored
             .into_iter()
             .map(|(holder, index, path, parents)| {

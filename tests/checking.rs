@@ -759,6 +759,30 @@ fn main()->I64 {
             "B003",
         ),
         (
+            r#"struct Row['a] { payload:Bytes, piece:View['a] }
+fn main()->Result[I64,IoError] {
+    var row=Row{payload:bytes(),piece:""}
+    row.payload.push(65)
+    row.piece=row.payload.view()
+    print_view(row.piece)?
+    Ok(0)
+}
+"#,
+            "B003",
+        ),
+        (
+            r#"struct Row['a] { payload:Bytes, piece:View['a] }
+fn main()->Result[I64,IoError] {
+    var row=Row{payload:bytes(),piece:""}
+    row.payload.push(65)
+    row=Row{payload:bytes(),piece:row.payload.view()}
+    print_view(row.piece)?
+    Ok(0)
+}
+"#,
+            "B003",
+        ),
+        (
             r#"struct Exclusive['a]{value:&'a mut I64}
 fn main()->I64{0}"#,
             "T010",

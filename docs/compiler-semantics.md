@@ -146,7 +146,10 @@ from escaping. Nominal fields and payloads, Lists, and Results support shared
 descriptors and nested aggregates; empty lists and inactive variants carry no
 stored holders. Nominal requirements still constrain every type argument.
 Record initialization retains completed fields through later operand effects;
-field replacement preserves sibling loans and rechecks the whole application. List
+field replacement preserves sibling loans and rechecks the whole application.
+Assignments and signature-permitted stores resolve provenance addresses before
+retaining roots: a destination cannot retain a loan of its own owner storage,
+including a sibling or payload destroyed by whole replacement. List
 insertion weakly merges inserted component loans under the any-element path;
 projection selects that path before copying a copyable item. Direct insertion
 and outgoing writable-store candidates reject temporary owners. A nonreturning

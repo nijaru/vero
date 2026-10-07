@@ -47,6 +47,8 @@ programs and runtime use optimization level 2 even in the debug test profile.
   origin to static. Direct projection can retain only
   a long-lived field where an opaque getter must retain a short-lived sibling.
   Unresolved phantom arguments diagnose instead of gaining fabricated holders.
+  Self-retaining field stores and whole replacements borrowing a displaced
+  owned payload reject before native emission.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
