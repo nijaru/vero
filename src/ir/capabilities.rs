@@ -1,0 +1,58 @@
+use super::{CheckedProgram, Passing, borrowing::Component, incoming::Incoming, loans::Access};
+use std::collections::{BTreeMap, BTreeSet};
+
+// Interface positions, not a summary of the callee's selected physical owner.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Port {
+    Result(Vec<Component>),
+    Slot(Incoming),
+}
+
+#[derive(Default)]
+pub struct Capabilities {
+    // Qualified exclusive transport from entitled explicit incoming inputs.
+    pub derived: BTreeSet<Port>,
+    // (Retained port, exercised port): a directed all-exits permission.
+    pub permissions: BTreeSet<(Port, Port)>,
+}
+
+impl Capabilities {
+    pub fn transports_result(&self) -> bool {
+        self.derived.contains(&Port::Result(vec![]))
+    }
+
+    pub fn check_schema(&self, program: &CheckedProgram, function: usize) {
+        let signature = &program.signatures[function];
+        let mut ports = BTreeMap::new();
+        for (path, leaf) in program.borrow_components(&signature.result) {
+            ports.insert(
+                Port::Result(path),
+                leaf.borrow().expect("result descriptor").1,
+            );
+        }
+        for (parameter, declaration) in signature.params.iter().enumerate() {
+            if declaration.passing == Passing::Exclusive {
+                for (path, leaf) in program.borrow_components(&declaration.ty) {
+                    ports.insert(
+                        Port::Slot(Incoming::new(parameter, path)),
+                        leaf.borrow().expect("caller-slot descriptor").1,
+                    );
+                }
+            }
+        }
+        assert!(
+            self.derived
+                .iter()
+                .all(|port| ports.get(port) == Some(&Access::Exclusive)),
+            "qualified exclusive interface ports"
+        );
+        assert!(
+            self.permissions
+                .iter()
+                .all(|(held, accessed)| held != accessed
+                    && ports.contains_key(held)
+                    && ports.contains_key(accessed)),
+            "resolved directed interface permissions"
+        );
+    }
+}

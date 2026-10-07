@@ -5,6 +5,7 @@ mod functions;
 mod inputs;
 mod joins;
 mod memory;
+mod outgoing;
 mod references;
 
 use super::{
@@ -126,31 +127,21 @@ impl<'a> FunctionChecker<'a> {
         mut body: crate::ir::Block,
         span: Span,
     ) -> Result<authority::Draft> {
-        if let Some(tail) = &body.tail {
-            self.observe_return(tail);
+        if body.ty != Ty::Never {
+            self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
         self.validate_inference(span)?;
         self.resolve_applications()?;
         self.inference.finish(&mut self.locals, &mut body);
         Ok(authority::Draft {
             function: crate::ir::Function {
-                exclusive_output_from_inputs: false,
+                capabilities: ir::capabilities::Capabilities::default(),
                 locals: self.locals,
                 loans: self.loans,
                 body,
             },
             proofs: self.proofs,
         })
-    }
-
-    fn observe_return(&mut self, value: &Expr) {
-        if value
-            .ty
-            .borrow()
-            .is_some_and(|(_, access)| access == Access::Exclusive)
-        {
-            self.proofs.returns.push(value.borrowing.roots().to_vec());
-        }
     }
 
     fn bind(
@@ -735,10 +726,10 @@ impl<'a> FunctionChecker<'a> {
         let entry = self.snapshot();
         let mut header = entry.clone();
         let accesses = self.proofs.accesses.len();
-        let returns = self.proofs.returns.len();
+        let outgoing = self.proofs.outgoing.len();
         loop {
             self.proofs.accesses.truncate(accesses);
-            self.proofs.returns.truncate(returns);
+            self.proofs.outgoing.truncate(outgoing);
             // Recheck initialization and provenance over the actual entry and
             // backedge predecessors. Only the final pass contributes typed IR.
             let revision = (self.loans.revision(), self.inference.revision());
@@ -1098,6 +1089,7 @@ impl<'a> FunctionChecker<'a> {
                 self.validate_inference(span)?;
                 let ok = *ok.clone();
                 let inner = self.extract(inner)?;
+                self.observe_error(&inner.borrowing);
                 let borrowing = inner.borrowing.project(Component::Variant(0));
                 let mut value = self.expression(ok, ExprKind::Try(Box::new(inner)), span);
                 value.borrowing = borrowing;

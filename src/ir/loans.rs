@@ -201,6 +201,9 @@ impl Loans {
 
     pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
         self.check_authority_roots(locals, program, function);
+        program.functions[function]
+            .capabilities
+            .check_schema(program, function);
         for loan in &self.entries {
             assert!(loan.dependencies.iter().all(|id| *id < self.entries.len()));
             for target in &loan.targets {

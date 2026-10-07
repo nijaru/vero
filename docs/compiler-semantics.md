@@ -137,9 +137,14 @@ operands, including after their source wrapper has moved.
 
 Exclusive root outputs carry private, body-checked input transport facts.
 Loan dependencies preserve possible addresses and retention; they do not by
-themselves establish lineage. Body checking records returning alternatives and
-access obligations at their evaluation points. Grounded publication validates
-those obligations before exporting transport, independent of declaration order.
+themselves establish lineage. Body checking freezes each result together with
+continuing implicit caller-slot contents at explicit returns, `?` error exits,
+and normal fallthrough. Private interface positions carry input derivation and
+directed permissions common to every returning alternative; they do not expose
+physical owner selection. Slot permissions are not yet instantiated at calls,
+and borrowed exclusive-slot replacement remains guarded. Access obligations
+are recorded at evaluation points. Grounded publication validates them before
+exporting guarantees, independent of declaration order.
 A recursive promise cannot establish itself. Local loop transfers must remain
 grounded in incoming authority. Native lowering receives only the completed
 checked functions, not these temporary obligations.

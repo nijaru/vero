@@ -1,5 +1,5 @@
 use super::{Access, LoanId, Loans, Site, Target};
-use crate::ir::CheckedProgram;
+use crate::ir::{CheckedProgram, capabilities::Capabilities};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -127,12 +127,17 @@ impl Loans {
 
     // Retention edges are not lineage. Opaque transport is usable only after
     // the callee proves every outgoing alternative and its own access checks.
-    pub fn permits(&self, retained: LoanId, accessed: LoanId, published: Option<&[bool]>) -> bool {
+    pub fn permits(
+        &self,
+        retained: LoanId,
+        accessed: LoanId,
+        published: Option<&[Capabilities]>,
+    ) -> bool {
         fn check(
             loans: &Loans,
             retained: LoanId,
             accessed: LoanId,
-            published: Option<&[bool]>,
+            published: Option<&[Capabilities]>,
             visiting: &mut BTreeSet<(LoanId, LoanId)>,
         ) -> bool {
             if retained == accessed || !visiting.insert((retained, accessed)) {
@@ -183,7 +188,7 @@ impl Loans {
                     }))
                 || match &loans.entries[retained].authority {
                     Authority::Output { function, .. }
-                        if published.is_some_and(|facts| facts[*function]) =>
+                        if published.is_some_and(|facts| facts[*function].transports_result()) =>
                     {
                         // Checked transport preserves disjointness from every
                         // eligible source, including a correlated joined input.
@@ -223,7 +228,7 @@ impl Loans {
                         borrowed_inputs,
                     } => {
                         let sources = loans.candidate_sources(accessed);
-                        published.is_some_and(|facts| facts[*function])
+                        published.is_some_and(|facts| facts[*function].transports_result())
                             && !sources.is_empty()
                             && sources.iter().all(|&source| {
                                 // Borrowed root exclusive slots cannot transfer
@@ -262,7 +267,7 @@ impl Loans {
         &self,
         root: LoanId,
         inputs: &BTreeSet<LoanId>,
-        published: &[bool],
+        published: &[Capabilities],
     ) -> bool {
         let mut edges = BTreeMap::new();
         let mut pending = vec![root];
@@ -281,7 +286,7 @@ impl Loans {
                 Authority::Direct | Authority::Joined { .. } => {
                     self.entries[id].dependencies.clone()
                 }
-                Authority::Output { function, .. } if published[function] => {
+                Authority::Output { function, .. } if published[function].transports_result() => {
                     self.candidate_sources(id)
                 }
                 _ => return false,

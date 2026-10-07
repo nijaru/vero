@@ -1,4 +1,5 @@
 pub(crate) mod borrowing;
+pub(crate) mod capabilities;
 pub(crate) mod incoming;
 pub(crate) mod loans;
 pub(crate) mod origins;
@@ -356,7 +357,7 @@ pub(crate) struct Local {
 }
 
 pub(crate) struct Function {
-    pub exclusive_output_from_inputs: bool,
+    pub capabilities: capabilities::Capabilities,
     pub loans: loans::Loans,
     pub locals: Vec<Local>,
     pub body: Block,
