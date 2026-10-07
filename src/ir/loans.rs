@@ -1,4 +1,4 @@
-use super::{Place, PlaceRoot, borrowing::Component};
+use super::{CheckedProgram, Place, PlaceRoot, borrowing::Component, incoming::Incoming};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,17 +13,14 @@ pub(crate) enum Access {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     Storage(Place),
-    Incoming {
-        parameter: usize,
-        component: Vec<Component>,
-    },
+    Incoming(Incoming),
     Static,
     Temporary,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Site {
-    Incoming(Span, usize),
+    Incoming(Incoming),
     Literal(Span),
     Descriptor(Span),
     Argument(Span),
@@ -163,7 +160,7 @@ impl Loans {
     fn project(
         &self,
         id: LoanId,
-        suffix: &[usize],
+        suffix: &[Component],
         visiting: &mut BTreeSet<LoanId>,
         places: &mut BTreeSet<Place>,
     ) {
@@ -176,7 +173,7 @@ impl Loans {
         if !loan
             .targets
             .iter()
-            .any(|target| matches!(target, Target::Storage(_) | Target::Incoming { .. }))
+            .any(|target| matches!(target, Target::Storage(_) | Target::Incoming(_)))
         {
             for &parent in &loan.parents {
                 self.project(parent, suffix, visiting, places);
@@ -186,7 +183,7 @@ impl Loans {
             match target {
                 Target::Storage(place) => {
                     let mut fields = place.fields.clone();
-                    fields.extend(suffix);
+                    fields.extend_from_slice(suffix);
                     if let PlaceRoot::Through { loans, .. } = &place.root {
                         for &parent in loans {
                             self.project(parent, &fields, visiting, places);
@@ -198,15 +195,9 @@ impl Loans {
                         });
                     }
                 }
-                Target::Incoming {
-                    parameter,
-                    component,
-                } => {
+                Target::Incoming(incoming) => {
                     places.insert(Place {
-                        root: PlaceRoot::Incoming {
-                            parameter: *parameter,
-                            component: component.clone(),
-                        },
+                        root: PlaceRoot::Incoming(incoming.clone()),
                         fields: suffix.to_vec(),
                     });
                 }
@@ -222,7 +213,7 @@ impl Loans {
             .any(|target| matches!(target, Target::Temporary))
     }
 
-    pub fn check_roots(&self, locals: usize, parameters: usize) {
+    pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
         for loan in &self.entries {
             assert!(loan.parents.iter().all(|id| *id < self.entries.len()));
             for target in &loan.targets {
@@ -233,9 +224,13 @@ impl Loans {
                             assert!(loans.iter().all(|id| *id < self.entries.len()));
                             assert!(holder.as_ref().is_none_or(|holder| holder.local < locals));
                         }
-                        PlaceRoot::Incoming { parameter, .. } => assert!(*parameter < parameters),
+                        PlaceRoot::Incoming(incoming) => {
+                            program.incoming_type(function, incoming);
+                        }
                     },
-                    Target::Incoming { parameter, .. } => assert!(*parameter < parameters),
+                    Target::Incoming(incoming) => {
+                        program.incoming_type(function, incoming);
+                    }
                     Target::Static | Target::Temporary => {}
                 }
             }

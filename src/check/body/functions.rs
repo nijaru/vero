@@ -146,9 +146,9 @@ impl FunctionChecker<'_> {
             parents
         };
         let mut stored = vec![];
-        for (parameter, value) in signature.params.iter().zip(&values) {
+        for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
             if parameter.passing == Passing::Exclusive
-                && let Some(holder) = value.place.as_ref().and_then(crate::ir::Place::holder)
+                && let Some(destination) = &value.place
             {
                 for (index, (path, leaf)) in self
                     .program
@@ -160,7 +160,8 @@ impl FunctionChecker<'_> {
                     // Exclusive descriptor slots remain immutable at this boundary.
                     if access == Access::Shared {
                         stored.push((
-                            holder.clone(),
+                            destination.clone(),
+                            parameter_id,
                             index,
                             path,
                             candidates(origin, access, &leaf),
@@ -180,9 +181,10 @@ impl FunctionChecker<'_> {
             .collect::<Vec<_>>();
         let returning = values.iter().all(|value| value.ty != Ty::Never);
         if returning
-            && stored
-                .iter()
-                .any(|(_, _, _, parents)| self.loans.temporary(parents.iter().copied()))
+            && stored.iter().any(|(_, _, _, _, parents)| {
+                self.loans
+                    .temporary(self.retained_loans(parents.iter().copied()))
+            })
         {
             return Err(Diagnostic::new(
                 span,
@@ -191,25 +193,21 @@ impl FunctionChecker<'_> {
             ));
         }
         if returning {
-            for (holder, _, _, parents) in &stored {
-                let destination = crate::ir::Place {
-                    root: crate::ir::PlaceRoot::Local(holder.local),
-                    fields: vec![],
-                };
-                self.check_storage_retention(&destination, parents.iter().copied(), span)?;
+            for (destination, _, _, _, parents) in &stored {
+                self.check_storage_retention(destination, parents.iter().copied(), span)?;
             }
         }
         let stored = stored
             .into_iter()
-            .map(|(holder, index, path, parents)| {
+            .map(|(destination, parameter, index, path, parents)| {
                 let target = parents.is_empty().then_some(Target::Static);
                 let root = self.loans.issue(
-                    Site::Stored(span, holder.local, index),
+                    Site::Stored(span, parameter, index),
                     Access::Shared,
                     target,
                     parents,
                 );
-                (holder, path, root)
+                (destination, path, root)
             })
             .collect::<Vec<_>>();
         let output = output
@@ -224,14 +222,10 @@ impl FunctionChecker<'_> {
             })
             .collect::<Vec<_>>();
         if returning {
-            for (holder, path, root) in stored {
-                let mut component = holder.component;
-                component.extend(path);
-                self.states
-                    .get_mut(&holder.local)
-                    .expect("initialized mutable storage")
-                    .borrowing
-                    .insert(component, [root]);
+            for (destination, path, root) in stored {
+                let mut borrowing = crate::ir::borrowing::Borrowing::default();
+                borrowing.insert(vec![], [root]);
+                self.store_contents(&destination, &path, &borrowing, true, span)?;
             }
         }
         self.active_arguments.truncate(base);

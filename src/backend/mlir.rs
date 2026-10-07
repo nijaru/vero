@@ -171,7 +171,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let params = signature.params.clone();
         function
             .loans
-            .check_roots(function.locals.len(), params.len());
+            .check_roots(function.locals.len(), module.program, id);
         let mut this = Self::new(module, result.clone());
         let mut header = format!("  llvm.func internal @k_fn_{id}(%ctx: {PTR}");
         let mut param = 0;

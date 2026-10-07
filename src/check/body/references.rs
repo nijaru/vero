@@ -57,19 +57,15 @@ impl FunctionChecker<'_> {
                 .all(|target| match target {
                     Target::Static => true,
                     Target::Temporary => false,
-                    Target::Incoming {
-                        parameter,
-                        component,
-                    } => self.incoming_origin(*parameter, component, required),
+                    Target::Incoming(incoming) => self.incoming_origin(incoming, required),
                     Target::Storage(place) => {
                         self.loans
                             .resolve(place)
                             .iter()
                             .all(|place| match place.root {
-                                PlaceRoot::Incoming {
-                                    ref component,
-                                    parameter,
-                                } => self.incoming_origin(parameter, component, required),
+                                PlaceRoot::Incoming(ref incoming) => {
+                                    self.incoming_origin(incoming, required)
+                                }
                                 PlaceRoot::Local(_) => false,
                                 PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
                             })
@@ -77,21 +73,11 @@ impl FunctionChecker<'_> {
                 })
     }
 
-    fn incoming_origin(
-        &self,
-        parameter: usize,
-        component: &[crate::ir::borrowing::Component],
-        required: Origin,
-    ) -> bool {
-        self.program
-            .borrow_components(&self.program.signatures[self.function].params[parameter].ty)
-            .into_iter()
-            .find(|(path, _)| path == component)
-            .is_some_and(|(_, leaf)| {
-                self.program.signatures[self.function]
-                    .bounds
-                    .outlives(leaf.borrow().expect("borrow component").0, required)
-            })
+    fn incoming_origin(&self, incoming: &crate::ir::incoming::Incoming, required: Origin) -> bool {
+        let ty = self.program.incoming_type(self.function, incoming);
+        self.program.signatures[self.function]
+            .bounds
+            .outlives(ty.borrow().expect("incoming descriptor").0, required)
     }
 
     pub(super) fn compatible(&self, expression: &Expr, expected: &Ty) -> bool {
@@ -276,6 +262,7 @@ impl FunctionChecker<'_> {
         }
         let ty = *referent.clone();
         let mut reference = self.expression(ty, ExprKind::Deref(Box::new(value)), span);
+        reference.borrowing = self.contents(&place, &reference.ty);
         reference.place = Some(place);
         Ok(reference)
     }

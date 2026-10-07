@@ -28,13 +28,19 @@ not assumed to exist in the current IR.
    supplying-loan evidence, then
    canonicalizes checked types before publication. `body/functions.rs` substitutes
    function contracts and retains candidate loans. `body/calls.rs` prepares
-   arguments and checks builtins. All use `src/ir/loans.rs`, not parallel
-   provenance tables.
+   arguments and checks builtins. `body/memory.rs` owns canonical content reads,
+   replacement/weak stores, transitive retention, and flow snapshots of local
+   and abstract incoming storage. Local contents remain in the owning binding;
+   reference descriptors do not cache their referents. All use
+   `src/ir/loans.rs`, not parallel provenance tables.
 5. `src/ir.rs` holds typed expressions, resolved IDs, logical pass kinds, lexical
    scopes, explicit copy/whole-move acquisition nodes, and prepared-value
    sequences ending in a nonreturning expression. Functions retain the checked
    loan graph; `src/ir/borrowing.rs` associates descriptor loan identities with
    stored-value component paths rather than owner-name guesses.
+   `src/ir/incoming.rs` keeps typed incoming source routes distinct from those
+   paths: loading a contained descriptor and borrowing its slot have different
+   origins. Source routes are checked against declaration-owned types.
    Checked types retain symbolic origins from `src/ir/origins.rs`, signatures
    retain bounds, and calls retain their origin substitutions. Rigid identities
    distinguish function, record, and enum declarations. Nominal application
@@ -109,7 +115,11 @@ Borrowing contents preserve component paths through acquisition, construction,
 projection, conditionals, matches, assignments, and conservative loop joins.
 Replacement changes only the selected component subtree; sibling obligations
 remain retained. These contents identify holders, not referent addresses. Stable sites and monotone target/parent
-sets bound graph growth; convergence includes state and graph revision.
+sets bound graph growth; convergence includes local/incoming contents and graph
+revision. Canonical precise local replacement is strong; wildcard, uncertain,
+incoming, and opaque effects merge weakly. Descriptor retention follows current
+referent contents separately from authority lineage. These internal foundations
+do not yet lift the borrow-containing-reference source restriction below.
 An initially empty/static output or store still follows real parents acquired
 on later loop passes; a static alternative cannot hide their storage. A live
 loan prevents conflicting access. Last use ends borrowing, not destruction.

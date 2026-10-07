@@ -1,6 +1,7 @@
 mod applications;
 mod calls;
 mod functions;
+mod memory;
 mod references;
 
 use super::{
@@ -12,6 +13,7 @@ use super::{
 };
 use crate::ast::{self, Binary};
 use crate::ir::borrowing::{Borrowing, Component};
+use crate::ir::incoming::Incoming;
 use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
 use crate::ir::origins::{Origin, Owner};
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
@@ -34,6 +36,7 @@ pub(super) struct FunctionChecker<'a> {
     depth: usize,
     flow: Flow,
     states: BTreeMap<usize, State>,
+    incoming_contents: BTreeMap<Incoming, Borrowing>,
     live: BTreeSet<usize>,
     loans: Loans,
     inference: Inference,
@@ -58,6 +61,7 @@ impl<'a> FunctionChecker<'a> {
             depth: 0,
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
+            incoming_contents: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
             inference: Inference::default(),
@@ -80,18 +84,12 @@ impl<'a> FunctionChecker<'a> {
                 Some(parameter.passing),
                 Borrowing::default(),
             );
-            for (index, (component, leaf)) in program
-                .borrow_components(&parameter.ty)
-                .into_iter()
-                .enumerate()
-            {
+            for (component, leaf) in program.borrow_components(&parameter.ty) {
+                let incoming = Incoming::new(id, component.clone());
                 let loan = checker.loans.issue(
-                    Site::Incoming(syntax.params[id].span, index),
+                    Site::Incoming(incoming.clone()),
                     leaf.borrow().expect("borrow component").1,
-                    Some(Target::Incoming {
-                        parameter: id,
-                        component: component.clone(),
-                    }),
+                    Some(Target::Incoming(incoming)),
                     [],
                 );
                 checker
@@ -327,7 +325,7 @@ impl<'a> FunctionChecker<'a> {
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
         if self
-            .active_arguments
+            .retained_loans(self.active_arguments.iter().copied())
             .iter()
             .any(|&id| (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id))
         {
@@ -360,12 +358,14 @@ impl<'a> FunctionChecker<'a> {
                     continue;
                 }
                 for (component, roots) in state.borrowing.components() {
-                    if holder.is_some_and(|holder| {
-                        holder.local == local && holder.component == component
-                    }) {
-                        continue;
-                    }
-                    for &id in roots {
+                    for id in self.retained_loans(roots.iter().copied()) {
+                        if roots.contains(&id)
+                            && holder.is_some_and(|holder| {
+                                holder.local == local && holder.component == component
+                            })
+                        {
+                            continue;
+                        }
                         let retained = self.loans.places([id]);
                         let relevant = authorized
                             .iter()
@@ -402,7 +402,7 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn writable_storage(&self, place: &Place, span: Span) -> Result<()> {
-        if place.fields.contains(&usize::MAX) {
+        if place.fields.contains(&Component::Element) {
             return Err(Diagnostic::new(
                 span,
                 "B004",
@@ -412,7 +412,7 @@ impl<'a> FunctionChecker<'a> {
         let writable = match &place.root {
             PlaceRoot::Local(id) => self.locals[*id].mutable,
             PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
-            PlaceRoot::Incoming { .. } => {
+            PlaceRoot::Incoming(_) => {
                 unreachable!("canonical provenance is not a source place")
             }
         };
@@ -476,7 +476,10 @@ impl<'a> FunctionChecker<'a> {
                         value
                     };
                     let value = self.own(value)?;
-                    if self.loans.temporary(value.borrowing.loans()) {
+                    if self
+                        .loans
+                        .temporary(self.retained_loans(value.borrowing.loans()))
+                    {
                         return Err(Diagnostic::new(
                             value.span,
                             "B003",
@@ -531,26 +534,17 @@ impl<'a> FunctionChecker<'a> {
                             self.available(place, target.span)?;
                         }
                         self.conflict(place, true, target.span)?;
-                        if self.loans.temporary(value.borrowing.loans()) {
+                        if self
+                            .loans
+                            .temporary(self.retained_loans(value.borrowing.loans()))
+                        {
                             return Err(Diagnostic::new(
                                 value.span,
                                 "B003",
                                 "view would outlive its owner",
                             ));
                         }
-                        self.check_storage_retention(place, value.borrowing.loans(), value.span)?;
-                        if let Some(holder) = place.holder() {
-                            self.states
-                                .get_mut(&holder.local)
-                                .expect("binding")
-                                .borrowing
-                                .replace(&holder.component, &value.borrowing);
-                            let ty = self.locals[holder.local].ty.clone();
-                            let borrowing = self.states[&holder.local].borrowing.clone();
-                            self.retain_origin_evidence(&ty, &borrowing, false);
-                            self.require_type(&ty, value.span)?;
-                            self.validate_inference(value.span)?;
-                        }
+                        self.store_contents(place, &[], &value.borrowing, false, value.span)?;
                         if place.local().is_some() && place.fields.is_empty() {
                             self.states
                                 .get_mut(&place.local().expect("whole local destination"))
@@ -596,11 +590,17 @@ impl<'a> FunctionChecker<'a> {
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
             if !value.borrowing.is_empty()
-                && (self.loans.temporary(value.borrowing.loans())
-                    || self.loans.places(value.borrowing.loans()).iter().any(|p| {
-                        p.local()
-                            .is_some_and(|id| self.locals[id].depth >= self.depth)
-                    }))
+                && (self
+                    .loans
+                    .temporary(self.retained_loans(value.borrowing.loans()))
+                    || self
+                        .loans
+                        .places(self.retained_loans(value.borrowing.loans()))
+                        .iter()
+                        .any(|p| {
+                            p.local()
+                                .is_some_and(|id| self.locals[id].depth >= self.depth)
+                        }))
             {
                 return Err(Diagnostic::new(
                     value.span,
@@ -636,7 +636,7 @@ impl<'a> FunctionChecker<'a> {
                     && state.alive
                     && self
                         .loans
-                        .places(state.borrowing.loans())
+                        .places(self.retained_loans(state.borrowing.loans()))
                         .iter()
                         .any(|place| place.local().is_some_and(|id| ended.contains(&id)))
                 {
@@ -663,34 +663,35 @@ impl<'a> FunctionChecker<'a> {
 
     fn check_loop(&mut self, condition: &ast::Expr, body: &ast::Block) -> Result<ir::Stmt> {
         let local_count = self.locals.len();
-        let entry = self.states.clone();
+        let entry = self.snapshot();
         let mut header = entry.clone();
         loop {
             // Recheck initialization and provenance over the actual entry and
             // backedge predecessors. Only the final pass contributes typed IR.
             let revision = (self.loans.revision(), self.inference.revision());
             self.locals.truncate(local_count);
-            self.states = header.clone();
+            self.restore(header.clone());
             let condition = self.expr(condition, Some(&Ty::Bool))?;
-            let mut exit = self.states.clone();
-            exit.retain(|id, _| header.contains_key(id));
+            let mut exit = self.snapshot();
+            exit.locals.retain(|id, _| header.locals.contains_key(id));
             let body = self.block(body, Some(&Ty::Unit))?;
             if condition.ty == Ty::Never {
                 return Ok(ir::Stmt::Expr(condition));
             }
             if body.ty == Ty::Never {
-                self.states = exit;
+                self.restore(exit);
                 return Ok(ir::Stmt::While { condition, body });
             }
-            let backedge = self.states.clone();
+            let backedge = self.snapshot();
             self.join(&entry, &[entry.clone(), backedge]);
-            if self.states == header
+            if self.states == header.locals
+                && self.incoming_contents == header.incoming
                 && (self.loans.revision(), self.inference.revision()) == revision
             {
-                self.states = exit;
+                self.restore(exit);
                 return Ok(ir::Stmt::While { condition, body });
             }
-            header = self.states.clone();
+            header = self.snapshot();
         }
     }
 
@@ -864,11 +865,11 @@ impl<'a> FunctionChecker<'a> {
                     Ty::I64
                 };
                 let left = self.expr(left, Some(&wanted))?;
-                let before = self.states.clone();
+                let before = self.snapshot();
                 let mut right = self.expr(right, Some(&wanted))?;
                 if matches!(operator, Binary::And | Binary::Or) {
                     right = self.own(right)?;
-                    let after = self.states.clone();
+                    let after = self.snapshot();
                     let mut paths = vec![before.clone()];
                     if right.ty != Ty::Never {
                         paths.push(after);
@@ -945,7 +946,7 @@ impl<'a> FunctionChecker<'a> {
                 let ty = self.program.field_type(&base.ty, field);
                 let place = base.place.as_ref().map(|p| {
                     let mut p = p.clone();
-                    p.fields.push(field);
+                    p.fields.push(Component::Field(field));
                     p
                 });
                 if reading
@@ -1088,10 +1089,10 @@ impl<'a> FunctionChecker<'a> {
                 else_block,
             } => {
                 let condition = self.expr(condition, Some(&Ty::Bool))?;
-                let before = self.states.clone();
+                let before = self.snapshot();
                 let then_block = self.block(then_block, expected)?;
-                let then_state = self.states.clone();
-                self.states = before.clone();
+                let then_state = self.snapshot();
+                self.restore(before.clone());
                 let second_expected = expected.or_else(|| {
                     if then_block.ty == Ty::Never {
                         None
@@ -1118,7 +1119,7 @@ impl<'a> FunctionChecker<'a> {
                     paths.push(then_state);
                 }
                 if else_ty != Ty::Never {
-                    paths.push(self.states.clone());
+                    paths.push(self.snapshot());
                 }
                 self.join(&before, &paths);
                 let mut borrowing = Borrowing::default();
@@ -1146,13 +1147,13 @@ impl<'a> FunctionChecker<'a> {
                 let value = self.expr(value, None)?;
                 let value = self.extract(value)?;
                 let tags = self.tags(&value.ty, span)?;
-                let before = self.states.clone();
+                let before = self.snapshot();
                 let mut paths = Vec::new();
                 let mut checked_arms = Vec::new();
                 let mut seen = Vec::new();
                 let mut ty = Ty::Never;
                 for arm in arms {
-                    self.states = before.clone();
+                    self.restore(before.clone());
                     let (tag, owner, payload) = self
                         .constructor(&arm.pattern.path, arm.pattern.span, Some(&value.ty))?
                         .ok_or_else(|| {
@@ -1193,7 +1194,7 @@ impl<'a> FunctionChecker<'a> {
                     ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
                         .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
                     if body.ty != Ty::Never {
-                        paths.push(self.states.clone());
+                        paths.push(self.snapshot());
                     }
                     self.depth -= 1;
                     checked_arms.push(ir::Arm { tag, binding, body });
@@ -1254,7 +1255,10 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         if reading {
-            for place in self.loans.places(checked.borrowing.loans()) {
+            for place in self
+                .loans
+                .places(self.retained_loans(checked.borrowing.loans()))
+            {
                 self.available(&place, span)?;
             }
         }
@@ -1268,18 +1272,27 @@ impl<'a> FunctionChecker<'a> {
         }
     }
 
-    fn join(&mut self, before: &BTreeMap<usize, State>, paths: &[BTreeMap<usize, State>]) {
-        self.states = before.clone();
+    fn join(&mut self, before: &memory::Snapshot, paths: &[memory::Snapshot]) {
+        self.restore(before.clone());
         let Some((first, rest)) = paths.split_first() else {
             return;
         };
         for (id, state) in &mut self.states {
-            *state = first[id].clone();
+            *state = first.locals[id].clone();
             for path in rest {
-                let after = &path[id];
+                let after = &path.locals[id];
                 state.alive &= after.alive;
                 state.moved |= after.moved;
                 state.borrowing.merge(&after.borrowing);
+            }
+        }
+        self.incoming_contents.clear();
+        for path in paths {
+            for (address, contents) in &path.incoming {
+                self.incoming_contents
+                    .entry(address.clone())
+                    .or_default()
+                    .merge(contents);
             }
         }
     }

@@ -56,7 +56,11 @@ programs and runtime use optimization level 2 even in the debug test profile.
   status forwarding.
 - Nominal requirement unit tests check transitive nested applications, inactive
   variants, phantom arguments without fabricated loans, and input assumptions
-  versus output proofs. Source and native tests separately exercise construction
+  versus output proofs. Incoming-route metadata tests distinguish outer and
+  contained descriptor origins; address tests prevent different variant layouts
+  from proving suffix-field disjointness. These foundation tests do not qualify
+  borrow-containing references as accepted source.
+  Source and native tests separately exercise construction
   and borrowing; metadata tests alone are not execution evidence.
 - Layout tests check natural padding, aligned variant payloads, shared type
   aliases without exponential expansion, and oversized target-layout diagnostics.

@@ -1,4 +1,5 @@
 pub(crate) mod borrowing;
+pub(crate) mod incoming;
 pub(crate) mod loans;
 pub(crate) mod origins;
 
@@ -295,7 +296,7 @@ impl Ty {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Place {
     pub root: PlaceRoot,
-    pub fields: Vec<usize>,
+    pub fields: Vec<borrowing::Component>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -306,10 +307,7 @@ pub(crate) enum PlaceRoot {
         access: Access,
         holder: Option<borrowing::Holder>,
     },
-    Incoming {
-        parameter: usize,
-        component: Vec<borrowing::Component>,
-    },
+    Incoming(incoming::Incoming),
 }
 
 impl Place {
@@ -323,27 +321,28 @@ impl Place {
     pub fn holder(&self) -> Option<borrowing::Holder> {
         self.local().map(|local| borrowing::Holder {
             local,
-            component: self
-                .fields
-                .iter()
-                .map(|&field| {
-                    if field == usize::MAX {
-                        borrowing::Component::Element
-                    } else {
-                        borrowing::Component::Field(field)
-                    }
-                })
-                .collect(),
+            component: self.fields.clone(),
         })
     }
 
     pub fn overlaps(&self, other: &Self) -> bool {
-        self.root == other.root
-            && self
-                .fields
-                .iter()
-                .zip(&other.fields)
-                .all(|(a, b)| a == b || *a == usize::MAX || *b == usize::MAX)
+        if self.root != other.root {
+            return false;
+        }
+        for (a, b) in self.fields.iter().zip(&other.fields) {
+            if a == b {
+                continue;
+            }
+            match (a, b) {
+                // Different payload layouts may overlap at any suffix offset.
+                (borrowing::Component::Variant(_), borrowing::Component::Variant(_)) => {
+                    return true;
+                }
+                (borrowing::Component::Element, _) | (_, borrowing::Component::Element) => {}
+                _ => return false,
+            }
+        }
+        true
     }
 }
 
@@ -521,3 +520,20 @@ pub(crate) struct Arm {
 }
 
 pub(crate) const IO_VARIANTS: &[&str] = &["Argument", "Open", "Read", "TooLarge", "Write"];
+
+#[cfg(test)]
+mod tests {
+    use super::borrowing::Component;
+
+    #[test]
+    fn alternative_payloads_do_not_prove_suffix_disjointness() {
+        use crate::ir::{Place, PlaceRoot};
+        let place = |variant, field| Place {
+            root: PlaceRoot::Local(0),
+            fields: vec![Component::Variant(variant), Component::Field(field)],
+        };
+        assert!(place(0, 0).overlaps(&place(1, 1)));
+        assert!(place(1, 1).overlaps(&place(0, 0)));
+        assert!(!place(0, 0).overlaps(&place(0, 1)));
+    }
+}

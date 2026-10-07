@@ -191,7 +191,10 @@ impl FunctionChecker<'_> {
         if let Some(place) = &value.place {
             self.available(place, value.span)?;
         }
-        for place in self.loans.places(value.borrowing.loans()) {
+        for place in self
+            .loans
+            .places(self.retained_loans(value.borrowing.loans()))
+        {
             self.available(&place, value.span)?;
         }
         if !value.borrowing.is_empty() {
@@ -408,7 +411,10 @@ impl FunctionChecker<'_> {
                 && !args[1].borrowing.is_empty()
             {
                 let value = &args[1];
-                if self.loans.temporary(value.borrowing.loans()) {
+                if self
+                    .loans
+                    .temporary(self.retained_loans(value.borrowing.loans()))
+                {
                     return Err(Diagnostic::new(
                         value.span,
                         "B003",
@@ -417,21 +423,14 @@ impl FunctionChecker<'_> {
                 }
                 self.retain_origin_evidence(&value.ty, &value.borrowing, true);
                 self.validate_inference(value.span)?;
-                let holder = args[0]
-                    .place
-                    .as_ref()
-                    .and_then(crate::ir::Place::holder)
-                    .expect("writable list storage has a local holder");
-                for (path, roots) in value.borrowing.components() {
-                    let mut stored = holder.component.clone();
-                    stored.push(crate::ir::borrowing::Component::Element);
-                    stored.extend_from_slice(path);
-                    self.states
-                        .get_mut(&holder.local)
-                        .expect("initialized list storage")
-                        .borrowing
-                        .insert(stored, roots.iter().copied());
-                }
+                let place = args[0].place.as_ref().expect("writable list storage");
+                self.store_contents(
+                    place,
+                    &[crate::ir::borrowing::Component::Element],
+                    &value.borrowing,
+                    true,
+                    value.span,
+                )?;
             }
             if matches!(builtin, Builtin::View | Builtin::Slice)
                 && matches!(expression.ty, Ty::View(_))
@@ -467,7 +466,7 @@ impl FunctionChecker<'_> {
                     .project(crate::ir::borrowing::Component::Element);
                 expression.place = args[0].place.as_ref().map(|place| {
                     let mut place = place.clone();
-                    place.fields.push(usize::MAX);
+                    place.fields.push(crate::ir::borrowing::Component::Element);
                     place
                 });
             }

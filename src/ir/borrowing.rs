@@ -65,10 +65,14 @@ impl Borrowing {
     }
 
     pub fn project(&self, component: Component) -> Self {
+        self.subtree(&[component])
+    }
+
+    pub fn subtree(&self, prefix: &[Component]) -> Self {
         let mut selected = Self::default();
         for (path, loans) in &self.components {
-            if path.first() == Some(&component) {
-                selected.insert(path[1..].to_vec(), loans.iter().copied());
+            if path.starts_with(prefix) {
+                selected.insert(path[prefix.len()..].to_vec(), loans.iter().copied());
             }
         }
         selected
