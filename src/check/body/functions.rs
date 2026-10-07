@@ -27,7 +27,7 @@ impl FunctionChecker<'_> {
                 ),
             ));
         }
-        let mut origins = (0..signature.origins.len())
+        let origins = (0..signature.origins.len())
             .map(|index| {
                 let parameter = Origin::Parameter {
                     owner: Owner::Function(id),
@@ -59,50 +59,52 @@ impl FunctionChecker<'_> {
                     Some(&contextual)
                 },
             )?;
-            let actual = &value.ty;
-            if parameter.passing == Passing::Exclusive
-                || matches!(parameter.ty, Ty::List(_) | Ty::Result(..))
-            {
-                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
-                    let Some((_, actual_leaf)) = self
-                        .program
-                        .borrow_components(actual)
-                        .into_iter()
-                        .find(|(component, _)| component == &path)
-                    else {
-                        continue;
-                    };
-                    if let Origin::Parameter {
-                        owner: Owner::Function(function),
-                        index,
-                    } = leaf.borrow().expect("borrow component").0
-                    {
-                        assert_eq!(function, id);
-                        let actual = actual_leaf.borrow().expect("matching borrow component").0;
-                        let bound = origins[index];
-                        if matches!(bound, Origin::Inferred { .. }) {
-                            origins[index] = actual;
-                        } else if !matches!(actual, Origin::Inferred { .. })
-                            && !(self.program.signatures[self.function]
-                                .bounds
-                                .outlives(actual, bound)
-                                && self.program.signatures[self.function]
-                                    .bounds
-                                    .outlives(bound, actual))
-                        {
-                            return Err(Diagnostic::new(
-                                value.span,
-                                "B003",
-                                "borrow-containing applications require invariant origins",
-                            ));
-                        }
-                    }
-                }
+            self.expect(&value, &contextual)?;
+            self.retain_origin_evidence(&value.ty, &value.borrowing, false);
+            if !self.inference.applications(
+                &value.ty,
+                &contextual,
+                false,
+                &self.program.signatures[self.function].bounds,
+            ) {
+                return Err(Diagnostic::new(
+                    value.span,
+                    "B003",
+                    "borrow-containing applications require invariant origins",
+                ));
             }
+            if parameter.passing == Passing::Exclusive
+                && let (Some((supplied, _)), Some((required, _))) =
+                    (value.ty.borrow(), contextual.borrow())
+            {
+                // A writable standalone descriptor slot constrains this call,
+                // not all future replacements of a local inferred descriptor.
+                let supplied = self.inference.resolve(supplied);
+                if !matches!(supplied, Origin::Inferred { .. })
+                    && !self.inference.equate(
+                        required,
+                        supplied,
+                        &self.program.signatures[self.function].bounds,
+                    )
+                {
+                    return Err(Diagnostic::new(
+                        value.span,
+                        "B003",
+                        "borrow-containing applications require invariant origins",
+                    ));
+                }
+                self.inference
+                    .supply(required, value.borrowing.roots().iter().copied());
+            }
+            self.validate_inference(value.span)?;
             let value = self.argument(value, parameter.passing)?;
             values.push(value);
             passes.push(parameter.passing);
         }
+        let origins = origins
+            .into_iter()
+            .map(|origin| self.inference.resolve(origin))
+            .collect::<Vec<_>>();
         let substitute = |origin| match origin {
             Origin::Parameter {
                 owner: Owner::Function(function),

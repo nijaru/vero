@@ -475,6 +475,62 @@ fn shared_list_components_check_storage_and_invariant_applications() {
 }
 
 #[test]
+fn inferred_application_equalities_recheck_all_suppliers() {
+    for source in [
+        r#"fn same['a](x: Result[View['a], I64], y: Result[View['a], I64]) -> Unit {}
+fn anchor['a](x: Result[View['a], I64], witness: Result[View['a], I64]) -> Unit {}
+fn probe['a, 'b](left: View['a], right: View['b], witness: Result[View['a], I64]) -> Unit {
+    let x: Result[View['_], I64] = Ok(left)
+    let y: Result[View['_], I64] = Ok(right)
+    same(x, y)
+    anchor(x, witness)
+}
+fn main() -> I64 { 0 }"#,
+        r#"fn same['a](x:List[View['a]],y:List[View['a]])->Unit{}
+fn anchor['a](x:List[View['a]],witness:List[View['a]])->Unit{}
+fn probe['a,'b](left:View['a],right:View['b],witness:List[View['a]])->Unit{
+var x:List[View]=list()
+var y:List[View]=list()
+x.push(left)
+y.push(right)
+same(x,y)
+anchor(x,witness)
+}
+fn main()->I64{0}"#,
+        r#"fn anchor['a](x:List[View['a]],witness:List[View['a]])->Unit{}
+fn probe['a](left:View['a],witness:List[View['a]])->Unit{
+var x:List[View]=list()
+x.push(left)
+anchor(x,witness)
+let short=bytes()
+x.push(short.view())
+}
+fn main()->I64{0}"#,
+    ] {
+        rejects(source, "B003");
+    }
+    // Inferred applications can share a shorter valid region. The one-way
+    // bound supplies validity, not equality of the two rigid input origins.
+    check_source(
+        r#"fn same['a](x:Result[View['a],I64],y:Result[View['a],I64])->Unit{}
+fn anchor['a](x:Result[View['a],I64],witness:Result[View['a],I64])->Unit{}
+fn probe['a,'b](left:View['a],right:View['b],witness:Result[View['b],I64])->Unit where 'a:'b{
+let x:Result[View,I64]=Ok(left)
+let y:Result[View,I64]=Ok(right)
+same(x,y)
+anchor(x,witness)
+}
+fn main()->I64{0}"#,
+    )
+    .unwrap();
+    // Extraction and escaping error are separate coercion boundaries, even
+    // when their enclosing Result repeats the same destination origin.
+    for input in ["Result[View['a],View['b]]", "Result[View['b],View['a]]"] {
+        check_source(&format!("fn f['a,'b](r:{input})->Result[View['b],View['b]] where 'a:'b{{Ok(r?)}}\nfn main()->I64{{0}}")).unwrap();
+    }
+}
+
+#[test]
 fn loop_stable_list_outputs_and_stores_retain_appended_components() {
     for call in [
         "result=identity(move saved)\nsaved=list()",

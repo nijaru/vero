@@ -35,7 +35,9 @@ programs and runtime use optimization level 2 even in the debug test profile.
   empty-to-borrowed transitions, and invariant arguments through expression wrappers.
   Shared List cases cover insertion, nested components, invariant element origins,
   prepared transfers, element-loan growth conflicts, and temporary-owner stores.
-  Nonreturning arguments have no outgoing-store effect.
+  Nonreturning arguments have no outgoing-store effect. Inferred application
+  cases cover repeated-binder equality, all-supplier checks at rigid anchors,
+  and later insertion into an anchored application.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
@@ -57,6 +59,8 @@ programs and runtime use optimization level 2 even in the debug test profile.
   parent resumption without referent destruction by descriptor cleanup. Shared
   Result execution covers nested payloads, copying/affine transfer, origin
   shortening after extraction, error propagation, and mutable replacement.
+  Inference execution covers canonicalized Result/List arguments, loop-stable
+  equality, and standalone descriptor replacement independent of a stored copy.
 - Optimized numeric/bounds probes require defined trap status for arithmetic
   boundaries, invalid indexing/slicing, byte values, and invalid entry status.
 - Loader/build tests cover graph deduplication, cycles, reserved aliases, privacy,

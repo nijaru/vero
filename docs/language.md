@@ -165,7 +165,10 @@ Lists and Results may contain Views, shared references, or further Lists and
 Results with such borrows. Copies, moves, projections, calls, and mutation
 preserve retained component loans. Origin arguments in these applications are
 invariant; contextual inference does not erase a rigid element or payload type.
-Fresh construction and local inferred origins may resolve from context. `?` checks escaping error origins
+Fresh construction and local inferred origins may resolve from context.
+Invariant applications tied by a repeated origin parameter share their inferred
+constraints; a later rigid requirement checks every supplying borrow. Standalone
+descriptor copies may shorten independently. `?` checks escaping error origins
 and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.
 

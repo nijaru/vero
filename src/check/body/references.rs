@@ -7,7 +7,40 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn retain_origin_evidence(
+        &mut self,
+        ty: &Ty,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        invariant: bool,
+    ) {
+        // A standalone descriptor can open/shorten without committing its slot
+        // or earlier copies. Stored application arguments cannot reopen.
+        if !invariant && ty.borrow().is_some() {
+            return;
+        }
+        for (path, leaf) in self.program.borrow_components(ty) {
+            self.inference.supply(
+                leaf.borrow().expect("borrow component").0,
+                borrowing.at(&path).iter().copied(),
+            );
+        }
+    }
+
+    pub(super) fn validate_inference(&self, span: Span) -> Result<()> {
+        for (required, roots) in self.inference.demands() {
+            if !self.valid_origin(&roots.iter().copied().collect::<Vec<_>>(), required) {
+                return Err(Diagnostic::new(
+                    span,
+                    "B003",
+                    "inferred application origin does not satisfy all supplying borrows",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn valid_origin(&self, roots: &[LoanId], required: Origin) -> bool {
+        let required = self.inference.resolve(required);
         !roots.is_empty()
             && self
                 .loans
@@ -73,6 +106,9 @@ impl FunctionChecker<'_> {
         if *actual == Ty::Never {
             return true;
         }
+        let actual = self.inference.ty(actual);
+        let expected = self.inference.ty(expected);
+        let (actual, expected) = (&actual, &expected);
         if let (Ty::List(a), Ty::List(b)) = (actual, expected) {
             return self.compatible_contents(
                 a,
@@ -107,32 +143,60 @@ impl FunctionChecker<'_> {
                     referent: u,
                     ..
                 },
-            ) => a == b && t == u,
+            ) => {
+                a == b
+                    && self.compatible_contents(
+                        t,
+                        &crate::ir::borrowing::Borrowing::default(),
+                        u,
+                        true,
+                    )
+            }
+            (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
+                return a == b
+                    && x.len() == y.len()
+                    && x.iter().zip(y).all(|(&x, &y)| {
+                        self.inference.compatible(
+                            x,
+                            y,
+                            &self.program.signatures[self.function].bounds,
+                        )
+                    });
+            }
             _ => return actual == expected,
         };
         shape
             && expected.borrow().is_some_and(|(required, _)| {
                 let supplied = actual.borrow().expect("matching borrow shape").0;
                 (!invariant
-                    || supplied == required
-                    || matches!(supplied, Origin::Inferred { .. })
-                    || matches!(required, Origin::Inferred { .. }))
+                    || self.inference.compatible(
+                        supplied,
+                        required,
+                        &self.program.signatures[self.function].bounds,
+                    ))
                     && (matches!(required, Origin::Inferred { .. })
                         || borrowing.is_empty()
                         || self.valid_origin(borrowing.roots(), required))
             })
     }
 
-    pub(super) fn coerce(&self, value: Expr, expected: &Ty) -> Result<Expr> {
+    pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
+        self.retain_origin_evidence(&value.ty, &value.borrowing, false);
         self.expect(&value, expected)?;
-        // A contextual inference variable does not erase an already rigid
-        // argument inside an invariant application. Fresh constructors may
-        // infer their payloads; existing wrappers retain their checked types.
-        let resolved = if matches!(value.ty, Ty::List(_) | Ty::Result(..)) {
-            resolve_application(&value.ty, expected)
-        } else {
-            expected.clone()
-        };
+        if !self.inference.applications(
+            &value.ty,
+            expected,
+            false,
+            &self.program.signatures[self.function].bounds,
+        ) {
+            return Err(Diagnostic::new(
+                value.span,
+                "B003",
+                "borrow-containing applications require invariant origins",
+            ));
+        }
+        self.validate_inference(value.span)?;
+        let resolved = self.inference.ty(expected);
         if value.ty == resolved || value.ty == Ty::Never {
             return Ok(value);
         }
@@ -204,25 +268,5 @@ impl FunctionChecker<'_> {
             fields: vec![],
         };
         self.conflict(&place, access == Access::Exclusive, value.span)
-    }
-}
-
-fn resolve_application(actual: &Ty, expected: &Ty) -> Ty {
-    match (actual, expected) {
-        (Ty::List(a), Ty::List(b)) => Ty::List(Box::new(resolve_application(a, b))),
-        (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(
-            Box::new(resolve_application(a, c)),
-            Box::new(resolve_application(b, d)),
-        ),
-        _ if actual
-            .borrow()
-            .is_some_and(|(origin, _)| !matches!(origin, Origin::Inferred { .. }))
-            && expected
-                .borrow()
-                .is_some_and(|(origin, _)| matches!(origin, Origin::Inferred { .. })) =>
-        {
-            actual.clone()
-        }
-        _ => expected.clone(),
     }
 }

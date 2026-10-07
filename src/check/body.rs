@@ -5,6 +5,7 @@ mod references;
 use super::{
     Names, Symbol,
     flow::Flow,
+    inference::Inference,
     result,
     types::{Origins, Position},
 };
@@ -28,12 +29,13 @@ pub(super) struct FunctionChecker<'a> {
     names: &'a Names<'a>,
     module: usize,
     function: usize,
-    pub(super) locals: Vec<ir::Local>,
+    locals: Vec<ir::Local>,
     depth: usize,
     flow: Flow,
     states: BTreeMap<usize, State>,
     live: BTreeSet<usize>,
-    pub(super) loans: Loans,
+    loans: Loans,
+    inference: Inference,
     active_arguments: Vec<LoanId>,
 }
 
@@ -56,6 +58,7 @@ impl<'a> FunctionChecker<'a> {
             states: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
+            inference: Inference::default(),
             active_arguments: vec![],
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
@@ -66,7 +69,7 @@ impl<'a> FunctionChecker<'a> {
                     && !parameter.passing.borrowed()
                     && parameter.ty.borrow().is_some()
                 {
-                    checker.inferred_type(&parameter.ty, syntax.params[id].span)
+                    checker.open_descriptor(&parameter.ty, syntax.params[id].span)
                 } else {
                     parameter.ty.clone()
                 },
@@ -97,6 +100,20 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         Ok(checker)
+    }
+
+    pub(super) fn finish(
+        mut self,
+        mut body: crate::ir::Block,
+        span: Span,
+    ) -> Result<crate::ir::Function> {
+        self.validate_inference(span)?;
+        self.inference.finish(&mut self.locals, &mut body);
+        Ok(crate::ir::Function {
+            locals: self.locals,
+            loans: self.loans,
+            body,
+        })
     }
 
     fn bind(
@@ -136,7 +153,7 @@ impl<'a> FunctionChecker<'a> {
 
     fn expression(&self, ty: Ty, kind: ExprKind, span: Span) -> Expr {
         Expr {
-            ty,
+            ty: self.inference.ty(&ty),
             kind,
             span,
             place: None,
@@ -173,19 +190,41 @@ impl<'a> FunctionChecker<'a> {
         Ok(())
     }
 
-    fn inferred_type(&self, ty: &Ty, span: Span) -> Ty {
-        let origins = self
-            .program
-            .borrow_components(ty)
-            .into_iter()
-            .map(|(_, leaf)| leaf.borrow().expect("borrow component").0)
-            .collect::<BTreeSet<_>>();
-        let substitutions = origins
-            .into_iter()
-            .enumerate()
-            .map(|(index, origin)| (origin, Origin::inferred(self.function, span, index)))
-            .collect::<BTreeMap<_, _>>();
-        ty.substitute(&|origin| substitutions[&origin])
+    fn open_descriptor(&self, ty: &Ty, span: Span) -> Ty {
+        let origin = Origin::inferred(self.function, span, 0);
+        match ty {
+            Ty::View(_) => Ty::View(origin),
+            Ty::Reference {
+                access, referent, ..
+            } => Ty::Reference {
+                origin,
+                access: *access,
+                referent: referent.clone(),
+            },
+            _ => unreachable!("only standalone descriptors open their origin"),
+        }
+    }
+
+    fn propagation_context(&self, ok: &Ty, error: &Ty, span: Span) -> Ty {
+        // Success is extracted before coercion; error escapes independently.
+        // A repeated enclosing origin must not equate the operand's two arms.
+        // Preserve correlations within each nested invariant application.
+        let mut next = 0;
+        let mut infer = |ty: &Ty| {
+            let origins = super::types::embedded_origins(ty)
+                .into_iter()
+                .collect::<BTreeSet<_>>();
+            let substitutions = origins
+                .into_iter()
+                .map(|origin| {
+                    let inferred = Origin::inferred(self.function, span, next);
+                    next += 1;
+                    (origin, inferred)
+                })
+                .collect::<BTreeMap<_, _>>();
+            ty.substitute(&|origin| substitutions[&origin])
+        };
+        result(infer(ok), infer(error))
     }
 
     fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
@@ -426,7 +465,7 @@ impl<'a> FunctionChecker<'a> {
                     }
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = if annotation.is_none() && value.ty.borrow().is_some() {
-                        let inferred = self.inferred_type(&value.ty, statement.span);
+                        let inferred = self.open_descriptor(&value.ty, statement.span);
                         self.coerce(value, &inferred)?
                     } else {
                         value
@@ -618,7 +657,7 @@ impl<'a> FunctionChecker<'a> {
         loop {
             // Recheck initialization and provenance over the actual entry and
             // backedge predecessors. Only the final pass contributes typed IR.
-            let revision = self.loans.revision();
+            let revision = (self.loans.revision(), self.inference.revision());
             self.locals.truncate(local_count);
             self.states = header.clone();
             let condition = self.expr(condition, Some(&Ty::Bool))?;
@@ -634,7 +673,9 @@ impl<'a> FunctionChecker<'a> {
             }
             let backedge = self.states.clone();
             self.join(&entry, &[entry.clone(), backedge]);
-            if self.states == header && self.loans.revision() == revision {
+            if self.states == header
+                && (self.loans.revision(), self.inference.revision()) == revision
+            {
                 self.states = exit;
                 return Ok(ir::Stmt::While { condition, body });
             }
@@ -973,9 +1014,7 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Try(inner) => {
                 let expected_inner =
                     expected.map(|ok| match &self.program.signatures[self.function].result {
-                        Ty::Result(_, error) => {
-                            self.inferred_type(&result(ok.clone(), *error.clone()), span)
-                        }
+                        Ty::Result(_, error) => self.propagation_context(ok, error, span),
                         _ => Ty::Unit,
                     });
                 let inner = self.expr(inner, expected_inner.as_ref())?;
@@ -985,17 +1024,16 @@ impl<'a> FunctionChecker<'a> {
                 let Ty::Result(ok, error) = &inner.ty else {
                     return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                 };
-                match &self.program.signatures[self.function].result {
-                    Ty::Result(_, target)
-                        if self.compatible_contents(
-                            error,
-                            &inner.borrowing.project(Component::Variant(1)),
-                            target,
-                            false,
-                        ) => {}
-                    Ty::Result(_, target)
-                        if self.program.contains_borrow(error)
-                            && error.physical() == target.physical() =>
+                let Ty::Result(_, target) = &self.program.signatures[self.function].result else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "? requires an enclosing Result with the same error type",
+                    ));
+                };
+                let error_borrowing = inner.borrowing.project(Component::Variant(1));
+                if !self.compatible_contents(error, &error_borrowing, target, false) {
+                    if self.program.contains_borrow(error) && error.physical() == target.physical()
                     {
                         return Err(Diagnostic::new(
                             span,
@@ -1003,14 +1041,26 @@ impl<'a> FunctionChecker<'a> {
                             "error borrow does not satisfy the enclosing origin contract",
                         ));
                     }
-                    _ => {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "? requires an enclosing Result with the same error type",
-                        ));
-                    }
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "? requires an enclosing Result with the same error type",
+                    ));
                 }
+                self.retain_origin_evidence(error, &error_borrowing, false);
+                if !self.inference.applications(
+                    error,
+                    target,
+                    false,
+                    &self.program.signatures[self.function].bounds,
+                ) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B003",
+                        "error borrow does not satisfy the enclosing origin contract",
+                    ));
+                }
+                self.validate_inference(span)?;
                 let ok = *ok.clone();
                 let inner = self.extract(inner)?;
                 let borrowing = inner.borrowing.project(Component::Variant(0));
@@ -1043,8 +1093,11 @@ impl<'a> FunctionChecker<'a> {
                 let ty = if condition.ty == Ty::Never {
                     Ty::Never
                 } else {
-                    unify(&then_block.ty, &else_ty)
-                        .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?
+                    unify(
+                        &self.inference.ty(&then_block.ty),
+                        &self.inference.ty(&else_ty),
+                    )
+                    .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?
                 };
                 let mut paths = Vec::new();
                 if then_block.ty != Ty::Never {
@@ -1123,7 +1176,7 @@ impl<'a> FunctionChecker<'a> {
                     };
                     let inferred = if ty == Ty::Never { None } else { Some(&ty) };
                     let body = self.block(&arm.body, expected.or(inferred))?;
-                    ty = unify(&ty, &body.ty)
+                    ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
                         .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
                     if body.ty != Ty::Never {
                         paths.push(self.states.clone());
@@ -1191,6 +1244,8 @@ impl<'a> FunctionChecker<'a> {
                 self.available(&place, span)?;
             }
         }
+        self.retain_origin_evidence(&checked.ty, &checked.borrowing, false);
+        self.validate_inference(span)?;
         if let Some(expected) = expected {
             self.coerce(checked, expected)
         } else {

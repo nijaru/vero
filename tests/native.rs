@@ -787,6 +787,66 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
 }
 
 #[test]
+fn inferred_applications_execute_constraints_without_freezing_descriptors() {
+    let directory = Directory::new();
+    let source = directory.write("inference.kero", r#"
+fn same_result['a](x: Result[View['a], I64], y: Result[View['a], I64]) -> Unit {}
+fn anchor_result['a](x: Result[View['a], I64], witness: Result[View['a], I64]) -> Unit {}
+fn results['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I64]) -> I64 where 'a: 'b {
+    let x: Result[View, I64] = Ok(left)
+    let y: Result[View, I64] = Ok(right)
+    var i = 0
+    while i < 2 { same_result(x, y)
+        i = i + 1 }
+    anchor_result(x, witness)
+    match x { Ok(v) => { v.at(0) }, Err(n) => { n } }
+}
+fn same_list['a](x: List[View['a]], y: List[View['a]]) -> Unit {}
+fn anchor_list['a](x: List[View['a]], witness: List[View['a]]) -> Unit {}
+fn lists['a, 'b](left: View['a], right: View['b], witness: List[View['b]]) -> I64 where 'a: 'b {
+    var x: List[View] = list()
+    var y: List[View] = list()
+    x.push(left)
+    y.push(right)
+    same_list(x, y)
+    anchor_list(x, witness)
+    y.at(0).at(0)
+}
+fn shorten_success['a, 'b](r: Result[View['a], View['b]]) -> Result[View['b], View['b]] where 'a: 'b { Ok(r?) }
+fn shorten_error['a, 'b](r: Result[View['b], View['a]]) -> Result[View['b], View['b]] where 'a: 'b { Ok(r?) }
+fn descriptor['a](input: View['a], witness: Result[View['a], I64]) -> I64 {
+    var value = input
+    let wrapped: Result[View, I64] = Ok(value)
+    anchor_result(wrapped, witness)
+    var local = bytes()
+    local.push(9)
+    value = local.view()
+    value.at(0)
+}
+fn main() -> Result[I64, IoError] {
+    let witness: Result[View['static], I64] = Ok("B")
+    var list_witness: List[View['static]] = list()
+    list_witness.push("B")
+    print_i64(results("A", "B", witness))?
+    print_i64(lists("A", "B", list_witness))?
+    print_i64(descriptor("B", witness))?
+    let success: Result[View['static], View['static]] = Ok("C")
+    let failure: Result[View['static], View['static]] = Err("D")
+    print_i64(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } })?
+    print_i64(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } })?
+    Ok(0)
+}
+"#);
+    let binary = directory.build(&source, "inference");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"65\n66\n9\n67\n68\n",
+        b"",
+    );
+}
+
+#[test]
 fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
     for (name, body) in [

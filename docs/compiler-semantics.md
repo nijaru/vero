@@ -21,7 +21,9 @@ not assumed to exist in the current IR.
    liveness at expression evaluation points, with binding/write kills and loop
    fixed points. `src/check/body.rs` owns types, initialization, retained loan
    identities, storage liveness, and continuing-path joins. `body/references.rs`
-   checks referent authority and origin coercions; `body/functions.rs` substitutes
+   checks referent authority and origin coercions. `src/check/inference.rs`
+   owns inferred application equality and its supplying-loan evidence, then
+   canonicalizes checked types before publication. `body/functions.rs` substitutes
    function contracts and retains candidate loans. `body/calls.rs` prepares
    arguments and checks builtins. All use `src/ir/loans.rs`, not parallel
    provenance tables.
@@ -115,8 +117,12 @@ Calls preserve mutable storage's origin requirements and validate declared
 bounds for each borrowed component. Incoming, output, and stored loan sites
 distinguish typed components, so sibling validity proofs do not mix. List/Result
 applications are invariant: contextual inference does not erase rigid payload
-arguments through copies, moves, or blocks. Independent inferred origins remain
-distinct and repeated declared binders share their constraints. Borrowed outputs and stores
+arguments through copies, moves, or blocks. Inferred arguments become equal only
+when invariant application constraints require it; one-way outlives bounds do
+not equate rigid arguments. A rigid anchor must satisfy every borrow supplying
+the inferred equivalence class, including earlier operands and later stores.
+Opening a standalone descriptor does not equate its source origin or reopen
+invariant referent arguments. Borrowed outputs and stores
 retain every compatible explicit input component; implicit slot loans are
 excluded. Prepared arguments retain all embedded shared loans through later
 operands, including when the source wrapper has moved. Body inspection is not a caller
@@ -141,8 +147,8 @@ is not a read of its old value. Replacement conflicts are checked after RHS
 evaluation and revalidate partial-place initialization. A nonreturning RHS does
 not replace storage; a nonreturning short-circuit RHS has no continuing edge.
 Never-valued conditions elaborate to their evaluation, without branch/loop
-execution. Loop headers join entry and backedges to a fixed point for both
-initialization and provenance. A next-iteration read still requires an initialized
+execution. Loop headers join entry and backedges to a fixed point for
+initialization, provenance, and inferred origin equality. A next-iteration read still requires an initialized
 owner; reinitialization before use is permitted. Constant conditions do not
 exempt invalid branches. The subset has no general effect calculus, callbacks,
 or user-defined destruction.

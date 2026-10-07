@@ -1,5 +1,6 @@
 mod body;
 mod flow;
+mod inference;
 mod types;
 use body::FunctionChecker;
 use types::{Origins, Position};
@@ -267,11 +268,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     for (id, (module, function)) in functions.iter().enumerate() {
         let mut checker = FunctionChecker::new(&program, &names, *module, id, function)?;
         let body = checker.block(&function.body, Some(&program.signatures[id].result))?;
-        program.functions.push(ir::Function {
-            locals: checker.locals,
-            loans: checker.loans,
-            body,
-        });
+        program.functions.push(checker.finish(body, function.span)?);
     }
     Ok(program)
 }

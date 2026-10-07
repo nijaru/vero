@@ -417,6 +417,8 @@ impl FunctionChecker<'_> {
                         "a collection cannot retain a temporary owner; bind the owner first",
                     ));
                 }
+                self.retain_origin_evidence(&value.ty, &value.borrowing, true);
+                self.validate_inference(value.span)?;
                 let holder = args[0]
                     .place
                     .as_ref()
