@@ -17,10 +17,6 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
-    pub fn transports_result(&self) -> bool {
-        self.derived.contains(&Port::Result(vec![]))
-    }
-
     pub fn check_schema(&self, program: &CheckedProgram, function: usize) {
         let signature = &program.signatures[function];
         let mut ports = BTreeMap::new();

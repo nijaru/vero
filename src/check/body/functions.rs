@@ -288,7 +288,7 @@ impl FunctionChecker<'_> {
                     access,
                     target,
                     parents,
-                    id,
+                    (id, crate::ir::capabilities::Port::Result(path.clone())),
                     borrowed_inputs.iter().copied(),
                 );
                 (path, root)

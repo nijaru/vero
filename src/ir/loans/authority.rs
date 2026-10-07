@@ -1,5 +1,8 @@
 use super::{Access, LoanId, Loans, Site, Target};
-use crate::ir::{CheckedProgram, capabilities::Capabilities};
+use crate::ir::{
+    CheckedProgram,
+    capabilities::{Capabilities, Port},
+};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +16,7 @@ pub(super) enum Authority {
     },
     Output {
         function: usize,
+        port: Port,
         borrowed_inputs: BTreeSet<LoanId>,
     },
 }
@@ -50,24 +54,28 @@ impl Loans {
         access: Access,
         target: Option<Target>,
         dependencies: impl IntoIterator<Item = LoanId>,
-        function: usize,
+        interface: (usize, Port),
         borrowed_inputs: impl IntoIterator<Item = LoanId>,
     ) -> LoanId {
+        let (function, port) = interface;
         let id = self.issue(site, access, target, dependencies);
         let borrowed_inputs = borrowed_inputs.into_iter().collect();
         match &mut self.entries[id].authority {
             Authority::Candidate => {
                 self.entries[id].authority = Authority::Output {
                     function,
+                    port,
                     borrowed_inputs,
                 };
                 self.revision += 1;
             }
             Authority::Output {
                 function: previous,
+                port: previous_port,
                 borrowed_inputs: previous_inputs,
             } => {
                 assert_eq!(*previous, function, "resolved output callee");
+                assert_eq!(*previous_port, port, "resolved outgoing port");
                 let before = previous_inputs.len();
                 previous_inputs.extend(borrowed_inputs);
                 self.revision += usize::from(previous_inputs.len() != before);
@@ -187,8 +195,9 @@ impl Loans {
                             && check(loans, accessed, parent, published, visiting)
                     }))
                 || match &loans.entries[retained].authority {
-                    Authority::Output { function, .. }
-                        if published.is_some_and(|facts| facts[*function].transports_result()) =>
+                    Authority::Output { function, port, .. }
+                        if published
+                            .is_some_and(|facts| facts[*function].derived.contains(port)) =>
                     {
                         // Checked transport preserves disjointness from every
                         // eligible source, including a correlated joined input.
@@ -225,10 +234,11 @@ impl Loans {
                     Authority::Direct => false,
                     Authority::Output {
                         function,
+                        port,
                         borrowed_inputs,
                     } => {
                         let sources = loans.candidate_sources(accessed);
-                        published.is_some_and(|facts| facts[*function].transports_result())
+                        published.is_some_and(|facts| facts[*function].derived.contains(port))
                             && !sources.is_empty()
                             && sources.iter().all(|&source| {
                                 // Borrowed root exclusive slots cannot transfer
@@ -282,11 +292,13 @@ impl Loans {
             if self.entries[id].access != Access::Exclusive {
                 return false;
             }
-            let sources = match self.entries[id].authority {
+            let sources = match &self.entries[id].authority {
                 Authority::Direct | Authority::Joined { .. } => {
                     self.entries[id].dependencies.clone()
                 }
-                Authority::Output { function, .. } if published[function].transports_result() => {
+                Authority::Output { function, port, .. }
+                    if published[*function].derived.contains(port) =>
+                {
                     self.candidate_sources(id)
                 }
                 _ => return false,
@@ -354,12 +366,26 @@ impl Loans {
         for loan in &self.entries {
             if let Authority::Output {
                 function,
+                port,
                 borrowed_inputs,
             } = &loan.authority
             {
                 assert!(
                     *function < program.functions.len(),
                     "resolved output callee"
+                );
+                let leaf = match port {
+                    Port::Result(path) => program
+                        .borrow_components(&program.signatures[*function].result)
+                        .into_iter()
+                        .find_map(|(component, leaf)| (component == *path).then_some(leaf)),
+                    Port::Slot(incoming) => Some(program.incoming_type(*function, incoming)),
+                }
+                .expect("resolved outgoing descriptor port");
+                assert_eq!(
+                    leaf.borrow().expect("outgoing descriptor").1,
+                    loan.access,
+                    "outgoing port access"
                 );
                 assert!(
                     borrowed_inputs.iter().all(|id| {
