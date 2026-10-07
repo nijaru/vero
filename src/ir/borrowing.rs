@@ -109,17 +109,17 @@ impl CheckedProgram {
                     visit(program, payload, path, leaves);
                     path.pop();
                 }
-            } else if let Ty::Record(id) = ty {
-                for (field, (_, ty)) in program.records[*id].fields.iter().enumerate() {
+            } else if let Ty::Record(id, _) = ty {
+                for field in 0..program.records[*id].fields.len() {
                     path.push(Component::Field(field));
-                    visit(program, ty, path, leaves);
+                    visit(program, &program.field_type(ty, field), path, leaves);
                     path.pop();
                 }
-            } else if let Ty::Enum(id) = ty {
-                for (variant, (_, payload)) in program.enums[*id].variants.iter().enumerate() {
-                    if let Some(payload) = payload {
+            } else if let Ty::Enum(id, _) = ty {
+                for variant in 0..program.enums[*id].variants.len() {
+                    if let Some(payload) = program.variant_type(ty, variant) {
                         path.push(Component::Variant(variant));
-                        visit(program, payload, path, leaves);
+                        visit(program, &payload, path, leaves);
                         path.pop();
                     }
                 }
@@ -140,6 +140,76 @@ pub(crate) struct Holder {
 #[cfg(test)]
 mod tests {
     use super::{Borrowing, Component};
+
+    #[test]
+    fn nominal_components_instantiate_declaration_scoped_origins() {
+        use crate::ir::origins::{Bounds, Origin, Owner};
+        use crate::ir::{CheckedProgram, Enum, Record, Signature, Ty};
+
+        let parameter = |owner| Origin::Parameter { owner, index: 0 };
+        let record_origin = parameter(Owner::Record(0));
+        let enum_origin = parameter(Owner::Enum(0));
+        let function_origin = parameter(Owner::Function(0));
+        let mut bounds = Bounds::default();
+        bounds.require(record_origin, Origin::Static);
+        let program = CheckedProgram {
+            records: vec![Record {
+                name: "Entry".into(),
+                origins: vec!["entry".into()],
+                bounds,
+                fields: vec![("choice".into(), Ty::Enum(0, vec![record_origin]))],
+                copyable: true,
+                needs_drop: false,
+                contains_borrow: true,
+            }],
+            enums: vec![Enum {
+                name: "Choice".into(),
+                origins: vec!["choice".into()],
+                bounds: Bounds::default(),
+                variants: vec![
+                    ("Some".into(), Some(Ty::View(enum_origin))),
+                    ("None".into(), None),
+                ],
+                copyable: true,
+                needs_drop: false,
+                contains_borrow: true,
+            }],
+            signatures: vec![Signature {
+                name: "f".into(),
+                origins: vec!["input".into()],
+                bounds: Bounds::default(),
+                params: vec![],
+                result: Ty::Unit,
+            }],
+            functions: vec![],
+            entry: 0,
+        };
+        let ty = Ty::Record(0, vec![function_origin]);
+        let choice = program.field_type(&ty, 0);
+        assert_eq!(choice, Ty::Enum(0, vec![function_origin]));
+        assert_eq!(
+            program.variant_type(&choice, 0),
+            Some(Ty::View(function_origin))
+        );
+        assert_eq!(program.variant_type(&choice, 1), None);
+        assert_eq!(
+            program.borrow_components(&ty),
+            vec![(
+                vec![Component::Field(0), Component::Variant(0)],
+                Ty::View(function_origin),
+            )]
+        );
+        assert_eq!(
+            program.application_bounds(&ty),
+            [(function_origin, Origin::Static)]
+        );
+        assert_eq!(
+            program.instantiate(&Ty::View(enum_origin), Owner::Record(0), &[Origin::Static]),
+            Ty::View(enum_origin)
+        );
+        assert_eq!(ty.physical(), Ty::Record(0, vec![Origin::Static]));
+        assert_eq!(program.type_name(&ty), "Entry['input]");
+    }
 
     #[test]
     fn component_replacement_preserves_siblings_and_joined_candidates() {

@@ -85,9 +85,7 @@ impl Module<'_> {
         match (ty, tag) {
             (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
             (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
-            (Ty::Enum(id), Tag::Variant { variant, .. }) => {
-                self.program.enums[*id].variants[variant].1.clone()
-            }
+            (Ty::Enum(..), Tag::Variant { variant, .. }) => self.program.variant_type(ty, variant),
             (Ty::IoError, Tag::IoError(_)) => None,
             _ => unreachable!("checked variant belongs to scrutinee"),
         }
@@ -445,10 +443,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&done);
     }
     fn field(&mut self, value: &Value, field: usize) -> Value {
-        let Ty::Record(id) = value.ty else {
-            unreachable!("checked field receiver")
-        };
-        let ty = self.module.program.records[id].fields[field].1.clone();
+        let ty = self.module.program.field_type(&value.ty, field);
         let layout = self.module.ty(&value.ty);
         let offset = self.module.types.entries[layout].offsets[field];
         Value {
@@ -679,14 +674,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 passes,
                 origins: _,
             } => return self.invocation(*target, args, passes, &expr.ty),
-            ExprKind::Record { id, fields } => {
+            ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
                 // Constructor fields take values, with the same written-order
                 // preparation and early-exit cleanup as taking call arguments.
                 for (field, value) in fields {
                     prepared.push((*field, self.prepare(value, Passing::Take)?));
                 }
-                let output = self.slot(&Ty::Record(*id), true);
+                let output = self.slot(&expr.ty, true);
                 let llvm = self.module.llvm(&output.ty);
                 let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
                 self.store_raw(&output.ptr, &zero, &llvm);
@@ -1242,11 +1237,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     None,
                 );
             }
-            Ty::Record(id) => {
-                let fields = self.module.program.records[*id].fields.clone();
+            Ty::Record(id, _) => {
+                let fields = (0..self.module.program.records[*id].fields.len())
+                    .map(|field| self.module.program.field_type(ty, field))
+                    .collect::<Vec<_>>();
                 let layout = self.module.ty(ty);
                 let offsets = self.module.types.entries[layout].offsets.clone();
-                for ((_, field), offset) in fields.iter().zip(offsets) {
+                for (field, offset) in fields.iter().zip(offsets) {
                     if self.module.program.needs_drop(field) {
                         let ptr = self.offset(ptr, offset);
                         let id = self.module.ty(field);
@@ -1257,11 +1254,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Ty::Result(ok, error) => {
                 self.drop_variants(ptr, &[Some(*ok.clone()), Some(*error.clone())])
             }
-            Ty::Enum(id) => {
-                let payloads = self.module.program.enums[*id]
-                    .variants
-                    .iter()
-                    .map(|(_, ty)| ty.clone())
+            Ty::Enum(id, _) => {
+                let payloads = (0..self.module.program.enums[*id].variants.len())
+                    .map(|variant| self.module.program.variant_type(ty, variant))
                     .collect::<Vec<_>>();
                 self.drop_variants(ptr, &payloads);
             }

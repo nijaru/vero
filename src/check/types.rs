@@ -3,7 +3,7 @@ use crate::ast::{self, TypeArg, TypeExprKind};
 use crate::ir::{
     Ty,
     loans::Access,
-    origins::{Bounds, Origin},
+    origins::{Bounds, Origin, Owner},
 };
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,7 +39,7 @@ impl Origins {
                 ));
             }
             let origin = Origin::Parameter {
-                function,
+                owner: Owner::Function(function),
                 index: origins.labels.len(),
             };
             origins.labels.push(name.name.clone());
@@ -55,7 +55,15 @@ impl Origins {
                 .iter()
                 .enumerate()
                 .filter(|(_, name)| !name.is_empty())
-                .map(|(index, name)| (name.clone(), Origin::Parameter { function, index }))
+                .map(|(index, name)| {
+                    (
+                        name.clone(),
+                        Origin::Parameter {
+                            owner: Owner::Function(function),
+                            index,
+                        },
+                    )
+                })
                 .collect(),
             labels: labels.to_vec(),
             incoming: BTreeSet::new(),
@@ -95,7 +103,7 @@ impl Origins {
                     let index = self.labels.len();
                     self.labels.push(String::new());
                     Origin::Parameter {
-                        function: self.function,
+                        owner: Owner::Function(self.function),
                         index,
                     }
                 }
@@ -248,7 +256,32 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
 
 // Input well-formedness supplies assumptions. Outputs must prove the same
 // relationships using those assumptions and the explicit header, not the body.
-pub(super) fn well_formed(ty: &Ty, bounds: &mut Bounds, assume: bool, span: Span) -> Result<()> {
+pub(super) fn well_formed(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    bounds: &mut Bounds,
+    assume: bool,
+    span: Span,
+) -> Result<()> {
+    for (longer, shorter) in program.application_bounds(ty) {
+        if assume {
+            bounds.require(longer, shorter);
+        } else if !bounds.outlives(longer, shorter) {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "output well-formedness requires an origin outlives bound",
+            ));
+        }
+    }
+    match ty {
+        Ty::List(item) => well_formed(program, item, bounds, assume, span)?,
+        Ty::Result(ok, error) => {
+            well_formed(program, ok, bounds, assume, span)?;
+            well_formed(program, error, bounds, assume, span)?;
+        }
+        _ => {}
+    }
     if let Ty::Reference {
         origin, referent, ..
     } = ty
@@ -264,7 +297,7 @@ pub(super) fn well_formed(ty: &Ty, bounds: &mut Bounds, assume: bool, span: Span
                 ));
             }
         }
-        well_formed(referent, bounds, assume, span)?;
+        well_formed(program, referent, bounds, assume, span)?;
     }
     Ok(())
 }
@@ -279,6 +312,7 @@ pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {
             origins.extend(embedded_origins(referent));
             origins
         }
+        Ty::Record(_, args) | Ty::Enum(_, args) => args.clone(),
         Ty::List(item) => embedded_origins(item),
         Ty::Result(ok, error) => {
             let mut origins = embedded_origins(ok);

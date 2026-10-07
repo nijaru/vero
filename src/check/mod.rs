@@ -46,12 +46,17 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Record {
                     name,
                     public,
+                    origins,
+                    bounds,
                     fields,
                     span,
                 } => {
+                    unsupported_nominal_origins(origins, bounds, *span)?;
                     let id = program.records.len();
                     program.records.push(ir::Record {
                         name: name.clone(),
+                        origins: vec![],
+                        bounds: Bounds::default(),
                         fields: vec![],
                         copyable: false,
                         needs_drop: false,
@@ -63,12 +68,17 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Enum {
                     name,
                     public,
+                    origins,
+                    bounds,
                     variants,
                     span,
                 } => {
+                    unsupported_nominal_origins(origins, bounds, *span)?;
                     let id = program.enums.len();
                     program.enums.push(ir::Enum {
                         name: name.clone(),
+                        origins: vec![],
+                        bounds: Bounds::default(),
                         variants: vec![],
                         copyable: false,
                         needs_drop: false,
@@ -162,13 +172,18 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut classifications =
         vec![Classification::Unvisited; program.records.len() + program.enums.len()];
     for (id, (_, _, span)) in record_defs.iter().enumerate() {
-        let properties = classify(&program, &Ty::Record(id), &mut classifications, *span)?;
+        let properties = classify(
+            &program,
+            &Ty::Record(id, vec![]),
+            &mut classifications,
+            *span,
+        )?;
         program.records[id].copyable = properties.copyable;
         program.records[id].needs_drop = properties.needs_drop;
         program.records[id].contains_borrow = properties.contains_borrow;
     }
     for (id, (_, _, span)) in enum_defs.iter().enumerate() {
-        let properties = classify(&program, &Ty::Enum(id), &mut classifications, *span)?;
+        let properties = classify(&program, &Ty::Enum(id, vec![]), &mut classifications, *span)?;
         program.enums[id].copyable = properties.copyable;
         program.enums[id].needs_drop = properties.needs_drop;
         program.enums[id].contains_borrow = properties.contains_borrow;
@@ -194,7 +209,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             }
             let ty = names.type_in(*module, &parameter.ty, &mut origins, Position::Input)?;
             types::supported(&program, &ty, parameter.ty.span)?;
-            types::well_formed(&ty, &mut bounds, true, parameter.span)?;
+            types::well_formed(&program, &ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
                 passing: passing(&program, parameter.mode, &ty),
@@ -204,7 +219,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         }
         let result = names.type_in(*module, &function.result, &mut origins, Position::Output)?;
         types::supported(&program, &result, function.result.span)?;
-        types::well_formed(&result, &mut bounds, false, function.result.span)?;
+        types::well_formed(&program, &result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
             name: function.name.clone(),
             origins: origins.labels,
@@ -316,8 +331,8 @@ fn classify(
     span: Span,
 ) -> Result<Properties> {
     let nominal = match ty {
-        Ty::Record(id) => Some(*id),
-        Ty::Enum(id) => Some(program.records.len() + id),
+        Ty::Record(id, _) => Some(*id),
+        Ty::Enum(id, _) => Some(program.records.len() + id),
         _ => None,
     };
     if let Some(id) = nominal {
@@ -366,7 +381,7 @@ fn classify(
                 contains_borrow: ok.contains_borrow || error.contains_borrow,
             }
         }
-        Ty::Record(id) => {
+        Ty::Record(id, _) => {
             let mut result = Properties {
                 copyable: true,
                 needs_drop: false,
@@ -380,7 +395,7 @@ fn classify(
             }
             result
         }
-        Ty::Enum(id) => {
+        Ty::Enum(id, _) => {
             let mut result = Properties {
                 copyable: true,
                 needs_drop: false,
@@ -459,11 +474,26 @@ impl Names<'_> {
 
     fn nominal(&self, module: usize, path: &[String], span: Span) -> Result<Ty> {
         match self.symbol(module, path, span)? {
-            Symbol::Record(id) => Ok(Ty::Record(id)),
-            Symbol::Enum(id) => Ok(Ty::Enum(id)),
+            Symbol::Record(id) => Ok(Ty::Record(id, vec![])),
+            Symbol::Enum(id) => Ok(Ty::Enum(id, vec![])),
             Symbol::Function(_) => Err(Diagnostic::new(span, "T001", "a function is not a type")),
         }
     }
+}
+
+fn unsupported_nominal_origins(
+    origins: &[ast::OriginExpr],
+    bounds: &[ast::OriginBound],
+    span: Span,
+) -> Result<()> {
+    if !origins.is_empty() || !bounds.is_empty() {
+        return Err(Diagnostic::new(
+            span,
+            "T010",
+            "nominal origin declarations need checked application constraints; not supported yet",
+        ));
+    }
+    Ok(())
 }
 
 fn result(ok: Ty, error: Ty) -> Ty {

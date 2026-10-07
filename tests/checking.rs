@@ -19,6 +19,14 @@ fn resolved_types_calls_and_exhaustive_patterns() {
         ("fn main() -> I64 { let x: I64 = IoError.Open\n0 }", "T001"),
         ("fn main() -> I64 { true }", "T001"),
         (
+            "struct Entry['a] { piece: View['a] }\nfn main() -> I64 { 0 }",
+            "T010",
+        ),
+        (
+            "enum Choice['a] where 'a:'static { Piece(View['a]), Empty }\nfn main() -> I64 { 0 }",
+            "T010",
+        ),
+        (
             "fn f() -> Never { return 0 }\nfn main() -> I64 { 0 }",
             "T010",
         ),

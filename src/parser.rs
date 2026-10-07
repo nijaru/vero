@@ -67,6 +67,52 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn origin_binders(&mut self) -> Result<Vec<OriginExpr>> {
+        self.newlines();
+        let mut origins = Vec::new();
+        if self.eat(&Kind::LBracket).is_some() {
+            self.newlines();
+            origins.push(self.origin()?);
+            self.newlines();
+            while self.eat(&Kind::Comma).is_some() {
+                self.newlines();
+                if self.at(&Kind::RBracket) {
+                    break;
+                }
+                origins.push(self.origin()?);
+                self.newlines();
+            }
+            self.expect(&Kind::RBracket, "']' after origin parameters")?;
+            self.newlines();
+        }
+        Ok(origins)
+    }
+
+    fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
+        self.newlines();
+        let mut bounds = Vec::new();
+        if self.eat(&Kind::Where).is_some() {
+            loop {
+                self.newlines();
+                let longer = self.origin()?;
+                self.newlines();
+                self.expect(&Kind::Colon, "':' between origin bounds")?;
+                self.newlines();
+                let shorter = self.origin()?;
+                bounds.push(OriginBound { longer, shorter });
+                self.newlines();
+                if self.eat(&Kind::Comma).is_none() {
+                    break;
+                }
+                self.newlines();
+                if self.at(&Kind::LBrace) {
+                    break;
+                }
+            }
+        }
+        Ok(bounds)
+    }
+
     fn newlines(&mut self) {
         while self.eat(&Kind::Newline).is_some() {}
     }
@@ -143,23 +189,7 @@ impl<'a> Parser<'a> {
         self.bump(); // fn
         self.newlines();
         let (name, _) = self.name()?;
-        self.newlines();
-        let mut origins = Vec::new();
-        if self.eat(&Kind::LBracket).is_some() {
-            self.newlines();
-            origins.push(self.origin()?);
-            self.newlines();
-            while self.eat(&Kind::Comma).is_some() {
-                self.newlines();
-                if self.at(&Kind::RBracket) {
-                    break;
-                }
-                origins.push(self.origin()?);
-                self.newlines();
-            }
-            self.expect(&Kind::RBracket, "']' after function origins")?;
-            self.newlines();
-        }
+        let origins = self.origin_binders()?;
         self.expect(&Kind::LParen, "'(' after function name or origins")?;
         self.newlines();
         let mut params = Vec::new();
@@ -204,26 +234,7 @@ impl<'a> Parser<'a> {
         self.expect(&Kind::Arrow, "'->' and an explicit return type")?;
         self.newlines();
         let result = self.ty(true)?;
-        let mut bounds = Vec::new();
-        if self.eat(&Kind::Where).is_some() {
-            loop {
-                self.newlines();
-                let longer = self.origin()?;
-                self.newlines();
-                self.expect(&Kind::Colon, "':' between origin bounds")?;
-                self.newlines();
-                let shorter = self.origin()?;
-                bounds.push(OriginBound { longer, shorter });
-                self.newlines();
-                if self.eat(&Kind::Comma).is_none() {
-                    break;
-                }
-                self.newlines();
-                if self.at(&Kind::LBrace) {
-                    break;
-                }
-            }
-        }
+        let bounds = self.origin_bounds()?;
         let body = self.block()?;
         let span = start.join(body.span);
         Ok(Function {
@@ -242,7 +253,8 @@ impl<'a> Parser<'a> {
         self.bump(); // struct
         self.newlines();
         let (name, _) = self.name()?;
-        self.newlines();
+        let origins = self.origin_binders()?;
+        let bounds = self.origin_bounds()?;
         self.expect(&Kind::LBrace, "'{' before fields")?;
         self.newlines();
         let mut fields = Vec::new();
@@ -259,6 +271,8 @@ impl<'a> Parser<'a> {
         Ok(Decl::Record {
             name,
             public,
+            origins,
+            bounds,
             fields,
             span: start.join(end),
         })
@@ -268,7 +282,8 @@ impl<'a> Parser<'a> {
         self.bump(); // enum
         self.newlines();
         let (name, _) = self.name()?;
-        self.newlines();
+        let origins = self.origin_binders()?;
+        let bounds = self.origin_bounds()?;
         self.expect(&Kind::LBrace, "'{' before variants")?;
         self.newlines();
         let mut variants = Vec::new();
@@ -295,6 +310,8 @@ impl<'a> Parser<'a> {
         Ok(Decl::Enum {
             name,
             public,
+            origins,
+            bounds,
             variants,
             span: start.join(end),
         })
@@ -942,19 +959,34 @@ pub fn handle(mut
 "#;
         let module = parse(text, 4).unwrap();
         assert_eq!(module.imports[0].path, "rows.kero");
-        let Decl::Record { fields, public, .. } = &module.declarations[0] else {
+        let Decl::Record {
+            fields,
+            public,
+            origins,
+            bounds,
+            ..
+        } = &module.declarations[0]
+        else {
             panic!()
         };
         assert!(*public);
+        assert!(origins.is_empty());
+        assert!(bounds.is_empty());
         assert_eq!(named(&fields[0].ty).0, ["rows", "Index"]);
         assert_eq!(named(type_arg(&named(&fields[1].ty).1[0])).1.len(), 2);
         let Decl::Enum {
-            variants, public, ..
+            variants,
+            public,
+            origins,
+            bounds,
+            ..
         } = &module.declarations[1]
         else {
             panic!()
         };
         assert!(*public);
+        assert!(origins.is_empty());
+        assert!(bounds.is_empty());
         assert!(variants[0].payload.is_none());
         assert_eq!(named(variants[1].payload.as_ref().unwrap()).0, ["Entry"]);
         let Decl::Function(function) = &module.declarations[2] else {
@@ -1113,6 +1145,125 @@ pub fn handle(mut
     }
 
     #[test]
+    fn nominal_origin_headers_preserve_names_bounds_and_spans() {
+        for text in [
+            "pub struct Entry['a,'b] where 'a:'b { field:View['a]\nother:View['b] }\nenum Choice['a] where 'a:'static { Good(View['a]), Empty }",
+            "pub\nstruct\nEntry\n[\n'a,\n'b,\n]\nwhere\n'a\n:\n'b,\n{ field:View['a]\nother:View['b] }\nenum\nChoice\n[\n'a,\n]\nwhere\n'a\n:\n'static,\n{ Good(View['a]), Empty }",
+        ] {
+            let module = parse(text, 6).unwrap();
+            assert_eq!(module.declarations.len(), 2);
+            let check_origin = |origin: &OriginExpr, expected: &str| {
+                assert_eq!(origin.name, expected);
+                assert_eq!(origin.span.source, 6);
+                assert_eq!(
+                    &text[origin.span.start..origin.span.end],
+                    format!("'{expected}")
+                );
+            };
+            let Decl::Record {
+                name,
+                public,
+                origins,
+                bounds,
+                fields,
+                span,
+            } = &module.declarations[0]
+            else {
+                panic!()
+            };
+            assert_eq!(name, "Entry");
+            assert!(*public);
+            assert_eq!(origins.len(), 2);
+            check_origin(&origins[0], "a");
+            check_origin(&origins[1], "b");
+            assert_eq!(bounds.len(), 1);
+            check_origin(&bounds[0].longer, "a");
+            check_origin(&bounds[0].shorter, "b");
+            assert_eq!(fields.len(), 2);
+            for (field, origin_name) in fields.iter().zip(["a", "b"]) {
+                let (path, args) = named(&field.ty);
+                assert_eq!(path, ["View"]);
+                assert_eq!(args.len(), 1);
+                let TypeArg::Origin(origin) = &args[0] else {
+                    panic!()
+                };
+                check_origin(origin, origin_name);
+                assert_eq!(
+                    &text[field.span.start..field.span.end],
+                    format!("{}:View['{origin_name}]", field.name)
+                );
+            }
+            assert_eq!(fields[0].name, "field");
+            assert_eq!(fields[1].name, "other");
+            assert_eq!(span.source, 6);
+            assert_eq!(span.start, 0);
+            assert_eq!(&text[span.end..span.end + 1], "\n");
+
+            let Decl::Enum {
+                name,
+                public,
+                origins,
+                bounds,
+                variants,
+                span,
+            } = &module.declarations[1]
+            else {
+                panic!()
+            };
+            assert_eq!(name, "Choice");
+            assert!(!public);
+            assert_eq!(origins.len(), 1);
+            check_origin(&origins[0], "a");
+            assert_eq!(bounds.len(), 1);
+            check_origin(&bounds[0].longer, "a");
+            check_origin(&bounds[0].shorter, "static");
+            assert_eq!(variants.len(), 2);
+            assert_eq!(variants[0].name, "Good");
+            let payload = variants[0].payload.as_ref().unwrap();
+            assert_eq!(&text[payload.span.start..payload.span.end], "View['a]");
+            assert!(matches!(&named(payload).1[0], TypeArg::Origin(o) if o.name == "a"));
+            assert_eq!(variants[1].name, "Empty");
+            assert!(variants[1].payload.is_none());
+            assert_eq!(span.source, 6);
+            assert!(text[span.start..].starts_with("enum"));
+            assert_eq!(span.end, text.len());
+        }
+        for text in ["struct Item['a] {}", "enum Item['a] {}"] {
+            assert!(parse(text, 0).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn nominal_origin_headers_reject_malformed_and_ordinary_binders() {
+        for text in [
+            "struct Entry[] {}",
+            "enum Choice[T] {}",
+            "struct Entry['a, T] {}",
+            "enum Choice['a: 'b] {}",
+            "struct Entry['a 'b] {}",
+            "enum Choice['a {}",
+            "struct Entry['a] where {}",
+            "enum Choice['a] where 'a {}",
+            "struct Entry['a] where 'a: {}",
+            "enum Choice['a] where T:'a {}",
+            "struct Entry['a] where 'a:T {}",
+            "enum Choice['a] where 'a:'b 'b:'static {}",
+            "struct Entry['a]; {}",
+            "enum Choice['a] where 'a:'static",
+            "struct Entry['a] { field\n:View['a] }",
+            "enum Choice['a] { Good\n(View['a]) }",
+        ] {
+            let error = parse(text, 7).unwrap_err();
+            assert_eq!(error.code, "parse", "{text}");
+            assert_eq!(error.span.source, 7, "{text}");
+            assert!(
+                error.span.start <= error.span.end && error.span.end <= text.len(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn borrow_and_deref_prefixes_bind_below_suffixes_above_binary_operators() {
         let block = body("&mut *get().field + *other * factor");
         let (borrow, product) = bin(block.tail.as_ref().unwrap(), Binary::Add);
@@ -1226,8 +1377,6 @@ pub fn handle(mut
             "fn f(mut move x: Item) -> Unit {}",
             "fn f() -> Unit { g['a](x) }",
             "fn f() -> Unit { &'a x }",
-            "struct Item['a] {}",
-            "enum Item['a] {}",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");
         }

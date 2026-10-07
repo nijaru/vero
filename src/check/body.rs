@@ -873,21 +873,21 @@ impl<'a> FunctionChecker<'a> {
                 if let Some(place) = &base.place {
                     self.available(place, span)?;
                 }
-                let Ty::Record(id) = base.ty else {
+                let Ty::Record(id, _) = &base.ty else {
                     return Err(Diagnostic::new(
                         span,
                         "T001",
                         "field access requires a record",
                     ));
                 };
-                let field = self.program.records[id]
+                let field = self.program.records[*id]
                     .fields
                     .iter()
                     .position(|(field, _)| field == name)
                     .ok_or_else(|| {
                         Diagnostic::new(span, "N002", format!("unknown field {name}"))
                     })?;
-                let ty = self.program.records[id].fields[field].1.clone();
+                let ty = self.program.field_type(&base.ty, field);
                 let place = base.place.as_ref().map(|p| {
                     let mut p = p.clone();
                     p.fields.push(field);
@@ -962,8 +962,8 @@ impl<'a> FunctionChecker<'a> {
                         borrowing.embed(Component::Field(*field), &value.borrowing);
                     }
                     let mut value = self.expression(
-                        Ty::Record(id),
-                        ExprKind::Record { id, fields: values },
+                        Ty::Record(id, vec![]),
+                        ExprKind::Record { fields: values },
                         span,
                     );
                     value.borrowing = borrowing;

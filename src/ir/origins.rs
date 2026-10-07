@@ -1,13 +1,20 @@
 use crate::source::Span;
 use std::collections::BTreeSet;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Owner {
+    Function(usize),
+    Record(usize),
+    Enum(usize),
+}
+
 // Declaration parameters are rigid. Inferred origins identify a local use or
 // call substitution, not an owner or a runtime capability.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Origin {
     Static,
     Parameter {
-        function: usize,
+        owner: Owner,
         index: usize,
     },
     Inferred {
@@ -33,6 +40,10 @@ pub(crate) struct Bounds {
 }
 
 impl Bounds {
+    pub fn iter(&self) -> impl Iterator<Item = (Origin, Origin)> + '_ {
+        self.relations.iter().copied()
+    }
+
     pub fn require(&mut self, longer: Origin, shorter: Origin) {
         self.relations.insert((longer, shorter));
     }

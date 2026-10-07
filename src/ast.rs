@@ -61,12 +61,16 @@ pub enum Decl {
     Record {
         name: String,
         public: bool,
+        origins: Vec<OriginExpr>,
+        bounds: Vec<OriginBound>,
         fields: Vec<Field>,
         span: Span,
     },
     Enum {
         name: String,
         public: bool,
+        origins: Vec<OriginExpr>,
+        bounds: Vec<OriginBound>,
         variants: Vec<Variant>,
         span: Span,
     },

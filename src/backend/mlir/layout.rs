@@ -24,10 +24,22 @@ impl Types {
         types.intern(program, &Ty::Unit)?;
         types.intern(program, &Ty::I64)?;
         for id in 0..program.records.len() {
-            types.intern(program, &Ty::Record(id))?;
+            types.intern(
+                program,
+                &Ty::Record(
+                    id,
+                    vec![crate::ir::origins::Origin::Static; program.records[id].origins.len()],
+                ),
+            )?;
         }
         for id in 0..program.enums.len() {
-            types.intern(program, &Ty::Enum(id))?;
+            types.intern(
+                program,
+                &Ty::Enum(
+                    id,
+                    vec![crate::ir::origins::Origin::Static; program.enums[id].origins.len()],
+                ),
+            )?;
         }
         for signature in &program.signatures {
             for parameter in &signature.params {
@@ -159,12 +171,13 @@ impl Types {
                 ("!llvm.ptr".into(), 8, 8, None)
             }
             Ty::View(_) => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
-            Ty::Record(id) => {
+            Ty::Record(id, _) => {
                 let mut size = 0;
                 let mut align = 1;
                 let mut fields = Vec::new();
-                for (_, field) in &program.records[*id].fields {
-                    let id = self.intern(program, field)?;
+                for field in 0..program.records[*id].fields.len() {
+                    let field = program.field_type(ty, field);
+                    let id = self.intern(program, &field)?;
                     let layout = &self.entries[id];
                     size = round_up(size, layout.align).ok_or_else(limit)?;
                     offsets.push(size);
@@ -193,11 +206,11 @@ impl Types {
                     Some(format!("i64, !llvm.array<{words} x i64>")),
                 )
             }
-            Ty::Enum(id) => {
+            Ty::Enum(id, _) => {
                 let mut size = 0;
-                for (_, payload) in &program.enums[*id].variants {
-                    if let Some(payload) = payload {
-                        let id = self.intern(program, payload)?;
+                for variant in 0..program.enums[*id].variants.len() {
+                    if let Some(payload) = program.variant_type(ty, variant) {
+                        let id = self.intern(program, &payload)?;
                         size = size.max(self.entries[id].size);
                     }
                 }
@@ -269,9 +282,9 @@ mod tests {
             (Ty::IoError, 8, 8),
             (Ty::View(crate::ir::origins::Origin::Static), 16, 8),
             (Ty::List(Box::new(Ty::Unit)), 8, 8),
-            (Ty::Record(0), 0, 1),
-            (Ty::Record(1), 32, 8),
-            (Ty::Enum(0), 40, 8),
+            (Ty::Record(0, vec![]), 0, 1),
+            (Ty::Record(1, vec![]), 32, 8),
+            (Ty::Enum(0, vec![]), 40, 8),
             (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::Unit)), 8, 8),
             (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::IoError)), 16, 8),
         ];
@@ -280,7 +293,7 @@ mod tests {
             let layout = &types.entries[id];
             assert_eq!((layout.size, layout.align), (size, align), "{ty:?}");
         }
-        let mixed = types.intern(&program, &Ty::Record(1)).unwrap();
+        let mixed = types.intern(&program, &Ty::Record(1, vec![])).unwrap();
         assert_eq!(types.entries[mixed].offsets, [0, 1, 8, 16, 24]);
     }
 
@@ -298,7 +311,9 @@ mod tests {
         fn aliases(depth: usize) -> String {
             let program = graph(depth);
             let mut types = Types::default();
-            let id = types.intern(&program, &Ty::Record(depth - 1)).unwrap();
+            let id = types
+                .intern(&program, &Ty::Record(depth - 1, vec![]))
+                .unwrap();
             assert_eq!(types.entries[id].size, 8 << depth);
             assert_eq!(types.entries.len(), depth + 1);
             let output = types.aliases();

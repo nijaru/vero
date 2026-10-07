@@ -3,7 +3,7 @@ use crate::ast;
 use crate::ir::{
     Call, Expr, ExprKind, Passing, Ty,
     loans::{Access, Site, Target},
-    origins::Origin,
+    origins::{Origin, Owner},
 };
 use crate::source::{Diagnostic, Result, Span};
 
@@ -30,7 +30,7 @@ impl FunctionChecker<'_> {
         let mut origins = (0..signature.origins.len())
             .map(|index| {
                 let parameter = Origin::Parameter {
-                    function: id,
+                    owner: Owner::Function(id),
                     index,
                 };
                 if signature.bounds.outlives(parameter, Origin::Static) {
@@ -45,7 +45,10 @@ impl FunctionChecker<'_> {
         let mut passes = Vec::new();
         for (syntax, parameter) in args.iter().zip(&signature.params) {
             let contextual = parameter.ty.substitute(&|origin| match origin {
-                Origin::Parameter { function, index } if function == id => origins[index],
+                Origin::Parameter {
+                    owner: Owner::Function(function),
+                    index,
+                } if function == id => origins[index],
                 other => other,
             });
             let value = self.expr(
@@ -69,8 +72,10 @@ impl FunctionChecker<'_> {
                     else {
                         continue;
                     };
-                    if let Origin::Parameter { function, index } =
-                        leaf.borrow().expect("borrow component").0
+                    if let Origin::Parameter {
+                        owner: Owner::Function(function),
+                        index,
+                    } = leaf.borrow().expect("borrow component").0
                     {
                         assert_eq!(function, id);
                         let actual = actual_leaf.borrow().expect("matching borrow component").0;
@@ -99,7 +104,10 @@ impl FunctionChecker<'_> {
             passes.push(parameter.passing);
         }
         let substitute = |origin| match origin {
-            Origin::Parameter { function, index } if function == id => origins[index],
+            Origin::Parameter {
+                owner: Owner::Function(function),
+                index,
+            } if function == id => origins[index],
             other => other,
         };
         let values = signature
@@ -112,7 +120,7 @@ impl FunctionChecker<'_> {
                     let requirements =
                         std::iter::once(Origin::Static).chain((0..origins.len()).map(|index| {
                             Origin::Parameter {
-                                function: id,
+                                owner: Owner::Function(id),
                                 index,
                             }
                         }));
@@ -263,28 +271,33 @@ impl FunctionChecker<'_> {
         };
         let mut pending = match input {
             Ty::View(_) => return matches!(output, Ty::View(_)),
-            Ty::Reference { referent, .. } => vec![referent.as_ref()],
+            Ty::Reference { referent, .. } => vec![referent.as_ref().clone()],
             _ => return false,
         };
         let mut seen = std::collections::BTreeSet::new();
         while let Some(ty) = pending.pop() {
-            if ty == wanted {
+            if &ty == wanted {
                 return true;
             }
             match ty {
-                Ty::Record(id) if seen.insert((false, *id)) => {
-                    pending.extend(self.program.records[*id].fields.iter().map(|(_, ty)| ty))
+                Ty::Record(id, args) if seen.insert((Owner::Record(id), args.clone())) => {
+                    let ty = Ty::Record(id, args);
+                    pending.extend(
+                        (0..self.program.records[id].fields.len())
+                            .map(|field| self.program.field_type(&ty, field)),
+                    );
                 }
-                Ty::Enum(id) if seen.insert((true, *id)) => pending.extend(
-                    self.program.enums[*id]
-                        .variants
-                        .iter()
-                        .filter_map(|(_, ty)| ty.as_ref()),
-                ),
-                Ty::List(item) => pending.push(item),
+                Ty::Enum(id, args) if seen.insert((Owner::Enum(id), args.clone())) => {
+                    let ty = Ty::Enum(id, args);
+                    pending.extend(
+                        (0..self.program.enums[id].variants.len())
+                            .filter_map(|variant| self.program.variant_type(&ty, variant)),
+                    );
+                }
+                Ty::List(item) => pending.push(*item),
                 Ty::Result(ok, error) => {
-                    pending.push(ok);
-                    pending.push(error);
+                    pending.push(*ok);
+                    pending.push(*error);
                 }
                 _ => {}
             }

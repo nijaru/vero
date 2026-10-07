@@ -5,7 +5,7 @@ pub(crate) mod origins;
 use crate::ast::{Binary, Unary};
 use crate::source::Span;
 use loans::Access;
-use origins::Origin;
+use origins::{Origin, Owner};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ty {
@@ -23,13 +23,15 @@ pub(crate) enum Ty {
     IoError,
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
-    Record(usize),
-    Enum(usize),
+    Record(usize, Vec<Origin>),
+    Enum(usize, Vec<Origin>),
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
     pub name: String,
+    pub origins: Vec<String>,
+    pub bounds: origins::Bounds,
     pub fields: Vec<(String, Ty)>,
     pub copyable: bool,
     pub needs_drop: bool,
@@ -39,6 +41,8 @@ pub(crate) struct Record {
 #[derive(Clone, Debug)]
 pub(crate) struct Enum {
     pub name: String,
+    pub origins: Vec<String>,
+    pub bounds: origins::Bounds,
     pub variants: Vec<(String, Option<Ty>)>,
     pub copyable: bool,
     pub needs_drop: bool,
@@ -92,8 +96,8 @@ impl CheckedProgram {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
             Ty::Reference { access, .. } => *access == Access::Shared,
-            Ty::Record(id) => self.records[*id].copyable,
-            Ty::Enum(id) => self.enums[*id].copyable,
+            Ty::Record(id, _) => self.records[*id].copyable,
+            Ty::Enum(id, _) => self.enums[*id].copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
             _ => true,
         }
@@ -104,8 +108,8 @@ impl CheckedProgram {
             Ty::View(_) | Ty::Reference { .. } => true,
             Ty::List(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
-            Ty::Record(id) => self.records[*id].contains_borrow,
-            Ty::Enum(id) => self.enums[*id].contains_borrow,
+            Ty::Record(id, _) => self.records[*id].contains_borrow,
+            Ty::Enum(id, _) => self.enums[*id].contains_borrow,
             _ => false,
         }
     }
@@ -113,8 +117,8 @@ impl CheckedProgram {
     pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Bytes | Ty::List(_) => true,
-            Ty::Record(id) => self.records[*id].needs_drop,
-            Ty::Enum(id) => self.enums[*id].needs_drop,
+            Ty::Record(id, _) => self.records[*id].needs_drop,
+            Ty::Enum(id, _) => self.enums[*id].needs_drop,
             Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
             _ => false,
         }
@@ -147,16 +151,93 @@ impl CheckedProgram {
             Ty::Result(ok, error) => {
                 format!("Result[{}, {}]", self.type_name(ok), self.type_name(error))
             }
-            Ty::Record(id) => self.records[*id].name.clone(),
-            Ty::Enum(id) => self.enums[*id].name.clone(),
+            Ty::Record(id, args) => self.application_name(&self.records[*id].name, args),
+            Ty::Enum(id, args) => self.application_name(&self.enums[*id].name, args),
         }
+    }
+
+    fn application_name(&self, name: &str, args: &[Origin]) -> String {
+        if args.is_empty() {
+            return name.to_owned();
+        }
+        format!(
+            "{name}[{}]",
+            args.iter()
+                .map(|&origin| self.origin_name(origin))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+
+    pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
+        match owner {
+            Owner::Function(id) => &self.signatures[id].origins,
+            Owner::Record(id) => &self.records[id].origins,
+            Owner::Enum(id) => &self.enums[id].origins,
+        }
+    }
+
+    pub(crate) fn instantiate(&self, ty: &Ty, owner: Owner, args: &[Origin]) -> Ty {
+        assert_eq!(
+            self.origin_labels(owner).len(),
+            args.len(),
+            "checked application arity"
+        );
+        ty.substitute(&|origin| match origin {
+            Origin::Parameter {
+                owner: declaration,
+                index,
+            } if declaration == owner => args[index],
+            other => other,
+        })
+    }
+
+    pub(crate) fn field_type(&self, ty: &Ty, field: usize) -> Ty {
+        let Ty::Record(id, args) = ty else {
+            unreachable!("checked record field");
+        };
+        self.instantiate(&self.records[*id].fields[field].1, Owner::Record(*id), args)
+    }
+
+    pub(crate) fn variant_type(&self, ty: &Ty, variant: usize) -> Option<Ty> {
+        let Ty::Enum(id, args) = ty else {
+            unreachable!("checked enum variant");
+        };
+        self.enums[*id].variants[variant]
+            .1
+            .as_ref()
+            .map(|ty| self.instantiate(ty, Owner::Enum(*id), args))
+    }
+
+    pub(crate) fn application_bounds(&self, ty: &Ty) -> Vec<(Origin, Origin)> {
+        let (owner, args, bounds) = match ty {
+            Ty::Record(id, args) => (Owner::Record(*id), args, &self.records[*id].bounds),
+            Ty::Enum(id, args) => (Owner::Enum(*id), args, &self.enums[*id].bounds),
+            _ => return vec![],
+        };
+        assert_eq!(
+            self.origin_labels(owner).len(),
+            args.len(),
+            "checked application arity"
+        );
+        let instantiate = |origin| match origin {
+            Origin::Parameter {
+                owner: declaration,
+                index,
+            } if declaration == owner => args[index],
+            other => other,
+        };
+        bounds
+            .iter()
+            .map(|(longer, shorter)| (instantiate(longer), instantiate(shorter)))
+            .collect()
     }
 
     pub(crate) fn origin_name(&self, origin: Origin) -> String {
         match origin {
             Origin::Static => "'static".into(),
-            Origin::Parameter { function, index } => {
-                let name = &self.signatures[function].origins[index];
+            Origin::Parameter { owner, index } => {
+                let name = &self.origin_labels(owner)[index];
                 if name.is_empty() {
                     "'_".into()
                 } else {
@@ -194,6 +275,12 @@ impl Ty {
                 Box::new(ok.substitute(origins)),
                 Box::new(error.substitute(origins)),
             ),
+            Self::Record(id, args) => {
+                Self::Record(*id, args.iter().map(|&origin| origins(origin)).collect())
+            }
+            Self::Enum(id, args) => {
+                Self::Enum(*id, args.iter().map(|&origin| origins(origin)).collect())
+            }
             _ => self.clone(),
         }
     }
@@ -201,21 +288,7 @@ impl Ty {
     // Physical erasure is used only by native layout after checking. It never
     // participates in semantic equality, access classification, or substitution.
     pub fn physical(&self) -> Self {
-        match self {
-            Self::View(_) => Self::View(Origin::Static),
-            Self::Reference {
-                access, referent, ..
-            } => Self::Reference {
-                origin: Origin::Static,
-                access: *access,
-                referent: Box::new(referent.physical()),
-            },
-            Self::List(item) => Self::List(Box::new(item.physical())),
-            Self::Result(ok, error) => {
-                Self::Result(Box::new(ok.physical()), Box::new(error.physical()))
-            }
-            _ => self.clone(),
-        }
+        self.substitute(&|_| Origin::Static)
     }
 }
 
@@ -381,7 +454,6 @@ pub(crate) enum ExprKind {
         passes: Vec<Passing>,
     },
     Record {
-        id: usize,
         fields: Vec<(usize, Expr)>,
     },
     Construct {

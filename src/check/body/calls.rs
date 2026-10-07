@@ -10,7 +10,7 @@ impl FunctionChecker<'_> {
     pub(super) fn tags(&self, ty: &Ty, span: Span) -> Result<Vec<Tag>> {
         match ty {
             Ty::Result(..) => Ok(vec![Tag::Ok, Tag::Err]),
-            Ty::Enum(id) => Ok((0..self.program.enums[*id].variants.len())
+            Ty::Enum(id, _) => Ok((0..self.program.enums[*id].variants.len())
                 .map(|variant| Tag::Variant { id: *id, variant })
                 .collect()),
             Ty::IoError => Ok((0..ir::IO_VARIANTS.len()).map(Tag::IoError).collect()),
@@ -78,8 +78,8 @@ impl FunctionChecker<'_> {
             .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
         Ok(Some((
             Tag::Variant { id, variant },
-            Ty::Enum(id),
-            self.program.enums[id].variants[variant].1.clone(),
+            Ty::Enum(id, vec![]),
+            self.program.variant_type(&Ty::Enum(id, vec![]), variant),
         )))
     }
 

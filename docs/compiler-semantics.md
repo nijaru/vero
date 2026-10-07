@@ -31,7 +31,11 @@ not assumed to exist in the current IR.
    loan graph; `src/ir/borrowing.rs` associates descriptor loan identities with
    stored-value component paths rather than owner-name guesses.
    Checked types retain symbolic origins from `src/ir/origins.rs`, signatures
-   retain bounds, and calls retain their origin substitutions.
+   retain bounds, and calls retain their origin substitutions. Rigid identities
+   distinguish function, record, and enum declarations. Nominal application
+   vectors are preserved in types; field and payload access instantiate the
+   declaration's templates. Nominal source declarations still diagnose as
+   unsupported until their application constraints are checked.
    Only the checker constructs the opaque public `CheckedProgram`.
 6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
    explicit initialization/cleanup regions, and the internal runtime ABI.
