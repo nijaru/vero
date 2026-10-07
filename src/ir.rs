@@ -33,6 +33,7 @@ pub(crate) struct Record {
     pub fields: Vec<(String, Ty)>,
     pub copyable: bool,
     pub needs_drop: bool,
+    pub contains_borrow: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +42,7 @@ pub(crate) struct Enum {
     pub variants: Vec<(String, Option<Ty>)>,
     pub copyable: bool,
     pub needs_drop: bool,
+    pub contains_borrow: bool,
 }
 
 // Resolved during checking, never reclassified by native lowering. Taking
@@ -94,6 +96,17 @@ impl CheckedProgram {
             Ty::Enum(id) => self.enums[*id].copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
             _ => true,
+        }
+    }
+
+    pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::View(_) | Ty::Reference { .. } => true,
+            Ty::List(item) => self.contains_borrow(item),
+            Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
+            Ty::Record(id) => self.records[*id].contains_borrow,
+            Ty::Enum(id) => self.enums[*id].contains_borrow,
+            _ => false,
         }
     }
 

@@ -1,4 +1,4 @@
-use super::{Ty, loans::LoanId};
+use super::{CheckedProgram, Ty, loans::LoanId};
 use std::collections::BTreeMap;
 
 // Paths locate descriptor values inside owned storage. They are not referent
@@ -85,29 +85,48 @@ impl Borrowing {
     }
 }
 
-impl Ty {
-    pub fn borrow_components(&self) -> Vec<(Vec<Component>, &Ty)> {
-        fn visit<'a>(
-            ty: &'a Ty,
+impl CheckedProgram {
+    pub(crate) fn borrow_components(&self, ty: &Ty) -> Vec<(Vec<Component>, Ty)> {
+        fn visit(
+            program: &CheckedProgram,
+            ty: &Ty,
             path: &mut Vec<Component>,
-            leaves: &mut Vec<(Vec<Component>, &'a Ty)>,
+            leaves: &mut Vec<(Vec<Component>, Ty)>,
         ) {
+            // Memoized nominal facts keep shared borrow-free graphs shared.
+            if !program.contains_borrow(ty) {
+                return;
+            }
             if ty.borrow().is_some() {
-                leaves.push((path.clone(), ty));
+                leaves.push((path.clone(), ty.clone()));
             } else if let Ty::List(item) = ty {
                 path.push(Component::Element);
-                visit(item, path, leaves);
+                visit(program, item, path, leaves);
                 path.pop();
             } else if let Ty::Result(ok, error) = ty {
                 for (variant, payload) in [ok, error].into_iter().enumerate() {
                     path.push(Component::Variant(variant));
-                    visit(payload, path, leaves);
+                    visit(program, payload, path, leaves);
                     path.pop();
+                }
+            } else if let Ty::Record(id) = ty {
+                for (field, (_, ty)) in program.records[*id].fields.iter().enumerate() {
+                    path.push(Component::Field(field));
+                    visit(program, ty, path, leaves);
+                    path.pop();
+                }
+            } else if let Ty::Enum(id) = ty {
+                for (variant, (_, payload)) in program.enums[*id].variants.iter().enumerate() {
+                    if let Some(payload) = payload {
+                        path.push(Component::Variant(variant));
+                        visit(program, payload, path, leaves);
+                        path.pop();
+                    }
                 }
             }
         }
         let mut leaves = vec![];
-        visit(self, &mut vec![], &mut leaves);
+        visit(self, ty, &mut vec![], &mut leaves);
         leaves
     }
 }

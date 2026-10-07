@@ -60,9 +60,10 @@ impl FunctionChecker<'_> {
             if parameter.passing == Passing::Exclusive
                 || matches!(parameter.ty, Ty::List(_) | Ty::Result(..))
             {
-                for (path, leaf) in parameter.ty.borrow_components() {
-                    let Some((_, actual_leaf)) = actual
-                        .borrow_components()
+                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
+                    let Some((_, actual_leaf)) = self
+                        .program
+                        .borrow_components(actual)
                         .into_iter()
                         .find(|(component, _)| component == &path)
                     else {
@@ -106,7 +107,7 @@ impl FunctionChecker<'_> {
             .iter()
             .zip(values)
             .map(|(parameter, value)| {
-                for (path, leaf) in parameter.ty.borrow_components() {
+                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
                     let incoming = leaf.borrow().expect("borrow component").0;
                     let requirements =
                         std::iter::once(Origin::Static).chain((0..origins.len()).map(|index| {
@@ -138,13 +139,13 @@ impl FunctionChecker<'_> {
         let candidates = |origin: Origin, access: Access, output: &Ty| -> Vec<_> {
             let mut parents = vec![];
             for (parameter, value) in signature.params.iter().zip(&values) {
-                for (path, leaf) in parameter.ty.borrow_components() {
+                for (path, leaf) in self.program.borrow_components(&parameter.ty) {
                     let (incoming, capability) = leaf.borrow().expect("borrow component");
                     if signature.bounds.outlives(incoming, origin)
                         && (access == Access::Shared
                             || (capability == Access::Exclusive
                                 && parameter.passing != Passing::Shared))
-                        && self.can_lend(leaf, output)
+                        && self.can_lend(&leaf, output)
                     {
                         parents.extend_from_slice(value.borrowing.at(&path));
                     }
@@ -157,8 +158,11 @@ impl FunctionChecker<'_> {
             if parameter.passing == Passing::Exclusive
                 && let Some(holder) = value.place.as_ref().and_then(crate::ir::Place::holder)
             {
-                for (index, (path, leaf)) in
-                    parameter.ty.borrow_components().into_iter().enumerate()
+                for (index, (path, leaf)) in self
+                    .program
+                    .borrow_components(&parameter.ty)
+                    .into_iter()
+                    .enumerate()
                 {
                     let (origin, access) = leaf.borrow().expect("borrow component");
                     // Exclusive descriptor slots remain immutable at this boundary.
@@ -167,19 +171,19 @@ impl FunctionChecker<'_> {
                             holder.clone(),
                             index,
                             path,
-                            candidates(origin, access, leaf),
+                            candidates(origin, access, &leaf),
                         ));
                     }
                 }
             }
         }
-        let output = signature
-            .result
-            .borrow_components()
+        let output = self
+            .program
+            .borrow_components(&signature.result)
             .into_iter()
             .map(|(path, leaf)| {
                 let (origin, access) = leaf.borrow().expect("borrow component");
-                (path, access, candidates(origin, access, leaf))
+                (path, access, candidates(origin, access, &leaf))
             })
             .collect::<Vec<_>>();
         let returning = values.iter().all(|value| value.ty != Ty::Never);

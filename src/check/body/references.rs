@@ -42,9 +42,8 @@ impl FunctionChecker<'_> {
         component: &[crate::ir::borrowing::Component],
         required: Origin,
     ) -> bool {
-        self.program.signatures[self.function].params[parameter]
-            .ty
-            .borrow_components()
+        self.program
+            .borrow_components(&self.program.signatures[self.function].params[parameter].ty)
             .into_iter()
             .find(|(path, _)| path == component)
             .is_some_and(|(_, leaf)| {

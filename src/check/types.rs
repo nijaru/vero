@@ -1,4 +1,4 @@
-use super::{Names, contains_borrow, result};
+use super::{Names, result};
 use crate::ast::{self, TypeArg, TypeExprKind};
 use crate::ir::{
     Ty,
@@ -135,13 +135,7 @@ impl Names<'_> {
             } => {
                 let origin = origins.resolve(origin.as_ref(), syntax.span, position)?;
                 let referent = self.type_in(module, referent, origins, position)?;
-                if contains_borrow(&referent) {
-                    return Err(Diagnostic::new(
-                        syntax.span,
-                        "T010",
-                        "references to borrow-containing storage need component tracking; not supported yet",
-                    ));
-                }
+
                 Ty::Reference {
                     origin,
                     access: if *exclusive {
@@ -210,20 +204,46 @@ impl Names<'_> {
                 }
             }
         };
-        if matches!(&ty, Ty::List(_) | Ty::Result(_, _))
-            && ty
-                .borrow_components()
-                .iter()
-                .any(|(_, leaf)| leaf.borrow().expect("borrow component").1 == Access::Exclusive)
-        {
-            return Err(Diagnostic::new(
-                syntax.span,
-                "T010",
-                "exclusive borrowed components in containers are not supported yet",
-            ));
-        }
         Ok(ty)
     }
+}
+
+pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
+    match ty {
+        Ty::Reference { referent, .. } => {
+            if program.contains_borrow(referent) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "references to borrow-containing storage need aliased component contents; not supported yet",
+                ));
+            }
+            supported(program, referent, span)?;
+        }
+        Ty::List(_) | Ty::Result(_, _) => {
+            if program
+                .borrow_components(ty)
+                .iter()
+                .any(|(_, leaf)| leaf.borrow().expect("borrow component").1 == Access::Exclusive)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "exclusive borrowed components in containers are not supported yet",
+                ));
+            }
+            match ty {
+                Ty::List(item) => supported(program, item, span)?,
+                Ty::Result(ok, error) => {
+                    supported(program, ok, span)?;
+                    supported(program, error, span)?;
+                }
+                _ => unreachable!("container type"),
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 // Input well-formedness supplies assumptions. Outputs must prove the same

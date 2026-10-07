@@ -55,6 +55,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         fields: vec![],
                         copyable: false,
                         needs_drop: false,
+                        contains_borrow: false,
                     });
                     record_defs.push((module, fields, *span));
                     (name, *span, Symbol::Record(id), *public)
@@ -71,6 +72,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         variants: vec![],
                         copyable: false,
                         needs_drop: false,
+                        contains_borrow: false,
                     });
                     enum_defs.push((module, variants, *span));
                     (name, *span, Symbol::Enum(id), *public)
@@ -112,7 +114,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ));
             }
             let ty = names.ty(*module, &field.ty)?;
-            if contains_borrow(&ty) {
+            if program.contains_borrow(&ty) {
                 return Err(Diagnostic::new(
                     field.span,
                     "T010",
@@ -140,7 +142,10 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 .as_ref()
                 .map(|ty| names.ty(*module, ty))
                 .transpose()?;
-            if payload.as_ref().is_some_and(contains_borrow) {
+            if payload
+                .as_ref()
+                .is_some_and(|ty| program.contains_borrow(ty))
+            {
                 return Err(Diagnostic::new(
                     variant.span,
                     "T010",
@@ -160,11 +165,13 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         let properties = classify(&program, &Ty::Record(id), &mut classifications, *span)?;
         program.records[id].copyable = properties.copyable;
         program.records[id].needs_drop = properties.needs_drop;
+        program.records[id].contains_borrow = properties.contains_borrow;
     }
     for (id, (_, _, span)) in enum_defs.iter().enumerate() {
         let properties = classify(&program, &Ty::Enum(id), &mut classifications, *span)?;
         program.enums[id].copyable = properties.copyable;
         program.enums[id].needs_drop = properties.needs_drop;
+        program.enums[id].contains_borrow = properties.contains_borrow;
     }
     for (function_id, (module, function)) in functions.iter().enumerate() {
         let mut origins = Origins::declaration(function_id, &function.origins)?;
@@ -186,6 +193,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ));
             }
             let ty = names.type_in(*module, &parameter.ty, &mut origins, Position::Input)?;
+            types::supported(&program, &ty, parameter.ty.span)?;
             types::well_formed(&ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
@@ -195,6 +203,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             });
         }
         let result = names.type_in(*module, &function.result, &mut origins, Position::Output)?;
+        types::supported(&program, &result, function.result.span)?;
         types::well_formed(&result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
             name: function.name.clone(),
@@ -286,19 +295,11 @@ fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
     }
 }
 
-fn contains_borrow(ty: &Ty) -> bool {
-    match ty {
-        Ty::View(_) | Ty::Reference { .. } => true,
-        Ty::List(item) => contains_borrow(item),
-        Ty::Result(ok, err) => contains_borrow(ok) || contains_borrow(err),
-        _ => false,
-    }
-}
-
 #[derive(Clone, Copy)]
 struct Properties {
     copyable: bool,
     needs_drop: bool,
+    contains_borrow: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -321,7 +322,7 @@ fn classify(
     };
     if let Some(id) = nominal {
         match states[id] {
-            Classification::Done(copyable) => return Ok(copyable),
+            Classification::Done(properties) => return Ok(properties),
             Classification::Visiting => {
                 return Err(Diagnostic::new(
                     span,
@@ -336,16 +337,24 @@ fn classify(
         Ty::Bytes => Properties {
             copyable: false,
             needs_drop: true,
+            contains_borrow: false,
+        },
+        Ty::View(_) => Properties {
+            copyable: true,
+            needs_drop: false,
+            contains_borrow: true,
         },
         Ty::Reference { access, .. } => Properties {
             copyable: *access == ir::loans::Access::Shared,
             needs_drop: false,
+            contains_borrow: true,
         },
         Ty::List(item) => {
-            classify(program, item, states, span)?;
+            let item = classify(program, item, states, span)?;
             Properties {
                 copyable: false,
                 needs_drop: true,
+                contains_borrow: item.contains_borrow,
             }
         }
         Ty::Result(ok, error) => {
@@ -354,17 +363,20 @@ fn classify(
             Properties {
                 copyable: ok.copyable && error.copyable,
                 needs_drop: ok.needs_drop || error.needs_drop,
+                contains_borrow: ok.contains_borrow || error.contains_borrow,
             }
         }
         Ty::Record(id) => {
             let mut result = Properties {
                 copyable: true,
                 needs_drop: false,
+                contains_borrow: false,
             };
             for (_, field) in &program.records[*id].fields {
                 let field = classify(program, field, states, span)?;
                 result.copyable &= field.copyable;
                 result.needs_drop |= field.needs_drop;
+                result.contains_borrow |= field.contains_borrow;
             }
             result
         }
@@ -372,12 +384,14 @@ fn classify(
             let mut result = Properties {
                 copyable: true,
                 needs_drop: false,
+                contains_borrow: false,
             };
             for (_, payload) in &program.enums[*id].variants {
                 if let Some(ty) = payload {
                     let payload = classify(program, ty, states, span)?;
                     result.copyable &= payload.copyable;
                     result.needs_drop |= payload.needs_drop;
+                    result.contains_borrow |= payload.contains_borrow;
                 }
             }
             result
@@ -385,6 +399,7 @@ fn classify(
         _ => Properties {
             copyable: true,
             needs_drop: false,
+            contains_borrow: false,
         },
     };
     if let Some(id) = nominal {

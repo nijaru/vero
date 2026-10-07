@@ -74,8 +74,10 @@ impl<'a> FunctionChecker<'a> {
                 Some(parameter.passing),
                 Borrowing::default(),
             );
-            for (index, (component, leaf)) in
-                parameter.ty.borrow_components().into_iter().enumerate()
+            for (index, (component, leaf)) in program
+                .borrow_components(&parameter.ty)
+                .into_iter()
+                .enumerate()
             {
                 let loan = checker.loans.issue(
                     Site::Incoming(syntax.params[id].span, index),
@@ -156,8 +158,8 @@ impl<'a> FunctionChecker<'a> {
 
     fn expect(&self, expression: &Expr, expected: &Ty) -> Result<()> {
         if !self.compatible(expression, expected) && expression.ty != Ty::Never {
-            if !expression.ty.borrow_components().is_empty()
-                && !expected.borrow_components().is_empty()
+            if self.program.contains_borrow(&expression.ty)
+                && self.program.contains_borrow(expected)
                 && expression.ty.physical() == expected.physical()
             {
                 return Err(Diagnostic::new(
@@ -172,8 +174,9 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn inferred_type(&self, ty: &Ty, span: Span) -> Ty {
-        let origins = ty
-            .borrow_components()
+        let origins = self
+            .program
+            .borrow_components(ty)
             .into_iter()
             .map(|(_, leaf)| leaf.borrow().expect("borrow component").0)
             .collect::<BTreeSet<_>>();
@@ -418,6 +421,9 @@ impl<'a> FunctionChecker<'a> {
                             )
                         })
                         .transpose()?;
+                    if let Some(ty) = &annotation {
+                        super::types::supported(self.program, ty, statement.span)?;
+                    }
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = if annotation.is_none() && value.ty.borrow().is_some() {
                         let inferred = self.inferred_type(&value.ty, statement.span);
@@ -692,7 +698,7 @@ impl<'a> FunctionChecker<'a> {
                 if value.ty == Ty::Never {
                     return Ok(value);
                 }
-                if super::contains_borrow(&value.ty) {
+                if self.program.contains_borrow(&value.ty) {
                     return Err(Diagnostic::new(
                         span,
                         "T010",
@@ -988,7 +994,7 @@ impl<'a> FunctionChecker<'a> {
                             false,
                         ) => {}
                     Ty::Result(_, target)
-                        if !error.borrow_components().is_empty()
+                        if self.program.contains_borrow(error)
                             && error.physical() == target.physical() =>
                     {
                         return Err(Diagnostic::new(

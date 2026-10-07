@@ -12,8 +12,10 @@ not assumed to exist in the current IR.
 2. `src/lexer.rs` and `src/parser.rs` construct a braced AST. Unsupported
    syntax diagnoses rather than selecting a legacy dialect.
 3. `src/check/mod.rs` registers declaration identity and visibility before
-   resolving types/signatures. Copyability and cleanup requirements are separate,
-   memoized nominal properties; every field is checked for unsupported recursion.
+   resolving types/signatures. Copyability, cleanup requirements, and embedded
+   borrowing are separate memoized nominal properties; every field is checked
+   for unsupported recursion. Borrow-component enumeration consults the checked
+   declarations, and supported-type validation runs against that resolved schema.
    `src/check/types.rs` resolves explicit/elided origins and header bounds.
 4. `src/check/flow.rs` resolves lexical local IDs once and computes backward
    liveness at expression evaluation points, with binding/write kills and loop
