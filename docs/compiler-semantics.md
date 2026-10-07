@@ -16,7 +16,9 @@ not assumed to exist in the current IR.
    borrowing are separate memoized nominal properties; every field is checked
    for unsupported recursion. Borrow-component enumeration consults the checked
    declarations, and supported-type validation runs against that resolved schema.
-   `src/check/types.rs` resolves explicit/elided origins and header bounds.
+   `src/check/types.rs` resolves explicit/elided origins and declaration-owned
+   field templates. `src/check/well_formed.rs` derives nominal application
+   requirements and checks input assumptions versus output proofs.
 4. `src/check/flow.rs` resolves lexical local IDs once and computes backward
    liveness at expression evaluation points, with binding/write kills and loop
    fixed points. `src/check/body.rs` owns types, initialization, retained loan
@@ -36,8 +38,12 @@ not assumed to exist in the current IR.
    retain bounds, and calls retain their origin substitutions. Rigid identities
    distinguish function, record, and enum declarations. Nominal application
    vectors are preserved in types; field and payload access instantiate the
-   declaration's templates. Nominal source declarations still diagnose as
-   unsupported until their application constraints are checked.
+   declaration's templates. Effective nominal requirements combine explicit
+   bounds with every field and variant's well-formedness, including nested and
+   phantom applications. Their finite closure precedes function checking and
+   does not depend on an active enum variant or stored loan. Nominal origin
+   declarations still diagnose as unsupported after schema validation until
+   construction and local application constraints are checked.
    Only the checker constructs the opaque public `CheckedProgram`.
 6. `src/backend/mlir.rs` consumes that program for complete MLIR lowering,
    explicit initialization/cleanup regions, and the internal runtime ABI.

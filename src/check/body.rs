@@ -450,6 +450,7 @@ impl<'a> FunctionChecker<'a> {
                         .as_ref()
                         .map(|ty| {
                             self.names.type_in(
+                                self.program,
                                 self.module,
                                 ty,
                                 &mut Origins::body(

@@ -37,12 +37,18 @@ programs and runtime use optimization level 2 even in the debug test profile.
   prepared transfers, element-loan growth conflicts, and temporary-owner stores.
   Nonreturning arguments have no outgoing-store effect. Inferred application
   cases cover repeated-binder equality, all-supplier checks at rigid anchors,
-  and later insertion into an anchored application.
+  and later insertion into an anchored application. Nominal schema diagnostics
+  check declaration-owned origin scope, explicit field origins, and argument
+  arity/kind before the unsupported-feature boundary.
 - `tests/native.rs` builds the real two-module record parser through the CLI.
   Independent expected outputs cover valid/empty data, malformed and truncated
   records, raw invalid bytes, exact/oversize bounded reads, missing files/arguments,
   non-UTF-8 Unix argument forwarding, typed read/write failures, and CLI exit
   status forwarding.
+- Nominal requirement unit tests check transitive nested applications, inactive
+  variants, phantom arguments without fabricated loans, and input assumptions
+  versus output proofs. These metadata tests do not qualify nominal borrowing
+  as accepted source functionality.
 - Layout tests check natural padding, aligned variant payloads, shared type
   aliases without exponential expansion, and oversized target-layout diagnostics.
 - Runtime tests exercise aligned contiguous growth, nested owning transfers,

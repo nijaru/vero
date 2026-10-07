@@ -26,6 +26,27 @@ fn resolved_types_calls_and_exhaustive_patterns() {
             "enum Choice['a] where 'a:'static { Piece(View['a]), Empty }\nfn main() -> I64 { 0 }",
             "T010",
         ),
+        ("struct Entry['a,'a] {}\nfn main()->I64{0}", "N001"),
+        (
+            "struct Entry['a] { piece:View['b] }\nfn main()->I64{0}",
+            "N002",
+        ),
+        (
+            "enum Choice['a] { Piece(View), Empty }\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "struct Entry['a] { piece:View['_] }\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "struct Entry['a] { nested:Token['a,'static] }\nstruct Token['a] {}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "struct Entry['a] { nested:Token[I64] }\nstruct Token['a] {}\nfn main()->I64{0}",
+            "T001",
+        ),
         (
             "fn f() -> Never { return 0 }\nfn main() -> I64 { 0 }",
             "T010",

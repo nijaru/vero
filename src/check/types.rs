@@ -13,19 +13,20 @@ pub(super) enum Position {
     Input,
     Output,
     Local,
+    Declaration,
 }
 
 pub(super) struct Origins {
-    function: usize,
+    owner: Owner,
     named: BTreeMap<String, Origin>,
     pub labels: Vec<String>,
     incoming: BTreeSet<Origin>,
 }
 
 impl Origins {
-    pub fn declaration(function: usize, declared: &[ast::OriginExpr]) -> Result<Self> {
+    pub fn declaration(owner: Owner, declared: &[ast::OriginExpr]) -> Result<Self> {
         let mut origins = Self {
-            function,
+            owner,
             named: BTreeMap::new(),
             labels: vec![],
             incoming: BTreeSet::new(),
@@ -39,7 +40,7 @@ impl Origins {
                 ));
             }
             let origin = Origin::Parameter {
-                owner: Owner::Function(function),
+                owner,
                 index: origins.labels.len(),
             };
             origins.labels.push(name.name.clone());
@@ -50,7 +51,7 @@ impl Origins {
 
     pub fn body(function: usize, labels: &[String]) -> Self {
         Self {
-            function,
+            owner: Owner::Function(function),
             named: labels
                 .iter()
                 .enumerate()
@@ -68,6 +69,14 @@ impl Origins {
             labels: labels.to_vec(),
             incoming: BTreeSet::new(),
         }
+    }
+
+    pub fn bounds(&self, syntax: &[ast::OriginBound]) -> Result<Bounds> {
+        let mut bounds = Bounds::default();
+        for bound in syntax {
+            bounds.require(self.named(&bound.longer)?, self.named(&bound.shorter)?);
+        }
+        Ok(bounds)
     }
 
     pub fn named(&self, syntax: &ast::OriginExpr) -> Result<Origin> {
@@ -103,7 +112,7 @@ impl Origins {
                     let index = self.labels.len();
                     self.labels.push(String::new());
                     Origin::Parameter {
-                        owner: Owner::Function(self.function),
+                        owner: self.owner,
                         index,
                     }
                 }
@@ -117,7 +126,19 @@ impl Origins {
                     }
                     *self.incoming.first().expect("one incoming origin")
                 }
-                Position::Local => Origin::inferred(self.function, span, 0),
+                Position::Local => {
+                    let Owner::Function(function) = self.owner else {
+                        unreachable!("local inference belongs to a function")
+                    };
+                    Origin::inferred(function, span, 0)
+                }
+                Position::Declaration => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "nominal field origins must be explicitly declared",
+                    ));
+                }
             },
         };
         if matches!(position, Position::Input) {
@@ -130,6 +151,7 @@ impl Origins {
 impl Names<'_> {
     pub(super) fn type_in(
         &self,
+        program: &crate::ir::CheckedProgram,
         module: usize,
         syntax: &ast::TypeExpr,
         origins: &mut Origins,
@@ -142,7 +164,7 @@ impl Names<'_> {
                 referent,
             } => {
                 let origin = origins.resolve(origin.as_ref(), syntax.span, position)?;
-                let referent = self.type_in(module, referent, origins, position)?;
+                let referent = self.type_in(program, module, referent, origins, position)?;
 
                 Ty::Reference {
                     origin,
@@ -157,7 +179,7 @@ impl Names<'_> {
             TypeExprKind::Named { path, args } => {
                 let type_arg = |index: usize, origins: &mut Origins| -> Result<Ty> {
                     match &args[index] {
-                        TypeArg::Type(ty) => self.type_in(module, ty, origins, position),
+                        TypeArg::Type(ty) => self.type_in(program, module, ty, origins, position),
                         TypeArg::Origin(name) => Err(Diagnostic::new(
                             name.span,
                             "T001",
@@ -186,29 +208,63 @@ impl Names<'_> {
                     [name] if name == "Result" && args.len() == 2 => {
                         result(type_arg(0, origins)?, type_arg(1, origins)?)
                     }
-                    _ if !args.is_empty() => {
+                    [name] if args.is_empty() && name == "Unit" => Ty::Unit,
+                    [name] if args.is_empty() && name == "I64" => Ty::I64,
+                    [name] if args.is_empty() && name == "Bool" => Ty::Bool,
+                    [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
+                    [name] if args.is_empty() && name == "IoError" => Ty::IoError,
+                    [name] if args.is_empty() && name == "Never" => {
                         return Err(Diagnostic::new(
                             syntax.span,
                             "T010",
-                            "type applications require List[T], Result[T, E], or View['a]",
+                            "Never is an internal control-flow type, not a supported source type",
                         ));
                     }
-                    [name] => match name.as_str() {
-                        "Unit" => Ty::Unit,
-                        "Never" => {
+                    _ => {
+                        if !args.is_empty() && !matches!(position, Position::Declaration) {
                             return Err(Diagnostic::new(
                                 syntax.span,
                                 "T010",
-                                "Never is an internal control-flow type, not a supported source type",
+                                "type applications require List[T], Result[T, E], or View['a]",
                             ));
                         }
-                        "I64" => Ty::I64,
-                        "Bool" => Ty::Bool,
-                        "Bytes" => Ty::Bytes,
-                        "IoError" => Ty::IoError,
-                        _ => self.nominal(module, path, syntax.span)?,
-                    },
-                    _ => self.nominal(module, path, syntax.span)?,
+                        let owner = match self.symbol(module, path, syntax.span)? {
+                            super::Symbol::Record(id) => Owner::Record(id),
+                            super::Symbol::Enum(id) => Owner::Enum(id),
+                            super::Symbol::Function(_) => {
+                                return Err(Diagnostic::new(
+                                    syntax.span,
+                                    "T001",
+                                    "a function is not a type",
+                                ));
+                            }
+                        };
+                        if args.len() != program.origin_labels(owner).len() {
+                            return Err(Diagnostic::new(
+                                syntax.span,
+                                "T001",
+                                "wrong number of nominal origin arguments",
+                            ));
+                        }
+                        let arguments = args
+                            .iter()
+                            .map(|argument| match argument {
+                                TypeArg::Origin(origin) => {
+                                    origins.resolve(Some(origin), origin.span, position)
+                                }
+                                TypeArg::Type(ty) => Err(Diagnostic::new(
+                                    ty.span,
+                                    "T001",
+                                    "nominal applications require origin arguments",
+                                )),
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        match owner {
+                            Owner::Record(id) => Ty::Record(id, arguments),
+                            Owner::Enum(id) => Ty::Enum(id, arguments),
+                            Owner::Function(_) => unreachable!("resolved nominal declaration"),
+                        }
+                    }
                 }
             }
         };
@@ -250,54 +306,6 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
             }
         }
         _ => {}
-    }
-    Ok(())
-}
-
-// Input well-formedness supplies assumptions. Outputs must prove the same
-// relationships using those assumptions and the explicit header, not the body.
-pub(super) fn well_formed(
-    program: &crate::ir::CheckedProgram,
-    ty: &Ty,
-    bounds: &mut Bounds,
-    assume: bool,
-    span: Span,
-) -> Result<()> {
-    for (longer, shorter) in program.application_bounds(ty) {
-        if assume {
-            bounds.require(longer, shorter);
-        } else if !bounds.outlives(longer, shorter) {
-            return Err(Diagnostic::new(
-                span,
-                "B003",
-                "output well-formedness requires an origin outlives bound",
-            ));
-        }
-    }
-    match ty {
-        Ty::List(item) => well_formed(program, item, bounds, assume, span)?,
-        Ty::Result(ok, error) => {
-            well_formed(program, ok, bounds, assume, span)?;
-            well_formed(program, error, bounds, assume, span)?;
-        }
-        _ => {}
-    }
-    if let Ty::Reference {
-        origin, referent, ..
-    } = ty
-    {
-        for nested in embedded_origins(referent) {
-            if assume {
-                bounds.require(nested, *origin);
-            } else if !bounds.outlives(nested, *origin) {
-                return Err(Diagnostic::new(
-                    span,
-                    "B003",
-                    "output well-formedness requires an origin outlives bound",
-                ));
-            }
-        }
-        well_formed(program, referent, bounds, assume, span)?;
     }
     Ok(())
 }

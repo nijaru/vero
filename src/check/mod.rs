@@ -2,13 +2,17 @@ mod body;
 mod flow;
 mod inference;
 mod types;
+mod well_formed;
 use body::FunctionChecker;
 use types::{Origins, Position};
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{self, Mode};
-use crate::ir::{self, CheckedProgram, Ty, origins::Bounds};
+use crate::ir::{
+    self, CheckedProgram, Ty,
+    origins::{Bounds, Origin, Owner},
+};
 use crate::source::{Diagnostic, Result, Span};
 
 pub(crate) struct Input {
@@ -52,18 +56,19 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     fields,
                     span,
                 } => {
-                    unsupported_nominal_origins(origins, bounds, *span)?;
                     let id = program.records.len();
+                    let origin_scope = Origins::declaration(Owner::Record(id), origins)?;
+                    let requirements = origin_scope.bounds(bounds)?;
                     program.records.push(ir::Record {
                         name: name.clone(),
-                        origins: vec![],
-                        bounds: Bounds::default(),
+                        origins: origin_scope.labels.clone(),
+                        bounds: requirements,
                         fields: vec![],
                         copyable: false,
                         needs_drop: false,
                         contains_borrow: false,
                     });
-                    record_defs.push((module, fields, *span));
+                    record_defs.push((module, fields, *span, origin_scope));
                     (name, *span, Symbol::Record(id), *public)
                 }
                 ast::Decl::Enum {
@@ -74,18 +79,19 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     variants,
                     span,
                 } => {
-                    unsupported_nominal_origins(origins, bounds, *span)?;
                     let id = program.enums.len();
+                    let origin_scope = Origins::declaration(Owner::Enum(id), origins)?;
+                    let requirements = origin_scope.bounds(bounds)?;
                     program.enums.push(ir::Enum {
                         name: name.clone(),
-                        origins: vec![],
-                        bounds: Bounds::default(),
+                        origins: origin_scope.labels.clone(),
+                        bounds: requirements,
                         variants: vec![],
                         copyable: false,
                         needs_drop: false,
                         contains_borrow: false,
                     });
-                    enum_defs.push((module, variants, *span));
+                    enum_defs.push((module, variants, *span, origin_scope));
                     (name, *span, Symbol::Enum(id), *public)
                 }
                 ast::Decl::Function(function) => {
@@ -114,7 +120,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         }
     }
     let names = Names { inputs, symbols };
-    for (id, (module, fields, _)) in record_defs.iter().enumerate() {
+    for (id, (module, fields, _, origins)) in record_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
         for field in *fields {
             if !seen.insert(&field.name) {
@@ -124,18 +130,11 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     "duplicate record field",
                 ));
             }
-            let ty = names.ty(*module, &field.ty)?;
-            if program.contains_borrow(&ty) {
-                return Err(Diagnostic::new(
-                    field.span,
-                    "T010",
-                    "borrowed fields are not supported yet",
-                ));
-            }
+            let ty = names.type_in(&program, *module, &field.ty, origins, Position::Declaration)?;
             program.records[id].fields.push((field.name.clone(), ty));
         }
     }
-    for (id, (module, variants, span)) in enum_defs.iter().enumerate() {
+    for (id, (module, variants, span, origins)) in enum_defs.iter_mut().enumerate() {
         if variants.is_empty() {
             return Err(Diagnostic::new(
                 *span,
@@ -151,18 +150,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             let payload = variant
                 .payload
                 .as_ref()
-                .map(|ty| names.ty(*module, ty))
+                .map(|ty| names.type_in(&program, *module, ty, origins, Position::Declaration))
                 .transpose()?;
-            if payload
-                .as_ref()
-                .is_some_and(|ty| program.contains_borrow(ty))
-            {
-                return Err(Diagnostic::new(
-                    variant.span,
-                    "T010",
-                    "borrowed payloads are not supported yet",
-                ));
-            }
             program.enums[id]
                 .variants
                 .push((variant.name.clone(), payload));
@@ -172,10 +161,18 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     // List. Classify each nominal declaration once, regardless of shared fields.
     let mut classifications =
         vec![Classification::Unvisited; program.records.len() + program.enums.len()];
-    for (id, (_, _, span)) in record_defs.iter().enumerate() {
+    for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
         let properties = classify(
             &program,
-            &Ty::Record(id, vec![]),
+            &Ty::Record(
+                id,
+                (0..program.records[id].origins.len())
+                    .map(|index| Origin::Parameter {
+                        owner: Owner::Record(id),
+                        index,
+                    })
+                    .collect(),
+            ),
             &mut classifications,
             *span,
         )?;
@@ -183,21 +180,54 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         program.records[id].needs_drop = properties.needs_drop;
         program.records[id].contains_borrow = properties.contains_borrow;
     }
-    for (id, (_, _, span)) in enum_defs.iter().enumerate() {
-        let properties = classify(&program, &Ty::Enum(id, vec![]), &mut classifications, *span)?;
+    for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
+        let properties = classify(
+            &program,
+            &Ty::Enum(
+                id,
+                (0..program.enums[id].origins.len())
+                    .map(|index| Origin::Parameter {
+                        owner: Owner::Enum(id),
+                        index,
+                    })
+                    .collect(),
+            ),
+            &mut classifications,
+            *span,
+        )?;
         program.enums[id].copyable = properties.copyable;
         program.enums[id].needs_drop = properties.needs_drop;
         program.enums[id].contains_borrow = properties.contains_borrow;
     }
-    for (function_id, (module, function)) in functions.iter().enumerate() {
-        let mut origins = Origins::declaration(function_id, &function.origins)?;
-        let mut bounds = Bounds::default();
-        for bound in &function.bounds {
-            bounds.require(
-                origins.named(&bound.longer)?,
-                origins.named(&bound.shorter)?,
-            );
+    well_formed::nominal_bounds(&mut program);
+    // Schemas are resolved and their requirements derived before the source
+    // dependency guard. Body inference must discharge those requirements before
+    // nominal borrowed applications can become accepted source functionality.
+    for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
+        let record = &program.records[id];
+        unsupported_nominal_origins(&record.origins, &record.bounds, *span)?;
+        if program.records[id].contains_borrow {
+            return Err(Diagnostic::new(
+                *span,
+                "T010",
+                "borrowed fields are not supported yet",
+            ));
         }
+    }
+    for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
+        let definition = &program.enums[id];
+        unsupported_nominal_origins(&definition.origins, &definition.bounds, *span)?;
+        if program.enums[id].contains_borrow {
+            return Err(Diagnostic::new(
+                *span,
+                "T010",
+                "borrowed payloads are not supported yet",
+            ));
+        }
+    }
+    for (function_id, (module, function)) in functions.iter().enumerate() {
+        let mut origins = Origins::declaration(Owner::Function(function_id), &function.origins)?;
+        let mut bounds = origins.bounds(&function.bounds)?;
         let mut params = Vec::new();
         let mut seen = BTreeSet::new();
         for parameter in &function.params {
@@ -208,9 +238,15 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     "duplicate or unnamed parameter",
                 ));
             }
-            let ty = names.type_in(*module, &parameter.ty, &mut origins, Position::Input)?;
+            let ty = names.type_in(
+                &program,
+                *module,
+                &parameter.ty,
+                &mut origins,
+                Position::Input,
+            )?;
             types::supported(&program, &ty, parameter.ty.span)?;
-            types::well_formed(&program, &ty, &mut bounds, true, parameter.span)?;
+            well_formed::check(&program, &ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
                 passing: passing(&program, parameter.mode, &ty),
@@ -218,9 +254,15 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ty,
             });
         }
-        let result = names.type_in(*module, &function.result, &mut origins, Position::Output)?;
+        let result = names.type_in(
+            &program,
+            *module,
+            &function.result,
+            &mut origins,
+            Position::Output,
+        )?;
         types::supported(&program, &result, function.result.span)?;
-        types::well_formed(&program, &result, &mut bounds, false, function.result.span)?;
+        well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
             name: function.name.clone(),
             origins: origins.labels,
@@ -459,31 +501,10 @@ impl Names<'_> {
         }
         Ok(declaration.symbol)
     }
-
-    fn ty(&self, module: usize, syntax: &ast::TypeExpr) -> Result<Ty> {
-        self.type_in(
-            module,
-            syntax,
-            &mut Origins::declaration(usize::MAX, &[])?,
-            Position::Local,
-        )
-    }
-
-    fn nominal(&self, module: usize, path: &[String], span: Span) -> Result<Ty> {
-        match self.symbol(module, path, span)? {
-            Symbol::Record(id) => Ok(Ty::Record(id, vec![])),
-            Symbol::Enum(id) => Ok(Ty::Enum(id, vec![])),
-            Symbol::Function(_) => Err(Diagnostic::new(span, "T001", "a function is not a type")),
-        }
-    }
 }
 
-fn unsupported_nominal_origins(
-    origins: &[ast::OriginExpr],
-    bounds: &[ast::OriginBound],
-    span: Span,
-) -> Result<()> {
-    if !origins.is_empty() || !bounds.is_empty() {
+fn unsupported_nominal_origins(origins: &[String], bounds: &Bounds, span: Span) -> Result<()> {
+    if !origins.is_empty() || bounds.iter().next().is_some() {
         return Err(Diagnostic::new(
             span,
             "T010",
