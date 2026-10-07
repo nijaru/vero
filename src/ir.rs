@@ -1,3 +1,4 @@
+pub(crate) mod borrowing;
 pub(crate) mod loans;
 pub(crate) mod origins;
 
@@ -217,7 +218,7 @@ pub(crate) enum PlaceRoot {
     Through {
         loans: Vec<loans::LoanId>,
         access: Access,
-        holder: Option<usize>,
+        holder: Option<borrowing::Holder>,
     },
     Incoming(usize),
 }
@@ -228,6 +229,23 @@ impl Place {
             PlaceRoot::Local(id) => Some(id),
             _ => None,
         }
+    }
+
+    pub fn holder(&self) -> Option<borrowing::Holder> {
+        self.local().map(|local| borrowing::Holder {
+            local,
+            component: self
+                .fields
+                .iter()
+                .map(|&field| {
+                    if field == usize::MAX {
+                        borrowing::Component::Element
+                    } else {
+                        borrowing::Component::Field(field)
+                    }
+                })
+                .collect(),
+        })
     }
 
     pub fn overlaps(&self, other: &Self) -> bool {
@@ -273,7 +291,7 @@ pub(crate) struct Expr {
     pub kind: ExprKind,
     pub span: Span,
     pub place: Option<Place>,
-    pub borrow_ids: Vec<loans::LoanId>,
+    pub borrowing: borrowing::Borrowing,
 }
 
 impl Expr {
@@ -396,6 +414,16 @@ pub(crate) enum Tag {
     Err,
     Variant { id: usize, variant: usize },
     IoError(usize),
+}
+
+impl Tag {
+    pub fn component(self) -> borrowing::Component {
+        borrowing::Component::Variant(match self {
+            Self::Ok => 0,
+            Self::Err => 1,
+            Self::Variant { variant, .. } | Self::IoError(variant) => variant,
+        })
+    }
 }
 
 pub(crate) struct Arm {

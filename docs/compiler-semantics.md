@@ -26,7 +26,8 @@ not assumed to exist in the current IR.
 5. `src/ir.rs` holds typed expressions, resolved IDs, logical pass kinds, lexical
    scopes, explicit copy/whole-move acquisition nodes, and prepared-value
    sequences ending in a nonreturning expression. Functions retain the checked
-   loan graph; expressions carry loan identities rather than owner-name guesses.
+   loan graph; `src/ir/borrowing.rs` associates descriptor loan identities with
+   stored-value component paths rather than owner-name guesses.
    Checked types retain symbolic origins from `src/ir/origins.rs`, signatures
    retain bounds, and calls retain their origin substitutions.
    Only the checker constructs the opaque public `CheckedProgram`.
@@ -81,14 +82,17 @@ Symbolic origins describe validity constraints, not addresses or disjointness.
 
 Owned/taken exclusive descriptors authorize referent access independently of
 binding writability. Shared reads of exclusive descriptors do not. Access checks
-account for the requesting holder, strict acyclic parent lineage, and conflicting
-live children. A stable site ID summarizes loop instances; equality or cyclic
+account for the requesting holder's local and component path, strict acyclic
+parent lineage, and conflicting live children. A holder exemption does not
+exempt other descriptor components in the same local. A stable site ID summarizes loop instances; equality or cyclic
 reachability cannot authorize another holder. Pure relocation and exercising
 calls have different checks. Prepared shared reads of exclusive descriptors
 retain shared call authority rather than granting the callee exclusivity.
 
-References and Views retain loan identities through conditionals, matches,
-assignments, and conservative loop joins. Stable sites and monotone target/parent
+Borrowing contents preserve component paths through acquisition, construction,
+projection, conditionals, matches, assignments, and conservative loop joins.
+Replacement changes only the selected component subtree; sibling obligations
+remain retained. These contents identify holders, not referent addresses. Stable sites and monotone target/parent
 sets bound graph growth; convergence includes state and graph revision. A live
 loan prevents conflicting access. Last use ends borrowing, not destruction.
 Temporary and scope checks follow retained dependencies, not a temporary-view
@@ -104,7 +108,8 @@ bounds. Borrowed outputs and stores retain every compatible explicit input
 candidate; implicit slot loans are excluded. Body inspection is not a caller
 contract. Header checking and provenance prevent local/owned parameter slots
 from escaping. References to borrowed referents, stored borrowed components,
-and nominal origin parameters remain rejected pending component tracking.
+and nominal origin parameters remain rejected pending typed aggregate origins,
+aliased storage contents, and outgoing capability relationships.
 Rebinding a borrowed exclusive descriptor slot is also rejected until outgoing
 stored capabilities have checked relationships. Such a slot can still lend
 referent access and return children; its existing capability is not retargeted.

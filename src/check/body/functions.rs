@@ -98,7 +98,7 @@ impl FunctionChecker<'_> {
                         let actual = substitute(required);
                         if !matches!(actual, Origin::Inferred { .. })
                             && signature.bounds.outlives(incoming, required)
-                            && !self.valid_origin(&value.borrow_ids, actual)
+                            && !self.valid_origin(value.borrowing.roots(), actual)
                             && value.ty != Ty::Never
                         {
                             return Err(Diagnostic::new(
@@ -126,7 +126,7 @@ impl FunctionChecker<'_> {
                             || (capability == Access::Exclusive
                                 && parameter.passing != Passing::Shared))
                         && self.can_lend(&parameter.ty, output))
-                    .then_some(value.borrow_ids.as_slice())
+                    .then_some(value.borrowing.roots())
                 })
                 .flatten()
                 .copied()
@@ -178,9 +178,7 @@ impl FunctionChecker<'_> {
                 .states
                 .get_mut(&local)
                 .expect("initialized mutable descriptor");
-            state.borrow_ids.extend(roots);
-            state.borrow_ids.sort();
-            state.borrow_ids.dedup();
+            state.borrowing.insert(vec![], roots);
         }
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(
@@ -199,7 +197,7 @@ impl FunctionChecker<'_> {
         if invocation.ty.borrow().is_some()
             && let Some(root) = output
         {
-            invocation.borrow_ids.push(root);
+            invocation.borrowing.insert(vec![], [root]);
         }
         Ok(invocation)
     }

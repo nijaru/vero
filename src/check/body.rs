@@ -9,6 +9,7 @@ use super::{
     types::{Origins, Position},
 };
 use crate::ast::{self, Binary};
+use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::loans::{Access, LoanId, Loans, Site, Target};
 use crate::ir::origins::Origin;
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
@@ -19,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 struct State {
     alive: bool,
     moved: bool,
-    borrow_ids: Vec<LoanId>,
+    borrowing: Borrowing,
 }
 
 pub(super) struct FunctionChecker<'a> {
@@ -70,7 +71,7 @@ impl<'a> FunctionChecker<'a> {
                 },
                 parameter.mutable,
                 Some(parameter.passing),
-                vec![],
+                Borrowing::default(),
             );
             if matches!(parameter.ty, Ty::View(_) | Ty::Reference { .. }) {
                 let loan = checker.loans.issue(
@@ -86,8 +87,8 @@ impl<'a> FunctionChecker<'a> {
                     .states
                     .get_mut(&id)
                     .expect("new binding")
-                    .borrow_ids
-                    .push(loan);
+                    .borrowing
+                    .insert(vec![], [loan]);
             }
         }
         Ok(checker)
@@ -100,7 +101,7 @@ impl<'a> FunctionChecker<'a> {
         ty: Ty,
         mutable: bool,
         parameter: Option<Passing>,
-        borrow_ids: Vec<LoanId>,
+        borrowing: Borrowing,
     ) -> usize {
         assert_eq!(id, self.locals.len(), "resolved binding order");
         // Copied/taken parameter slots are function-local storage. Borrowed
@@ -122,7 +123,7 @@ impl<'a> FunctionChecker<'a> {
             State {
                 alive: true,
                 moved: false,
-                borrow_ids,
+                borrowing,
             },
         );
         id
@@ -134,7 +135,7 @@ impl<'a> FunctionChecker<'a> {
             kind,
             span,
             place: None,
-            borrow_ids: vec![],
+            borrowing: Borrowing::default(),
         }
     }
 
@@ -170,9 +171,9 @@ impl<'a> FunctionChecker<'a> {
     fn acquisition(&self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
         let ty = value.ty.clone();
         let span = value.span;
-        let borrow_ids = value.borrow_ids.clone();
+        let borrowing = value.borrowing.clone();
         let mut acquired = self.expression(ty, kind(Box::new(value)), span);
-        acquired.borrow_ids = borrow_ids;
+        acquired.borrowing = borrowing;
         acquired
     }
 
@@ -258,7 +259,7 @@ impl<'a> FunctionChecker<'a> {
         let places = self.loans.resolve(place);
         let overlaps = |loan| {
             self.loans
-                .places(&[loan])
+                .places([loan])
                 .iter()
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
@@ -274,7 +275,7 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         let (authorized, holder) = match &place.root {
-            PlaceRoot::Through { loans, holder, .. } => (loans.as_slice(), *holder),
+            PlaceRoot::Through { loans, holder, .. } => (loans.as_slice(), holder.as_ref()),
             _ => (&[][..], None),
         };
         // A checked shared descriptor already grants reading its referent.
@@ -291,36 +292,39 @@ impl<'a> FunctionChecker<'a> {
             return Ok(());
         }
         for &local in &self.live {
-            if Some(local) == holder {
-                continue;
-            }
             if let Some(state) = self.states.get(&local) {
                 if state.moved {
                     continue;
                 }
-                for &id in &state.borrow_ids {
-                    let retained = self.loans.places(&[id]);
-                    let relevant = authorized
-                        .iter()
-                        .copied()
-                        .filter(|&child| {
-                            self.loans
-                                .places(&[child])
-                                .iter()
-                                .any(|place| retained.iter().any(|target| place.overlaps(target)))
-                        })
-                        .collect::<Vec<_>>();
-                    let parent = !relevant.is_empty()
-                        && relevant.iter().all(|&child| self.loans.ancestor(id, child));
-                    if !parent
-                        && (exclusive || self.loans.access(id) == Access::Exclusive)
-                        && overlaps(id)
-                    {
-                        return Err(Diagnostic::new(
-                            span,
-                            "B002",
-                            "live loan prevents conflicting storage access",
-                        ));
+                for (component, roots) in state.borrowing.components() {
+                    if holder.is_some_and(|holder| {
+                        holder.local == local && holder.component == component
+                    }) {
+                        continue;
+                    }
+                    for &id in roots {
+                        let retained = self.loans.places([id]);
+                        let relevant = authorized
+                            .iter()
+                            .copied()
+                            .filter(|&child| {
+                                self.loans.places([child]).iter().any(|place| {
+                                    retained.iter().any(|target| place.overlaps(target))
+                                })
+                            })
+                            .collect::<Vec<_>>();
+                        let parent = !relevant.is_empty()
+                            && relevant.iter().all(|&child| self.loans.ancestor(id, child));
+                        if !parent
+                            && (exclusive || self.loans.access(id) == Access::Exclusive)
+                            && overlaps(id)
+                        {
+                            return Err(Diagnostic::new(
+                                span,
+                                "B002",
+                                "live loan prevents conflicting storage access",
+                            ));
+                        }
                     }
                 }
             }
@@ -405,7 +409,7 @@ impl<'a> FunctionChecker<'a> {
                         value
                     };
                     let value = self.own(value)?;
-                    if self.loans.temporary(&value.borrow_ids) {
+                    if self.loans.temporary(value.borrowing.loans()) {
                         return Err(Diagnostic::new(
                             value.span,
                             "B003",
@@ -420,7 +424,7 @@ impl<'a> FunctionChecker<'a> {
                         value.ty.clone(),
                         *mutable,
                         None,
-                        value.borrow_ids.clone(),
+                        value.borrowing.clone(),
                     );
                     if value.ty == Ty::Never {
                         ir::Stmt::Expr(value)
@@ -460,18 +464,19 @@ impl<'a> FunctionChecker<'a> {
                             self.available(place, target.span)?;
                         }
                         self.conflict(place, true, target.span)?;
-                        if target.ty.borrow().is_some() {
-                            if self.loans.temporary(&value.borrow_ids) {
-                                return Err(Diagnostic::new(
-                                    value.span,
-                                    "B003",
-                                    "view would outlive its owner",
-                                ));
-                            }
-                            if let Some(id) = place.local() {
-                                self.states.get_mut(&id).expect("binding").borrow_ids =
-                                    value.borrow_ids.clone();
-                            }
+                        if self.loans.temporary(value.borrowing.loans()) {
+                            return Err(Diagnostic::new(
+                                value.span,
+                                "B003",
+                                "view would outlive its owner",
+                            ));
+                        }
+                        if let Some(holder) = place.holder() {
+                            self.states
+                                .get_mut(&holder.local)
+                                .expect("binding")
+                                .borrowing
+                                .replace(&holder.component, &value.borrowing);
                         }
                         if place.local().is_some() && place.fields.is_empty() {
                             self.states
@@ -517,9 +522,9 @@ impl<'a> FunctionChecker<'a> {
             }
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
-            if value.ty.borrow().is_some()
-                && (self.loans.temporary(&value.borrow_ids)
-                    || self.loans.places(&value.borrow_ids).iter().any(|p| {
+            if !value.borrowing.is_empty()
+                && (self.loans.temporary(value.borrowing.loans())
+                    || self.loans.places(value.borrowing.loans()).iter().any(|p| {
                         p.local()
                             .is_some_and(|id| self.locals[id].depth >= self.depth)
                     }))
@@ -555,7 +560,7 @@ impl<'a> FunctionChecker<'a> {
                     && state.alive
                     && self
                         .loans
-                        .places(&state.borrow_ids)
+                        .places(state.borrowing.loans())
                         .iter()
                         .any(|place| place.local().is_some_and(|id| ended.contains(&id)))
                 {
@@ -638,7 +643,7 @@ impl<'a> FunctionChecker<'a> {
                     ExprKind::Bytes(value.clone()),
                     span,
                 );
-                value.borrow_ids.push(loan);
+                value.borrowing.insert(vec![], [loan]);
                 value
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
@@ -658,7 +663,7 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let mut value =
                     self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-                value.borrow_ids = self.states[&id].borrow_ids.clone();
+                value.borrowing = self.states[&id].borrowing.clone();
                 value.place = Some(place);
                 value
             }
@@ -713,7 +718,7 @@ impl<'a> FunctionChecker<'a> {
                     referent: Box::new(value.ty.clone()),
                 };
                 let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
-                borrowed.borrow_ids.push(id);
+                borrowed.borrowing.insert(vec![], [id]);
                 borrowed
             }
             ast::ExprKind::Deref(inner) => {
@@ -868,7 +873,9 @@ impl<'a> FunctionChecker<'a> {
                 {
                     self.conflict(place, false, span)?;
                 }
+                let borrowing = base.borrowing.project(Component::Field(field));
                 let mut value = self.expression(ty, ExprKind::Field(Box::new(base), field), span);
+                value.borrowing = borrowing;
                 value.place = place;
                 value
             }
@@ -924,11 +931,17 @@ impl<'a> FunctionChecker<'a> {
                         span,
                     )
                 } else {
-                    self.expression(
+                    let mut borrowing = Borrowing::default();
+                    for (field, value) in &values {
+                        borrowing.embed(Component::Field(*field), &value.borrowing);
+                    }
+                    let mut value = self.expression(
                         Ty::Record(id),
                         ExprKind::Record { id, fields: values },
                         span,
-                    )
+                    );
+                    value.borrowing = borrowing;
+                    value
                 }
             }
             ast::ExprKind::Try(inner) => {
@@ -956,7 +969,10 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let ok = *ok.clone();
                 let inner = self.extract(inner)?;
-                self.expression(ok, ExprKind::Try(Box::new(inner)), span)
+                let borrowing = inner.borrowing.project(Component::Variant(0));
+                let mut value = self.expression(ok, ExprKind::Try(Box::new(inner)), span);
+                value.borrowing = borrowing;
+                value
             }
             ast::ExprKind::If {
                 condition,
@@ -994,10 +1010,10 @@ impl<'a> FunctionChecker<'a> {
                     paths.push(self.states.clone());
                 }
                 self.join(&before, &paths);
-                let mut borrow_ids = Vec::new();
+                let mut borrowing = Borrowing::default();
                 for body in std::iter::once(&then_block).chain(else_block.iter()) {
                     if let Some(tail) = &body.tail {
-                        borrow_ids.extend(tail.borrow_ids.clone());
+                        borrowing.merge(&tail.borrowing);
                     }
                 }
                 if condition.ty == Ty::Never {
@@ -1012,7 +1028,7 @@ impl<'a> FunctionChecker<'a> {
                     },
                     span,
                 );
-                expression.borrow_ids = borrow_ids;
+                expression.borrowing = borrowing;
                 expression
             }
             ast::ExprKind::Match { value, arms } => {
@@ -1050,7 +1066,7 @@ impl<'a> FunctionChecker<'a> {
                             ty,
                             false,
                             None,
-                            vec![],
+                            value.borrowing.project(tag.component()),
                         )),
                         (None, None) => None,
                         _ => {
@@ -1079,10 +1095,10 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 }
                 self.join(&before, &paths);
-                let mut borrow_ids = Vec::new();
+                let mut borrowing = Borrowing::default();
                 for arm in &checked_arms {
                     if let Some(tail) = &arm.body.tail {
-                        borrow_ids.extend(tail.borrow_ids.clone());
+                        borrowing.merge(&tail.borrowing);
                     }
                 }
                 let mut expression = self.expression(
@@ -1093,7 +1109,7 @@ impl<'a> FunctionChecker<'a> {
                     },
                     span,
                 );
-                expression.borrow_ids = borrow_ids;
+                expression.borrowing = borrowing;
                 expression
             }
             ast::ExprKind::Block(body) => {
@@ -1102,19 +1118,23 @@ impl<'a> FunctionChecker<'a> {
                 if let ExprKind::Block(body) = &value.kind
                     && let Some(tail) = &body.tail
                 {
-                    value.borrow_ids = tail.borrow_ids.clone();
+                    value.borrowing = tail.borrowing.clone();
                 }
                 value
             }
         };
         self.live = self.flow.after[&span].clone();
         if reading
-            && checked.ty.borrow().is_some()
-            && self.loans.places(&checked.borrow_ids).iter().any(|place| {
-                place
-                    .local()
-                    .is_some_and(|id| self.locals[id].depth > self.depth)
-            })
+            && !checked.borrowing.is_empty()
+            && self
+                .loans
+                .places(checked.borrowing.loans())
+                .iter()
+                .any(|place| {
+                    place
+                        .local()
+                        .is_some_and(|id| self.locals[id].depth > self.depth)
+                })
         {
             return Err(Diagnostic::new(
                 span,
@@ -1123,7 +1143,7 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         if reading {
-            for place in self.loans.places(&checked.borrow_ids) {
+            for place in self.loans.places(checked.borrowing.loans()) {
                 self.available(&place, span)?;
             }
         }
@@ -1145,14 +1165,8 @@ impl<'a> FunctionChecker<'a> {
                 let after = &path[id];
                 state.alive &= after.alive;
                 state.moved |= after.moved;
-                for &loan in &after.borrow_ids {
-                    if !state.borrow_ids.contains(&loan) {
-                        state.borrow_ids.push(loan);
-                    }
-                }
+                state.borrowing.merge(&after.borrowing);
             }
-            state.borrow_ids.sort();
-            state.borrow_ids.dedup();
         }
     }
 }

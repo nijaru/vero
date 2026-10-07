@@ -9,23 +9,15 @@ use crate::source::{Diagnostic, Result, Span};
 impl FunctionChecker<'_> {
     pub(super) fn valid_origin(&self, roots: &[LoanId], required: Origin) -> bool {
         !roots.is_empty()
-            && self.loans.targets(roots).iter().all(|target| match target {
-                Target::Static => true,
-                Target::Temporary => false,
-                Target::Incoming(parameter) => self.program.signatures[self.function].params
-                    [*parameter]
-                    .ty
-                    .borrow()
-                    .is_some_and(|(origin, _)| {
-                        self.program.signatures[self.function]
-                            .bounds
-                            .outlives(origin, required)
-                    }),
-                Target::Storage(place) => self.loans.resolve(place).iter().all(|place| match place
-                    .root
-                {
-                    PlaceRoot::Incoming(parameter) => self.program.signatures[self.function].params
-                        [parameter]
+            && self
+                .loans
+                .targets(roots.iter().copied())
+                .iter()
+                .all(|target| match target {
+                    Target::Static => true,
+                    Target::Temporary => false,
+                    Target::Incoming(parameter) => self.program.signatures[self.function].params
+                        [*parameter]
                         .ty
                         .borrow()
                         .is_some_and(|(origin, _)| {
@@ -33,10 +25,26 @@ impl FunctionChecker<'_> {
                                 .bounds
                                 .outlives(origin, required)
                         }),
-                    PlaceRoot::Local(_) => false,
-                    PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
-                }),
-            })
+                    Target::Storage(place) => {
+                        self.loans
+                            .resolve(place)
+                            .iter()
+                            .all(|place| match place.root {
+                                PlaceRoot::Incoming(parameter) => {
+                                    self.program.signatures[self.function].params[parameter]
+                                        .ty
+                                        .borrow()
+                                        .is_some_and(|(origin, _)| {
+                                            self.program.signatures[self.function]
+                                                .bounds
+                                                .outlives(origin, required)
+                                        })
+                                }
+                                PlaceRoot::Local(_) => false,
+                                PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
+                            })
+                    }
+                })
     }
 
     pub(super) fn compatible(&self, expression: &Expr, expected: &Ty) -> bool {
@@ -46,7 +54,7 @@ impl FunctionChecker<'_> {
         if expression.ty == *expected {
             return expected.borrow().is_none_or(|(origin, _)| {
                 matches!(origin, Origin::Inferred { .. })
-                    || self.valid_origin(&expression.borrow_ids, origin)
+                    || self.valid_origin(expression.borrowing.roots(), origin)
             });
         }
         let same = match (&expression.ty, expected) {
@@ -67,7 +75,7 @@ impl FunctionChecker<'_> {
         };
         same && expected.borrow().is_some_and(|(origin, _)| {
             matches!(origin, Origin::Inferred { .. })
-                || self.valid_origin(&expression.borrow_ids, origin)
+                || self.valid_origin(expression.borrowing.roots(), origin)
         })
     }
 
@@ -94,9 +102,11 @@ impl FunctionChecker<'_> {
                 "dereference requires a reference",
             ));
         };
-        let holder = value.place.as_ref().and_then(Place::local);
+        let holder = value.place.as_ref().and_then(Place::holder);
         let access = if *access == Access::Exclusive
-            && holder.is_some_and(|id| self.locals[id].parameter == Some(Passing::Shared))
+            && holder
+                .as_ref()
+                .is_some_and(|holder| self.locals[holder.local].parameter == Some(Passing::Shared))
         {
             Access::Shared
         } else {
@@ -104,7 +114,7 @@ impl FunctionChecker<'_> {
         };
         let place = Place {
             root: PlaceRoot::Through {
-                loans: value.borrow_ids.clone(),
+                loans: value.borrowing.roots().to_vec(),
                 access,
                 holder,
             },
@@ -121,9 +131,11 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn exercise(&self, value: &Expr, access: Access) -> Result<()> {
-        let holder = value.place.as_ref().and_then(Place::local);
+        let holder = value.place.as_ref().and_then(Place::holder);
         if access == Access::Exclusive
-            && holder.is_some_and(|id| self.locals[id].parameter == Some(Passing::Shared))
+            && holder
+                .as_ref()
+                .is_some_and(|holder| self.locals[holder.local].parameter == Some(Passing::Shared))
         {
             return Err(Diagnostic::new(
                 value.span,
@@ -133,7 +145,7 @@ impl FunctionChecker<'_> {
         }
         let place = Place {
             root: PlaceRoot::Through {
-                loans: value.borrow_ids.clone(),
+                loans: value.borrowing.roots().to_vec(),
                 access,
                 holder,
             },

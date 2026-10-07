@@ -112,7 +112,13 @@ impl FunctionChecker<'_> {
                         ));
                     }
                 };
-                return Ok(self.expression(ty, ExprKind::Construct { tag, payload }, span));
+                let mut borrowing = crate::ir::borrowing::Borrowing::default();
+                if let Some(payload) = &payload {
+                    borrowing.embed(tag.component(), &payload.borrowing);
+                }
+                let mut value = self.expression(ty, ExprKind::Construct { tag, payload }, span);
+                value.borrowing = borrowing;
+                return Ok(value);
             }
             if path.len() == 1
                 && let Some(builtin) = match path[0].as_str() {
@@ -178,7 +184,7 @@ impl FunctionChecker<'_> {
         if let Some(place) = &value.place {
             self.available(place, value.span)?;
         }
-        for place in self.loans.places(&value.borrow_ids) {
+        for place in self.loans.places(value.borrowing.loans()) {
             self.available(&place, value.span)?;
         }
         if let Some((_, capability)) = value.ty.borrow() {
@@ -194,7 +200,7 @@ impl FunctionChecker<'_> {
                 Site::Prepared(value.span),
                 access,
                 None,
-                value.borrow_ids.iter().copied(),
+                value.borrowing.roots().iter().copied(),
             );
             self.active_arguments.push(root);
         }
@@ -389,7 +395,7 @@ impl FunctionChecker<'_> {
             if matches!(expression.ty, Ty::View(_)) {
                 let owner = &args[0];
                 let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
-                    (None, owner.borrow_ids.clone())
+                    (None, owner.borrowing.roots().to_vec())
                 } else {
                     (
                         Some(
@@ -410,9 +416,12 @@ impl FunctionChecker<'_> {
                 let loan =
                     self.loans
                         .issue(Site::Descriptor(span), Access::Shared, target, parents);
-                expression.borrow_ids.push(loan);
+                expression.borrowing.insert(vec![], [loan]);
             }
             if matches!(builtin, Builtin::ListAt) {
+                expression.borrowing = args[0]
+                    .borrowing
+                    .project(crate::ir::borrowing::Component::Element);
                 expression.place = args[0].place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(usize::MAX);

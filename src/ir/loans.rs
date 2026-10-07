@@ -112,8 +112,8 @@ impl Loans {
         parent != child && self.reaches(child, parent) && !self.reaches(parent, child)
     }
 
-    pub fn targets(&self, roots: &[LoanId]) -> Vec<&Target> {
-        let mut pending = roots.to_vec();
+    pub fn targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
+        let mut pending = roots.into_iter().collect::<Vec<_>>();
         let mut seen = BTreeSet::new();
         let mut targets = Vec::new();
         while let Some(id) = pending.pop() {
@@ -136,9 +136,9 @@ impl Loans {
         targets
     }
 
-    pub fn places(&self, roots: &[LoanId]) -> Vec<Place> {
+    pub fn places(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<Place> {
         let mut places = BTreeSet::new();
-        for &id in roots {
+        for id in roots {
             self.project(id, &[], &mut BTreeSet::new(), &mut places);
         }
         places.into_iter().collect()
@@ -201,7 +201,7 @@ impl Loans {
         visiting.remove(&id);
     }
 
-    pub fn temporary(&self, roots: &[LoanId]) -> bool {
+    pub fn temporary(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
         self.targets(roots)
             .iter()
             .any(|target| matches!(target, Target::Temporary))
@@ -216,7 +216,7 @@ impl Loans {
                         PlaceRoot::Local(id) => assert!(*id < locals),
                         PlaceRoot::Through { loans, holder, .. } => {
                             assert!(loans.iter().all(|id| *id < self.entries.len()));
-                            assert!(holder.is_none_or(|id| id < locals));
+                            assert!(holder.as_ref().is_none_or(|holder| holder.local < locals));
                         }
                         PlaceRoot::Incoming(id) => assert!(*id < parameters),
                     },
