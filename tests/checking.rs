@@ -826,6 +826,61 @@ fn main()->I64{0}
 }
 
 #[test]
+fn outgoing_storage_keeps_borrows_live_after_the_callees_last_pointer_use() {
+    for source in [
+        r#"struct Row['a]{piece:View['a]}
+fn bad['a](move target:&mut Row['a],move data:&'a mut Bytes)->Unit{
+target.piece=data.view()
+data.set(0,66)}
+fn main()->I64{0}"#,
+        r#"fn bad['a](mut target:View['a],move data:&'a mut Bytes)->Unit{
+target=data.view()
+data.set(0,66)}
+fn main()->I64{0}"#,
+        // The original pointer is moved and the projected pointer is dead.
+        r#"struct Row['a]{piece:View['a]}
+fn slot['r,'a](move row:&'r mut Row['a])->&'r mut View['a]{&mut row.piece}
+fn bad['a](move target:&mut Row['a],move data:&'a mut Bytes)->Unit{
+let projected=slot(move target)
+*projected=data.view()
+data.set(0,66)}
+fn main()->I64{0}"#,
+        r#"struct Row['a]{piece:View['a]}
+fn bad['a](move target:&mut Row['a],move data:&'a mut Bytes,save:Bool)->Unit{
+if save {target.piece=data.view()}
+data.set(0,66)}
+fn main()->I64{0}"#,
+        // Later replacement cannot discharge an earlier deferred conflict.
+        r#"fn identity(move value:&mut Bytes)->&mut Bytes{move value}
+fn bad['a](mut target:View['a],move mut data:&'a mut Bytes)->Unit{
+data=identity(move data)
+target=data.view()
+data.set(0,66)
+target="fixed"}
+fn main()->I64{0}"#,
+    ] {
+        rejects(source, "B002");
+    }
+    for source in [
+        // Precise replacement releases the outgoing borrow before mutation.
+        r#"struct Row['a]{piece:View['a]}
+fn release['a](move target:&mut Row['a],move data:&'a mut Bytes)->Unit{
+target.piece=data.view()
+target.piece="fixed"
+data.set(0,66)}
+fn main()->I64{0}"#,
+        r#"fn release['a](mut target:View['a],move data:&'a mut Bytes)->Unit{
+target=data.view()
+target="fixed"
+data.set(0,66)}
+fn main()->I64{0}"#,
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+}
+
+#[test]
 fn exact_incoming_replacement_releases_only_overwritten_contents() {
     for source in [
         r#"fn reset['a](move slot:&mut View['a])->View['static]{*slot="fixed";*slot}

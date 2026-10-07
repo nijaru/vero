@@ -238,7 +238,9 @@ fn slot['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> &'slot View['a] {
 Dereferencing reads current owner contents, not a snapshot captured when the
 reference was created. A precise write to local or referenced storage replaces
 only its component; uncertain destinations and opaque callee stores retain all
-possible contents.
+possible contents. Caller-owned contents keep their stored borrows live through
+the callee, even after its last use of the target pointer or borrowed slot. A
+precise replacement can release those borrows.
 A live reference keeps the referent's embedded loans live even after the owner's
 last direct use. Copying a stored descriptor does not keep its container alive.
 Temporary containers can lend an immediate read, but their slots cannot escape.

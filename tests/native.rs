@@ -1280,6 +1280,16 @@ fn reset_branch['a](move slot:&mut View['a],first:Bool)->View['static]{
     if first {*slot="R"}else{*slot="S"}
     *slot
 }
+fn release_row['a](move row:&mut Row['a],move data:&'a mut Bytes)->Unit{
+    row.piece=data.view()
+    row.piece="T"
+    data.set(0,85)
+}
+fn release_slot['a](mut slot:View['a],move data:&'a mut Bytes)->Unit{
+    slot=data.view()
+    slot="V"
+    data.set(0,87)
+}
 fn main()->Result[I64,IoError] {
     let escaped={let row=Row{piece:"A",other:"unused"}
 copy(&row)}
@@ -1342,6 +1352,14 @@ copy(&row)}
     var piece=data.view()
     print_view(reset_branch(&mut piece,true))?
     print_view(reset_branch(&mut piece,false))?
+    var released_row=Row{piece:"",other:""}
+    release_row(&mut released_row,&mut data)
+    print_view(released_row.piece)?
+    print_view(data.view())?
+    var released_slot=""
+    release_slot(released_slot,&mut data)
+    print_view(released_slot)?
+    print_view(data.view())?
     Ok(0)
 }
 "#,
@@ -1350,7 +1368,7 @@ copy(&row)}
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"ABBBEDFGHI9\nJLMNOPQBRS",
+        b"ABBBEDFGHI9\nJLMNOPQBRSTUVW",
         b"",
     );
 }

@@ -384,57 +384,62 @@ impl<'a> FunctionChecker<'a> {
         if shared {
             return Ok(());
         }
-        for &local in &self.live {
-            if let Some(state) = self.states.get(&local) {
-                if state.moved {
-                    continue;
-                }
-                for (component, roots) in state.borrowing.components() {
-                    for id in self.retained_loans(roots.iter().copied()) {
-                        if roots.contains(&id)
-                            && holder.is_some_and(|holder| {
-                                holder.local == local && holder.component == component
-                            })
-                        {
-                            continue;
-                        }
-                        let retained = self.loans.places([id]);
-                        let relevant = authorized
-                            .iter()
-                            .copied()
-                            .filter(|&child| {
-                                self.loans.places([child]).iter().any(|place| {
-                                    retained.iter().any(|target| place.overlaps(target))
-                                })
-                            })
-                            .collect::<Vec<_>>();
-                        let parent = !relevant.is_empty()
-                            && relevant
-                                .iter()
-                                .all(|&child| self.loans.permits(id, child, None));
-                        if !parent
-                            && (exclusive || self.loans.access(id) == Access::Exclusive)
-                            && overlaps(id)
-                        {
-                            if !relevant.is_empty()
-                                && relevant
-                                    .iter()
-                                    .any(|&child| self.loans.needs_publication(child))
-                            {
-                                self.proofs.accesses.push(authority::Access {
-                                    retained: id,
-                                    accessed: relevant,
-                                    span,
-                                });
-                            } else {
-                                return Err(Diagnostic::new(
-                                    span,
-                                    "B002",
-                                    "live loan prevents conflicting storage access",
-                                ));
-                            }
-                        }
+        // Caller storage survives the callee's last use of its pointer or
+        // implicit borrowed slot. Its current contents remain outgoing holders.
+        let mut retained =
+            self.retained_loans(self.incoming_contents.values().flat_map(Borrowing::loans));
+        for (&local, state) in &self.states {
+            let caller_slot = self.locals[local].parameter.is_some_and(Passing::borrowed);
+            if state.moved || !state.alive || (!self.live.contains(&local) && !caller_slot) {
+                continue;
+            }
+            for (component, roots) in state.borrowing.components() {
+                for id in self.retained_loans(roots.iter().copied()) {
+                    if roots.contains(&id)
+                        && holder.is_some_and(|holder| {
+                            holder.local == local && holder.component == component
+                        })
+                    {
+                        continue;
                     }
+                    retained.insert(id);
+                }
+            }
+        }
+        for id in retained {
+            let targets = self.loans.places([id]);
+            let relevant = authorized
+                .iter()
+                .copied()
+                .filter(|&child| {
+                    self.loans
+                        .places([child])
+                        .iter()
+                        .any(|place| targets.iter().any(|target| place.overlaps(target)))
+                })
+                .collect::<Vec<_>>();
+            let parent = !relevant.is_empty()
+                && relevant
+                    .iter()
+                    .all(|&child| self.loans.permits(id, child, None));
+            if !parent && (exclusive || self.loans.access(id) == Access::Exclusive) && overlaps(id)
+            {
+                if !relevant.is_empty()
+                    && relevant
+                        .iter()
+                        .any(|&child| self.loans.needs_publication(child))
+                {
+                    self.proofs.accesses.push(authority::Access {
+                        retained: id,
+                        accessed: relevant,
+                        span,
+                    });
+                } else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B002",
+                        "live loan prevents conflicting storage access",
+                    ));
                 }
             }
         }

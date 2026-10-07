@@ -74,7 +74,10 @@ impl FunctionChecker<'_> {
 
     // Reachability retains dependencies, not authority lineage. Loading an
     // inner descriptor does not make it a child of the outer reference.
-    pub(super) fn retained_loans(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<LoanId> {
+    pub(super) fn retained_loans(
+        &self,
+        roots: impl IntoIterator<Item = LoanId>,
+    ) -> BTreeSet<LoanId> {
         let mut pending = roots.into_iter().collect::<Vec<_>>();
         let mut retained = BTreeSet::new();
         while let Some(root) = pending.pop() {
@@ -93,7 +96,7 @@ impl FunctionChecker<'_> {
                 }
             }
         }
-        retained.into_iter().collect()
+        retained
     }
 
     pub(super) fn store_contents(
