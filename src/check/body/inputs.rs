@@ -28,8 +28,9 @@ impl FunctionChecker<'_> {
             Incoming::new(parameter, vec![]),
             ty.clone(),
             borrowing.clone(),
+            passing,
         )];
-        while let Some((base, ty, borrowing)) = pending.pop() {
+        while let Some((base, ty, borrowing, passing)) = pending.pop() {
             for (path, leaf) in self.program.borrow_components(&ty) {
                 let mut source = base.clone();
                 source
@@ -51,7 +52,18 @@ impl FunctionChecker<'_> {
                         fields: vec![],
                     };
                     let contents = self.contents(&place, referent);
-                    pending.push((source.contents(&[]), *referent.clone(), contents));
+                    let nested_passing = if *access == Access::Shared || passing == Passing::Shared
+                    {
+                        Passing::Shared
+                    } else {
+                        passing
+                    };
+                    pending.push((
+                        source.contents(&[]),
+                        *referent.clone(),
+                        contents,
+                        nested_passing,
+                    ));
                 }
                 inputs.push(Input {
                     source,

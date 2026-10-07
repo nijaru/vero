@@ -227,6 +227,14 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
+    fn shared_descriptor_storage(&self, value: &Expr) -> bool {
+        value.place.as_ref().is_some_and(|place| match &place.root {
+            PlaceRoot::Local(local) => self.locals[*local].parameter == Some(Passing::Shared),
+            PlaceRoot::Through { access, .. } => *access == Access::Shared,
+            PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
+        })
+    }
+
     pub(super) fn dereference(&mut self, value: Expr, span: Span, reading: bool) -> Result<Expr> {
         let Ty::Reference {
             access, referent, ..
@@ -239,11 +247,7 @@ impl FunctionChecker<'_> {
             ));
         };
         let holder = value.place.as_ref().and_then(Place::holder);
-        let access = if *access == Access::Exclusive
-            && holder
-                .as_ref()
-                .is_some_and(|holder| self.locals[holder.local].parameter == Some(Passing::Shared))
-        {
+        let access = if *access == Access::Exclusive && self.shared_descriptor_storage(&value) {
             Access::Shared
         } else {
             *access
@@ -269,11 +273,7 @@ impl FunctionChecker<'_> {
 
     pub(super) fn exercise(&self, value: &Expr, access: Access) -> Result<()> {
         let holder = value.place.as_ref().and_then(Place::holder);
-        if access == Access::Exclusive
-            && holder
-                .as_ref()
-                .is_some_and(|holder| self.locals[holder.local].parameter == Some(Passing::Shared))
-        {
+        if access == Access::Exclusive && self.shared_descriptor_storage(value) {
             return Err(Diagnostic::new(
                 value.span,
                 "B004",

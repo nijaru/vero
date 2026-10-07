@@ -765,6 +765,46 @@ fn main()->I64{0}
 }
 
 #[test]
+fn exact_incoming_replacement_releases_only_overwritten_contents() {
+    for source in [
+        r#"fn reset['a](move slot:&mut View['a])->View['static]{*slot="fixed";*slot}
+fn main()->I64{0}"#,
+        r#"struct Row['a]{piece:View['a],other:View['a]}
+fn reset['a](move row:&mut Row['a])->View['static]{row.piece="fixed";row.piece}
+fn main()->I64{0}"#,
+        r#"fn reset['a](move slot:&mut View['a],first:Bool)->View['static]{
+if first {*slot="left"}else{*slot="right"}
+*slot}
+fn main()->I64{0}"#,
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for source in [
+        // The untouched sibling still carries its incoming origin.
+        r#"struct Row['a]{piece:View['a],other:View['a]}
+fn bad['a](move row:&mut Row['a])->View['static]{row.piece="fixed";row.other}
+fn main()->I64{0}"#,
+        // A write on only one continuing path does not replace every value.
+        r#"fn bad['a](move slot:&mut View['a],first:Bool)->View['static]{
+if first {*slot="fixed"}
+*slot}
+fn main()->I64{0}"#,
+        // The loop can run zero times.
+        r#"fn bad['a](move slot:&mut View['a],again:Bool)->View['static]{
+while again {*slot="fixed"}
+*slot}
+fn main()->I64{0}"#,
+        // Caller retention follows the signature, not the callee's write.
+        r#"fn reset['a](move slot:&mut View['a])->Unit{*slot="fixed"}
+fn bad['a](move slot:&mut View['a])->View['static]{reset(&mut *slot);*slot}
+fn main()->I64{0}"#,
+    ] {
+        rejects(source, "B003");
+    }
+}
+
+#[test]
 fn nominal_applications_check_requirements_inference_and_component_retention() {
     for source in [
         r#"struct Link['a,'b] where 'a:'b {first:View['a]

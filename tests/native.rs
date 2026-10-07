@@ -1248,6 +1248,12 @@ fn independent['a](piece:View['a])->View['a]{
 }
 fn owned_piece['r,'a](owned:&'r Owned['a])->View['a]{owned.piece}
 fn save_owned['a](move owned:&'a mut Owned['a],piece:View['a])->Unit{owned.piece=piece}
+fn reset_slot['a](move slot:&mut View['a])->View['static]{*slot="P";*slot}
+fn reset_row['a](move row:&mut Row['a])->View['static]{row.piece="Q";row.piece}
+fn reset_branch['a](move slot:&mut View['a],first:Bool)->View['static]{
+    if first {*slot="R"}else{*slot="S"}
+    *slot
+}
 fn main()->Result[I64,IoError] {
     let escaped={let row=Row{piece:"A",other:"unused"}
 copy(&row)}
@@ -1297,6 +1303,19 @@ copy(&row)}
     var owned=Owned{piece:"old",payload:bytes()}
     save_owned(&mut owned,"O")
     print_view(owned.piece)?
+    let static_piece={var data=bytes()
+    data.push(65)
+    var piece=data.view()
+    reset_slot(&mut piece)}
+    print_view(static_piece)?
+    var data=bytes()
+    data.push(66)
+    var reset_target=Row{piece:data.view(),other:data.view()}
+    print_view(reset_row(&mut reset_target))?
+    print_view(reset_target.other)?
+    var piece=data.view()
+    print_view(reset_branch(&mut piece,true))?
+    print_view(reset_branch(&mut piece,false))?
     Ok(0)
 }
 "#,
@@ -1305,7 +1324,7 @@ copy(&row)}
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"ABBBEDFGHI9\nJLMNO",
+        b"ABBBEDFGHI9\nJLMNOPQBRS",
         b"",
     );
 }

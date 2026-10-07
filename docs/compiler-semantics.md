@@ -80,8 +80,8 @@ referent contents. Typed incoming source routes in `src/ir/incoming.rs`
 distinguish loading a descriptor from entering its referent; copying a stored
 View and borrowing its slot therefore retain different roots and origins.
 
-A precise known-local replacement changes only its component subtree. Wildcard,
-uncertain, incoming, and opaque effects merge possible contents. List insertion
+A precise write to known local or incoming storage replaces only its component
+subtree. Wildcard, uncertain, and opaque effects merge possible contents. List insertion
 merges under an any-element path; element projection selects that path before
 Copy acquisition. Empty lists and inactive variants have no fabricated holders,
 though their type arguments still satisfy nominal requirements.

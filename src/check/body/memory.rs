@@ -126,17 +126,12 @@ impl FunctionChecker<'_> {
                 }
                 PlaceRoot::Incoming(incoming) => {
                     self.seed_incoming(&incoming);
-                    // External identities summarize possible runtime memory.
-                    let stored = self
-                        .incoming_contents
+                    // A checked write to one exact referent replaces its
+                    // contents, even though the storage belongs to the caller.
+                    // Opaque calls and uncertain projections remain weak.
+                    self.incoming_contents
                         .get_mut(&incoming)
-                        .expect("seeded storage");
-                    for (suffix, roots) in value.components() {
-                        let mut path = prefix.clone();
-                        path.extend_from_slice(suffix);
-                        stored.insert(path, roots.iter().copied());
-                    }
-                    continue;
+                        .expect("seeded storage")
                 }
                 PlaceRoot::Temporary(_) => unreachable!("temporary storage is not writable"),
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
