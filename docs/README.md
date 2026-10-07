@@ -1,15 +1,18 @@
 # Documentation
 
-- [Language subset](language.md): implemented syntax, ownership, errors, and builtins.
-- [Design direction](constitution.md): purpose and design constraints.
-- [Next-core contract](core-design.md): designed types, access, syntax, and composition;
-  not yet implemented.
-- [Roadmap](roadmap.md): design-first implementation and later qualification checkpoints.
-- [Compiler boundary](compiler-semantics.md): source checking and authoritative IR.
-- [Native backend](backend.md): build/install behavior, runtime, and target limits.
-- [Verification](conformance.md): executable evidence and remaining gaps.
-- [Record parser example](../examples/README.md): input format and CLI behavior.
+## Using Kero
 
-The implemented subset is not a complete systems-language specification.
-Removed prototype grammar, specifications, and corpus remain in Git history;
-they are not alternate supported contracts.
+- [Language reference](language.md): implemented syntax, ownership, errors, and builtins.
+- [Record parser](../examples/README.md): example input format and CLI behavior.
+- [Native backend](backend.md): tool requirements, build/install behavior, and runtime limits.
+
+## Design and development
+
+- [Constitution](constitution.md): purpose and design constraints.
+- [Core design](core-design.md): accepted language contract beyond the current subset.
+- [Roadmap](roadmap.md): implementation dependencies and later qualification checkpoints.
+- [Compiler architecture](compiler-semantics.md): checking, storage, loans, and lowering.
+- [Verification](conformance.md): commands, test coverage, platform evidence, and gaps.
+
+The language reference describes what works today. The core design specifies
+accepted behavior that is still being implemented.

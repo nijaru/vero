@@ -1,16 +1,16 @@
 # Next-core language contract
 
-Status: design contract for the next CPU core, not implemented behavior and not
-a stability milestone. [language.md](language.md) remains the authority for
+Status: accepted contract for the next CPU core, not a description of current
+implementation or a stability milestone. [language.md](language.md) remains the authority for
 programs accepted by the current compiler. [constitution.md](constitution.md)
 owns purpose and design constraints; this document owns the concrete rules
-below. Implementation must follow this contract, not settle these rules by
-accident. Native qualification does not establish language soundness.
+below. Changes to these rules are explicit design changes. Native qualification
+does not establish language soundness.
 
 The core is a readable value language with checked ownership and borrowing.
 Ordinary inspection should not consume data. Taking ownership, obtaining
 exclusive access, allocating, and completing a fallible resource operation
-must remain distinguishable. There is no agent-only syntax or semantics.
+must remain distinguishable.
 
 ## 1. Scope and source conventions
 
@@ -355,8 +355,8 @@ of their own allocations, not just payload growth. No implicit allocator
 parameter is required in every signature.
 
 Element borrows prevent growth, removal, replacement, or destruction of
-conflicting storage. `.at` no longer changes between a value and a borrowed
-result according to affinity; its Copy bound is an ordinary interface rule.
+conflicting storage. `.at` returns a copied value under its ordinary Copy bound;
+affinity does not change its result kind.
 The reference-returning methods use explicit reference receiver contracts;
 method receiver adjustment supplies the corresponding loan.
 
@@ -472,7 +472,8 @@ let pair = duplicate[U64](3)
 Check bodies against symbolic parameters and declared bounds before
 specialization. An unconstrained T grants no copying, arithmetic, equality,
 or arbitrary methods. Generic substitution preserves embedded origins, access
-modes, and cleanup. Infer arguments from arguments and expected results;
+modes, and cleanup. Infer generic arguments from call arguments and expected
+results;
 ambiguous applications require annotation. Do not inspect particular future
 call sites to rescue an invalid generic declaration.
 
@@ -943,11 +944,10 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Invalid UTF-8 and text slicing boundary | Defined error, no replacement or hidden scan |
 | Custom application entry error / broken buffered output | Typed handling and explicit completion semantics |
 
-These are semantic obligations, not a test-count target or a soundness proof.
-Use independently specified results, invalid counterparts, native execution,
-and source-located diagnostics. Review the resulting subsystem, not just its
-passing cases. A language formatter and structured diagnostics use this same
-parsed/checked authority, never a second agent-oriented dialect.
+These are semantic obligations, not a soundness proof. Qualification uses
+independently specified results, invalid counterparts, native execution, and
+source-located diagnostics. Formatting and structured diagnostics use the same
+parsed/checked authority.
 
 ### Deliberate boundaries
 

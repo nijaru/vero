@@ -1,18 +1,16 @@
-# Design direction
+# Language constitution
 
-Status: accepted direction, not a completed systems-language specification.
-[core-design.md](core-design.md) owns the concrete next-core contract;
-[language.md](language.md) describes the implemented CPU subset, with its
-checked boundary in [compiler-semantics.md](compiler-semantics.md). Design and
-implementation status must not be conflated. Current implementation choices
-and removed prototype fixtures are not requirements to preserve.
+This document sets Kero's purpose and design constraints. The
+[core design](core-design.md) defines the accepted language contract;
+[language.md](language.md) describes the implemented subset. Current
+implementation choices do not define the accepted design.
 
 ## Purpose
 
 Build a readable, statically typed, expression-oriented systems language that
 combines useful high-level composition with predictable resource use and a
 credible path to expert hardware control. Source must be understandable and
-writable in a plain editor, without an AI service.
+writable in a plain editor.
 
 Performance and correctness are both central. A smaller supported language is
 preferable to a large surface whose ownership, failures, or runtime costs are
@@ -38,8 +36,8 @@ Local inference should reduce noise without hiding interface relationships.
 Generic abstraction, callbacks, borrowing, and collection access must follow
 one core model, not acquire independent builtin-only exceptions. Design that
 model and its source contracts before implementing the corresponding features.
-Use ordinary patterns from existing languages to anticipate needs; workloads
-challenge those predictions rather than establish arbitrary prerequisites.
+Established programming patterns inform the design; workloads test it rather
+than gate every predictable capability.
 Serialization and application-specific protocols belong in libraries, not a
 growing set of language keywords.
 
@@ -110,23 +108,19 @@ every pure function is device-callable, or that no redesign will ever be needed.
 
 ## Implementation posture
 
-Use one checked semantic program as the executable authority. Preserve source
+One checked semantic program is the executable authority. Preserve source
 locations and required type, ownership, control-flow, cleanup, and numeric facts
-until lowering consumes them. The exact KIR schema, serialization format,
-compiler host, and number of lowering representations are implementation
-choices, not language identity.
+until lowering consumes them.
 
-The frontend is Rust; MLIR supplies native lowering infrastructure, with LLVM
-for native code generation. This is independent of
-Mojo's language, compiler-private interfaces, and runtime. Change that direction
-only for a concrete integration or semantic reason, not sunk cost.
+The current frontend is Rust. Native emission lowers the complete checked
+subset through MLIR/LLVM and an explicit internal runtime ABI. Semantic changes
+migrate checking, lowering, diagnostics, and affected callers together; they must
+not create a second partial language. The runnable workload provides
+qualification evidence.
 
-The native route lowers the complete checked subset through MLIR/LLVM and an
-explicit internal runtime ABI. Deliberate semantic changes migrate the checker,
-lowering, diagnostics, and affected callers together; do not preserve an
-unreleased accident or create a second partial language. Keep the runnable
-workload as qualification evidence. The compiler host, backend, and internal IR
-remain implementation choices rather than ecosystem commitments.
+The compiler host, backend, internal runtime, IR schema, serialization format,
+and number of lowering representations are implementation choices, not language
+identity or interoperability promises.
 
 A later interoperability boundary should start with a small explicit ABI
 rather than native-language import promises. Async, hardware, freestanding

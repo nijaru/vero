@@ -9,20 +9,17 @@ checker. Lowering neither reparses source nor supplies missing semantics.
 
 `src/backend.rs` owns tool invocation. It compiles the standalone Rust runtime
 in `src/runtime.rs`, links its LLVM IR with the program, optimizes the combined
-module, and links a native executable. Rust hosts the compiler and runtime;
-Kero functions are not translated into Rust. Neither MLIR nor this runtime
-requires Mojo.
+module, and links a native executable.
 
-There is no interpreter, backend selector, or execution fallback. Toolchain
-failure is an error, not permission to execute a different program. Failed tools
-report their exit status or terminating signal, even when they emit no diagnostics.
+A failed tool stops the build. Diagnostics include its exit status or terminating
+signal, even if it emits no output.
 
 ## Building and installing
 
 Native builds require Rust 1.91 or newer and the LLVM 23 tools `mlir-opt`,
 `mlir-translate`, `llvm-link`, `opt`, and `clang`. Set `LLVM_BIN_DIR` to their
 common directory, or place that directory on `PATH`. `RUSTC` selects the runtime
-compiler executable. These are trusted build-environment choices.
+compiler executable.
 
 `build SOURCE [-o PATH]` checks the source graph before invoking tools. It uses
 an exclusive private staging directory in the output parent. The pipeline is:
@@ -51,8 +48,8 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
 byte in memory, and integers and opaque owner handles occupy eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.
-Checked origins erase from native layouts and signatures, not from source checks. Records use naturally aligned fields; enums
-and results use an integer tag and aligned payload storage sized for their
+Checked origins erase from native layouts and signatures, not from source
+checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
 language layout or a public interoperability ABI.
 
@@ -63,8 +60,8 @@ borrowed native argument pointers through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
-for elements requiring cleanup, a generated C-ABI destructor callback. Push transfers an
-initialized value without cloning. Indexed affine elements remain borrowed;
+for elements requiring cleanup, a generated C-ABI destructor callback. Push
+transfers an initialized value without cloning. Indexed affine elements remain borrowed;
 they are not boxed individually or independently destroyed. Byte indexing lowers
 into an unsigned bounds check and native byte load. Immutable byte parameters
 retain a descriptor snapshot while available; mutable storage is read afresh.
@@ -75,12 +72,12 @@ prepared values. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
 order. Exclusive descriptors are affine but require no cleanup; destroying a
-descriptor never destroys its referent. Borrow last use is not a destruction point.
+descriptor never destroys its referent. Borrow last use is not a destruction
+point.
 
-The allocator and opaque-handle boundary requires narrowly scoped unsafe Rust
-and generated native memory operations. Their validity depends on the checked
-program, correct lowering, and the runtime contracts; passing tests is not a
-soundness proof. There is no second Rust ownership checker for Kero functions.
+The allocator and opaque-handle boundary uses unsafe Rust and generated native
+memory operations. Their validity depends on the checked program, lowering,
+and runtime contracts.
 
 ## Runtime behavior and targets
 
@@ -97,14 +94,11 @@ write and flush failures even when stdout is invalid. Flushing is not disk
 synchronization, and destruction is not successful finalization. Entry errors
 report their variant best-effort to stderr and return status 1.
 
-Backend qualification passed full gates on macOS arm64 and Debian 13 Linux
-arm64 in an OrbStack container. Subsequent reference/origin changes have been
-requalified on macOS only.
-Translated Linux x86-64 has partial execution evidence, but its runner reports
-missing executables as child exit 127 rather than a spawn error, failing the
-missing-tool diagnostic contract. It is not fully qualified. See
-[verification](conformance.md) for versions and limits. Windows native output
-and 32-bit runtimes are unsupported. No cross-target flag, source FFI,
-freestanding route, or device runtime is exposed. Qualifying another target
-requires actual layout, resource, and failure evidence, not just a tool's target
-list.
+Current qualification is macOS arm64. Earlier backend qualification covered
+Debian 13 Linux arm64 in an OrbStack container; newer semantic changes have not
+been retested there. Translated Linux x86-64 remains partially qualified because
+of a process-spawn diagnostic failure. See [verification](conformance.md) for
+versions and evidence.
+
+Windows and 32-bit runtimes are unsupported. The CLI exposes no cross-target
+flag, source FFI, freestanding route, or device runtime.

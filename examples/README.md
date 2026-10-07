@@ -5,10 +5,10 @@ the input into a parser, retains owned bytes and record offsets, then prints
 the count and borrowed key slices. This is the CPU qualification workload.
 
 ```sh
-cargo run -- check examples/records/main.kero
-cargo run -- build examples/records/main.kero -o target/records
+cargo run --locked -- check examples/records/main.kero
+cargo run --locked -- build examples/records/main.kero -o target/records
 target/records examples/records/input.txt
-cargo run -- run examples/records/main.kero -- examples/records/input.txt
+cargo run --locked -- run examples/records/main.kero -- examples/records/input.txt
 ```
 
 ## Input and results
@@ -26,6 +26,5 @@ Malformed input prints a reason and zero-based byte offset, then exits 2:
 - unfinished final record: `missing newline at INPUT_LENGTH`.
 
 Argument/file/output failures propagate `IoError`; the entry runtime reports
-the variant to stderr and exits 1. The parser never owns a detached borrowed
-view: `Index` holds `Bytes` and `List[Row]`, and reporting derives views from
-that live owner.
+the variant to stderr and exits 1. `Index` holds `Bytes` and `List[Row]`;
+reporting derives views from that live owner.

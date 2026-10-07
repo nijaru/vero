@@ -17,7 +17,7 @@
 - Design ownership, views, mutation, typed errors, cleanup, and numeric rules
   together. Unsupported relationships must diagnose, not acquire hidden clones
   or tolerant readers.
-- MLIR/LLVM is the sole native lowering route, independent of Mojo. Keep the
+- MLIR/LLVM is the sole native lowering route. Keep the
   internal scalar runtime ABI explicit; Rust runtime objects are opaque to
   generated code. Do not add a partial backend or execution fallback.
 - Sibling projects provide workload evidence, not migration targets or dependencies.
