@@ -224,7 +224,20 @@ impl Loans {
                         PlaceRoot::Local(id) => assert!(*id < locals),
                         PlaceRoot::Through { loans, holder, .. } => {
                             assert!(loans.iter().all(|id| *id < self.entries.len()));
-                            assert!(holder.as_ref().is_none_or(|holder| holder.local < locals));
+                            if let Some(holder) = holder {
+                                match &holder.0 {
+                                    super::capabilities::Position::Local(id, _) => {
+                                        assert!(*id < locals)
+                                    }
+                                    super::capabilities::Position::Incoming(incoming, _) => {
+                                        program.incoming_type(function, incoming);
+                                    }
+                                    super::capabilities::Position::Temporary(_, _) => {}
+                                    _ => panic!(
+                                        "descriptor holders must name canonical current storage"
+                                    ),
+                                }
+                            }
                         }
                         PlaceRoot::Incoming(incoming) => {
                             program.incoming_type(function, incoming);

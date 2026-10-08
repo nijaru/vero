@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use super::FunctionChecker;
 use crate::ir::{
     Expr, ExprKind, Passing, Place, PlaceRoot, Ty,
@@ -276,7 +279,7 @@ impl FunctionChecker<'_> {
                 "dereference requires a reference",
             ));
         };
-        let holder = value.place.as_ref().and_then(Place::holder);
+        let holder = self.descriptor_holder(&value, &[]);
         let access = if *access == Access::Exclusive && self.shared_descriptor_storage(&value) {
             Access::Shared
         } else {
@@ -308,10 +311,7 @@ impl FunctionChecker<'_> {
         component: &[crate::ir::borrowing::Component],
         access: Access,
     ) -> Result<()> {
-        let mut holder = value.place.as_ref().and_then(Place::holder);
-        if let Some(holder) = &mut holder {
-            holder.component.extend_from_slice(component);
-        }
+        let holder = self.descriptor_holder(value, component);
         if access == Access::Exclusive && self.shared_descriptor_storage(value) {
             return Err(Diagnostic::new(
                 value.span,

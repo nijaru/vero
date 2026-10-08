@@ -321,13 +321,6 @@ impl Place {
         }
     }
 
-    pub fn holder(&self) -> Option<borrowing::Holder> {
-        self.local().map(|local| borrowing::Holder {
-            local,
-            component: self.fields.clone(),
-        })
-    }
-
     pub fn overlaps(&self, other: &Self) -> bool {
         if self.root != other.root {
             return false;

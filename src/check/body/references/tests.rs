@@ -1,0 +1,278 @@
+use super::*;
+use crate::{ast, ir::CheckedProgram};
+use crate::{
+    check::Names,
+    ir::{
+        Param, Signature,
+        borrowing::Holder,
+        capabilities::Position,
+        incoming::Incoming,
+        origins::{Bounds, Owner},
+    },
+};
+
+#[test]
+fn exact_current_holders_waive_only_the_loaded_descriptor() {
+    let syntax = crate::parser::parse(
+        "fn f['a,'b](move r:&'a mut &'b mut I64)->I64 where 'b:'a {0}",
+        0,
+    )
+    .unwrap();
+    let ast::Decl::Function(syntax) = &syntax.declarations[0] else {
+        unreachable!()
+    };
+    let origin = |index| Origin::Parameter {
+        owner: Owner::Function(0),
+        index,
+    };
+    let inner = Ty::Reference {
+        origin: origin(1),
+        access: Access::Exclusive,
+        referent: Box::new(Ty::I64),
+    };
+    let outer = Ty::Reference {
+        origin: origin(0),
+        access: Access::Exclusive,
+        referent: Box::new(inner.clone()),
+    };
+    let mut bounds = Bounds::default();
+    bounds.require(origin(1), origin(0));
+    // Exercise the future nested schema through the actual checker machinery;
+    // the source-type guard intentionally remains in force until all nested
+    // call and outgoing contracts are implemented.
+    let program = CheckedProgram {
+        records: vec![],
+        enums: vec![],
+        signatures: vec![Signature {
+            name: "f".into(),
+            origins: vec!["a".into(), "b".into()],
+            bounds,
+            params: vec![Param {
+                name: "r".into(),
+                passing: Passing::Take,
+                mutable: false,
+                ty: outer.clone(),
+            }],
+            result: Ty::I64,
+        }],
+        functions: vec![],
+        entry: 0,
+    };
+    let names = Names {
+        inputs: &[],
+        symbols: vec![],
+    };
+    let mut checker = FunctionChecker::new(&program, &names, 0, 0, syntax).unwrap();
+    checker.live.insert(0);
+    let span = |start| Span {
+        source: 0,
+        start,
+        end: start + 1,
+    };
+    let mut value = checker.expression(outer.clone(), ExprKind::Local(0), span(1));
+    value.place = Some(Place {
+        root: PlaceRoot::Local(0),
+        fields: vec![],
+    });
+    value.borrowing = checker.states[&0].borrowing.clone();
+    assert_eq!(
+        checker.descriptor_holder(&value, &[]),
+        Some(Holder(Position::Local(0, vec![])))
+    );
+    // Freezing retains an address for other purposes, not an exemption for
+    // whatever descriptor currently occupies that address.
+    let mut frozen = checker.expression(outer.clone(), ExprKind::Local(0), span(2));
+    frozen.place = value.place.clone();
+    frozen.borrowing = checker.freeze_value(&value.borrowing, span(2));
+    assert_eq!(checker.descriptor_holder(&frozen, &[]), None);
+
+    let mut temporary = checker.expression(outer.clone(), ExprKind::Local(0), span(3));
+    let place = checker.temporary_place(span(3), &value.borrowing);
+    temporary.borrowing = checker.contents(&place, &outer, span(3));
+    temporary.place = Some(place);
+    assert_eq!(
+        checker.descriptor_holder(&temporary, &[]),
+        Some(Holder(Position::Temporary(span(3), vec![])))
+    );
+
+    let loaded = checker.dereference(value, span(4), false).unwrap();
+    assert_eq!(
+        checker.descriptor_holder(&loaded, &[]),
+        Some(Holder(Position::Incoming(Incoming::new(0, vec![]), vec![])))
+    );
+    let mut original = checker.expression(outer, ExprKind::Local(0), span(4));
+    original.place = Some(Place {
+        root: PlaceRoot::Local(0),
+        fields: vec![],
+    });
+    original.borrowing = checker.states[&0].borrowing.clone();
+    let original = checker.dereference(original, span(4), false).unwrap();
+    let referent = checker
+        .dereference(original, span(5), true)
+        .unwrap()
+        .place
+        .unwrap();
+    checker.conflict(&referent, true, span(6)).unwrap();
+    let baseline = checker.snapshot();
+    for access in [Access::Shared, Access::Exclusive] {
+        checker.restore(baseline.clone());
+        let child = checker.borrow_place(
+            &referent,
+            access,
+            span(if access == Access::Exclusive { 107 } else { 7 }),
+        );
+        let ty = Ty::Reference {
+            origin: origin(1),
+            access,
+            referent: Box::new(Ty::I64),
+        };
+        checker.bind(1, "child", ty, false, None, child);
+        checker.live.insert(1);
+        assert_eq!(
+            checker.conflict(&referent, true, span(8)).unwrap_err().code,
+            "B002"
+        );
+        if access == Access::Exclusive {
+            assert_eq!(
+                checker
+                    .conflict(&referent, false, span(8))
+                    .unwrap_err()
+                    .code,
+                "B002"
+            );
+        } else {
+            checker.conflict(&referent, false, span(8)).unwrap();
+        }
+        // The parent still permits its child; the waiver did not erase either
+        // the descendant's obligation or its directed authority.
+        let mut child =
+            checker.expression(checker.locals[1].ty.clone(), ExprKind::Local(1), span(9));
+        child.place = Some(Place {
+            root: PlaceRoot::Local(1),
+            fields: vec![],
+        });
+        child.borrowing = checker.states[&1].borrowing.clone();
+        checker.dereference(child, span(9), true).unwrap();
+        checker.locals.truncate(1);
+    }
+    checker.restore(baseline);
+    // Selecting between a suspended parent and its child cannot waive both.
+    let parent = checker.borrow_place(&referent, Access::Exclusive, span(20));
+    checker.bind(1, "parent", inner.clone(), false, None, parent);
+    let mut parent = checker.expression(inner.clone(), ExprKind::Local(1), span(21));
+    parent.place = Some(Place {
+        root: PlaceRoot::Local(1),
+        fields: vec![],
+    });
+    parent.borrowing = checker.states[&1].borrowing.clone();
+    let parent_data = checker
+        .dereference(parent, span(21), true)
+        .unwrap()
+        .place
+        .unwrap();
+    let child = checker.borrow_place(&parent_data, Access::Exclusive, span(22));
+    checker.bind(2, "child", inner.clone(), false, None, child);
+    checker.live.extend([1, 2]);
+    let mut selector = crate::ir::borrowing::Borrowing::default();
+    for local in [1, 2] {
+        selector.merge(&checker.borrow_place(
+            &Place {
+                root: PlaceRoot::Local(local),
+                fields: vec![],
+            },
+            Access::Shared,
+            span(23 + local),
+        ));
+    }
+    let slots = Place {
+        root: PlaceRoot::Through {
+            loans: selector.loans().collect(),
+            positions: selector.positions().cloned().collect(),
+            access: Access::Shared,
+            holder: None,
+        },
+        fields: vec![],
+    };
+    let mut selected = checker.expression(inner.clone(), ExprKind::Local(1), span(26));
+    selected.borrowing = checker.contents(&slots, &inner, span(26));
+    selected.place = Some(slots);
+    assert_eq!(checker.descriptor_holder(&selected, &[]), None);
+    assert_eq!(
+        checker
+            .dereference(selected, span(27), true)
+            .err()
+            .expect("ambiguous parent access must be rejected")
+            .code,
+        "B002"
+    );
+
+    // A collection's single symbolic Element position still describes many
+    // possible descriptor slots, not one exact holder.
+    let mut child = checker.expression(inner.clone(), ExprKind::Local(2), span(28));
+    child.place = Some(Place {
+        root: PlaceRoot::Local(2),
+        fields: vec![],
+    });
+    child.borrowing = checker.states[&2].borrowing.clone();
+    let child_data = checker
+        .dereference(child, span(28), true)
+        .unwrap()
+        .place
+        .unwrap();
+    let element = checker.borrow_place(&child_data, Access::Exclusive, span(29));
+    let mut elements = crate::ir::borrowing::Borrowing::default();
+    elements.embed(crate::ir::borrowing::Component::Element, &element);
+    checker.bind(
+        3,
+        "elements",
+        Ty::List(Box::new(inner.clone())),
+        false,
+        None,
+        elements,
+    );
+    let element_slot = Place {
+        root: PlaceRoot::Local(3),
+        fields: vec![crate::ir::borrowing::Component::Element],
+    };
+    let mut element = checker.expression(inner.clone(), ExprKind::Local(3), span(30));
+    element.borrowing = checker.contents(&element_slot, &inner, span(30));
+    element.place = Some(element_slot);
+    assert_eq!(checker.descriptor_holder(&element, &[]), None);
+
+    // Element summaries can also be hidden in an incoming dereference route,
+    // with no Element remaining in the final storage-field suffix.
+    drop(checker);
+    let mut program = program;
+    let nested = program.signatures[0].params[0].ty.clone();
+    program.signatures[0].params[0].ty = Ty::Reference {
+        origin: origin(0),
+        access: Access::Exclusive,
+        referent: Box::new(Ty::List(Box::new(nested))),
+    };
+    let syntax = crate::parser::parse(
+        "fn f['a,'b](move r:&'a mut List[&'a mut &'b mut I64])->I64 where 'b:'a {0}",
+        0,
+    )
+    .unwrap();
+    let ast::Decl::Function(syntax) = &syntax.declarations[0] else {
+        unreachable!()
+    };
+    let mut checker = FunctionChecker::new(&program, &names, 0, 0, syntax).unwrap();
+    let address = Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Element]);
+    let storage = Place {
+        root: PlaceRoot::Incoming(address.clone()),
+        fields: vec![],
+    };
+    let mut element = checker.expression(inner.clone(), ExprKind::Local(0), span(31));
+    element.borrowing = checker.contents(&storage, &inner, span(31));
+    element.place = Some(storage);
+    assert_eq!(
+        element
+            .borrowing
+            .positions_at(&[])
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![Position::Incoming(address, vec![])]
+    );
+    assert_eq!(checker.descriptor_holder(&element, &[]), None);
+}

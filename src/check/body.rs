@@ -434,25 +434,15 @@ impl<'a> FunctionChecker<'a> {
             if state.moved || !state.alive || (!self.live.contains(&local) && !caller_slot) {
                 continue;
             }
-            for (component, _) in state.borrowing.components() {
-                let roots = state
-                    .borrowing
-                    .positions_at(component)
-                    .cloned()
-                    .collect::<BTreeSet<_>>();
-                for position in self.retained_positions(roots.iter().cloned()) {
-                    if roots.contains(&position)
-                        && holder.is_some_and(|holder| {
-                            holder.local == local && holder.component == component
-                        })
-                    {
-                        continue;
-                    }
-                    retained.insert(position);
-                }
-            }
+            retained.extend(self.retained_positions(state.borrowing.positions().cloned()));
         }
         for position in retained {
+            // Traverse the complete retention closure first. Only the direct
+            // current descriptor holder is waived, never its stored contents,
+            // children, or the independent call reservations checked above.
+            if holder.is_some_and(|holder| holder.0 == position) {
+                continue;
+            }
             let value = self.capabilities.value(&position);
             if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
                 continue;

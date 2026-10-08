@@ -166,10 +166,7 @@ impl CheckedProgram {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Holder {
-    pub local: usize,
-    pub component: Vec<Component>,
-}
+pub(crate) struct Holder(pub Position);
 
 #[cfg(test)]
 mod tests {

@@ -442,6 +442,37 @@ impl super::FunctionChecker<'_> {
         }
     }
 
+    pub(super) fn descriptor_holder(
+        &self,
+        value: &crate::ir::Expr,
+        component: &[crate::ir::borrowing::Component],
+    ) -> Option<crate::ir::borrowing::Holder> {
+        let mut storage = value.place.clone()?;
+        storage.fields.extend_from_slice(component);
+        let targets = self.loans.resolve(&storage);
+        let [target] = targets.as_slice() else {
+            return None;
+        };
+        let incoming_summary = matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
+            if incoming.route.iter().any(|step| matches!(step, crate::ir::incoming::Step::Component(crate::ir::borrowing::Component::Element))));
+        if incoming_summary
+            || target
+                .fields
+                .contains(&crate::ir::borrowing::Component::Element)
+            || self.physical(&storage) != BTreeSet::from([target.clone()])
+        {
+            return None;
+        }
+        let position = Self::storage_position(&target.root, target.fields.clone());
+        // A place preserved through coercion is not proof that frozen bits
+        // still describe its current value. Waive only the actual loaded role.
+        let mut loaded = value.borrowing.positions_at(component);
+        if loaded.next() != Some(&position) || loaded.next().is_some() {
+            return None;
+        }
+        Some(crate::ir::borrowing::Holder(position))
+    }
+
     pub(super) fn storage_position(
         root: &crate::ir::PlaceRoot,
         path: Vec<crate::ir::borrowing::Component>,

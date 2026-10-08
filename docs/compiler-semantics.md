@@ -66,9 +66,11 @@ storage, and expression temporaries. Symbolic origins describe validity, not
 addresses or disjointness. A projected field address is distinct from retained
 parent dependencies, so borrowing a field need not borrow every sibling.
 
-Access checks use the requesting holder's local and component path. Its exemption
-does not extend to sibling descriptors or transitively retained data. Conflicting
-live children suspend parent access. Stable sites summarize loop instances;
+Access checks recognize the exact current descriptor slot in local, incoming, or
+temporary storage. Only its direct holder is exempted; sibling descriptors and
+transitively retained data remain checked. Ambiguous slot selections, collection
+summaries, and frozen values retaining an old place receive no exemption.
+Conflicting live children suspend parent access. Stable sites summarize loop instances;
 site equality or cyclic reachability does not confer authority. Relocating a
 descriptor and exercising its capability have different checks. Prepared shared
 reads of exclusive descriptors retain shared authority.
