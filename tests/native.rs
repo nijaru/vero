@@ -879,22 +879,32 @@ fn main()->Result[I64,IoError]{
         b"7\n8\n1\n",
         b"",
     );
-    let source = directory.write(
-        "bottom-operand.kero",
-        r#"
-fn stop()->Never{let list:List[Never]=list();list.at(0)}
-fn target(a:I64,b:I64)->I64{let _=print_i64(999);a+b}
-fn effect()->I64{let _=print_i64(2);2}
-fn main()->I64{target(effect(),stop())}
-"#,
-    );
-    let binary = directory.build(&source, "bottom-operand");
-    expect(
-        &Command::new(binary).output().unwrap(),
-        70,
-        b"2\n",
-        b"kero trap: index out of bounds\n",
-    );
+    for (name, body) in [
+        ("bottom-operand", "target(effect(),stop())"),
+        (
+            "bottom-condition",
+            "if {let _=effect();stop()}{target(9,9)}else{true}",
+        ),
+    ] {
+        let source = directory.write(
+            "bottom.kero",
+            format!(
+                r#"
+fn stop()->Never{{let list:List[Never]=list();list.at(0)}}
+fn target(a:I64,b:I64)->I64{{let _=print_i64(999);a+b}}
+fn effect()->I64{{let _=print_i64(2);2}}
+fn main()->I64{{{body}}}
+"#
+            ),
+        );
+        let binary = directory.build(&source, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            70,
+            b"2\n",
+            b"kero trap: index out of bounds\n",
+        );
+    }
 }
 
 #[cfg(unix)]

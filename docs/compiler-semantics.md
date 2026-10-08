@@ -209,7 +209,10 @@ Declaration-owned inhabitation is the least fixed point of record fields and
 enum alternatives. References require inhabited referents; empty lists do not
 require inhabited elements. Checked expressions retain their precise types;
 noncontinuing blocks have type Never. Checked match arms carry reachability:
-impossible arms undergo validation in isolated inference state but supply no
+impossible arms and bodies following an uninhabited condition undergo validation
+in isolated memory and inference state, retaining access checks but discarding
+hypothetical outgoing observations. Returns and `?` exits during condition
+evaluation remain actual outgoing edges. Impossible branches supply no
 continuing join or outgoing observation and are not emitted.
 
 `?` validates only an inhabited escaping error component and coerces extracted

@@ -1533,6 +1533,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
 fn uninhabited_operands_and_matches_preserve_structural_continuation() {
     for source in [
         "fn spin()->Never{spin()}\nfn f()->I64{spin()}\nfn main()->I64{0}",
+        "fn spin()->Never{spin()}\nfn f()->I64{if spin(){true}else{()}}\nfn main()->I64{0}",
         "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(move x:Dead)->Never{match move x{}}\nfn g(x:&Empty)->Never{match x{}}\nfn main()->I64{0}",
         "fn f(r:Result[Never,I64])->I64{match r{Err(n)=>{n},Ok(x)=>{true}}}\nfn main()->I64{f(Err(3))}",
         "fn f(r:Result[Never,IoError])->Result[I64,IoError]{r?}\nfn main()->I64{0}",
@@ -1546,6 +1547,14 @@ fn uninhabited_operands_and_matches_preserve_structural_continuation() {
     }
     for (source, code) in [
         ("fn f()->Never{}\nfn main()->I64{0}", "T001"),
+        (
+            "fn spin()->Never{spin()}\nfn f()->I64{if spin(){missing}else{()}}\nfn main()->I64{0}",
+            "N002",
+        ),
+        (
+            "fn spin()->Never{spin()}\nfn f()->I64{while spin(){true}}\nfn main()->I64{0}",
+            "T001",
+        ),
         ("fn f()->Never{while true{}}\nfn main()->I64{0}", "T001"),
         ("fn main()->I64{match 1{}}", "T001"),
         (

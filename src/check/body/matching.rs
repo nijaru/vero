@@ -79,14 +79,7 @@ impl FunctionChecker<'_> {
             }
             seen.push(tag);
             let reachable = self.program.inhabited(&value.ty) && tags.contains(&tag);
-            let isolated = (!reachable).then(|| {
-                (
-                    self.inference.clone(),
-                    self.inferred_applications.clone(),
-                    self.proofs.outgoing.len(),
-                    self.locals.len(),
-                )
-            });
+            let isolated = (!reachable).then(|| self.hypothetical());
             if let Some(place) = &place {
                 self.select_variant(place, tag.component());
             }
@@ -199,15 +192,8 @@ impl FunctionChecker<'_> {
             if reachable && body.ty != Ty::Never {
                 paths.push(self.snapshot());
             }
-            if let Some((inference, applications, outgoing, first_local)) = isolated {
-                self.validate_inference(arm.pattern.span)?;
-                // Outer applications may receive constraints after this match.
-                self.resolve_applications(Some(&applications))?;
-                self.inference
-                    .finish(&mut self.locals[first_local..], &mut body);
-                self.inference = inference;
-                self.inferred_applications = applications;
-                self.proofs.outgoing.truncate(outgoing);
+            if let Some(isolated) = isolated {
+                self.finish_hypothetical(isolated, &mut body, arm.pattern.span)?;
             }
             self.depth -= 1;
             checked_arms.push(ir::Arm {

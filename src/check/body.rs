@@ -9,6 +9,7 @@ mod joins;
 mod matching;
 mod memory;
 mod outgoing;
+mod reachability;
 mod references;
 
 use super::{
@@ -778,10 +779,13 @@ impl<'a> FunctionChecker<'a> {
             let condition = self.expr(condition, Some(&Ty::Bool))?;
             let mut exit = self.snapshot();
             exit.locals.retain(|id, _| header.locals.contains_key(id));
-            let body = self.block(body, Some(&Ty::Unit))?;
             if !self.program.inhabited(&condition.ty) {
+                let isolated = self.hypothetical();
+                let mut body = self.block(body, Some(&Ty::Unit))?;
+                self.finish_hypothetical(isolated, &mut body, span)?;
                 return Ok(ir::Stmt::Expr(condition));
             }
+            let body = self.block(body, Some(&Ty::Unit))?;
             if body.ty == Ty::Never {
                 self.restore(exit);
                 return Ok(ir::Stmt::While { condition, body });
@@ -1158,6 +1162,14 @@ impl<'a> FunctionChecker<'a> {
                 else_block,
             } => {
                 let condition = self.expr(condition, Some(&Ty::Bool))?;
+                if !self.program.inhabited(&condition.ty) {
+                    for syntax in std::iter::once(then_block).chain(else_block.iter()) {
+                        let isolated = self.hypothetical();
+                        let mut body = self.block_context(syntax, expected, false)?;
+                        self.finish_hypothetical(isolated, &mut body, syntax.span)?;
+                    }
+                    return Ok(condition);
+                }
                 let before = self.snapshot();
                 let then_block = self.block_context(then_block, expected, required)?;
                 let then_state = self.snapshot();
@@ -1174,15 +1186,11 @@ impl<'a> FunctionChecker<'a> {
                     .map(|body| self.block_context(body, second_expected, required))
                     .transpose()?;
                 let else_ty = else_block.as_ref().map_or(Ty::Unit, |body| body.ty.clone());
-                let ty = if !self.program.inhabited(&condition.ty) {
-                    Ty::Never
-                } else {
-                    unify(
-                        &self.inference.ty(&then_block.ty),
-                        &self.inference.ty(&else_ty),
-                    )
-                    .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?
-                };
+                let ty = unify(
+                    &self.inference.ty(&then_block.ty),
+                    &self.inference.ty(&else_ty),
+                )
+                .ok_or_else(|| self.mismatch(span, &else_ty, &then_block.ty))?;
                 let mut paths = Vec::new();
                 let mut values = Vec::new();
                 if then_block.ty != Ty::Never {
@@ -1199,9 +1207,6 @@ impl<'a> FunctionChecker<'a> {
                     );
                 }
                 let borrowing = self.join(&before, &paths, span, &values);
-                if !self.program.inhabited(&condition.ty) {
-                    return Ok(condition);
-                }
                 let mut expression = self.expression(
                     ty,
                     ExprKind::If {
