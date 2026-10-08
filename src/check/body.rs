@@ -597,22 +597,6 @@ impl<'a> FunctionChecker<'a> {
                         Diagnostic::new(target.span, "B004", "assignment needs a storage place")
                     })?;
                     self.writable_storage(place, target.span)?;
-                    if matches!(
-                        &target.ty,
-                        Ty::Reference {
-                            access: Access::Exclusive,
-                            referent, ..
-                        } if self.program.contains_borrow(referent)
-                    ) && place
-                        .local()
-                        .is_some_and(|id| self.locals[id].parameter == Some(Passing::Exclusive))
-                    {
-                        return Err(Diagnostic::new(
-                            target.span,
-                            "T010",
-                            "replacing exclusive slots with borrow-containing referents requires nested capability tracking; not supported yet",
-                        ));
-                    }
                     let value = self.expr(value, Some(&target.ty))?;
                     let value = self.own(value)?;
                     if value.ty == Ty::Never {

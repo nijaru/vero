@@ -178,9 +178,10 @@ validates the escaping error component and coerces extracted success without
 shortening a rigid Result application.
 
 Stored exclusive descriptors and recursive reference schemas remain guarded.
-Borrowed exclusive root slots can be rebound when their referents contain no
-borrows. Rebinding slots with embedded borrowing needs nested capability
-tracking and remains unsupported.
+Borrowed exclusive root slots can be rebound for supported finite referents,
+including those containing shared descriptors. Canonical referent contents keep
+the inner origins and retention obligations independently of outer-slot
+replacement. Exclusive descriptors beneath a reference remain unsupported.
 
 ## Control flow
 

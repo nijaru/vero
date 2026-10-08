@@ -1237,6 +1237,17 @@ fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
     let source = directory.write(
         "exclusive-slots.kero",
         r#"
+struct Row['data]{piece:View['data],payload:Bytes}
+fn old_row['slot,'data](mut parent:&'slot mut Row['data],move next:&'slot mut Row['data])->&'slot View['data]{
+let previous=&parent.piece
+parent=move next
+previous
+}
+fn old_pointer['slot,'data](mut parent:&'slot mut &'data I64,move next:&'slot mut &'data I64)->&'slot &'data I64{
+let previous=&*parent
+parent=move next
+previous
+}
 fn replace['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
 parent=move replacement
 &mut *parent
@@ -1314,6 +1325,33 @@ print_i64(*continuing)?
 print_i64(*original)?
 print_i64(repeated(true))?
 print_i64(repeated(false))?
+var data_a=bytes()
+data_a.push(65)
+var data_b=bytes()
+data_b.push(66)
+let escaped={
+var left=Row{piece:data_a.view(),payload:bytes()}
+var right=Row{piece:data_b.view(),payload:bytes()}
+right.payload.push(88)
+var current=&mut left
+let previous=old_row(current,&mut right)
+*current=Row{piece:data_b.view(),payload:bytes()}
+print_view(*previous)?
+print_view(current.piece)?
+*previous
+}
+print_view(escaped)?
+print_view("\n")?
+let n=7
+let m=8
+let replacement=9
+var first=&n
+var second=&m
+var outer=&mut first
+let old_inner=old_pointer(outer,&mut second)
+*outer=&replacement
+print_i64(* *old_inner)?
+print_i64(* *outer)?
 Ok(0)
 }
 "#,
@@ -1322,7 +1360,7 @@ Ok(0)
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
-        b"12\n13\n50\n63\n40\n41\n60\n61\n10\n10\n",
+        b"12\n13\n50\n63\n40\n41\n60\n61\n10\n10\nABA\n7\n9\n",
         b"",
     );
 }

@@ -226,7 +226,7 @@ fn references_preserve_authority_origins_and_retained_candidates() {
     }
     for (source, code) in [
         (
-            "struct Row['a]{piece:View['a]}\nfn rebind['a,'r](mut target:&'r mut Row['a],move source:&'r mut Row['a])->Unit{target=move source}\nfn main()->I64{0}",
+            "fn nested['a,'r](mut target:&'r mut &'a mut I64,move source:&'r mut &'a mut I64)->Unit{target=move source}\nfn main()->I64{0}",
             "T010",
         ),
         (
@@ -403,6 +403,49 @@ i=i+1}
 *parent_a+*parent_b}"#,
     )
     .unwrap();
+}
+
+#[test]
+fn exclusive_slot_replacement_preserves_shared_referent_contents() {
+    let declarations = r#"struct Row['data]{piece:View['data],payload:Bytes}
+fn old['slot,'data](mut parent:&'slot mut Row['data],move next:&'slot mut Row['data])->&'slot View['data]{
+let previous=&parent.piece
+parent=move next
+previous
+}
+fn new['slot,'data](mut parent:&'slot mut Row['data],move next:&'slot mut Row['data])->&'slot mut Row['data]{
+parent=move next
+&mut *parent
+}"#;
+    let owners = "var a=bytes();var b=bytes();var left=Row{piece:a.view(),payload:bytes()};var right=Row{piece:b.view(),payload:bytes()};var parent=&mut left;";
+    for body in [
+        "let previous=old(parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};(*previous).len()",
+        "let child=new(parent,&mut right);let before=child.piece.len();*parent=Row{piece:b.view(),payload:bytes()};before",
+    ] {
+        check_source(&format!("{declarations}\nfn main()->I64{{{owners}{body}}}")).unwrap();
+    }
+    for body in [
+        "let child=new(parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};child.piece.len()",
+        "let previous=old(parent,&mut right);a.push(65);(*previous).len()",
+    ] {
+        rejects(
+            &format!("{declarations}\nfn main()->I64{{{owners}{body}}}"),
+            "B002",
+        );
+    }
+    check_source(&format!(r#"{declarations}
+fn main()->I64{{let a=bytes();let b=bytes()
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let previous=old(parent,&mut right);*previous}}
+escaped.len()}}"#)).unwrap();
+    rejects(
+        &format!(
+            r#"{declarations}
+fn main()->I64{{let a=bytes();let b=bytes()
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;old(parent,&mut right)}}
+(*escaped).len()}}"#
+        ),
+        "B003",
+    );
 }
 
 #[test]

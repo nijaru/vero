@@ -254,9 +254,10 @@ Temporary containers can lend an immediate read, but their slots cannot escape.
 
 Exclusive descriptors stored inside an aggregate or beneath another reference
 remain unsupported, as do recursive referent schemas. A borrowed exclusive root
-descriptor slot can be rebound if its referent contains no borrows. Surviving
-children retain their old referent; children of the replacement suspend the new
-parent. Rebinding slots whose referents contain borrows remains unsupported.
+descriptor slot can be rebound for supported finite referents, including those
+containing shared borrows. Surviving children retain their old referent; children
+of the replacement suspend the new parent. Rebinding preserves the inner
+borrows' origins and does not grant authority to mutate their data.
 Owned exclusive descriptor bindings can be replaced. Ordinary type
 generics are not implemented. `View` remains a byte-only descriptor; generic
 slices and byte types are specified in the core design but not implemented. Lexing always treats
