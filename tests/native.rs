@@ -882,6 +882,10 @@ fn main()->Result[I64,IoError]{
     for (name, body) in [
         ("bottom-operand", "target(effect(),stop())"),
         (
+            "bottom-suffix",
+            "target({let _=effect();stop()},{return 9})",
+        ),
+        (
             "bottom-condition",
             "if {let _=effect();stop()}{target(9,9)}else{true}",
         ),

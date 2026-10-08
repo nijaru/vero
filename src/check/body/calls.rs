@@ -452,12 +452,21 @@ impl FunctionChecker<'_> {
             args.push(receiver);
             passes.push(pass);
         }
+        let mut stopped = args.iter().any(|value| !self.program.inhabited(&value.ty));
+        let mut isolated = None;
         for (syntax, (mode, ty)) in syntax_args.iter().zip(parameters) {
+            if stopped && isolated.is_none() {
+                isolated = Some((self.hypothetical(), args.len()));
+            }
             let pass = passing(self.program, mode, &ty);
             let value = self.expr(syntax, Some(&ty))?;
             let value = self.argument(value, pass)?;
+            stopped |= !self.program.inhabited(&value.ty);
             args.push(value);
             passes.push(pass);
+        }
+        if let Some((scope, start)) = isolated {
+            self.finish_hypothetical_operands(scope, &mut args[start..], span)?;
         }
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);

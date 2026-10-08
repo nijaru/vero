@@ -127,32 +127,59 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn nonreturning_conditions_do_not_publish_hypothetical_exits() {
-        for (body, result, publishes) in [
+    fn noncontinuing_operands_do_not_publish_hypothetical_exits() {
+        for (body, result, passing, publishes) in [
+            (
+                "target({return move p},stop())",
+                "&'a mut I64",
+                "move",
+                true,
+            ),
+            (
+                "target(stop(),{return move p})",
+                "&'a mut I64",
+                "move",
+                false,
+            ),
+            ("stop()+{return move p}", "&'a mut I64", "move", false),
+            (
+                "Pair{a:stop(),b:{return move p}}",
+                "&'a mut I64",
+                "move",
+                false,
+            ),
+            (
+                "read_file(stop(),{return move p})",
+                "&'a mut I64",
+                "move",
+                false,
+            ),
             (
                 "if stop(){return move p}else{return move p}",
                 "&'a mut I64",
+                "move",
                 false,
             ),
-            ("while stop(){return move p}", "&'a mut I64", false),
+            ("while stop(){return move p}", "&'a mut I64", "move", false),
             (
                 "if stop(){let r:Result[Unit,&'a I64]=Err(&*p);r?;}else{()}",
                 "Result[Unit,&'a I64]",
+                "mut",
                 false,
             ),
-            ("if {return move p}{}", "&'a mut I64", true),
-            ("while {return move p}{}", "&'a mut I64", true),
+            ("if {return move p}{}", "&'a mut I64", "move", true),
+            ("while {return move p}{}", "&'a mut I64", "move", true),
             (
                 "if {let r:Result[Never,&'a I64]=Err(&*p);r?}{}",
                 "Result[Unit,&'a I64]",
+                "mut",
                 true,
             ),
         ] {
             // Error payloads here are Shared (Ex beneath Result is guarded).
             // A continuing Ex caller slot still provides an observable port.
-            let passing = if body.contains("r?") { "mut" } else { "move" };
             let source = format!(
-                "fn stop()->Never{{stop()}}\nfn ghost['a]({passing} p:&'a mut I64)->{result}{{{body}}}\nfn main()->I64{{0}}"
+                "struct Pair{{a:I64,b:I64}}\nfn stop()->Never{{stop()}}\nfn ghost['a]({passing} p:&'a mut I64)->{result}{{{body}}}\nfn target(a:I64,b:I64)->I64{{a+b}}\nfn main()->I64{{0}}"
             );
             let syntax = crate::parser::parse(&source, 0).unwrap();
             let program = crate::check::check(&[crate::check::Input {
@@ -160,9 +187,17 @@ mod tests {
                 imports: BTreeMap::new(),
             }])
             .unwrap();
+            let expected = if publishes {
+                BTreeSet::from([if passing == "mut" {
+                    Port::Slot(Incoming::new(0, vec![]))
+                } else {
+                    Port::Result(vec![])
+                }])
+            } else {
+                BTreeSet::new()
+            };
             assert_eq!(
-                !program.functions[1].capabilities.derived.is_empty(),
-                publishes,
+                program.functions[1].capabilities.derived, expected,
                 "{source}"
             );
             if !publishes {

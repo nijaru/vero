@@ -12,6 +12,8 @@ pub(super) struct Hypothetical {
     applications: BTreeSet<(Span, Origin)>,
     outgoing: usize,
     first_local: usize,
+    arguments: usize,
+    values: usize,
 }
 
 impl FunctionChecker<'_> {
@@ -22,6 +24,8 @@ impl FunctionChecker<'_> {
             applications: self.inferred_applications.clone(),
             outgoing: self.proofs.outgoing.len(),
             first_local: self.locals.len(),
+            arguments: self.active_arguments.len(),
+            values: self.active_values.len(),
         }
     }
 
@@ -36,12 +40,32 @@ impl FunctionChecker<'_> {
         self.resolve_applications(Some(&scope.applications))?;
         self.inference
             .finish(&mut self.locals[scope.first_local..], body);
+        self.restore_hypothetical(scope);
+        Ok(())
+    }
+
+    pub(super) fn finish_hypothetical_operands<'a>(
+        &mut self,
+        scope: Hypothetical,
+        values: impl IntoIterator<Item = &'a mut ir::Expr>,
+        span: Span,
+    ) -> Result<()> {
+        self.validate_inference(span)?;
+        self.resolve_applications(Some(&scope.applications))?;
+        self.inference
+            .finish_operands(&mut self.locals[scope.first_local..], values);
+        self.restore_hypothetical(scope);
+        Ok(())
+    }
+
+    fn restore_hypothetical(&mut self, scope: Hypothetical) {
         self.restore(scope.memory);
         self.inference = scope.inference;
         self.inferred_applications = scope.applications;
         self.proofs.outgoing.truncate(scope.outgoing);
+        self.active_arguments.truncate(scope.arguments);
+        self.active_values.truncate(scope.values);
         // Lexical IDs and checked access obligations remain: unreachable source
         // must still satisfy ordinary type, ownership, and access rules.
-        Ok(())
     }
 }

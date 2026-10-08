@@ -211,9 +211,11 @@ require inhabited elements. Checked expressions retain their precise types;
 noncontinuing blocks have type Never. Checked match arms carry reachability:
 impossible arms and bodies following an uninhabited condition undergo validation
 in isolated memory and inference state, retaining access checks but discarding
-hypothetical outgoing observations. Returns and `?` exits during condition
-evaluation remain actual outgoing edges. Impossible branches supply no
-continuing join or outgoing observation and are not emitted.
+hypothetical outgoing observations. The same isolation applies to operand
+suffixes after a noncontinuing argument, initializer, or binary operand.
+Completed preparations and exits during the terminal operand remain actual;
+the enclosing operation is not invoked. Hypothetical paths supply no continuing
+join or outgoing observation and are not emitted.
 
 `?` validates only an inhabited escaping error component and coerces extracted
 success without shortening a rigid Result application. Constructor guidance is

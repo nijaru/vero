@@ -978,6 +978,12 @@ impl<'a> FunctionChecker<'a> {
                     Ty::I64
                 };
                 let left = self.expr(left, Some(&wanted))?;
+                if !self.program.inhabited(&left.ty) {
+                    let scope = self.hypothetical();
+                    let mut right = self.expr(right, Some(&wanted))?;
+                    self.finish_hypothetical_operands(scope, std::iter::once(&mut right), span)?;
+                    return Ok(left);
+                }
                 let before = self.snapshot();
                 let mut right = self.expr(right, Some(&wanted))?;
                 if matches!(operator, Binary::And | Binary::Or) {
@@ -997,9 +1003,7 @@ impl<'a> FunctionChecker<'a> {
                 } else {
                     Ty::Bool
                 };
-                if !self.program.inhabited(&left.ty) {
-                    left
-                } else if !self.program.inhabited(&right.ty)
+                if !self.program.inhabited(&right.ty)
                     && !matches!(operator, Binary::And | Binary::Or)
                 {
                     self.expression(
@@ -1036,6 +1040,8 @@ impl<'a> FunctionChecker<'a> {
                 let base = self.active_values.len();
                 let mut seen = BTreeSet::new();
                 let mut values = Vec::new();
+                let mut stopped = false;
+                let mut isolated = None;
                 for (name, syntax) in fields {
                     let field = self.program.records[id]
                         .fields
@@ -1051,9 +1057,13 @@ impl<'a> FunctionChecker<'a> {
                             "duplicate field initializer",
                         ));
                     }
+                    if stopped && isolated.is_none() {
+                        isolated = Some((self.hypothetical(), values.len()));
+                    }
                     let field_ty = self.program.field_type(&ty, field);
                     let value = self.expr(syntax, Some(&field_ty))?;
                     let value = self.own(value)?;
+                    stopped |= !self.program.inhabited(&value.ty);
                     self.active_values
                         .extend(value.borrowing.positions().cloned());
                     values.push((field, value));
@@ -1064,6 +1074,13 @@ impl<'a> FunctionChecker<'a> {
                         "T001",
                         "record initializer is missing fields",
                     ));
+                }
+                if let Some((scope, start)) = isolated {
+                    self.finish_hypothetical_operands(
+                        scope,
+                        values[start..].iter_mut().map(|(_, value)| value),
+                        span,
+                    )?;
                 }
                 self.active_values.truncate(base);
                 if let Some(index) = values

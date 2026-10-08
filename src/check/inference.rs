@@ -195,10 +195,25 @@ impl Inference {
     // Publish canonical types once, after all body constraints and their
     // provenance evidence have been checked. Lowering needs no inference graph.
     pub fn finish(&self, locals: &mut [ir::Local], body: &mut ir::Block) {
+        self.locals(locals);
+        self.block(body);
+    }
+
+    pub fn finish_operands<'a>(
+        &self,
+        locals: &mut [ir::Local],
+        values: impl IntoIterator<Item = &'a mut ir::Expr>,
+    ) {
+        self.locals(locals);
+        for value in values {
+            self.expression(value);
+        }
+    }
+
+    fn locals(&self, locals: &mut [ir::Local]) {
         for local in locals {
             local.ty = self.ty(&local.ty);
         }
-        self.block(body);
     }
 
     fn block(&self, block: &mut ir::Block) {

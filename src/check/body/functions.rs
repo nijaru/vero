@@ -53,7 +53,12 @@ impl FunctionChecker<'_> {
         let base = self.active_arguments.len();
         let mut values = Vec::new();
         let mut passes = Vec::new();
+        let mut stopped = false;
+        let mut isolated = None;
         for (parameter_id, (syntax, parameter)) in args.iter().zip(&signature.params).enumerate() {
+            if stopped && isolated.is_none() {
+                isolated = Some((self.hypothetical(), values.len()));
+            }
             let contextual = parameter.ty.substitute(&incoming);
             let value = self.expr(
                 syntax,
@@ -112,8 +117,16 @@ impl FunctionChecker<'_> {
             }
             self.validate_inference(value.span)?;
             let value = self.argument(value, parameter.passing)?;
+            stopped |= !self.program.inhabited(&value.ty);
             values.push(value);
             passes.push(parameter.passing);
+        }
+        if let Some((scope, start)) = isolated {
+            self.finish_hypothetical_operands(scope, &mut values[start..], span)?;
+        }
+        if stopped {
+            self.active_arguments.truncate(base);
+            return Ok(self.invocation(Call::Function(id), values, passes, Ty::Never, span));
         }
         let origins = origins
             .into_iter()
