@@ -1464,6 +1464,27 @@ fn main()->Result[I64,IoError] {
 }
 
 #[test]
+fn public_contracts_preserve_opaque_nominals_without_leaking_private_types() {
+    check_source("struct Hidden{n:I64}\npub struct Opaque{hidden:Hidden,pub count:I64}\npub fn make()->Opaque{Opaque{hidden:Hidden{n:3},count:1}}\nfn main()->I64{make().hidden.n}").unwrap();
+    for contract in [
+        "pub fn leak(value:Hidden)->I64{value.n}",
+        "pub fn leak()->Hidden{Hidden{n:1}}",
+        "pub fn leak(value:&List[Hidden])->Unit{}",
+        "pub enum Leak{Data(Result[I64,Hidden]),Empty}",
+        "pub struct Leak{pub inner:&'static Hidden}",
+    ] {
+        rejects(
+            &format!("struct Hidden{{n:I64}}\n{contract}\nfn main()->I64{{0}}"),
+            "N003",
+        );
+    }
+    rejects(
+        "enum Hidden{Item}\npub fn leak()->List[Hidden]{list()}\nfn main()->I64{0}",
+        "N003",
+    );
+}
+
+#[test]
 fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     let handle = "struct Handle['a]{p:&'a mut I64}\nfn read['a](h:Handle['a])->I64{*h.p}\n";
     for body in [

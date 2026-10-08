@@ -976,6 +976,9 @@ impl<'a> FunctionChecker<'a> {
                         "record construction needs a record type",
                     ));
                 };
+                for field in 0..self.program.records[id].fields.len() {
+                    self.field_access(id, field, span)?;
+                }
                 let ty = self.nominal_type(Owner::Record(id), expected, span);
                 let base = self.active_values.len();
                 let mut seen = BTreeSet::new();
@@ -984,7 +987,7 @@ impl<'a> FunctionChecker<'a> {
                     let field = self.program.records[id]
                         .fields
                         .iter()
-                        .position(|(field, _)| field == name)
+                        .position(|field| &field.name == name)
                         .ok_or_else(|| {
                             Diagnostic::new(syntax.span, "N002", format!("unknown field {name}"))
                         })?;

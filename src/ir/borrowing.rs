@@ -185,15 +185,21 @@ mod tests {
         bounds.require(record_origin, Origin::Static);
         let program = CheckedProgram {
             records: vec![Record {
+                module: 0,
                 name: "Entry".into(),
                 origins: vec!["entry".into()],
                 bounds,
-                fields: vec![("choice".into(), Ty::Enum(0, vec![record_origin]))],
+                fields: vec![crate::ir::Field {
+                    name: "choice".into(),
+                    ty: Ty::Enum(0, vec![record_origin]),
+                    public: false,
+                }],
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: true,
             }],
             enums: vec![Enum {
+                module: 0,
                 name: "Choice".into(),
                 origins: vec!["choice".into()],
                 bounds: Bounds::default(),

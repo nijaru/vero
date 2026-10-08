@@ -34,14 +34,19 @@ exits early; `return` returns `Unit`. `()` is the unit value.
 Records and variants are nominal:
 
 ```kero
-pub struct Row { start: I64, end: I64 }
+pub struct Row { pub start: I64, pub end: I64 }
 pub enum Error { Invalid(I64), Empty }
 ```
 
 Construct records with named fields, such as `Row { end: 3, start: 0 }`.
 All fields must occur exactly once; initializer evaluation follows written
 order. Construct variants with `Error.Invalid(2)` or `Error.Empty`.
-Fields and variants of an exported type are accessible through that type.
+Record fields are private to their defining module unless individually `pub`.
+Exporting a record does not export its representation; external construction
+requires every field to be accessible. Public enum variants are accessible
+through the exported enum. Public fields, function signatures, and variant
+payloads cannot expose private nominal types. Private fields may use private
+types inside an exported opaque record.
 
 `import "rows.kero"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; exported names use `rows.parse`

@@ -18,8 +18,8 @@ pub(super) fn nominal_bounds(program: &mut CheckedProgram) {
             let mut derived = Bounds::default();
             match owner {
                 Owner::Record(id) => {
-                    for (_, ty) in &program.records[id].fields {
-                        requirements(program, ty, &mut derived);
+                    for field in &program.records[id].fields {
+                        requirements(program, &field.ty, &mut derived);
                     }
                 }
                 Owner::Enum(id) => {
@@ -123,25 +123,32 @@ mod tests {
         let mut program = CheckedProgram {
             records: vec![
                 Record {
+                    module: 0,
                     name: "Wrapper".into(),
                     origins: vec!["p".into(), "q".into(), "r".into()],
                     bounds: Bounds::default(),
                     fields: vec![
-                        ("choice".into(), Ty::Enum(0, vec![p, q])),
-                        (
-                            "through".into(),
-                            Ty::Reference {
+                        crate::ir::Field {
+                            name: "choice".into(),
+                            ty: Ty::Enum(0, vec![p, q]),
+                            public: false,
+                        },
+                        crate::ir::Field {
+                            name: "through".into(),
+                            ty: Ty::Reference {
                                 origin: r,
                                 access: Access::Shared,
                                 referent: Box::new(Ty::Record(1, vec![q, q])),
                             },
-                        ),
+                            public: false,
+                        },
                     ],
                     copyable: false,
                     needs_drop: true,
                     contains_borrow: true,
                 },
                 Record {
+                    module: 0,
                     name: "Token".into(),
                     origins: vec!["a".into(), "b".into()],
                     bounds: token_bounds,
@@ -152,6 +159,7 @@ mod tests {
                 },
             ],
             enums: vec![Enum {
+                module: 0,
                 name: "Choice".into(),
                 origins: vec!["x".into(), "y".into()],
                 bounds: Bounds::default(),

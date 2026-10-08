@@ -149,17 +149,19 @@ mod tests {
         bounds.require(middle, outer);
         let program = CheckedProgram {
             records: vec![Record {
+                module: 0,
                 name: "Row".into(),
                 origins: vec!["middle".into(), "inner".into()],
                 bounds: Bounds::default(),
-                fields: vec![(
-                    "piece".into(),
-                    Ty::Reference {
+                fields: vec![crate::ir::Field {
+                    name: "piece".into(),
+                    public: false,
+                    ty: Ty::Reference {
                         origin: origin(Owner::Record(0), 0),
                         access: Access::Shared,
                         referent: Box::new(Ty::View(origin(Owner::Record(0), 1))),
                     },
-                )],
+                }],
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: true,
@@ -213,7 +215,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![piece.clone()]
         );
-        let Ty::Reference { access, .. } = &mut program.records[0].fields[0].1 else {
+        let Ty::Reference { access, .. } = &mut program.records[0].fields[0].ty else {
             unreachable!()
         };
         *access = Access::Exclusive;

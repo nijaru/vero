@@ -80,6 +80,7 @@ pub enum Decl {
 #[derive(Clone, Debug)]
 pub struct Field {
     pub name: String,
+    pub public: bool,
     pub ty: TypeExpr,
     pub span: Span,
 }

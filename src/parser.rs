@@ -259,12 +259,22 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut fields = Vec::new();
         while !self.at(&Kind::RBrace) {
-            let (name, start) = self.name()?;
+            let start = self.peek().span;
+            let public = self.eat(&Kind::Pub).is_some();
+            if public {
+                self.newlines();
+            }
+            let (name, _) = self.name()?;
             self.expect(&Kind::Colon, "':' after field name")?;
             self.newlines();
             let ty = self.ty(false)?;
             let span = start.join(ty.span);
-            fields.push(Field { name, ty, span });
+            fields.push(Field {
+                name,
+                public,
+                ty,
+                span,
+            });
             self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}'")?;
@@ -946,6 +956,7 @@ mod tests {
     fn records_enums_modes_imports_matches_and_typed_calls() {
         let text = r#"import "rows.kero"
 pub struct Entry {
+    pub
     index: rows.Index
     values: List[Result[Int, Error]],
 }
@@ -980,6 +991,9 @@ pub fn handle(mut
         assert!(*public);
         assert!(origins.is_empty());
         assert!(bounds.is_empty());
+        assert!(fields[0].public);
+        assert!(!fields[1].public);
+        assert!(text[fields[0].span.start..fields[0].span.end].starts_with("pub\n"));
         assert_eq!(named(&fields[0].ty).0, ["rows", "Index"]);
         assert_eq!(named(type_arg(&named(&fields[1].ty).1[0])).1.len(), 2);
         let Decl::Enum {

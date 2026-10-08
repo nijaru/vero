@@ -61,6 +61,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     let origin_scope = Origins::declaration(Owner::Record(id), origins)?;
                     let requirements = origin_scope.bounds(bounds)?;
                     program.records.push(ir::Record {
+                        module,
                         name: name.clone(),
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
@@ -84,6 +85,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     let origin_scope = Origins::declaration(Owner::Enum(id), origins)?;
                     let requirements = origin_scope.bounds(bounds)?;
                     program.enums.push(ir::Enum {
+                        module,
                         name: name.clone(),
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
@@ -132,7 +134,14 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ));
             }
             let ty = names.type_in(&program, *module, &field.ty, origins, Position::Declaration)?;
-            program.records[id].fields.push((field.name.clone(), ty));
+            if names.is_public(*module, &program.records[id].name) && field.public {
+                names.public_type(&program, &ty, field.ty.span)?;
+            }
+            program.records[id].fields.push(ir::Field {
+                name: field.name.clone(),
+                ty,
+                public: field.public,
+            });
         }
     }
     for (id, (module, variants, span, origins)) in enum_defs.iter_mut().enumerate() {
@@ -153,6 +162,11 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 .as_ref()
                 .map(|ty| names.type_in(&program, *module, ty, origins, Position::Declaration))
                 .transpose()?;
+            if names.is_public(*module, &program.enums[id].name)
+                && let Some(ty) = &payload
+            {
+                names.public_type(&program, ty, variant.span)?;
+            }
             program.enums[id]
                 .variants
                 .push((variant.name.clone(), payload));
@@ -239,6 +253,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 &mut origins,
                 Position::Input,
             )?;
+            if function.public {
+                names.public_type(&program, &ty, parameter.ty.span)?;
+            }
             types::supported(&program, &ty, parameter.ty.span)?;
             well_formed::check(&program, &ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
@@ -255,6 +272,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             &mut origins,
             Position::Output,
         )?;
+        if function.public {
+            names.public_type(&program, &result, function.result.span)?;
+        }
         types::supported(&program, &result, function.result.span)?;
         well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
@@ -422,8 +442,8 @@ fn classify(
                 needs_drop: false,
                 contains_borrow: false,
             };
-            for (_, field) in &program.records[*id].fields {
-                let field = classify(program, field, states, span)?;
+            for field in &program.records[*id].fields {
+                let field = classify(program, &field.ty, states, span)?;
                 result.copyable &= field.copyable;
                 result.needs_drop |= field.needs_drop;
                 result.contains_borrow |= field.contains_borrow;
@@ -464,6 +484,41 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
+    fn is_public(&self, module: usize, name: &str) -> bool {
+        self.symbols[module][name].public
+    }
+
+    fn public_type(&self, program: &CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            let nominal = match ty {
+                Ty::Record(id, _) => {
+                    Some((program.records[*id].module, &program.records[*id].name))
+                }
+                Ty::Enum(id, _) => Some((program.enums[*id].module, &program.enums[*id].name)),
+                Ty::Reference { referent, .. } | Ty::List(referent) => {
+                    pending.push(referent);
+                    None
+                }
+                Ty::Result(ok, error) => {
+                    pending.extend([ok.as_ref(), error.as_ref()]);
+                    None
+                }
+                _ => None,
+            };
+            if let Some((module, name)) = nominal
+                && !self.is_public(module, name)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "N003",
+                    format!("public contract names private type {name}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn symbol(&self, module: usize, path: &[String], span: Span) -> Result<Symbol> {
         let (owner, name) = match path {
             [name] => (module, name),

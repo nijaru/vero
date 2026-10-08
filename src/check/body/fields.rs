@@ -1,9 +1,22 @@
 use super::{FunctionChecker, path};
 use crate::ast;
 use crate::ir::{Expr, ExprKind, Ty, borrowing::Component};
-use crate::source::{Diagnostic, Result};
+use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn field_access(&self, record: usize, field: usize, span: Span) -> Result<()> {
+        let record = &self.program.records[record];
+        let field = &record.fields[field];
+        if record.module != self.module && !field.public {
+            return Err(Diagnostic::new(
+                span,
+                "N003",
+                format!("field {}.{} is private", record.name, field.name),
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn field(
         &mut self,
         syntax: &ast::Expr,
@@ -39,8 +52,9 @@ impl FunctionChecker<'_> {
         let field = self.program.records[*id]
             .fields
             .iter()
-            .position(|(field, _)| field == name)
+            .position(|field| field.name == name)
             .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown field {name}")))?;
+        self.field_access(*id, field, span)?;
         let ty = self.program.field_type(&base.ty, field);
         let place = base.place.as_ref().map(|place| {
             let mut place = place.clone();

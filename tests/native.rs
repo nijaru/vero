@@ -1329,6 +1329,64 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
 }
 
 #[test]
+fn module_privacy_preserves_opaque_records_and_checks_external_access() {
+    let directory = Directory::new();
+    directory.write(
+        "vault.kero",
+        r#"
+struct Hidden { value:I64 }
+pub struct Token { secret:Hidden, pub count:I64 }
+pub struct Open { pub value:I64 }
+pub enum Event { Data(Token),Empty }
+pub fn make(n:I64)->Token {Token{secret:Hidden{value:n},count:1}}
+pub fn secret(token:Token)->I64 {token.secret.value}
+pub fn borrow['a](move token:&'a Token)->&'a I64 {&token.secret.value}
+"#,
+    );
+    let main = directory.write("main.kero", r#"
+import "vault.kero"
+fn main()->Result[I64,IoError] {
+    var token=vault.make(7)
+    token.count=3
+    print_i64(token.count)?
+    print_i64(vault.secret(token))?
+    print_i64(*vault.borrow(&token))?
+    let open=vault.Open{value:9}
+    print_i64(open.value)?
+    match vault.Event.Data(token) {vault.Event.Data(value)=>{print_i64(value.count)?},vault.Event.Empty=>{}}
+    Ok(0)
+}
+"#);
+    let checked = cli().arg("check").arg(&main).output().unwrap();
+    expect(&checked, 0, b"checked 2 source file(s)\n", b"");
+    let binary = directory.build(&main, "privacy");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"3\n7\n7\n9\n3\n",
+        b"",
+    );
+    for body in [
+        "let token=vault.make(1);token.secret.value",
+        "var token=vault.make(1);token.secret.value=2;0",
+        "let token=vault.make(1);let p=&token;p.secret.value",
+        "var token=vault.make(1);let p=&mut token;p.secret.value=2;0",
+        "vault.Token{count:3};0",
+    ] {
+        fs::write(
+            &main,
+            format!("import \"vault.kero\"\nfn main()->I64{{{body}}}"),
+        )
+        .unwrap();
+        let error = kero::compile(&main).err().expect("private field accepted");
+        assert!(
+            error.contains("N003") && error.contains("is private"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn shared_result_components_execute_acquisition_projection_and_propagation() {
     let directory = Directory::new();
     let source = directory.write("shared-result.kero", r#"

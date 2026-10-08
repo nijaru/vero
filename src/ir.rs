@@ -31,17 +31,26 @@ pub(crate) enum Ty {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
+    pub module: usize,
     pub name: String,
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
-    pub fields: Vec<(String, Ty)>,
+    pub fields: Vec<Field>,
     pub copyable: bool,
     pub needs_drop: bool,
     pub contains_borrow: bool,
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct Field {
+    pub name: String,
+    pub ty: Ty,
+    pub public: bool,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Enum {
+    pub module: usize,
     pub name: String,
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
@@ -198,7 +207,11 @@ impl CheckedProgram {
         let Ty::Record(id, args) = ty else {
             unreachable!("checked record field");
         };
-        self.instantiate(&self.records[*id].fields[field].1, Owner::Record(*id), args)
+        self.instantiate(
+            &self.records[*id].fields[field].ty,
+            Owner::Record(*id),
+            args,
+        )
     }
 
     pub(crate) fn variant_type(&self, ty: &Ty, variant: usize) -> Option<Ty> {

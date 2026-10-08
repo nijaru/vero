@@ -1,11 +1,11 @@
 pub struct Row {
-    start: I64
-    end: I64
+    pub start: I64
+    pub end: I64
 }
 
 pub struct Index {
-    bytes: Bytes
-    rows: List[Row]
+    pub bytes: Bytes
+    pub rows: List[Row]
 }
 
 pub enum ParseError {
