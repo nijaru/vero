@@ -164,9 +164,17 @@ impl<'a> Parser<'a> {
                 let path = String::from_utf8(bytes).map_err(|_| {
                     Diagnostic::new(token.span, "parse", "import path must be UTF-8")
                 })?;
+                let (alias, end) = if self.at(&Kind::Ident("as")) {
+                    self.bump();
+                    let (name, end) = self.name()?;
+                    (Some(name), end)
+                } else {
+                    (None, token.span)
+                };
                 module.imports.push(Import {
                     path,
-                    span: start.join(token.span),
+                    alias,
+                    span: start.join(end),
                 });
             } else {
                 let start = self.peek().span;

@@ -49,11 +49,13 @@ payloads cannot expose private nominal types. Private fields may use private
 types inside an exported opaque record.
 
 `import "rows.kero"` loads a file relative to the importing source. Its
-filename stem supplies the ASCII alias; exported names use `rows.parse`
-or `rows.Row`. `pub` exports a declaration. Files are canonicalized and
-checked once, duplicate aliases and cycles are rejected, and imports do not
-execute initialization code. Visibility is independent of declaration order.
-There is no package search or build script.
+filename stem supplies the ASCII alias; `import "rows.kero" as records` chooses
+an explicit alias. Exported names use `rows.parse` or `records.Row`. `pub` exports
+a declaration. Files are canonicalized and checked once; duplicate aliases are
+rejected. Import cycles are allowed because imports execute no initialization.
+The complete graph is registered before checking declarations and bodies.
+Visibility is independent of declaration order. There is no package search or
+build script.
 
 Builtin type names (including reserved `Never`), `Ok`/`Err`, and free builtin
 function names cannot be declarations or import aliases. Local bindings may

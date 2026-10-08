@@ -1285,20 +1285,13 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     );
     let main = directory.write("main.kero", "import \"left.kero\"\nimport \"right.kero\"\nfn main() -> I64 { left.value() + right.value() }");
     assert_eq!(kero::compile(&main).unwrap().source_count(), 4);
-    for (main_source, expected) in [
-        (
-            "import \"shared.kero\"\nimport \"./shared.kero\"\nfn main() -> I64 { 0 }",
-            "duplicate import alias",
-        ),
-        (
-            "import \"main.kero\"\nfn main() -> I64 { 0 }",
-            "cyclic file imports",
-        ),
-    ] {
-        fs::write(&main, main_source).unwrap();
-        let error = kero::compile(&main).err().expect("invalid graph accepted");
-        assert!(error.contains(expected), "{error}");
-    }
+    fs::write(
+        &main,
+        "import \"shared.kero\"\nimport \"./shared.kero\"\nfn main() -> I64 { 0 }",
+    )
+    .unwrap();
+    let error = kero::compile(&main).err().expect("invalid graph accepted");
+    assert!(error.contains("duplicate import alias"), "{error}");
     directory.write("IoError.kero", "pub fn value() -> I64 { 4 }");
     fs::write(&main, "import \"IoError.kero\"\nfn main() -> I64 { 0 }").unwrap();
     assert!(
@@ -1326,6 +1319,23 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     )
     .unwrap();
     assert!(kero::compile(&main).err().unwrap().contains("N003"));
+
+    directory.write(
+        "worker-file.kero",
+        "import \"main.kero\" as root\npub fn value()->I64{root.finish()}",
+    );
+    fs::write(&main, "import \"worker-file.kero\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
+    assert_eq!(kero::compile(&main).unwrap().source_count(), 2);
+    let binary = directory.build(&main, "cycle");
+    expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
+    for source in [
+        "import \"worker-file.kero\" as I64\nfn main()->I64{0}",
+        "import \"if.kero\"\nfn main()->I64{0}",
+        "import \"worker-file.kero\" as worker\nimport \"worker-file.kero\" as worker\nfn main()->I64{0}",
+    ] {
+        fs::write(&main, source).unwrap();
+        assert!(kero::compile(&main).err().unwrap().contains("N004"));
+    }
 }
 
 #[test]

@@ -87,9 +87,6 @@ impl Loader {
             )
         })?;
         if let Some(&id) = self.paths.get(&path) {
-            if self.inputs[id].is_none() {
-                return Err(self.error(import_span, "cyclic file imports are not supported".into()));
-            }
             return Ok(id);
         }
         let bytes = fs::read(&path).map_err(|error| {
@@ -116,14 +113,15 @@ impl Loader {
             .map_err(|error| source::render(&self.sources, &error))?;
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
-            let alias = Path::new(&import.path)
-                .file_stem()
-                .and_then(OsStr::to_str)
+            let alias = import
+                .alias
+                .as_deref()
+                .or_else(|| Path::new(&import.path).file_stem().and_then(OsStr::to_str))
                 .filter(|name| valid_identifier(name))
                 .ok_or_else(|| {
                     self.error(
                         Some(import.span),
-                        "import filename must supply an ASCII module identifier".into(),
+                        "import needs an ASCII module identifier; add an explicit as alias".into(),
                     )
                 })?;
             if check::reserved_name(alias) {
@@ -151,10 +149,9 @@ impl Loader {
 }
 
 fn valid_identifier(name: &str) -> bool {
-    !name.is_empty()
-        && name.bytes().enumerate().all(|(index, byte)| {
-            byte.is_ascii_alphabetic() || byte == b'_' || (index > 0 && byte.is_ascii_digit())
-        })
+    lexer::lex(name, 0).is_ok_and(|tokens| matches!(tokens.as_slice(),
+        [lexer::Token {kind: lexer::Kind::Ident(word), ..}, lexer::Token {kind: lexer::Kind::Eof, ..}] if *word == name
+    ))
 }
 
 /// Emit only from a checked program. Compile to a staging file, then replace the

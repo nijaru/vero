@@ -53,6 +53,7 @@ pub struct Module {
 #[derive(Clone, Debug)]
 pub struct Import {
     pub path: String,
+    pub alias: Option<String>,
     pub span: Span,
 }
 
