@@ -1,7 +1,7 @@
 use super::FunctionChecker;
 use crate::ir::{
-    Passing, Place, PlaceRoot, Ty,
-    borrowing::{Borrowing, Component},
+    Expr, Passing, Place, PlaceRoot, Ty,
+    borrowing::Component,
     incoming::{Incoming, Step},
     loans::{Access, LoanId, Site, Target},
     origins::{Bounds, Owner},
@@ -21,6 +21,7 @@ pub(super) struct Input {
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub passing: Passing,
+    pub storage: Option<Place>,
 }
 
 impl FunctionChecker<'_> {
@@ -29,19 +30,19 @@ impl FunctionChecker<'_> {
         parameter: usize,
         passing: Passing,
         formal: &Ty,
-        borrowing: &Borrowing,
-        actual: &Ty,
-        span: Span,
+        value: &Expr,
     ) -> Vec<Input> {
+        let span = value.span;
         let mut inputs = vec![];
         let mut pending = vec![(
             Incoming::new(parameter, vec![]),
             formal.clone(),
-            actual.clone(),
-            borrowing.clone(),
+            value.ty.clone(),
+            value.borrowing.clone(),
             passing,
+            value.place.clone(),
         )];
-        while let Some((base, ty, actual, borrowing, passing)) = pending.pop() {
+        while let Some((base, ty, actual, borrowing, passing, storage)) = pending.pop() {
             let actual_leaves = self
                 .program
                 .borrow_components(&actual)
@@ -63,7 +64,11 @@ impl FunctionChecker<'_> {
                         root: PlaceRoot::Through {
                             loans: roots.clone(),
                             positions: borrowing.positions_at(&path).cloned().collect(),
-                            access: *access,
+                            access: if passing == Passing::Shared {
+                                Access::Shared
+                            } else {
+                                *access
+                            },
                             holder: None,
                         },
                         fields: vec![],
@@ -88,14 +93,21 @@ impl FunctionChecker<'_> {
                         *actual_referent.clone(),
                         contents,
                         nested_passing,
+                        Some(place),
                     ));
                 }
+                let storage = storage.as_ref().map(|storage| {
+                    let mut storage = storage.clone();
+                    storage.fields.extend_from_slice(&path);
+                    storage
+                });
                 inputs.push(Input {
                     source,
                     ty: leaf,
                     roots,
                     positions: borrowing.positions_at(&path).cloned().collect(),
                     passing,
+                    storage,
                 });
             }
         }

@@ -373,7 +373,10 @@ impl<'a> FunctionChecker<'a> {
             } => (positions.as_slice(), holder.as_ref()),
             _ => (&[][..], None),
         };
-        for position in self.retained_positions(active) {
+        // DATA, including referenced components, was frozen recursively when
+        // each argument was prepared. Following mutable current contents here
+        // would retarget reservations and discard readonly-route downgrades.
+        for position in active {
             let value = self.capabilities.value(&position);
             if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
                 continue;

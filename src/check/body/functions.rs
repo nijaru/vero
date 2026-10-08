@@ -100,14 +100,9 @@ impl FunctionChecker<'_> {
             }
             // Keep evidence for the call's variables even for ordinary root
             // descriptors, whose local slots may independently shorten later.
-            for input in self.input_descriptors(
-                parameter_id,
-                parameter.passing,
-                &parameter.ty,
-                &value.borrowing,
-                &value.ty,
-                value.span,
-            ) {
+            for input in
+                self.input_descriptors(parameter_id, parameter.passing, &parameter.ty, &value)
+            {
                 self.inference.supply(
                     incoming(input.ty.borrow().expect("incoming descriptor").0),
                     input.roots,
@@ -141,9 +136,7 @@ impl FunctionChecker<'_> {
                 parameter_id,
                 parameter.passing,
                 &parameter.ty,
-                &value.borrowing,
-                &value.ty,
-                value.span,
+                value,
             ));
         }
 

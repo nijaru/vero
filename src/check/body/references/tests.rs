@@ -143,6 +143,42 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         } else {
             checker.conflict(&referent, false, span(8)).unwrap();
         }
+        // Granting the outer pointer's storage is not granting only that
+        // storage: calls must also check the referenced descriptor's DATA.
+        for passing in [Passing::Take, Passing::Shared] {
+            let ty = program.signatures[0].params[0].ty.clone();
+            let mut argument = checker.expression(ty, ExprKind::Local(0), span(108));
+            argument.place = Some(Place {
+                root: PlaceRoot::Local(0),
+                fields: vec![],
+            });
+            argument.borrowing = checker.states[&0].borrowing.clone();
+            let granted = checker.argument(argument, passing);
+            if passing == Passing::Take || access == Access::Exclusive {
+                assert_eq!(
+                    granted
+                        .err()
+                        .expect("nested DATA must remain suspended")
+                        .code,
+                    "B002"
+                );
+            } else {
+                granted.unwrap_or_else(|error| panic!("compatible nested read: {error:?}"));
+                // Each readonly route freezes a Shared DATA reservation, even
+                // when the descriptor held in that storage is exclusive.
+                let ty = program.signatures[0].params[0].ty.clone();
+                let mut again = checker.expression(ty, ExprKind::Local(0), span(109));
+                again.place = Some(Place {
+                    root: PlaceRoot::Local(0),
+                    fields: vec![],
+                });
+                again.borrowing = checker.states[&0].borrowing.clone();
+                checker
+                    .argument(again, Passing::Shared)
+                    .unwrap_or_else(|error| panic!("repeated readonly grant: {error:?}"));
+            }
+            checker.active_arguments.clear();
+        }
         // The parent still permits its child; the waiver did not erase either
         // the descendant's obligation or its directed authority.
         let mut child =

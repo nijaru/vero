@@ -260,8 +260,8 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    fn shared_descriptor_storage(&self, value: &Expr) -> bool {
-        value.place.as_ref().is_some_and(|place| match &place.root {
+    fn shared_storage(&self, storage: Option<&Place>) -> bool {
+        storage.is_some_and(|place| match &place.root {
             PlaceRoot::Local(local) => self.locals[*local].parameter == Some(Passing::Shared),
             PlaceRoot::Through { access, .. } => *access == Access::Shared,
             PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
@@ -280,7 +280,7 @@ impl FunctionChecker<'_> {
             ));
         };
         let holder = self.descriptor_holder(&value, &[]);
-        let access = if *access == Access::Exclusive && self.shared_descriptor_storage(&value) {
+        let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {
             Access::Shared
         } else {
             *access
@@ -305,29 +305,33 @@ impl FunctionChecker<'_> {
         Ok(reference)
     }
 
-    pub(super) fn exercise_component(
+    pub(super) fn exercise_input(
         &mut self,
-        value: &Expr,
-        component: &[crate::ir::borrowing::Component],
+        input: &super::inputs::Input,
         access: Access,
+        span: Span,
     ) -> Result<()> {
-        let holder = self.descriptor_holder(value, component);
-        if access == Access::Exclusive && self.shared_descriptor_storage(value) {
+        let holder = input
+            .storage
+            .as_ref()
+            .and_then(|storage| self.storage_holder(storage, &input.positions));
+        if access == Access::Exclusive && self.shared_storage(input.storage.as_ref()) {
             return Err(Diagnostic::new(
-                value.span,
+                span,
                 "B004",
                 "shared descriptor access cannot exercise exclusive referent authority",
             ));
         }
         let place = Place {
             root: PlaceRoot::Through {
-                loans: value.borrowing.at(component).to_vec(),
-                positions: value.borrowing.positions_at(component).cloned().collect(),
+                loans: input.roots.clone(),
+                positions: input.positions.iter().cloned().collect(),
                 access,
                 holder,
             },
             fields: vec![],
         };
-        self.conflict(&place, access == Access::Exclusive, value.span)
+        self.available(&place, span)?;
+        self.conflict(&place, access == Access::Exclusive, span)
     }
 }

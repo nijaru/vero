@@ -146,7 +146,7 @@ operands, including after their source wrapper has moved.
 
 Private, body-checked interface facts describe exclusive input derivation and
 directed permissions. Body checking freezes each result together with continuing
-implicit caller-slot contents at explicit returns, `?` error exits, and normal
+caller-slot contents at explicit returns, `?` error exits, and normal
 fallthrough. Only guarantees common to every returning alternative are exported;
 they do not select physical owners.
 
@@ -155,9 +155,11 @@ apply only among that invocation's new values. Relationships to retained older
 values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Prepared data and descriptor
-storage retain separate reservations through later operands. Every borrowed leaf
-receives its passing-mode DATA check; aggregate acquisition cannot hide internal
-suspension by moving the source. Overlapping exclusive leaves require simultaneous
+storage retain separate reservations through later operands. Every borrowed leaf,
+including recursively referenced contents, receives its passing-mode DATA check.
+Readonly routes clamp nested grants to Shared. Reservations use these frozen
+values, not later contents of their source slots. Aggregate acquisition cannot
+hide internal suspension by moving the source. Overlapping exclusive leaves require simultaneous
 peer entitlement, including under a shared aggregate call. Constructor prefixes
 instead retain ordinary value holders: pure relocation preserves parent-child
 suspension without demanding call entitlement.

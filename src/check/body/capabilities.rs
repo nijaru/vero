@@ -449,7 +449,18 @@ impl super::FunctionChecker<'_> {
     ) -> Option<crate::ir::borrowing::Holder> {
         let mut storage = value.place.clone()?;
         storage.fields.extend_from_slice(component);
-        let targets = self.loans.resolve(&storage);
+        self.storage_holder(
+            &storage,
+            &value.borrowing.positions_at(component).cloned().collect(),
+        )
+    }
+
+    pub(super) fn storage_holder(
+        &self,
+        storage: &crate::ir::Place,
+        loaded: &BTreeSet<Position>,
+    ) -> Option<crate::ir::borrowing::Holder> {
+        let targets = self.loans.resolve(storage);
         let [target] = targets.as_slice() else {
             return None;
         };
@@ -459,15 +470,14 @@ impl super::FunctionChecker<'_> {
             || target
                 .fields
                 .contains(&crate::ir::borrowing::Component::Element)
-            || self.physical(&storage) != BTreeSet::from([target.clone()])
+            || self.physical(storage) != BTreeSet::from([target.clone()])
         {
             return None;
         }
         let position = Self::storage_position(&target.root, target.fields.clone());
         // A place preserved through coercion is not proof that frozen bits
         // still describe its current value. Waive only the actual loaded role.
-        let mut loaded = value.borrowing.positions_at(component);
-        if loaded.next() != Some(&position) || loaded.next().is_some() {
+        if *loaded != BTreeSet::from([position.clone()]) {
             return None;
         }
         Some(crate::ir::borrowing::Holder(position))

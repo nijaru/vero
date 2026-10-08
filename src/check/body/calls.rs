@@ -199,32 +199,26 @@ impl FunctionChecker<'_> {
         }
         if !value.borrowing.is_empty() {
             let leaves = self
-                .program
-                .borrow_components(&value.ty)
+                .input_descriptors(0, passing, &value.ty, &value)
                 .into_iter()
-                .filter(|(path, _)| !value.borrowing.at(path).is_empty())
-                .map(|(path, leaf)| {
-                    let (_, capability) = leaf.borrow().expect("argument descriptor");
+                .filter(|input| !input.roots.is_empty())
+                .map(|input| {
+                    let (_, capability) = input.ty.borrow().expect("argument descriptor");
                     let access = if capability == Access::Exclusive
-                        && matches!(passing, Passing::Take | Passing::Exclusive)
+                        && matches!(input.passing, Passing::Take | Passing::Exclusive)
                     {
                         Access::Exclusive
                     } else {
                         Access::Shared
                     };
-                    let sources = value
-                        .borrowing
-                        .positions_at(&path)
-                        .cloned()
-                        .collect::<std::collections::BTreeSet<_>>();
-                    (path, access, sources)
+                    (input, access)
                 })
                 .collect::<Vec<_>>();
             // These descriptors coexist even when acquiring the aggregate has
             // already marked its source moved. Relocation does not unsuspend it.
             let group = leaves
                 .iter()
-                .map(|(_, access, sources)| (*access, sources.clone()))
+                .map(|(input, access)| (*access, input.positions.clone()))
                 .collect::<Vec<_>>();
             let permission = self.capabilities.simultaneous(&group);
             if permission == crate::check::authority::proof::Proof::no() {
@@ -240,14 +234,16 @@ impl FunctionChecker<'_> {
                     span: value.span,
                 });
             }
-            for (path, access, _) in &leaves {
-                self.exercise_component(&value, path, *access)?;
+            for (input, access) in &leaves {
+                self.exercise_input(input, *access, value.span)?;
             }
             let mut positions = std::collections::BTreeSet::new();
-            for (path, access, sources) in &leaves {
-                let position =
-                    crate::ir::capabilities::Position::Prepared(value.span, path.clone());
-                self.capabilities.copy(position.clone(), sources);
+            for (input, access) in &leaves {
+                let position = crate::ir::capabilities::Position::Prepared(
+                    value.span,
+                    input.source.route.clone(),
+                );
+                self.capabilities.copy(position.clone(), &input.positions);
                 self.capabilities
                     .values
                     .get_mut(&position)
