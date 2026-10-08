@@ -1,7 +1,7 @@
 use super::{Emitter, Value};
 use crate::{
     ast::Binary,
-    ir::{ArithmeticPolicy, IntegerArithmetic, Ty},
+    ir::{ArithmeticPolicy, BuiltinEnum, BuiltinVariant, IntegerArithmetic, Tag, Ty},
 };
 
 impl Emitter<'_, '_> {
@@ -86,11 +86,17 @@ impl Emitter<'_, '_> {
                     IntegerArithmetic::Sub => Binary::Sub,
                     IntegerArithmetic::Mul => Binary::Mul,
                     IntegerArithmetic::Div => Binary::Div,
+                    IntegerArithmetic::Rem => Binary::Rem,
+                    IntegerArithmetic::Shl => Binary::Shl,
+                    IntegerArithmetic::Shr => Binary::Shr,
                     IntegerArithmetic::Neg => unreachable!("normalized negation"),
                 };
                 (operation, receiver, self.load(&args[1]))
             }
         };
+        if policy == ArithmeticPolicy::Try {
+            return self.try_integer(operation, &left, &right);
+        }
         let result = if operation == Binary::Div {
             let zero = self.constant(0);
             let by_zero = self.cmp("eq", &right, &zero);
@@ -108,6 +114,7 @@ impl Emitter<'_, '_> {
             let bound = match policy {
                 ArithmeticPolicy::Wrapping => min,
                 ArithmeticPolicy::Saturating => self.constant(i64::MAX),
+                ArithmeticPolicy::Try => unreachable!("lowered fallible arithmetic"),
             };
             self.op(format!(
                 "arith.select {overflow}, {bound}, {quotient} : i64"
@@ -138,5 +145,88 @@ impl Emitter<'_, '_> {
             self.op(format!("arith.select {overflow}, {bound}, {result} : i64"))
         };
         self.materialize(&Ty::I64, &result)
+    }
+
+    fn try_integer(&mut self, operation: Binary, left: &str, right: &str) -> Value {
+        let (value, failed, error) = match operation {
+            Binary::Add | Binary::Sub | Binary::Mul => {
+                let (value, overflow) = self.overflowing(operation, left, right);
+                let error = self.constant(BuiltinVariant::Overflow.number() as i64);
+                (value, overflow, error)
+            }
+            Binary::Div | Binary::Rem => {
+                let zero = self.constant(0);
+                let one = self.constant(1);
+                let minus_one = self.constant(-1);
+                let by_zero = self.cmp("eq", right, &zero);
+                let negative_one = self.cmp("eq", right, &minus_one);
+                let (failed, normalize, error) = if operation == Binary::Div {
+                    let min = self.constant(i64::MIN);
+                    let minimum = self.cmp("eq", left, &min);
+                    let overflow = self.op(format!("arith.andi {minimum}, {negative_one} : i1"));
+                    let failed = self.op(format!("arith.ori {by_zero}, {overflow} : i1"));
+                    let overflow_error = self.constant(BuiltinVariant::Overflow.number() as i64);
+                    let zero_error = self.constant(BuiltinVariant::ZeroDivisor.number() as i64);
+                    let error = self.op(format!(
+                        "arith.select {by_zero}, {zero_error}, {overflow_error} : i64"
+                    ));
+                    (failed.clone(), failed, error)
+                } else {
+                    // MIN % -1 succeeds with zero. Zero divisors fail, but
+                    // both cases need a safe divisor before LLVM remainder.
+                    let normalize = self.op(format!("arith.ori {by_zero}, {negative_one} : i1"));
+                    let error = self.constant(BuiltinVariant::ZeroDivisor.number() as i64);
+                    (by_zero, normalize, error)
+                };
+                let divisor = self.op(format!("arith.select {normalize}, {one}, {right} : i64"));
+                let name = if operation == Binary::Div {
+                    "divsi"
+                } else {
+                    "remsi"
+                };
+                let value = self.op(format!("arith.{name} {left}, {divisor} : i64"));
+                (value, failed, error)
+            }
+            Binary::Shl | Binary::Shr => {
+                let width = self.constant(64);
+                let zero = self.constant(0);
+                let invalid = self.cmp("uge", right, &width);
+                // Error results cannot repair poison: normalize an invalid
+                // count before emitting the fixed-width shift.
+                let count = self.op(format!("arith.select {invalid}, {zero}, {right} : i64"));
+                let name = if operation == Binary::Shl {
+                    "shli"
+                } else {
+                    "shrsi"
+                };
+                let value = self.op(format!("arith.{name} {left}, {count} : i64"));
+                let error = self.constant(BuiltinVariant::InvalidShift.number() as i64);
+                (value, invalid, error)
+            }
+            _ => unreachable!("checked fallible integer operation"),
+        };
+        self.numeric_result(&value, &failed, &error)
+    }
+
+    fn numeric_result(&mut self, value: &str, failed: &str, error: &str) -> Value {
+        let error_ty = Ty::BuiltinEnum(BuiltinEnum::NumericError);
+        let ty = Ty::Result(Box::new(Ty::I64), Box::new(error_ty.clone()));
+        let output = self.slot(&ty, true);
+        let err = self.label();
+        let ok = self.label();
+        let done = self.label();
+        self.cond(failed, &err, &ok);
+        self.mark(&err);
+        let error = self.materialize(&error_ty, error);
+        let result = self.construct(&ty, Tag::Err, Some(&error));
+        self.transfer(&output, &result);
+        self.br(&done);
+        self.mark(&ok);
+        let value = self.materialize(&Ty::I64, value);
+        let result = self.construct(&ty, Tag::Ok, Some(&value));
+        self.transfer(&output, &result);
+        self.br(&done);
+        self.mark(&done);
+        output
     }
 }

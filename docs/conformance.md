@@ -89,7 +89,12 @@ boundary cases against Rust's fixed-width arithmetic reference. Runtime-supplied
 divisors exercise MIN / -1, normal division, and zero traps after both operand
 effects. Copied receivers preserve their evaluation-time values across later
 argument mutations; checker cases reject reads through live exclusive loans
-and suspended parent descriptors.
+and suspended parent descriptors. Fallible arithmetic compares success values
+and error identities with checked fixed-width references, including successful
+MIN % -1. Runtime divisors and shift counts return errors without traps or
+skipped operand effects. Numeric-error propagation crosses owned parameters and
+locals into a Result with a different success layout; both builtin error enums
+retain exhaustive matching and transparent alias identity.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

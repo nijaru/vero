@@ -244,9 +244,14 @@ impl Names<'_> {
                     [name] if args.is_empty() && name == "I64" => Ty::I64,
                     [name] if args.is_empty() && name == "Bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
-                    [name] if args.is_empty() && name == "IoError" => Ty::IoError,
                     [name] if args.is_empty() && name == "Never" => Ty::Never,
                     _ => {
+                        if args.is_empty()
+                            && let [name] = path.as_slice()
+                            && let Some(kind) = crate::ir::BuiltinEnum::named(name)
+                        {
+                            return Ok(Ty::BuiltinEnum(kind));
+                        }
                         let owner = match self.symbol(module, path, syntax.span)? {
                             super::Symbol::Record(id) => Owner::Record(id),
                             super::Symbol::Enum(id) => Owner::Enum(id),

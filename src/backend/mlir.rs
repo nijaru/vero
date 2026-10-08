@@ -87,7 +87,7 @@ impl Module<'_> {
             (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
             (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
             (Ty::Enum(..), Tag::Variant { variant, .. }) => self.program.variant_type(ty, variant),
-            (Ty::IoError, Tag::IoError(_)) => None,
+            (Ty::BuiltinEnum(kind), Tag::Builtin(variant)) if *kind == variant.owner() => None,
             _ => unreachable!("checked variant belongs to scrutinee"),
         }
     }
@@ -110,7 +110,8 @@ fn tag_number(tag: Tag) -> usize {
     match tag {
         Tag::Ok => 0,
         Tag::Err => 1,
-        Tag::Variant { variant, .. } | Tag::IoError(variant) => variant,
+        Tag::Variant { variant, .. } => variant,
+        Tag::Builtin(variant) => variant.number(),
     }
 }
 
@@ -489,7 +490,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         output
     }
     fn construct(&mut self, ty: &Ty, tag: Tag, payload: Option<&Value>) -> Value {
-        if *ty == Ty::IoError {
+        if matches!(ty, Ty::BuiltinEnum(_)) {
             let tag = self.constant(tag_number(tag) as i64);
             return self.materialize(ty, &tag);
         }

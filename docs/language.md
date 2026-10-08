@@ -77,7 +77,8 @@ shadow these names in value expressions.
 ## Types and access
 
 Types include `Unit`, `I64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
-`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, enums, and `Never`.
+`&'a mut T`, `IoError`, `NumericError`, `List[T]`, `Result[T, E]`, records, enums,
+and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
 it must have no continuing return path.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
@@ -402,9 +403,19 @@ Both still trap on division by zero. Binary methods require an I64 argument;
 negation methods take none. They copy their receiver before evaluating arguments,
 including when the receiver is accessed through a reference.
 
+I64 `try_add/sub/mul/div/rem/neg` return `Result[I64, NumericError]` instead
+of trapping for arithmetic failure. `try_shl/shr` return the same type, with
+`InvalidShift` for invalid counts. Errors are ordinary values, matched or propagated with `?`;
+results still require explicit use or discard. `NumericError` variants are
+`Overflow`, `ZeroDivisor`, `OutOfRange`, `InvalidShift`, and `Inexact`.
+`OutOfRange` and `Inexact` can be constructed, but conversion operations are
+not implemented. `try_div` returns `Overflow` for MIN / -1; `try_rem` succeeds
+with zero for MIN % -1. Left shifts still discard high bits rather than report
+arithmetic overflow.
+
 Indexing/slicing and byte writes check their bounds. Other numeric widths,
-wrapping/saturating shifts and conversions, typed numeric errors, floating point,
-and implicit integer conversions are not implemented.
+wrapping/saturating shifts and conversions, floating point, and implicit integer
+conversions are not implemented.
 
 ## Bytes and builtins
 

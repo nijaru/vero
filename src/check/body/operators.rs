@@ -7,7 +7,9 @@ use crate::{
 
 impl FunctionChecker<'_> {
     pub(super) fn integer_method(name: &str) -> Option<Builtin> {
-        let (policy, operation) = if let Some(operation) = name.strip_prefix("wrapping_") {
+        let (policy, operation) = if let Some(operation) = name.strip_prefix("try_") {
+            (ArithmeticPolicy::Try, operation)
+        } else if let Some(operation) = name.strip_prefix("wrapping_") {
             (ArithmeticPolicy::Wrapping, operation)
         } else {
             (
@@ -21,6 +23,9 @@ impl FunctionChecker<'_> {
             "mul" => IntegerArithmetic::Mul,
             "div" => IntegerArithmetic::Div,
             "neg" => IntegerArithmetic::Neg,
+            "rem" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Rem,
+            "shl" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Shl,
+            "shr" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Shr,
             _ => return None,
         };
         Some(Builtin::Integer { operation, policy })

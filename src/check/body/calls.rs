@@ -23,7 +23,9 @@ impl FunctionChecker<'_> {
                 })
                 .map(|variant| Tag::Variant { id: *id, variant })
                 .collect()),
-            Ty::IoError => Ok((0..ir::IO_VARIANTS.len()).map(Tag::IoError).collect()),
+            Ty::BuiltinEnum(kind) => {
+                Ok(kind.variants().iter().copied().map(Tag::Builtin).collect())
+            }
             _ if !self.program.inhabited(ty) => Ok(vec![]),
             _ => Err(Diagnostic::new(
                 span,
@@ -54,12 +56,10 @@ impl FunctionChecker<'_> {
             };
             return Ok(Some((tag, ty.clone(), Some(payload))));
         }
-        if path.len() == 2 && path[0] == "IoError" {
-            let id = ir::IO_VARIANTS
-                .iter()
-                .position(|&variant| variant == path[1])
-                .ok_or_else(|| Diagnostic::new(span, "N002", "unknown IoError variant"))?;
-            return Ok(Some((Tag::IoError(id), Ty::IoError, None)));
+        if path.len() == 2
+            && let Some(kind) = ir::BuiltinEnum::named(&path[0])
+        {
+            return self.builtin_constructor(kind, &path[1], span).map(Some);
         }
         if path.len() < 2 {
             return Ok(None);
@@ -89,12 +89,10 @@ impl FunctionChecker<'_> {
             }
             _ => return Ok(None),
         };
-        if ty == Ty::IoError {
-            let variant = ir::IO_VARIANTS
-                .iter()
-                .position(|&name| name == path.last().expect("nonempty"))
-                .ok_or_else(|| Diagnostic::new(span, "N002", "unknown IoError variant"))?;
-            return Ok(Some((Tag::IoError(variant), Ty::IoError, None)));
+        if let Ty::BuiltinEnum(kind) = ty {
+            return self
+                .builtin_constructor(kind, path.last().expect("nonempty"), span)
+                .map(Some);
         }
         let Ty::Enum(id, _) = &ty else {
             return Ok(None);
@@ -107,6 +105,18 @@ impl FunctionChecker<'_> {
             .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
         let payload = self.program.variant_type(&ty, variant);
         Ok(Some((Tag::Variant { id, variant }, ty, payload)))
+    }
+
+    fn builtin_constructor(
+        &self,
+        kind: ir::BuiltinEnum,
+        name: &str,
+        span: Span,
+    ) -> Result<(Tag, Ty, Option<Ty>)> {
+        let variant = kind.variant(name).ok_or_else(|| {
+            Diagnostic::new(span, "N002", format!("unknown {} variant", kind.name()))
+        })?;
+        Ok((Tag::Builtin(variant), Ty::BuiltinEnum(kind), None))
     }
 
     pub(super) fn call(
@@ -386,9 +396,12 @@ impl FunctionChecker<'_> {
                     ));
                 }
             },
-            Builtin::Argument => (result(Ty::Bytes, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
+            Builtin::Argument => (
+                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                vec![(Mode::Read, Ty::I64)],
+            ),
             Builtin::ReadFile => (
-                result(Ty::Bytes, Ty::IoError),
+                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
                 vec![
                     (
                         Mode::Read,
@@ -398,18 +411,21 @@ impl FunctionChecker<'_> {
                 ],
             ),
             Builtin::PrintView => (
-                result(Ty::Unit, Ty::IoError),
+                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
                 vec![(
                     Mode::Read,
                     Ty::View(Origin::inferred(self.function, span, 0)),
                 )],
             ),
-            Builtin::PrintI64 => (result(Ty::Unit, Ty::IoError), vec![(Mode::Read, Ty::I64)]),
+            Builtin::PrintI64 => (
+                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                vec![(Mode::Read, Ty::I64)],
+            ),
             _ => {
                 let receiver = receiver.as_ref().expect("method receiver");
                 let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
                 match builtin {
-                    Builtin::Integer { operation, .. }
+                    Builtin::Integer { operation, policy }
                         if receiver.ty == Ty::I64 || !self.program.inhabited(&receiver.ty) =>
                     {
                         let parameters = if operation == ir::IntegerArithmetic::Neg {
@@ -417,7 +433,12 @@ impl FunctionChecker<'_> {
                         } else {
                             vec![(Mode::Read, Ty::I64)]
                         };
-                        (Ty::I64, parameters)
+                        let output = if policy == ir::ArithmeticPolicy::Try {
+                            result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                        } else {
+                            Ty::I64
+                        };
+                        (output, parameters)
                     }
                     Builtin::Len if collection => (Ty::I64, vec![]),
                     Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => {

@@ -171,7 +171,7 @@ impl Types {
         let (llvm, size, align, body) = match ty {
             Ty::Unit | Ty::Never => ("!llvm.struct<()>".into(), 0, 1, None),
             Ty::Bool => ("i1".into(), 1, 1, None),
-            Ty::I64 | Ty::IoError => ("i64".into(), 8, 8, None),
+            Ty::I64 | Ty::BuiltinEnum(_) => ("i64".into(), 8, 8, None),
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
                 self.intern(program, item)?;
@@ -290,14 +290,22 @@ mod tests {
             (Ty::Bool, 1, 1),
             (Ty::I64, 8, 8),
             (Ty::Bytes, 8, 8),
-            (Ty::IoError, 8, 8),
+            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError), 8, 8),
+            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::NumericError), 8, 8),
             (Ty::View(crate::ir::origins::Origin::Static), 16, 8),
             (Ty::List(Box::new(Ty::Unit)), 8, 8),
             (Ty::Record(0, vec![]), 0, 1),
             (Ty::Record(1, vec![]), 32, 8),
             (Ty::Enum(0, vec![]), 40, 8),
             (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::Unit)), 8, 8),
-            (Ty::Result(Box::new(Ty::Unit), Box::new(Ty::IoError)), 16, 8),
+            (
+                Ty::Result(
+                    Box::new(Ty::Unit),
+                    Box::new(Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError)),
+                ),
+                16,
+                8,
+            ),
         ];
         for (ty, size, align) in cases {
             let id = types.intern(&program, &ty).unwrap();

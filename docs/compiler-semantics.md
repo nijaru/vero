@@ -47,7 +47,11 @@ Integer syntax retains digits, radix, and written sign in the AST, without
 parser-side machine-range clipping. Body checking selects the implemented I64
 range after literal negation, including parenthesized literals, and emits a
 canonical integer value. Negation of a typed value remains a checked operation.
-The checked representation contains no raw numeric spelling.
+The checked representation contains no raw numeric spelling. Primitive methods
+retain resolved arithmetic operations and policies. Fallible methods return
+ordinary Results with a distinct NumericError type. Builtin enum declarations
+in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
+NumericError; constructors, aliases, matching, and lowering share those identities.
 
 ## Access and acquisition
 

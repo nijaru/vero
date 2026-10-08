@@ -10,6 +10,83 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn fallible_integer_operations_preserve_typed_errors_and_result_obligations() {
+    for expression in [
+        "(9223372036854775807).try_add(1)",
+        "(-9223372036854775808).try_sub(1)",
+        "(-9223372036854775808).try_mul(-1)",
+        "(-9223372036854775808).try_div(-1)",
+        "(-9223372036854775808).try_rem(-1)",
+        "(-9223372036854775808).try_neg()",
+        "(1).try_shl(-1)",
+        "(1).try_shr(64)",
+        "loop {}.try_add(1)",
+        "(1).try_add(loop {})",
+    ] {
+        check_source(&format!(
+            "fn calculate()->Result[I64,NumericError]{{{expression}}}\nfn main()->I64{{0}}"
+        ))
+        .unwrap_or_else(|error| panic!("{expression}: {} {}", error.code, error.message));
+    }
+    check_source(
+        r#"
+        type Fault=NumericError
+        type Answer=Result[I64,Fault]
+        fn forward(x:I64)->Answer {Ok(x.try_neg()?)}
+        fn classify(error:Fault)->I64 {
+            match error {
+                Fault.Overflow=>{0}, Fault.ZeroDivisor=>{1}, Fault.OutOfRange=>{2},
+                Fault.InvalidShift=>{3}, Fault.Inexact=>{4}
+            }
+        }
+        fn main()->I64 {classify(NumericError.Inexact)}
+    "#,
+    )
+    .unwrap();
+    for (source, code) in [
+        ("fn main()->I64{(1).try_add(2)}", "T001"),
+        (
+            "fn main()->Result[I64,IoError]{Ok((1).try_add(2)?)}",
+            "T001",
+        ),
+        (
+            "fn main()->Result[I64,NumericError]{(1).try_add(2)}",
+            "T001",
+        ),
+        ("fn main()->I64{(1).try_add(2);0}", "T003"),
+        ("fn main()->I64{let _=(1).try_add(true);0}", "T001"),
+        (
+            "fn f()->Result[I64,NumericError]{loop {}.try_add(true)}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f()->Result[I64,NumericError]{(1).try_neg(2)}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f()->Result[I64,NumericError]{(1).try_shl()}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f()->Result[I64,NumericError]{true.try_add(1)}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f(e:NumericError)->I64{match e{NumericError.Overflow=>{0}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        ("fn main()->I64{let _=NumericError.Open;0}", "N002"),
+        ("fn main()->I64{let _:NumericError=IoError.Open;0}", "T001"),
+        ("type NumericError=I64\nfn main()->I64{0}", "N001"),
+    ] {
+        let Err(error) = check_source(source) else {
+            panic!("accepted {source}");
+        };
+        assert_eq!(error.code, code, "{source}: {}", error.message);
+    }
+}
+
+#[test]
 fn integer_arithmetic_methods_use_explicit_policies_and_ordinary_reads() {
     for policy in ["wrapping", "saturating"] {
         for expression in [

@@ -327,7 +327,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     };
     let signature = &program.signatures[entry];
     if !signature.params.is_empty()
-        || (signature.result != Ty::I64 && signature.result != result(Ty::I64, Ty::IoError))
+        || (signature.result != Ty::I64
+            && signature.result != result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)))
     {
         return Err(Diagnostic::new(
             functions[entry].1.span,
@@ -347,26 +348,26 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
 }
 
 pub(crate) fn reserved_name(name: &str) -> bool {
-    matches!(
-        name,
-        "Unit"
-            | "Never"
-            | "I64"
-            | "Bool"
-            | "Bytes"
-            | "View"
-            | "IoError"
-            | "List"
-            | "Result"
-            | "Ok"
-            | "Err"
-            | "bytes"
-            | "list"
-            | "argument"
-            | "read_file"
-            | "print_view"
-            | "print_i64"
-    )
+    ir::BuiltinEnum::named(name).is_some()
+        || matches!(
+            name,
+            "Unit"
+                | "Never"
+                | "I64"
+                | "Bool"
+                | "Bytes"
+                | "View"
+                | "List"
+                | "Result"
+                | "Ok"
+                | "Err"
+                | "bytes"
+                | "list"
+                | "argument"
+                | "read_file"
+                | "print_view"
+                | "print_i64"
+        )
 }
 
 // Freeze access under the declaration's known Copy facts. Call checking uses

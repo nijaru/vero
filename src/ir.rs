@@ -1,4 +1,6 @@
 pub(crate) mod borrowing;
+mod builtin_enums;
+pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
 pub(crate) mod incoming;
 mod inhabitation;
@@ -23,7 +25,7 @@ pub(crate) enum Ty {
         access: Access,
         referent: Box<Ty>,
     },
-    IoError,
+    BuiltinEnum(BuiltinEnum),
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     Record(usize, Vec<Origin>),
@@ -160,7 +162,7 @@ impl CheckedProgram {
                 },
                 self.type_name(referent)
             ),
-            Ty::IoError => "IoError".into(),
+            Ty::BuiltinEnum(kind) => kind.name().into(),
             Ty::List(item) => format!("List[{}]", self.type_name(item)),
             Ty::Result(ok, error) => {
                 format!("Result[{}, {}]", self.type_name(ok), self.type_name(error))
@@ -546,11 +548,15 @@ pub(crate) enum IntegerArithmetic {
     Sub,
     Mul,
     Div,
+    Rem,
     Neg,
+    Shl,
+    Shr,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArithmeticPolicy {
+    Try,
     Wrapping,
     Saturating,
 }
@@ -560,7 +566,7 @@ pub(crate) enum Tag {
     Ok,
     Err,
     Variant { id: usize, variant: usize },
-    IoError(usize),
+    Builtin(BuiltinVariant),
 }
 
 impl Tag {
@@ -568,7 +574,8 @@ impl Tag {
         borrowing::Component::Variant(match self {
             Self::Ok => 0,
             Self::Err => 1,
-            Self::Variant { variant, .. } | Self::IoError(variant) => variant,
+            Self::Variant { variant, .. } => variant,
+            Self::Builtin(variant) => variant.number(),
         })
     }
 }
@@ -580,8 +587,6 @@ pub(crate) struct Arm {
     pub passing: Passing,
     pub body: Block,
 }
-
-pub(crate) const IO_VARIANTS: &[&str] = &["Argument", "Open", "Read", "TooLarge", "Write"];
 
 #[cfg(test)]
 mod tests {

@@ -1296,6 +1296,164 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects() {
+    const HELPERS: &str = r#"
+        type Fault=NumericError
+        type Answer=Result[I64,Fault]
+        fn classify(error:Fault)->I64 {
+            match error {
+                Fault.Overflow=>{0},Fault.ZeroDivisor=>{1},Fault.OutOfRange=>{2},
+                Fault.InvalidShift=>{3},Fault.Inexact=>{4}
+            }
+        }
+        fn show(answer:Answer)->Result[Unit,IoError] {
+            match answer {
+                Ok(value)=>{print_view("O")?;print_i64(value)?},
+                Err(error)=>{print_view("E")?;print_i64(classify(error))?}
+            }
+            Ok(())
+        }
+        struct Owned {data:Bytes,nested:List[Bytes]}
+        fn owned()->Owned {
+            var nested:List[Bytes]=list()
+            nested.push(bytes())
+            Owned{data:bytes(),nested:move nested}
+        }
+        fn consume(move mut owner:Owned)->Result[Owned,Fault] {
+            owner.data.push(10)
+            let _scratch=bytes()
+            let amount=(9223372036854775807).try_add(1)?
+            owner.data.push(amount)
+            Ok(move owner)
+        }
+        fn caught()->I64 {
+            match move consume(owned()) {
+                Ok(value)=>{let _=move value;9},
+                Err(error)=>{classify(error)}
+            }
+        }
+    "#;
+    fn remainder(left: i64, right: i64) -> Option<i64> {
+        if right == -1 {
+            Some(0)
+        } else {
+            left.checked_rem(right)
+        }
+    }
+    fn shl(left: i64, right: i64) -> Option<i64> {
+        u32::try_from(right)
+            .ok()
+            .and_then(|count| left.checked_shl(count))
+    }
+    fn shr(left: i64, right: i64) -> Option<i64> {
+        u32::try_from(right)
+            .ok()
+            .and_then(|count| left.checked_shr(count))
+    }
+    let operations = [
+        ("add", i64::checked_add as fn(i64, i64) -> Option<i64>),
+        ("sub", i64::checked_sub),
+        ("mul", i64::checked_mul),
+        ("div", i64::checked_div),
+        ("rem", remainder),
+        ("shl", shl),
+        ("shr", shr),
+    ];
+    let cases = [
+        (i64::MAX, 1),
+        (i64::MIN, -1),
+        (i64::MIN, 1),
+        (i64::MAX, -1),
+        (i64::MAX, 2),
+        (i64::MIN, 2),
+        (i64::MAX, -2),
+        (i64::MIN, i64::MIN),
+        (-7, 3),
+        (7, -3),
+        (-2, 63),
+        (-2, 64),
+        (1, 99),
+        (0, 0),
+        (i64::MIN, 0),
+        (1, 0),
+    ];
+    let expectation =
+        |operation: &str, left: i64, right: i64, reference: fn(i64, i64) -> Option<i64>| {
+            if let Some(value) = reference(left, right) {
+                format!("O{value}\n")
+            } else if matches!(operation, "div" | "rem") && right == 0 {
+                "E1\n".to_owned()
+            } else if matches!(operation, "shl" | "shr") {
+                "E3\n".to_owned()
+            } else {
+                "E0\n".to_owned()
+            }
+        };
+    let directory = Directory::new();
+    let mut source = format!("{HELPERS}\nfn main()->Result[I64,IoError]{{\n");
+    let mut expected = String::new();
+    for (operation, reference) in operations {
+        for (left, right) in cases {
+            source.push_str(&format!("show(({left}).try_{operation}({right}))?\n"));
+            expected.push_str(&expectation(operation, left, right, reference));
+        }
+    }
+    for value in [i64::MIN, i64::MAX, -1, 0, 1] {
+        source.push_str(&format!("show(({value}).try_neg())?\n"));
+        expected.push_str(
+            &value
+                .checked_neg()
+                .map_or_else(|| "E0\n".to_owned(), |value| format!("O{value}\n")),
+        );
+    }
+    source.push_str(
+        "show(Err(Fault.OutOfRange))?\nshow(Err(Fault.Inexact))?\nprint_i64(caught())?\nOk(0)\n}",
+    );
+    expected.push_str("E2\nE4\n0\n");
+    let source = directory.write("try-numeric.kero", source);
+    let binary = directory.build(&source, "try-numeric");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        expected.as_bytes(),
+        b"",
+    );
+
+    let mut source = format!(
+        r#"{HELPERS}
+        fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775808)}}
+        fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(argument(1)?.len()-1)}}
+        fn main()->Result[I64,IoError]{{
+    "#
+    );
+    for operation in ["div", "rem", "shl", "shr"] {
+        source.push_str(&format!("show(left()?.try_{operation}(right()?))?\n"));
+    }
+    source.push_str("Ok(0)\n}");
+    let source = directory.write("try-dynamic.kero", source);
+    let binary = directory.build(&source, "try-dynamic");
+    for length in [0, 1, 2, 64, 65, 100] {
+        let count = length - 1;
+        let mut expected = String::new();
+        for (operation, reference) in operations {
+            if matches!(operation, "div" | "rem" | "shl" | "shr") {
+                expected.push_str("1\n2\n");
+                expected.push_str(&expectation(operation, i64::MIN, count, reference));
+            }
+        }
+        expect(
+            &Command::new(&binary)
+                .arg("x".repeat(length as usize))
+                .output()
+                .unwrap(),
+            0,
+            expected.as_bytes(),
+            b"",
+        );
+    }
+}
+
+#[test]
 fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluation() {
     let directory = Directory::new();
     let mut source = String::from("fn main()->Result[I64,IoError]{\n");
