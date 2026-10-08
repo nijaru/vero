@@ -42,7 +42,7 @@ Tests use source checking, native execution, and independent expected results.
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
-| Primitive operators | Integer radix/separator syntax and range selection, explicit I64 wrapping/saturating arithmetic, bit patterns, signed shifts, runtime count guards, Bool/I64 equality, non-chaining comparisons, and operator precedence |
+| Primitive operators | Eight integer widths/signs, whole-function literal constraints and range selection, checked/wrapping/saturating/fallible arithmetic, cross-width conversions, bit patterns, signed/unsigned shifts and comparisons, independent count types, Bool equality, and operator precedence |
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
@@ -119,8 +119,25 @@ counts trap only after both operand effects. Ordinary shift traps and fallible
 shift error identities remain independently covered. Explicit I64 conversions
 execute signed boundary values and runtime arguments without changing their
 values; typed success, single operand effects, imported aliases, private-prefix
-rejection, and enum variants named `from` have distinct coverage. This does not
-qualify cross-width or floating conversions.
+rejection, and enum variants named `from` have distinct coverage.
+
+`tests/integers.rs` qualifies all eight integer types. Checker cases constrain
+literal bindings through later calls, assignments, references, loops, nominal
+fields, and lists; selected-range failures, inconsistent uses, and unsigned unary
+negation diagnose. Hypothetical operand suffixes retain lexical constraints while
+restoring runtime facts. A checker-only regression probe accepted conflicting
+U8/I64 uses when the whole inference snapshot was restored; the implemented
+origin-only restoration rejects them. No invalid historical native program was run.
+Native policy cases compare fixed-width results against Rust, including unsigned
+underflow/negation, signed MIN / -1 and MIN % -1, typed Result payloads, narrow
+function calls and writable parameter slots, record/list layout, and U64 counts.
+Conversion cases exercise signed and unsigned minima/maxima across every integer
+destination, comparing trapping success, wrapping, saturation, and typed range
+errors with independent mathematical bounds. Runtime-derived operands prevent
+qualification from relying solely on folded constants. Optimized trap cases
+cover narrow overflow, unsigned underflow/zero division, mixed-width invalid
+counts, minimum negation, and out-of-range conversion after operand effects.
+This does not qualify floating types, literals, or conversions.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

@@ -156,28 +156,40 @@ impl FunctionChecker<'_> {
         let Some(policy) = ir::IntegerConversionPolicy::named(name) else {
             return Ok(None);
         };
-        if prefix != ["I64"] {
+        let primitive = if let [name] = prefix {
+            ir::IntegerType::named(name)
+        } else {
+            None
+        };
+        let destination = if let Some(kind) = primitive {
+            if value_path.arguments(prefix.len(), span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("{} takes no origin arguments", kind.name()),
+                ));
+            }
+            kind
+        } else {
             let Some(Symbol::Alias(id)) = self.type_symbol(prefix) else {
                 return Ok(None);
             };
             self.names.symbol(self.module, prefix, span)?;
-            if self.names.alias_template(self.program, id, span)?.ty != Ty::I64 {
+            let Ty::Integer(kind) = self.names.alias_template(self.program, id, span)?.ty else {
                 return Ok(None);
-            }
+            };
             self.alias_value_type(
                 id,
                 value_path.arguments(prefix.len(), span)?,
-                Some(&Ty::I64),
+                Some(&Ty::Integer(kind)),
                 span,
             )?;
-        } else if value_path.arguments(prefix.len(), span)?.is_some() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "I64 takes no origin arguments",
-            ));
-        }
-        Ok(Some(Builtin::IntegerConversion(policy)))
+            kind
+        };
+        Ok(Some(Builtin::IntegerConversion {
+            destination,
+            policy,
+        }))
     }
 
     fn builtin_constructor(
@@ -471,13 +483,19 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
     ) -> Result<Expr> {
         let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
-            Builtin::IntegerConversion(policy) => (
+            Builtin::IntegerConversion {
+                destination,
+                policy,
+            } => (
                 if policy == ir::IntegerConversionPolicy::Try {
-                    result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                    result(
+                        Ty::Integer(destination),
+                        Ty::BuiltinEnum(ir::BuiltinEnum::NumericError),
+                    )
                 } else {
-                    Ty::I64
+                    Ty::Integer(destination)
                 },
-                vec![(Mode::Read, Ty::I64)],
+                vec![(Mode::Read, self.inference.integer_variable(span))],
             ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
@@ -492,7 +510,7 @@ impl FunctionChecker<'_> {
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(Mode::Read, Ty::I64)],
+                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
             ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
@@ -501,7 +519,7 @@ impl FunctionChecker<'_> {
                         Mode::Read,
                         Ty::View(Origin::inferred(self.function, span, 0)),
                     ),
-                    (Mode::Read, Ty::I64),
+                    (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
                 ],
             ),
             Builtin::PrintView => (
@@ -513,40 +531,66 @@ impl FunctionChecker<'_> {
             ),
             Builtin::PrintI64 => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(Mode::Read, Ty::I64)],
+                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
             ),
             _ => {
                 let receiver = receiver.as_ref().expect("method receiver");
                 let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
                 match builtin {
                     Builtin::Integer { operation, policy }
-                        if receiver.ty == Ty::I64 || !self.program.inhabited(&receiver.ty) =>
+                        if matches!(receiver.ty, Ty::Integer(_) | Ty::IntegerVariable(_))
+                            || !self.program.inhabited(&receiver.ty) =>
                     {
+                        let ty = if self.program.inhabited(&receiver.ty) {
+                            receiver.ty.clone()
+                        } else {
+                            self.inference.integer_variable(span)
+                        };
                         let parameters = if operation == ir::IntegerOperation::Neg {
                             vec![]
                         } else {
-                            vec![(Mode::Read, Ty::I64)]
+                            let parameter = if matches!(
+                                operation,
+                                ir::IntegerOperation::Shl
+                                    | ir::IntegerOperation::Shr
+                                    | ir::IntegerOperation::RotateLeft
+                                    | ir::IntegerOperation::RotateRight
+                            ) {
+                                self.inference.integer_variable(span)
+                            } else {
+                                ty.clone()
+                            };
+                            vec![(Mode::Read, parameter)]
                         };
                         let output = if policy == ir::ArithmeticPolicy::Try {
-                            result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                            result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
                         } else {
-                            Ty::I64
+                            ty
                         };
                         (output, parameters)
                     }
-                    Builtin::Len if collection => (Ty::I64, vec![]),
-                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => {
-                        (Ty::I64, vec![(Mode::Read, Ty::I64)])
+                    Builtin::Len if collection => {
+                        (Ty::Integer(crate::ir::IntegerType::I64), vec![])
                     }
+                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
+                        Ty::Integer(crate::ir::IntegerType::I64),
+                        vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                    ),
                     Builtin::ListAt => {
                         let Ty::List(item) = &receiver.ty else {
                             unreachable!("resolved list element access requires a List")
                         };
-                        (*item.clone(), vec![(Mode::Read, Ty::I64)])
+                        (
+                            *item.clone(),
+                            vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                        )
                     }
                     Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
                         Ty::View(Origin::inferred(self.function, span, 0)),
-                        vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)],
+                        vec![
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                        ],
                     ),
                     Builtin::View if receiver.ty == Ty::Bytes => {
                         (Ty::View(Origin::inferred(self.function, span, 0)), vec![])
@@ -557,13 +601,17 @@ impl FunctionChecker<'_> {
                             Mode::Take,
                             match &receiver.ty {
                                 Ty::List(item) => *item.clone(),
-                                _ => Ty::I64,
+                                _ => Ty::Integer(crate::ir::IntegerType::I64),
                             },
                         )],
                     ),
-                    Builtin::Set if receiver.ty == Ty::Bytes => {
-                        (Ty::Unit, vec![(Mode::Read, Ty::I64), (Mode::Read, Ty::I64)])
-                    }
+                    Builtin::Set if receiver.ty == Ty::Bytes => (
+                        Ty::Unit,
+                        vec![
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                        ],
+                    ),
                     _ => {
                         return Err(Diagnostic::new(
                             span,

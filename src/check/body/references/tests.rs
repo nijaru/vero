@@ -28,7 +28,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let inner = Ty::Reference {
         origin: origin(1),
         access: Access::Exclusive,
-        referent: Box::new(Ty::I64),
+        referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
     };
     let outer = Ty::Reference {
         origin: origin(0),
@@ -53,7 +53,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
                 mutable: false,
                 ty: outer.clone(),
             }],
-            result: Ty::I64,
+            result: Ty::Integer(crate::ir::IntegerType::I64),
         }],
         functions: vec![],
         entry: 0,
@@ -125,7 +125,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         let ty = Ty::Reference {
             origin: origin(1),
             access,
-            referent: Box::new(Ty::I64),
+            referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
         };
         checker.bind(1, "child", ty, false, None, child);
         checker.live.insert(1);

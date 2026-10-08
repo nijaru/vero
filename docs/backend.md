@@ -46,7 +46,8 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 ## Internal runtime boundary
 
 The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
-byte in memory, and integers and opaque owner handles occupy eight bytes.
+byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
+handles occupy eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.
 Checked origins erase from native layouts and signatures, not from source
 checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
@@ -81,23 +82,30 @@ and runtime contracts.
 
 ## Runtime behavior and targets
 
-Ordinary `I64` arithmetic operators and shift counts remain checked under
-optimization. Explicit wrapping methods use unflagged fixed-width operations;
-saturating methods select a signed bound on overflow. Wrapping/saturating
-division guards zero and normalizes MIN / -1 before emitting division, rather
-than trying to repair an invalid LLVM result afterward. Numeric operations lower
-in `src/backend/mlir/numerics.rs` from checked operation/policy identities.
-Current I64-to-I64 conversions copy the scalar without a backend cast;
-`try_from` constructs the ordinary typed `Ok` result directly.
-Fallible methods construct ordinary typed Results. Division/remainder and shifts
-normalize invalid inputs before LLVM operations, then select success or the
-appropriate NumericError variant; they do not trap for numeric failure.
-Bitwise operations retain all 64 bits; left shift discards high bits and right
-shift sign-extends. Lowering guards counts before emitting shifts to avoid LLVM
-poison for invalid counts. Wrapping shifts and rotations reject negative counts,
-then mask the count to 0..63. Rotations use LLVM funnel-shift intrinsics with
-the same value as both inputs; no width-sized shift is emitted at count zero. Invalid arithmetic, shift counts, indices, slice
-bounds, byte values, and entry status trap with status 70.
+Ordinary integer arithmetic and shift counts remain checked under optimization.
+Operations use the checked width and signedness. Wrapping methods use unflagged
+fixed-width operations; saturating methods select the appropriate signed or
+unsigned bound on overflow. Division guards zero and normalizes signed MIN / -1
+before emitting operations that would otherwise produce LLVM poison. Integer
+operations lower in `src/backend/mlir/numerics.rs` from checked identities.
+
+`src/backend/mlir/conversions.rs` lowers explicit conversions from their frozen
+destination and policy. Internal i128 comparisons preserve mathematical signed
+values and the U64 high bit. Checked conversions guard range before truncation;
+fallible conversions publish OutOfRange rather than an invalid payload.
+Wrapping conversions extend or truncate bit patterns; saturation clamps first.
+No public i128 type or runtime-object representation is introduced.
+
+Fallible methods construct ordinary typed Results with the receiver's scalar
+payload. Division/remainder and shifts normalize invalid inputs before LLVM
+operations; numeric failure produces the appropriate NumericError variant.
+Bitwise operations retain the selected width; right shift sign-extends signed
+values and zero-fills unsigned values. Counts keep their own integer type until
+validated or reduced modulo the left width, then convert safely to LLVM's
+required operand width. Rotations use funnel-shift intrinsics with identical
+value inputs, avoiding a width-sized shift at zero. Invalid arithmetic,
+conversion ranges, shift counts, indices, slice bounds, byte values, and entry
+status trap with status 70.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no

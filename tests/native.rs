@@ -1988,7 +1988,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
             &Command::new(&binary).arg("xxx").output().unwrap(),
             70,
             b"1\n2\n",
-            b"kero trap: I64 arithmetic overflow or zero divisor\n",
+            b"kero trap: integer arithmetic overflow or zero divisor\n",
         );
     }
 }
@@ -2102,7 +2102,7 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
                     .unwrap(),
                 70,
                 b"1\n2\n",
-                b"kero trap: shift count outside 0..63\n",
+                b"kero trap: shift count outside the integer width\n",
             );
         }
     }

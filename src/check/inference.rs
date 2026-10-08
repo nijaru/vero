@@ -1,3 +1,5 @@
+mod integers;
+
 use crate::ir::{
     self, Ty,
     loans::LoanId,
@@ -13,6 +15,7 @@ pub(super) struct Inference {
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
     outlives: BTreeSet<(Origin, Origin)>,
     revision: usize,
+    integers: integers::Integers,
 }
 
 impl Inference {
@@ -24,11 +27,64 @@ impl Inference {
     }
 
     pub fn ty(&self, ty: &Ty) -> Ty {
-        ty.substitute(&|origin| self.resolve(origin))
+        self.integers
+            .ty(&ty.substitute(&|origin| self.resolve(origin)))
     }
 
     pub fn revision(&self) -> usize {
-        self.revision
+        self.revision + self.integers.revision
+    }
+
+    pub fn integer_variable(&mut self, span: crate::source::Span) -> Ty {
+        self.integers.variable(span)
+    }
+
+    pub fn integer_literal(
+        &mut self,
+        span: crate::source::Span,
+        literal: ir::IntegerLiteral,
+    ) -> Ty {
+        self.integers.literal(span, literal)
+    }
+
+    pub fn integer_equations(&mut self, left: &Ty, right: &Ty) -> bool {
+        match (left, right) {
+            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
+                self.integers.equate(left, right)
+            }
+            (
+                Ty::Reference { referent: left, .. },
+                Ty::Reference {
+                    referent: right, ..
+                },
+            )
+            | (Ty::List(left), Ty::List(right)) => self.integer_equations(left, right),
+            (Ty::Result(a, b), Ty::Result(c, d)) => {
+                self.integer_equations(a, c) && self.integer_equations(b, d)
+            }
+            _ => true,
+        }
+    }
+
+    pub fn integer_compatible(&self, left: &Ty, right: &Ty) -> bool {
+        self.integers.compatible(left, right)
+    }
+
+    pub fn signed_integer(&mut self, ty: &Ty) -> bool {
+        self.integers.signed(ty)
+    }
+
+    pub fn finalize_integers(&mut self) -> crate::source::Result<()> {
+        self.integers.finalize()
+    }
+
+    pub fn restore_origins(&mut self, previous: Self) {
+        // Numeric type constraints are lexical facts, not conditional runtime
+        // loan evidence. Hypothetical source still constrains the one binding.
+        self.links = previous.links;
+        self.suppliers = previous.suppliers;
+        self.outlives = previous.outlives;
+        self.revision = previous.revision;
     }
 
     pub fn compatible(&self, left: Origin, right: Origin, bounds: &Bounds) -> bool {
@@ -68,7 +124,12 @@ impl Inference {
         invariant: bool,
         bounds: &Bounds,
     ) -> bool {
-        match (actual, expected) {
+        let actual = self.ty(actual);
+        let expected = self.ty(expected);
+        match (&actual, &expected) {
+            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
+                self.integers.equate(&actual, &expected)
+            }
             (Ty::View(a), Ty::View(b)) => !invariant || self.equate(*a, *b, bounds),
             (
                 Ty::Reference {
@@ -249,6 +310,15 @@ impl Inference {
 
     fn expression(&self, expression: &mut ir::Expr) {
         expression.ty = self.ty(&expression.ty);
+        if self.integers.finalized
+            && let ir::ExprKind::IntegerLiteral(literal) = expression.kind
+        {
+            let Ty::Integer(kind) = expression.ty else {
+                unreachable!("selected integer literal");
+            };
+            expression.kind =
+                ir::ExprKind::Int(literal.bits(kind).expect("validated literal range"));
+        }
         match &mut expression.kind {
             ir::ExprKind::Sequence {
                 prefix, terminal, ..
@@ -306,7 +376,8 @@ impl Inference {
                 }
             }
             ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
-            ir::ExprKind::Int(_)
+            ir::ExprKind::IntegerLiteral(_)
+            | ir::ExprKind::Int(_)
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Bytes(_)
             | ir::ExprKind::Unit

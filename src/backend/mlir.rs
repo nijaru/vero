@@ -4,6 +4,7 @@
 //! Storage and flags dominate all blocks, including loop backedges. Regions are
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
+mod conversions;
 mod layout;
 mod numerics;
 
@@ -716,9 +717,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 return self.expr(terminal);
             }
+            ExprKind::IntegerLiteral(_) => unreachable!("unselected literal in checked program"),
             ExprKind::Int(value) => {
-                let value = self.constant(*value);
-                self.materialize(&Ty::I64, &value)
+                let value = self.integer_constant(
+                    expr.ty.integer().expect("integer literal"),
+                    i128::from(*value),
+                );
+                self.materialize(&expr.ty, &value)
             }
             ExprKind::Bool(value) => {
                 self.materialize(&Ty::Bool, if *value { "%true" } else { "%false" })
@@ -773,13 +778,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let value = self.load(&value);
                 let result = match op {
                     Unary::Neg => {
-                        let zero = self.constant(0);
-                        self.numeric(Binary::Sub, &zero, &value)
+                        let kind = expr.ty.integer().expect("integer negation");
+                        let zero = self.integer_constant(kind, 0);
+                        self.numeric(kind, kind, Binary::Sub, &zero, &value)
                     }
                     Unary::Not => self.op(format!("arith.xori {value}, %true : i1")),
                     Unary::BitNot => {
-                        let ones = self.constant(-1);
-                        self.op(format!("arith.xori {value}, {ones} : i64"))
+                        let kind = expr.ty.integer().expect("integer complement");
+                        let ones = self.integer_constant(kind, -1);
+                        self.op(format!("arith.xori {value}, {ones} : i{}", kind.width()))
                     }
                 };
                 self.materialize(&expr.ty, &result)
@@ -943,6 +950,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn binary(&mut self, op: Binary, left: &Expr, right: &Expr, ty: &Ty) -> Option<Value> {
         let left = self.expr(left)?;
         let operand_type = self.module.llvm(&left.ty);
+        let kind = left.ty.integer();
         let left = self.load(&left);
         if matches!(op, Binary::And | Binary::Or) {
             let output = self.slot(&Ty::Bool, true);
@@ -963,6 +971,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return Some(output);
         }
         let right = self.expr(right)?;
+        let count_kind = right.ty.integer();
         let right = self.load(&right);
         let value = match op {
             Binary::Add
@@ -974,15 +983,46 @@ impl<'m, 'p> Emitter<'m, 'p> {
             | Binary::BitXor
             | Binary::BitOr
             | Binary::Shl
-            | Binary::Shr => self.numeric(op, &left, &right),
+            | Binary::Shr => self.numeric(
+                kind.expect("integer operator"),
+                count_kind.expect("integer operand"),
+                op,
+                &left,
+                &right,
+            ),
             Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
+                let signed = kind.is_none_or(|kind| kind.signed());
                 let predicate = match op {
                     Binary::Eq => "eq",
                     Binary::Ne => "ne",
-                    Binary::Lt => "slt",
-                    Binary::Le => "sle",
-                    Binary::Gt => "sgt",
-                    _ => "sge",
+                    Binary::Lt => {
+                        if signed {
+                            "slt"
+                        } else {
+                            "ult"
+                        }
+                    }
+                    Binary::Le => {
+                        if signed {
+                            "sle"
+                        } else {
+                            "ule"
+                        }
+                    }
+                    Binary::Gt => {
+                        if signed {
+                            "sgt"
+                        } else {
+                            "ugt"
+                        }
+                    }
+                    _ => {
+                        if signed {
+                            "sge"
+                        } else {
+                            "uge"
+                        }
+                    }
                 };
                 self.op(format!(
                     "arith.cmpi {predicate}, {left}, {right} : {operand_type}"
@@ -1185,7 +1225,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
         match builtin {
             Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),
-            Builtin::IntegerConversion(policy) => self.integer_conversion(policy, &args[0], ty),
+            Builtin::IntegerConversion {
+                destination,
+                policy,
+            } => self.integer_conversion(destination, policy, &args[0]),
             Builtin::Bytes => {
                 let handle = self.rt("k_rt_bytes_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)
@@ -1436,7 +1479,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn main(module: &'m mut Module<'p>) -> String {
         let id = module.program.entry;
         let result_ty = module.program.signatures[id].result.clone();
-        let mut this = Self::new(module, Ty::I64);
+        let mut this = Self::new(module, Ty::Integer(crate::ir::IntegerType::I64));
         this.rt("k_rt_init", &[], None);
         let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
         let argc = this.op("arith.extsi %argc : i32 to i64");
@@ -1447,7 +1490,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let returned = this
             .rt(&format!("k_fn_{id}"), &[(&ctx, PTR)], Some(&llvm))
             .unwrap();
-        let status = if result_ty == Ty::I64 {
+        let status = if result_ty == Ty::Integer(crate::ir::IntegerType::I64) {
             returned
         } else {
             let value = this.materialize(&result_ty, &returned);

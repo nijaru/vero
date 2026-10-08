@@ -92,7 +92,8 @@ shadow these names in value expressions.
 
 ## Types and access
 
-Types include `Unit`, `I64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
+Types include `Unit`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
+`Bool`, `Bytes`, `View['a]`, `&'a T`,
 `&'a mut T`, `IoError`, `NumericError`, `List[T]`, `Result[T, E]`, records, enums,
 and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
@@ -335,8 +336,9 @@ slices and byte types are specified in the core design but not implemented. Lexi
 
 Calls, operands, and record initializers evaluate left-to-right. `&&` and `||`
 short-circuit; bitwise operators and equality evaluate both operands.
-Arithmetic, bitwise, shift, and ordering operands are `I64`; `==` and `!=`
-accept matching `I64` or `Bool` operands. Logical operands are `Bool`.
+Arithmetic, bitwise, and ordering operands have one matching integer type;
+`==` and `!=` accept matching integer or Bool operands. Shift counts can have
+any integer type independently of the left operand. Logical operands are Bool.
 Precedence, high to low: postfix calls/fields/`?`; prefix `- ! ~` and
 borrow/dereference/move; `* / %`; `+ -`; `<< >>`; `&`; `^`; `|`;
 `== != < <= > >=`; `&&`; `||`. Comparisons cannot chain; group them explicitly.
@@ -416,48 +418,60 @@ lexical scope ends.
 
 Integer literals support decimal, lowercase `0x` hexadecimal, and lowercase
 `0b` binary prefixes. Underscores may occur only between digits of that radix;
-suffixes are not supported. Range checking selects I64 after literal negation,
-including harmless parentheses: `-(9_223_372_036_854_775_808)` is I64 minimum.
-Negating a bound minimum value is an arithmetic operation and still traps.
+suffixes are not supported. Each function body is one inference region:
+annotations, later uses and assignments, and declared call signatures constrain
+literal bindings before unconstrained integers default to I64. For example,
+`let n = 255; consume_u8(n)` selects U8. Inconsistent I64/U8 uses diagnose;
+a binding cannot change type between uses. Other function bodies are not inspected.
+Hypothetical source still contributes type constraints, not runtime loan evidence.
 
-`I64` is signed 64-bit. Ordinary operator overflow, division/remainder by zero, and
-minimum-integer negation trap even in optimized output. Division truncates
-toward zero; remainder has the dividend's sign. Minimum-integer division by
-`-1` traps, while its remainder by `-1` is zero. Bitwise `& | ^ ~` operate on
-64-bit two's-complement representations. Left shift discards high bits without
-an overflow trap; right shift sign-extends. Both shifts require a count in
-`0..63`, checked after evaluating both operands. Negative counts and counts
-at least 64 trap, including in optimized output.
-I64 methods `wrapping_add/sub/mul/neg` reduce modulo 64 bits;
-`saturating_add/sub/mul/neg` clamp to the signed range. `wrapping_div` maps
-minimum divided by `-1` to minimum, while `saturating_div` maps it to maximum.
-Both still trap on division by zero. Binary methods require an I64 argument;
-negation methods take none. They copy their receiver before evaluating arguments,
-including when the receiver is accessed through a reference.
+Range checking follows selection and mathematical literal negation, including
+harmless parentheses: `let n: I8 = -(128)` is valid minimum. Negating a bound
+minimum is an arithmetic operation and still traps. Unsigned unary negation
+diagnoses; explicit negation methods follow their stated policies.
 
-I64 `try_add/sub/mul/div/rem/neg` return `Result[I64, NumericError]` instead
-of trapping for arithmetic failure. `try_shl/shr` return the same type, with
-`InvalidShift` for invalid counts. Errors are ordinary values, matched or propagated with `?`;
-results still require explicit use or discard. `NumericError` variants are
-`Overflow`, `ZeroDivisor`, `OutOfRange`, `InvalidShift`, and `Inexact`.
-`OutOfRange` and `Inexact` can be constructed; wider and floating conversions
-are not implemented. `try_div` returns `Overflow` for MIN / -1; `try_rem` succeeds
-with zero for MIN % -1. Left shifts still discard high bits rather than report
-arithmetic overflow.
+Integers have their named fixed width. Signed representations are two's complement.
+Ordinary operator overflow, division/remainder by zero, and signed minimum
+negation trap even in optimized output. Signed division truncates toward zero;
+remainder has the dividend's sign. Signed MIN / -1 traps, while MIN % -1 is zero.
+Bitwise `& | ^ ~` operate on the complete bit pattern. Left shift discards high
+bits without an overflow trap; signed right shift sign-extends and unsigned
+right shift zero-fills. Negative counts and counts at least the left width trap
+after both operands evaluate.
 
-I64 `wrapping_shl/shr` and `rotate_left/right` take an I64 count and return
-I64. They reduce nonnegative counts modulo 64; negative counts trap after both
-operands evaluate. Wrapping right shifts sign-extend. Rotations move discarded
-bits to the opposite end, preserving the complete bit pattern.
+Integer `wrapping_add/sub/mul/neg` methods reduce modulo width;
+`saturating_add/sub/mul/neg` clamp to the type's range. Signed `wrapping_div`
+maps MIN / -1 to MIN; `saturating_div` maps it to MAX. Neither permits division
+by zero. Binary arithmetic methods require the receiver's type; negation takes
+no argument. Receivers copy before argument evaluation, including through references.
 
-`I64.from(x)`, `I64.wrapping_from(x)`, and `I64.saturating_from(x)` currently
-accept I64 and return the unchanged value. `I64.try_from(x)` returns
-`Result[I64, NumericError]`, always `Ok(x)` for these inputs. The same static
-methods work through I64 aliases. Each takes one ordinary read-copy argument;
-Bool and reference values are not implicitly converted.
+Integer `try_add/sub/mul/div/rem/neg` methods return
+`Result[ReceiverType, NumericError]` rather than trap for arithmetic failure.
+`try_shl/shr` return the same type with `InvalidShift` for invalid counts.
+Errors are ordinary values, matched or propagated with `?`; results require
+explicit use or discard. `NumericError` variants are `Overflow`, `ZeroDivisor`,
+`OutOfRange`, `InvalidShift`, and `Inexact`. Signed MIN / -1 reports Overflow;
+MIN % -1 succeeds with zero. Unsigned `try_neg` succeeds only for zero.
+Left shifts still discard high bits rather than report arithmetic overflow.
 
-Indexing/slicing and byte writes check their bounds. Other numeric widths,
-cross-width conversions, and floating point are not implemented.
+`wrapping_shl/shr` and `rotate_left/right` accept any integer count and return
+the receiver's type. They reduce nonnegative counts modulo width; negative
+counts trap after operand evaluation. Right shift retains the receiver's signed
+or unsigned interpretation. Rotations preserve the complete bit pattern.
+
+Every integer destination provides static `from`, `try_from`, `wrapping_from`,
+and `saturating_from` methods, also available through transparent aliases.
+`U8.from(x)` traps unless an integer source fits U8; `U8.try_from(x)` returns
+`Result[U8, NumericError]`, with OutOfRange on failure. Wrapping conversions
+reduce modulo destination width; saturating conversions clamp, including
+negative-to-unsigned inputs. Sources are typed independently: `U8.try_from(300)`
+converts an I64 literal and returns an error rather than rejecting a U8 literal.
+Each takes one read-copy argument; Bool and references are not numeric inputs.
+
+Indexing/slicing and byte writes check their bounds. Existing byte, collection,
+printing, and hosted-entry builtins retain their explicit I64 contracts; use an
+explicit conversion for a differently typed integer. Floating types, literals,
+and conversions are not implemented.
 
 ## Bytes and builtins
 

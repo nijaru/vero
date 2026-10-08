@@ -66,7 +66,7 @@ impl FunctionChecker<'_> {
 
     fn restore_hypothetical(&mut self, scope: Hypothetical) {
         self.restore(scope.memory);
-        self.inference = scope.inference;
+        self.inference.restore_origins(scope.inference);
         self.inferred_applications = scope.applications;
         self.proofs.outgoing.truncate(scope.outgoing);
         self.active_arguments.truncate(scope.arguments);

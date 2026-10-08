@@ -155,6 +155,9 @@ impl FunctionChecker<'_> {
             );
         }
         let shape = match (actual, expected) {
+            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
+                return self.inference.integer_compatible(actual, expected);
+            }
             (Ty::View(_), Ty::View(_)) => true,
             (
                 Ty::Reference {
@@ -213,6 +216,13 @@ impl FunctionChecker<'_> {
         self.retain_origin_evidence(&value.ty, &value.borrowing, false);
         self.require_type(&value.ty, value.span)?;
         self.require_type(expected, value.span)?;
+        if !self.inference.integer_equations(&value.ty, expected) {
+            return Err(self.mismatch(
+                value.span,
+                &self.inference.ty(&value.ty),
+                &self.inference.ty(expected),
+            ));
+        }
         self.expect(&value, expected)?;
         // Retain the destination's raw variables before later constraints can
         // resolve them. This does not equate a standalone source descriptor.

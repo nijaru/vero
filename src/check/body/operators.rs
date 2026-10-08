@@ -42,13 +42,13 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn integer_literal(
-        &self,
+        &mut self,
         literal: &ast::IntegerLiteral,
         negative: bool,
         span: Span,
     ) -> Result<Expr> {
-        // Syntax retains the mathematical digits. Select the implemented I64
-        // range here, after literal negation, rather than clipping in the parser.
+        // Keep mathematical values until all same-function uses constrain
+        // their type. Literal magnitudes must not bias integer defaulting.
         let magnitude = literal
             .digits
             .chars()
@@ -62,28 +62,25 @@ impl FunctionChecker<'_> {
                             .expect("validated integer digit"),
                     ))
             });
-        let value = magnitude
-            .and_then(|value| {
-                if negative && value == 1_u64 << 63 {
-                    Some(i64::MIN)
-                } else {
-                    i64::try_from(value)
-                        .ok()
-                        .map(|value| if negative { -value } else { value })
-                }
-            })
-            .ok_or_else(|| {
-                Diagnostic::new(span, "T001", "integer literal is outside the I64 range")
-            })?;
-        Ok(self.expression(Ty::I64, ExprKind::Int(value), span))
+        let literal = crate::ir::IntegerLiteral {
+            magnitude,
+            negative,
+        };
+        let ty = self.inference.integer_literal(span, literal);
+        Ok(self.expression(ty, ExprKind::IntegerLiteral(literal), span))
     }
 
     fn equality_operand(&self, value: &Expr) -> Result<()> {
-        if self.program.inhabited(&value.ty) && !matches!(value.ty, Ty::Bool | Ty::I64) {
+        if self.program.inhabited(&value.ty)
+            && !matches!(
+                self.inference.ty(&value.ty),
+                Ty::Bool | Ty::Integer(_) | Ty::IntegerVariable(_)
+            )
+        {
             return Err(Diagnostic::new(
                 value.span,
                 "T001",
-                "equality requires matching I64 or Bool operands",
+                "equality requires matching integer or Bool operands",
             ));
         }
         Ok(())
@@ -104,9 +101,19 @@ impl FunctionChecker<'_> {
         let wanted = if operator == Unary::Not {
             Ty::Bool
         } else {
-            Ty::I64
+            self.inference.integer_variable(span)
         };
         let inner = self.expr(syntax, Some(&wanted))?;
+        if operator == Unary::Neg
+            && self.program.inhabited(&inner.ty)
+            && !self.inference.signed_integer(&inner.ty)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "unary negation requires a signed integer",
+            ));
+        }
         Ok(if !self.program.inhabited(&inner.ty) {
             inner
         } else {
@@ -126,7 +133,11 @@ impl FunctionChecker<'_> {
         let wanted = if equality {
             None
         } else {
-            Some(if short_circuit { Ty::Bool } else { Ty::I64 })
+            Some(if short_circuit {
+                Ty::Bool
+            } else {
+                self.inference.integer_variable(span)
+            })
         };
         let left = self.expr(left, wanted.as_ref())?;
         if equality {
@@ -142,7 +153,14 @@ impl FunctionChecker<'_> {
             return Ok(left);
         }
         let before = short_circuit.then(|| self.snapshot());
-        let mut right = self.expr(right, Some(&left.ty))?;
+        let count_ty;
+        let right_ty = if matches!(operator, Binary::Shl | Binary::Shr) {
+            count_ty = self.inference.integer_variable(right.span);
+            &count_ty
+        } else {
+            &left.ty
+        };
+        let mut right = self.expr(right, Some(right_ty))?;
         if let Some(before) = before {
             right = self.own(right)?;
             let after = self.snapshot();
@@ -155,7 +173,7 @@ impl FunctionChecker<'_> {
         let ty = if operator.is_comparison() || short_circuit {
             Ty::Bool
         } else {
-            Ty::I64
+            left.ty.clone()
         };
         Ok(if !self.program.inhabited(&right.ty) && !short_circuit {
             self.expression(

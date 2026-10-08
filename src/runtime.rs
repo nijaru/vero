@@ -50,13 +50,14 @@ impl IoError {
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_trap(code: i64) -> ! {
     let message = match code {
-        1 => "I64 arithmetic overflow or zero divisor",
+        1 => "integer arithmetic overflow or zero divisor",
         2 => "index out of bounds",
         3 => "slice bounds invalid",
         4 => "byte value outside 0..255",
         5 => "exit status outside 0..255",
-        7 => "shift count outside 0..63",
+        7 => "shift count outside the integer width",
         8 => "negative wrapping shift or rotation count",
+        9 => "integer conversion outside the destination range",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {
@@ -962,7 +963,7 @@ mod tests {
             ("set_byte", "byte value outside 0..255"),
             ("layout", "invalid internal ABI"),
             ("alignment", "invalid internal ABI"),
-            ("overflow", "I64 arithmetic overflow or zero divisor"),
+            ("overflow", "integer arithmetic overflow or zero divisor"),
             ("entry_trap", "exit status outside 0..255"),
         ] {
             let result = probe(mode);

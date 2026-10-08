@@ -93,6 +93,11 @@ impl FunctionChecker<'_> {
                     Some(&contextual)
                 },
             )?;
+            if self.program.inhabited(&value.ty)
+                && !self.inference.integer_equations(&value.ty, &contextual)
+            {
+                return Err(self.mismatch(value.span, &self.inference.ty(&value.ty), &contextual));
+            }
             self.expect(&value, &contextual)?;
             if self.program.inhabited(&value.ty) {
                 self.retain_origin_evidence(&value.ty, &value.borrowing, false);

@@ -238,7 +238,9 @@ impl Names<'_> {
                         result(type_arg(0, origins)?, type_arg(1, origins)?)
                     }
                     [name] if args.is_empty() && name == "Unit" => Ty::Unit,
-                    [name] if args.is_empty() && name == "I64" => Ty::I64,
+                    [name] if args.is_empty() && crate::ir::IntegerType::named(name).is_some() => {
+                        Ty::Integer(crate::ir::IntegerType::named(name).expect("integer name"))
+                    }
                     [name] if args.is_empty() && name == "Bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
                     [name] if args.is_empty() && name == "Never" => Ty::Never,

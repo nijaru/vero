@@ -182,7 +182,7 @@ mod tests {
                     (
                         "Payload".into(),
                         Some(result(
-                            Ty::I64,
+                            Ty::Integer(crate::ir::IntegerType::I64),
                             Ty::List(Box::new(Ty::Record(1, vec![x, y]))),
                         )),
                     ),

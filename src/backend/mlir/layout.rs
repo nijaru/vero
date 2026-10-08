@@ -22,7 +22,7 @@ impl Types {
         let mut types = Self::default();
         // Lowering also creates implicit Unit block values and entry I64 values.
         types.intern(program, &Ty::Unit)?;
-        types.intern(program, &Ty::I64)?;
+        types.intern(program, &Ty::Integer(crate::ir::IntegerType::I64))?;
         for id in 0..program.records.len() {
             types.intern(
                 program,
@@ -91,6 +91,7 @@ impl Types {
     fn expr(&mut self, program: &CheckedProgram, expr: &Expr) -> Result<(), String> {
         self.intern(program, &expr.ty)?;
         match &expr.kind {
+            ExprKind::IntegerLiteral(_) => unreachable!("unselected literal in checked program"),
             ExprKind::Sequence {
                 prefix, terminal, ..
             } => {
@@ -171,7 +172,12 @@ impl Types {
         let (llvm, size, align, body) = match ty {
             Ty::Unit | Ty::Never => ("!llvm.struct<()>".into(), 0, 1, None),
             Ty::Bool => ("i1".into(), 1, 1, None),
-            Ty::I64 | Ty::BuiltinEnum(_) => ("i64".into(), 8, 8, None),
+            Ty::Integer(kind) => {
+                let size = u64::from(kind.width() / 8);
+                (format!("i{}", kind.width()), size, size, None)
+            }
+            Ty::BuiltinEnum(_) => ("i64".into(), 8, 8, None),
+            Ty::IntegerVariable(_) => unreachable!("unresolved integer type in checked program"),
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
                 self.intern(program, item)?;
@@ -288,7 +294,7 @@ mod tests {
         let cases = [
             (Ty::Unit, 0, 1),
             (Ty::Bool, 1, 1),
-            (Ty::I64, 8, 8),
+            (Ty::Integer(crate::ir::IntegerType::I64), 8, 8),
             (Ty::Bytes, 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError), 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::NumericError), 8, 8),

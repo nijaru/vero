@@ -4,6 +4,8 @@ pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
 pub(crate) mod incoming;
 mod inhabitation;
+mod integers;
+pub(crate) use integers::{IntegerLiteral, IntegerType};
 pub(crate) mod loans;
 pub(crate) mod origins;
 
@@ -16,7 +18,8 @@ use origins::{Origin, Owner};
 pub(crate) enum Ty {
     Unit,
     Never,
-    I64,
+    Integer(IntegerType),
+    IntegerVariable(Span),
     Bool,
     Bytes,
     View(Origin),
@@ -156,7 +159,8 @@ impl CheckedProgram {
         match ty {
             Ty::Unit => "Unit".into(),
             Ty::Never => "Never".into(),
-            Ty::I64 => "I64".into(),
+            Ty::Integer(kind) => kind.name().into(),
+            Ty::IntegerVariable(_) => "integer".into(),
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::View(origin) => format!("View[{}]", self.origin_name(*origin)),
@@ -283,6 +287,13 @@ impl CheckedProgram {
 }
 
 impl Ty {
+    pub fn integer(&self) -> Option<IntegerType> {
+        match self {
+            Self::Integer(kind) => Some(*kind),
+            _ => None,
+        }
+    }
+
     pub fn borrow(&self) -> Option<(Origin, Access)> {
         match self {
             Self::View(origin) => Some((*origin, Access::Shared)),
@@ -454,10 +465,11 @@ impl Expr {
                     | Builtin::Push
                     | Builtin::Set
                     | Builtin::Integer { .. }
-                    | Builtin::IntegerConversion(_) => true,
+                    | Builtin::IntegerConversion { .. } => true,
                 },
             },
             ExprKind::Sequence { .. }
+            | ExprKind::IntegerLiteral(_)
             | ExprKind::Int(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
@@ -486,7 +498,8 @@ pub(crate) enum ExprKind {
         passes: Vec<Passing>,
         terminal: Box<Expr>,
     },
-    Int(i64),
+    IntegerLiteral(IntegerLiteral),
+    Int(u64),
     Bool(bool),
     Bytes(Vec<u8>),
     Unit,
@@ -554,7 +567,10 @@ pub(crate) enum Builtin {
         operation: IntegerOperation,
         policy: ArithmeticPolicy,
     },
-    IntegerConversion(IntegerConversionPolicy),
+    IntegerConversion {
+        destination: IntegerType,
+        policy: IntegerConversionPolicy,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

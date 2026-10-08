@@ -60,17 +60,27 @@ Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 
-Integer syntax retains digits, radix, and written sign in the AST, without
-parser-side machine-range clipping. Body checking selects the implemented I64
-range after literal negation, including parenthesized literals, and emits a
-canonical integer value. Negation of a typed value remains a checked operation.
-The checked representation contains no raw numeric spelling. Primitive methods
-retain resolved arithmetic operations and policies. Explicit I64 conversion
-calls retain a checked conversion policy, accept one I64 read-copy argument,
-and preserve type-prefix privacy and value shadowing. Same-type conversions
-are identity operations; fallible conversion constructs an ordinary success.
-Fallible methods return
-ordinary Results with a distinct NumericError type. Builtin enum declarations
+Integer syntax retains digits, radix, and sign in the AST without machine-range
+clipping. The function's Inference owns finite integer equality constraints and
+mathematical literal facts alongside, but separate from, origin constraints.
+Annotations, assignments, operators, and declared signatures constrain one type
+per binding before defaulting open integer variables to I64. Literal magnitudes
+do not choose a fitting width. Hypothetical checking restores origin and runtime
+facts but retains lexical numeric constraints, including discarded operand suffixes.
+All literal ranges are checked after selection; one Draft canonicalization then
+publishes concrete widths, signedness, and bit patterns. The checked program
+contains neither numeric variables nor mathematical literal nodes. Typed unsigned
+unary negation diagnoses; signed negation remains checked.
+
+Primitive methods retain resolved operations and policies. Conversion calls
+freeze their destination integer type and policy while typing the source
+independently. They preserve type-prefix privacy and value shadowing and accept
+one integer read-copy argument. Native lowering uses the selected scalar width,
+signed or unsigned overflow/comparison/division operations, and safe normalized
+counts and divisors before operations that could otherwise produce LLVM poison.
+Integer conversion range comparisons use internal i128 mathematical values;
+these introduce no public primitive or runtime ABI. Fallible methods and
+conversions return ordinary Results with a distinct NumericError type. Builtin enum declarations
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.
 

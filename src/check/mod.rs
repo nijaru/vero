@@ -358,8 +358,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     };
     let signature = &program.signatures[entry];
     if !signature.params.is_empty()
-        || (signature.result != Ty::I64
-            && signature.result != result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)))
+        || (signature.result != Ty::Integer(crate::ir::IntegerType::I64)
+            && signature.result
+                != result(
+                    Ty::Integer(crate::ir::IntegerType::I64),
+                    Ty::BuiltinEnum(ir::BuiltinEnum::IoError),
+                ))
     {
         return Err(Diagnostic::new(
             functions[entry].1.span,
@@ -380,11 +384,11 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
 
 pub(crate) fn reserved_name(name: &str) -> bool {
     ir::BuiltinEnum::named(name).is_some()
+        || ir::IntegerType::named(name).is_some()
         || matches!(
             name,
             "Unit"
                 | "Never"
-                | "I64"
                 | "Bool"
                 | "Bytes"
                 | "View"

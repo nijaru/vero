@@ -150,6 +150,7 @@ impl<'a> FunctionChecker<'a> {
         if body.ty != Ty::Never {
             self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
+        self.inference.finalize_integers()?;
         self.validate_inference(span)?;
         self.resolve_applications(None)?;
         self.inference.finish(&mut self.locals, &mut body);
@@ -226,7 +227,8 @@ impl<'a> FunctionChecker<'a> {
         if !self.compatible(expression, expected) {
             if self.program.contains_borrow(&expression.ty)
                 && self.program.contains_borrow(expected)
-                && expression.ty.physical() == expected.physical()
+                && self.inference.ty(&expression.ty).physical()
+                    == self.inference.ty(expected).physical()
             {
                 return Err(Diagnostic::new(
                     expression.span,
