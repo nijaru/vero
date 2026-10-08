@@ -43,6 +43,7 @@ pub(crate) struct Record {
     pub copyable: bool,
     pub needs_drop: bool,
     pub contains_borrow: bool,
+    pub must_use: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -63,6 +64,7 @@ pub(crate) struct Enum {
     pub copyable: bool,
     pub needs_drop: bool,
     pub contains_borrow: bool,
+    pub must_use: bool,
 }
 
 // Resolved during checking, never reclassified by native lowering. Taking
@@ -117,6 +119,15 @@ impl CheckedProgram {
             Ty::Enum(id, _) => self.enums[*id].copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
             _ => true,
+        }
+    }
+
+    pub(crate) fn must_use(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Result(..) => true,
+            Ty::Record(id, _) => self.records[*id].must_use,
+            Ty::Enum(id, _) => self.enums[*id].must_use,
+            _ => false,
         }
     }
 

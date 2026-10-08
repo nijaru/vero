@@ -7,7 +7,8 @@ being implemented. Unsupported forms produce diagnostics.
 ## Source and declarations
 
 Source is UTF-8. Identifiers use ASCII letters, digits, and underscores, with no
-leading digit. `#` starts a line comment. Braces delimit blocks; indentation has
+leading digit. `#` starts a line comment, except for the exact nominal attribute
+`#[must_use]`. Braces delimit blocks; indentation has
 no meaning. Newlines or semicolons separate statements. A final expression is
 a block's value even with a trailing newline; a semicolon discards that value.
 Use parentheses to continue a multiline expression.
@@ -401,9 +402,17 @@ divergence, and `loop { if false { break 1 } }` is integer-valued.
 `operation()?` extracts success or returns the same error type from the current
 function; success is never implicitly lifted into a result. Results must be
 handled, propagated, returned, or explicitly ignored with an anonymous binding
-such as `let _ = operation()`. Unused affine expressions likewise need an
-explicit use or binding. An anonymous affine binding takes ownership like any
-other binding and retains it until its lexical scope ends.
+such as `let _ = operation()`. Put `#[must_use]` before a struct or enum
+declaration (before `pub`, when present) to require the same handling for its
+values. The marker propagates through record fields and enum payloads, including
+wrapped Results and transparent aliases; an empty variant does not erase it.
+References do not inherit their referent's marker. Marking a Copy type does not
+change its copyability, access, or cleanup. Other `#` forms remain comments;
+this is not a general attribute or macro facility.
+
+Unused affine expressions likewise need an explicit use or binding. An anonymous
+affine binding takes ownership like any other binding and retains it until its
+lexical scope ends.
 
 Integer literals support decimal, lowercase `0x` hexadecimal, and lowercase
 `0b` binary prefixes. Underscores may occur only between digits of that radix;

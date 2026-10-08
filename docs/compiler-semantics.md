@@ -25,8 +25,13 @@ consumes resolved operations and checked facts; it does not reparse source or
 supply missing semantics. Unknown names and unsupported operations are source
 diagnostics.
 
-Copyability, cleanup requirements, and embedded borrowing are separate,
-memoized nominal properties. Field and payload access instantiate templates
+Copyability, cleanup requirements, embedded borrowing, and must-use obligations
+are separate, memoized nominal properties. The inert `#[must_use]` attribute
+marks records and enums; field/payload classification propagates it, including
+Result's built-in marker. References do not propagate it. Transparent expansion
+preserves the underlying obligation. Expression statements check the completed
+type property, not a special case for direct Result syntax; this does not change
+Copy acquisition, Passing, cleanup, or native layout. Field and payload access instantiate templates
 from checked declarations. Nominal types retain their full origin vectors,
 including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads

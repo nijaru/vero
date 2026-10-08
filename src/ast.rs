@@ -70,6 +70,7 @@ pub enum Decl {
     Record {
         name: String,
         public: bool,
+        must_use: bool,
         origins: Vec<OriginExpr>,
         bounds: Vec<OriginBound>,
         fields: Vec<Field>,
@@ -78,6 +79,7 @@ pub enum Decl {
     Enum {
         name: String,
         public: bool,
+        must_use: bool,
         origins: Vec<OriginExpr>,
         bounds: Vec<OriginBound>,
         variants: Vec<Variant>,

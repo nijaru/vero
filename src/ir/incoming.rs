@@ -167,6 +167,7 @@ mod tests {
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: true,
+                must_use: false,
             }],
             enums: vec![],
             signatures: vec![Signature {

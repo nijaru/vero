@@ -53,7 +53,11 @@ invocation's peer facts do not authorize access to an older result. A source
 regression checks complete authority-frame convergence before a loop exit.
 Loop cases cover structural reachability, Unit iteration bodies, typed exits,
 condition jumps, outer continue backedges, scope escape, and exclusion of
-hypothetical jumps and outgoing authority.
+hypothetical jumps and outgoing authority. Must-use cases cover marked Copy
+nominals, nested Result wrappers, aliases, inactive variants, reference boundaries,
+explicit anonymous bindings, and declaration-only attribute syntax. A two-module
+CLI case executes marked Copy transport, matching, and Result propagation;
+private-field wrappers still reject unhandled values.
 `tests/native.rs` compiles and executes the checked programs, including alias
 updates, sibling preservation, mixed owning cleanup, unchanged children after
 descriptor rebinding, and pattern payload acquisition with temporary/error cleanup.

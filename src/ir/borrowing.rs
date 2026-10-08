@@ -199,6 +199,7 @@ mod tests {
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: true,
+                must_use: false,
             }],
             enums: vec![Enum {
                 module: 0,
@@ -213,6 +214,7 @@ mod tests {
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: true,
+                must_use: false,
             }],
             signatures: vec![Signature {
                 name: "f".into(),

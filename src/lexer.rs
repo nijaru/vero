@@ -1,5 +1,7 @@
 use crate::source::{Diagnostic, Result, Span};
 
+const MUST_USE_ATTRIBUTE: &str = "#[must_use]";
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind<'a> {
     Ident(&'a str),
@@ -8,6 +10,7 @@ pub(crate) enum Kind<'a> {
     Bytes(Vec<u8>),
     Fn,
     Pub,
+    MustUse,
     Struct,
     Enum,
     Type,
@@ -85,7 +88,8 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             lexer.offset += 1;
             continue;
         }
-        if byte == b'#' {
+        let must_use = text[start..].starts_with(MUST_USE_ATTRIBUTE);
+        if byte == b'#' && !must_use {
             while lexer.offset < text.len()
                 && !matches!(text.as_bytes()[lexer.offset], b'\n' | b'\r')
             {
@@ -93,7 +97,10 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             }
             continue;
         }
-        let kind = if byte.is_ascii_alphabetic() || byte == b'_' {
+        let kind = if must_use {
+            lexer.offset += MUST_USE_ATTRIBUTE.len();
+            Kind::MustUse
+        } else if byte.is_ascii_alphabetic() || byte == b'_' {
             lexer.offset += 1;
             while lexer.offset < text.len()
                 && (text.as_bytes()[lexer.offset].is_ascii_alphanumeric()

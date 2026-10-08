@@ -76,6 +76,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Record {
                     name,
                     public,
+                    must_use,
                     origins,
                     bounds,
                     fields,
@@ -90,6 +91,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
                         fields: vec![],
+                        must_use: *must_use,
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
@@ -101,6 +103,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Enum {
                     name,
                     public,
+                    must_use,
                     origins,
                     bounds,
                     variants,
@@ -115,6 +118,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
                         variants: vec![],
+                        must_use: *must_use,
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
@@ -224,6 +228,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         program.records[id].copyable = properties.copyable;
         program.records[id].needs_drop = properties.needs_drop;
         program.records[id].contains_borrow = properties.contains_borrow;
+        program.records[id].must_use = properties.must_use;
     }
     for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
         let properties = classify(
@@ -243,6 +248,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         program.enums[id].copyable = properties.copyable;
         program.enums[id].needs_drop = properties.needs_drop;
         program.enums[id].contains_borrow = properties.contains_borrow;
+        program.enums[id].must_use = properties.must_use;
     }
     program.resolve_inhabitation();
     well_formed::nominal_bounds(&mut program);
@@ -411,6 +417,7 @@ struct Properties {
     copyable: bool,
     needs_drop: bool,
     contains_borrow: bool,
+    must_use: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -449,16 +456,19 @@ fn classify(
             copyable: false,
             needs_drop: true,
             contains_borrow: false,
+            must_use: false,
         },
         Ty::View(_) => Properties {
             copyable: true,
             needs_drop: false,
             contains_borrow: true,
+            must_use: false,
         },
         Ty::Reference { access, .. } => Properties {
             copyable: *access == ir::loans::Access::Shared,
             needs_drop: false,
             contains_borrow: true,
+            must_use: false,
         },
         Ty::List(item) => {
             let item = classify(program, item, states, span)?;
@@ -466,6 +476,7 @@ fn classify(
                 copyable: false,
                 needs_drop: true,
                 contains_borrow: item.contains_borrow,
+                must_use: false,
             }
         }
         Ty::Result(ok, error) => {
@@ -475,6 +486,7 @@ fn classify(
                 copyable: ok.copyable && error.copyable,
                 needs_drop: ok.needs_drop || error.needs_drop,
                 contains_borrow: ok.contains_borrow || error.contains_borrow,
+                must_use: true,
             }
         }
         Ty::Record(id, _) => {
@@ -482,12 +494,14 @@ fn classify(
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: false,
+                must_use: program.records[*id].must_use,
             };
             for field in &program.records[*id].fields {
                 let field = classify(program, &field.ty, states, span)?;
                 result.copyable &= field.copyable;
                 result.needs_drop |= field.needs_drop;
                 result.contains_borrow |= field.contains_borrow;
+                result.must_use |= field.must_use;
             }
             result
         }
@@ -496,6 +510,7 @@ fn classify(
                 copyable: true,
                 needs_drop: false,
                 contains_borrow: false,
+                must_use: program.enums[*id].must_use,
             };
             for (_, payload) in &program.enums[*id].variants {
                 if let Some(ty) = payload {
@@ -503,6 +518,7 @@ fn classify(
                     result.copyable &= payload.copyable;
                     result.needs_drop |= payload.needs_drop;
                     result.contains_borrow |= payload.contains_borrow;
+                    result.must_use |= payload.must_use;
                 }
             }
             result
@@ -511,6 +527,7 @@ fn classify(
             copyable: true,
             needs_drop: false,
             contains_borrow: false,
+            must_use: false,
         },
     };
     if let Some(id) = nominal {

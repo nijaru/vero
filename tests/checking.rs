@@ -254,6 +254,41 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
+    for source in [
+        "#[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
+        "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
+        "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
+        "struct Wrapper{result:Result[I64,IoError]}\nfn f()->Wrapper{Wrapper{result:Ok(3)}}\nfn main()->I64{let w=f();match w.result{Ok(n)=>{n},Err(e)=>{0}}}",
+        "#[must_use] struct Ticket{}\nstruct Borrowed['a]{p:&'a Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:&ticket};0}",
+        "# #[must_use] stays a comment\nstruct Plain{}\n#[other] is still a comment\nfn main()->I64{Plain{};0}",
+        "#[must_use] enum Empty{}\nfn stop()->Empty{loop{}}\nfn main()->I64{stop()}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
+    }
+    for source in [
+        "#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}",
+        "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{Ack.Empty;0}",
+        "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Alias{}}\nfn main()->I64{issue();0}",
+        "struct Outer{middle:Middle}\nstruct Middle{result:Result[I64,IoError]}\nfn main()->I64{Outer{middle:Middle{result:Ok(3)}};0}",
+        "enum Outer{Handled(Wrapper),Empty}\nstruct Wrapper{result:Result[I64,IoError]}\nfn main()->I64{Outer.Empty;0}",
+        "struct Wrapper{ticket:Ticket}\n#[must_use] struct Ticket{}\nfn main()->I64{Wrapper{ticket:Ticket{}};0}",
+        "#[must_use] struct Ticket{}\nfn main()->I64{let t=Ticket{};if true{t}else{t};0}",
+        "#[must_use] struct Ticket{}\nfn main()->I64{loop{break Ticket{}};0}",
+    ] {
+        rejects(source, "T003");
+    }
+    for source in [
+        "#[must_use] fn main()->I64{0}",
+        "#[must_use] type Ticket=I64\nfn main()->I64{0}",
+        "#[must_use] #[must_use] struct Ticket{}\nfn main()->I64{0}",
+        "fn main()->I64{#[must_use] let x=0;x}",
+    ] {
+        rejects(source, "parse");
+    }
+}
+
+#[test]
 fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
     for source in [
         "struct Row['a]{tag:View['a]}\ntype Family['a]=Row['a]\nfn f['a](tag:View['a])->Row['a]{Family['a]{tag:tag}}\nfn main()->I64{let row=Row['static]{tag:\"A\"};let Family['static]{tag}=row;tag.len()}",

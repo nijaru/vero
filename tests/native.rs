@@ -748,6 +748,77 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
+    let directory = Directory::new();
+    directory.write(
+        "library.kero",
+        r#"
+        #[must_use]
+        pub struct Receipt{pub number:I64}
+        #[must_use] pub enum Ack{Ready(Receipt),Empty}
+        pub type Ticket=Receipt
+        pub struct Envelope{pub result:Result[Ticket,IoError]}
+        pub enum Carrier{Full(Envelope),Empty}
+        pub struct Opaque{hidden:Result[I64,IoError]}
+        pub fn issue(number:I64)->Ticket{Receipt{number:number}}
+        pub fn identity(receipt:Receipt)->Receipt{receipt}
+        pub fn opaque()->Opaque{Opaque{hidden:Ok(4)}}
+    "#,
+    );
+    let source = directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as lib
+        fn main()->Result[I64,IoError]{
+            let receipt=lib.issue(3)
+            let copied=receipt
+            let _=lib.identity(receipt)
+            print_i64(receipt.number+copied.number)?
+            let ack=lib.Ack.Ready(receipt)
+            match ack{
+                lib.Ack.Ready(ticket)=>{print_i64(ticket.number)?},
+                lib.Ack.Empty=>{}
+            }
+            let envelope=lib.Envelope{result:Ok(copied)}
+            let other=envelope
+            let ticket=other.result?
+            print_i64(ticket.number)?
+            let _=lib.opaque()
+            let _=lib.issue(9)
+            Ok(0)
+        }
+    "#,
+    );
+    let check = cli().arg("check").arg(&source).output().unwrap();
+    assert_eq!(check.status.code(), Some(0), "{check:?}");
+    let binary = directory.build(&source, "must-use");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"6\n3\n3\n",
+        b"",
+    );
+    for expression in [
+        "lib.issue(1)",
+        "lib.Ack.Empty",
+        "lib.Carrier.Empty",
+        "lib.opaque()",
+        "lib.Envelope{result:Ok(lib.issue(1))}",
+    ] {
+        directory.write(
+            "main.kero",
+            format!("import \"library.kero\" as lib\nfn main()->I64{{{expression};0}}"),
+        );
+        let output = cli().arg("check").arg(&source).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("T003"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     let directory = Directory::new();
     directory.write(

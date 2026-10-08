@@ -683,12 +683,12 @@ impl<'a> FunctionChecker<'a> {
                 ast::StmtKind::Expr(value) => {
                     let value = self.expr(value, None)?;
                     if self.program.inhabited(&value.ty)
-                        && (matches!(value.ty, Ty::Result(..)) || !self.program.copyable(&value.ty))
+                        && (self.program.must_use(&value.ty) || !self.program.copyable(&value.ty))
                     {
                         return Err(Diagnostic::new(
                             value.span,
                             "T003",
-                            "result/resource must be used; bind, propagate, return, or explicitly discard it",
+                            "unused affine or must-use value; bind, propagate, return, or explicitly discard it",
                         ));
                     }
                     ir::Stmt::Expr(value)

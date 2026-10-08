@@ -201,12 +201,17 @@ impl<'a> Parser<'a> {
                 });
             } else {
                 let start = self.peek().span;
+                let must_use = self.eat(&Kind::MustUse).is_some();
+                self.newlines();
                 let public = self.eat(&Kind::Pub).is_some();
                 self.newlines();
+                if must_use && !matches!(self.peek().kind, Kind::Struct | Kind::Enum) {
+                    return Err(self.error("#[must_use] requires a struct or enum declaration"));
+                }
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public)?),
-                    Kind::Struct => self.record_decl(start, public)?,
-                    Kind::Enum => self.enum_decl(start, public)?,
+                    Kind::Struct => self.record_decl(start, public, must_use)?,
+                    Kind::Enum => self.enum_decl(start, public, must_use)?,
                     Kind::Type => self.alias_decl(start, public)?,
                     _ => {
                         return Err(
@@ -305,7 +310,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn record_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
+    fn record_decl(&mut self, start: Span, public: bool, must_use: bool) -> Result<Decl> {
         self.bump(); // struct
         self.newlines();
         let (name, _) = self.name()?;
@@ -338,6 +343,7 @@ impl<'a> Parser<'a> {
         Ok(Decl::Record {
             name,
             public,
+            must_use,
             origins,
             bounds,
             fields,
@@ -345,7 +351,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn enum_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
+    fn enum_decl(&mut self, start: Span, public: bool, must_use: bool) -> Result<Decl> {
         self.bump(); // enum
         self.newlines();
         let (name, _) = self.name()?;
@@ -378,6 +384,7 @@ impl<'a> Parser<'a> {
         Ok(Decl::Enum {
             name,
             public,
+            must_use,
             origins,
             bounds,
             variants,
@@ -1716,6 +1723,43 @@ pub fn handle(mut
     }
 
     #[test]
+    fn must_use_attributes_preserve_nominal_visibility_and_spans() {
+        let text = "#[must_use]\n# λ\npub struct Ticket{}\n#[must_use] enum Ack{Empty}\n#[other] not an attribute\nstruct Plain{}";
+        let module = parse(text, 7).unwrap();
+        assert_eq!(module.declarations.len(), 3);
+        let Decl::Record {
+            public,
+            must_use,
+            span,
+            ..
+        } = &module.declarations[0]
+        else {
+            panic!()
+        };
+        assert!(*public && *must_use);
+        assert_eq!(span.source, 7);
+        assert_eq!(
+            &text[span.start..span.end],
+            "#[must_use]\n# λ\npub struct Ticket{}"
+        );
+        let Decl::Enum {
+            public,
+            must_use,
+            span,
+            ..
+        } = &module.declarations[1]
+        else {
+            panic!()
+        };
+        assert!(!*public && *must_use);
+        assert_eq!(&text[span.start..span.end], "#[must_use] enum Ack{Empty}");
+        let Decl::Record { must_use, .. } = &module.declarations[2] else {
+            panic!()
+        };
+        assert!(!*must_use);
+    }
+
+    #[test]
     fn nominal_origin_headers_preserve_names_bounds_and_spans() {
         for text in [
             "pub struct Entry['a,'b] where 'a:'b { field:View['a]\nother:View['b] }\nenum Choice['a] where 'a:'static { Good(View['a]), Empty }",
@@ -1738,6 +1782,7 @@ pub fn handle(mut
                 bounds,
                 fields,
                 span,
+                ..
             } = &module.declarations[0]
             else {
                 panic!()
@@ -1777,6 +1822,7 @@ pub fn handle(mut
                 bounds,
                 variants,
                 span,
+                ..
             } = &module.declarations[1]
             else {
                 panic!()

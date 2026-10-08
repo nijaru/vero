@@ -157,6 +157,7 @@ mod tests {
                     copyable: false,
                     needs_drop: true,
                     contains_borrow: true,
+                    must_use: false,
                 },
                 Record {
                     module: 0,
@@ -168,6 +169,7 @@ mod tests {
                     copyable: true,
                     needs_drop: false,
                     contains_borrow: false,
+                    must_use: false,
                 },
             ],
             enums: vec![Enum {
@@ -189,6 +191,7 @@ mod tests {
                 copyable: false,
                 needs_drop: true,
                 contains_borrow: false,
+                must_use: false,
             }],
             signatures: vec![],
             functions: vec![],
