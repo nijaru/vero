@@ -820,7 +820,7 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<Expr> {
         let span = syntax.span;
         let checked = match &syntax.kind {
-            ast::ExprKind::Int(value) => self.expression(Ty::I64, ExprKind::Int(*value), span),
+            ast::ExprKind::Int(literal) => self.integer_literal(literal, literal.negative, span)?,
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
             ast::ExprKind::Bytes(value) => {
                 let loan = self.loans.issue(

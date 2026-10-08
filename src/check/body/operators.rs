@@ -6,6 +6,43 @@ use crate::{
 };
 
 impl FunctionChecker<'_> {
+    pub(super) fn integer_literal(
+        &self,
+        literal: &ast::IntegerLiteral,
+        negative: bool,
+        span: Span,
+    ) -> Result<Expr> {
+        // Syntax retains the mathematical digits. Select the implemented I64
+        // range here, after literal negation, rather than clipping in the parser.
+        let magnitude = literal
+            .digits
+            .chars()
+            .filter(|&digit| digit != '_')
+            .try_fold(0_u64, |value, digit| {
+                value
+                    .checked_mul(u64::from(literal.radix))?
+                    .checked_add(u64::from(
+                        digit
+                            .to_digit(literal.radix)
+                            .expect("validated integer digit"),
+                    ))
+            });
+        let value = magnitude
+            .and_then(|value| {
+                if negative && value == 1_u64 << 63 {
+                    Some(i64::MIN)
+                } else {
+                    i64::try_from(value)
+                        .ok()
+                        .map(|value| if negative { -value } else { value })
+                }
+            })
+            .ok_or_else(|| {
+                Diagnostic::new(span, "T001", "integer literal is outside the I64 range")
+            })?;
+        Ok(self.expression(Ty::I64, ExprKind::Int(value), span))
+    }
+
     fn equality_operand(&self, value: &Expr) -> Result<()> {
         if self.program.inhabited(&value.ty) && !matches!(value.ty, Ty::Bool | Ty::I64) {
             return Err(Diagnostic::new(
@@ -23,6 +60,12 @@ impl FunctionChecker<'_> {
         syntax: &ast::Expr,
         span: Span,
     ) -> Result<Expr> {
+        if operator == Unary::Neg
+            && let ast::ExprKind::Int(literal) = &syntax.kind
+            && !literal.negative
+        {
+            return self.integer_literal(literal, true, span);
+        }
         let wanted = if operator == Unary::Not {
             Ty::Bool
         } else {

@@ -149,21 +149,7 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             }
             Kind::Origin(&text[name_start..lexer.offset])
         } else if byte.is_ascii_digit() {
-            lexer.offset += 1;
-            while lexer.offset < text.len() && text.as_bytes()[lexer.offset].is_ascii_digit() {
-                lexer.offset += 1;
-            }
-            if lexer.offset < text.len()
-                && (text.as_bytes()[lexer.offset].is_ascii_alphabetic()
-                    || text.as_bytes()[lexer.offset] == b'_')
-            {
-                return Err(lexer.error(
-                    start,
-                    lexer.offset + 1,
-                    "integer suffixes are not supported",
-                ));
-            }
-            Kind::Int(&text[start..lexer.offset])
+            Kind::Int(lexer.integer()?)
         } else if byte == b'"' {
             Kind::Bytes(lexer.string()?)
         } else {
@@ -244,7 +230,52 @@ struct Lexer<'a> {
     offset: usize,
 }
 
-impl Lexer<'_> {
+impl<'a> Lexer<'a> {
+    fn integer(&mut self) -> Result<&'a str> {
+        let start = self.offset;
+        let (radix, prefix) = match self.text.as_bytes().get(start..start + 2) {
+            Some(b"0x") => (16, 2),
+            Some(b"0b") => (2, 2),
+            _ => (10, 0),
+        };
+        self.offset += prefix;
+        let digits_start = self.offset;
+        while self
+            .text
+            .as_bytes()
+            .get(self.offset)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            self.offset += 1;
+        }
+        let digits = &self.text.as_bytes()[digits_start..self.offset];
+        if digits.is_empty() {
+            return Err(self.error(start, self.offset, "integer prefix needs digits"));
+        }
+        let digit = |byte: u8| (byte as char).is_digit(radix);
+        for (index, &byte) in digits.iter().enumerate() {
+            if byte == b'_' {
+                if index == 0
+                    || !digit(digits[index - 1])
+                    || !digits.get(index + 1).is_some_and(|&next| digit(next))
+                {
+                    return Err(self.error(
+                        digits_start + index,
+                        digits_start + index + 1,
+                        "integer separators must occur between digits",
+                    ));
+                }
+            } else if !digit(byte) {
+                return Err(self.error(
+                    digits_start + index,
+                    digits_start + index + 1,
+                    "invalid digit or suffix in integer literal",
+                ));
+            }
+        }
+        Ok(&self.text[start..self.offset])
+    }
+
     fn span(&self, start: usize, end: usize) -> Span {
         Span {
             source: self.source,
@@ -411,8 +442,28 @@ mod tests {
     }
 
     #[test]
+    fn integer_radices_and_separators_are_validated_without_range_clipping() {
+        let text = "1_000 0xAB_cd 0b10_01 18446744073709551616000";
+        let tokens = lex(text, 4).unwrap();
+        for (token, expected) in tokens.iter().zip(text.split_whitespace()) {
+            assert_eq!(token.kind, Kind::Int(expected));
+            assert_eq!(&text[token.span.start..token.span.end], expected);
+        }
+        for text in [
+            "0x", "0b", "0x_1", "0b2", "0b1_2", "1__0", "1_", "0x1_", "0xG", "1u8", "0XFF",
+        ] {
+            let error = lex(text, 1).unwrap_err();
+            assert_eq!(error.code, "lex", "{text}");
+            assert!(
+                error.span.start < error.span.end && error.span.end <= text.len(),
+                "{text}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
     fn invalid_lexemes_are_diagnosed_at_utf8_boundaries() {
-        for text in ["café", "λ", "\"bad\\x\"", "\"missing", "\"end\\", "1_000"] {
+        for text in ["café", "λ", "\"bad\\x\"", "\"missing", "\"end\\"] {
             let error = lex(text, 0).unwrap_err();
             assert_eq!(error.code, "lex", "{text}");
             assert!(text.is_char_boundary(error.span.start));

@@ -181,8 +181,15 @@ pub struct Expr {
 }
 
 #[derive(Clone, Debug)]
+pub struct IntegerLiteral {
+    pub digits: String,
+    pub radix: u32,
+    pub negative: bool,
+}
+
+#[derive(Clone, Debug)]
 pub enum ExprKind {
-    Int(i64),
+    Int(IntegerLiteral),
     Bool(bool),
     Bytes(Vec<u8>),
     Unit,

@@ -746,7 +746,7 @@ impl<'a> Parser<'a> {
                 let Kind::Int(digits) = token.kind else {
                     unreachable!()
                 };
-                return integer(digits, false, token.span);
+                return Ok(integer(digits, false, token.span));
             }
             Kind::Bytes(_) => {
                 let token = self.bump();
@@ -776,7 +776,7 @@ impl<'a> Parser<'a> {
                     let Kind::Int(digits) = number.kind else {
                         unreachable!()
                     };
-                    return integer(digits, true, start.join(number.span));
+                    return Ok(integer(digits, true, start.join(number.span)));
                 }
                 let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
                 let value = self.expr(19, records, multiline)?;
@@ -962,23 +962,22 @@ fn into_path(expr: Expr, path: &mut Vec<String>) {
     }
 }
 
-fn integer(digits: &str, negative: bool, span: Span) -> Result<Expr> {
-    let magnitude = digits.parse::<u64>().ok();
-    let value = magnitude
-        .and_then(|n| {
-            if negative && n == (1_u64 << 63) {
-                Some(i64::MIN)
-            } else {
-                i64::try_from(n).ok().map(|n| if negative { -n } else { n })
-            }
-        })
-        .ok_or_else(|| {
-            Diagnostic::new(span, "parse", "integer literal is outside the i64 range")
-        })?;
-    Ok(Expr {
-        kind: ExprKind::Int(value),
+fn integer(text: &str, negative: bool, span: Span) -> Expr {
+    let (radix, digits) = if let Some(digits) = text.strip_prefix("0x") {
+        (16, digits)
+    } else if let Some(digits) = text.strip_prefix("0b") {
+        (2, digits)
+    } else {
+        (10, text)
+    };
+    Expr {
+        kind: ExprKind::Int(IntegerLiteral {
+            digits: digits.into(),
+            radix,
+            negative,
+        }),
         span,
-    })
+    }
 }
 
 fn binary(kind: &Kind<'_>) -> Option<(Binary, u8)> {
@@ -1167,20 +1166,24 @@ mod tests {
                 block.statements[0].kind,
                 StmtKind::Break { value: None, .. }
             ));
-            assert!(matches!(block.tail.unwrap().kind, ExprKind::Int(42)));
+            assert!(
+                matches!(block.tail.unwrap().kind, ExprKind::Int(literal) if literal.digits=="42" && !literal.negative)
+            );
         }
         let block = body("break 42\n7");
         assert!(matches!(
             block.statements[0].kind,
             StmtKind::Break {
                 value: Some(Expr {
-                    kind: ExprKind::Int(42),
+                    kind: ExprKind::Int(ref literal),
                     ..
                 }),
                 ..
-            }
+            } if literal.digits=="42" && !literal.negative
         ));
-        assert!(matches!(block.tail.unwrap().kind, ExprKind::Int(7)));
+        assert!(
+            matches!(block.tail.unwrap().kind, ExprKind::Int(literal) if literal.digits=="7" && !literal.negative)
+        );
         // Even in a multiline call argument, the block's jump obeys statement rules.
         let block = body("f(loop { break\n42 })");
         let ExprKind::Call { args, .. } = &block.tail.unwrap().kind else {
@@ -1890,26 +1893,34 @@ pub fn handle(mut
     }
 
     #[test]
-    fn integer_boundaries_are_checked_even_for_negative_literals() {
-        for (literal, expected) in [
-            ("9223372036854775807", i64::MAX),
-            ("-9223372036854775808", i64::MIN),
-            ("-0", 0),
+    fn integer_syntax_preserves_digits_signs_and_radix_before_type_selection() {
+        for (text, digits, radix, negative) in [
+            ("9223372036854775807", "9223372036854775807", 10, false),
+            ("-9223372036854775808", "9223372036854775808", 10, true),
+            ("-0", "0", 10, true),
+            (
+                "184467440737095516160000",
+                "184467440737095516160000",
+                10,
+                false,
+            ),
+            ("0xAB_cd", "AB_cd", 16, false),
+            ("-0b10_01", "10_01", 2, true),
         ] {
-            assert!(
-                matches!(body(literal).tail.unwrap().kind, ExprKind::Int(value) if value == expected)
+            let expression = body(text).tail.unwrap();
+            let ExprKind::Int(literal) = expression.kind else {
+                panic!()
+            };
+            assert_eq!(
+                (literal.digits.as_str(), literal.radix, literal.negative),
+                (digits, radix, negative)
             );
+            assert_eq!(expression.span.end - expression.span.start, text.len());
         }
-        for literal in [
-            "9223372036854775808",
-            "-9223372036854775809",
-            "18446744073709551616",
-        ] {
-            let text = format!("fn f() -> Int {{ {literal} }}");
-            let error = parse(&text, 2).unwrap_err();
-            assert!(error.message.contains("i64 range"));
-            assert_eq!(&text[error.span.start..error.span.end], literal);
-        }
+        let expression = body("-(9223372036854775808)").tail.unwrap();
+        assert!(
+            matches!(expression.kind,ExprKind::Unary(Unary::Neg,inner) if matches!(inner.kind,ExprKind::Int(_)))
+        );
     }
 
     #[test]

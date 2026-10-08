@@ -381,6 +381,12 @@ such as `let _ = operation()`. Unused affine expressions likewise need an
 explicit use or binding. An anonymous affine binding takes ownership like any
 other binding and retains it until its lexical scope ends.
 
+Integer literals support decimal, lowercase `0x` hexadecimal, and lowercase
+`0b` binary prefixes. Underscores may occur only between digits of that radix;
+suffixes are not supported. Range checking selects I64 after literal negation,
+including harmless parentheses: `-(9_223_372_036_854_775_808)` is I64 minimum.
+Negating a bound minimum value is an arithmetic operation and still traps.
+
 `I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
 minimum-integer negation trap even in optimized output. Division truncates
 toward zero; remainder has the dividend's sign. Minimum-integer division by

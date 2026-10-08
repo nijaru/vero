@@ -1296,6 +1296,33 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "literals.kero",
+        r#"
+        fn main()->Result[I64,IoError]{
+            print_i64(1_000)?
+            print_i64(0xAB_cd)?
+            print_i64(0b1010_1010)?
+            print_i64(-(9_223_372_036_854_775_808))?
+            print_i64(-((0x8000_0000_0000_0000)))?
+            print_i64(-0x7fff_ffff_ffff_ffff)?
+            print_i64(-0)?
+            Ok(0)
+        }
+    "#,
+    );
+    let binary = directory.build(&source, "literals");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1000\n43981\n170\n-9223372036854775808\n-9223372036854775808\n-9223372036854775807\n0\n",
+        b"",
+    );
+}
+
+#[test]
 fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
     let directory = Directory::new();
     let source = directory.write(
@@ -1415,6 +1442,10 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         ("div-overflow", "-9223372036854775808 / -1"),
         ("rem-zero", "1 % 0"),
         ("neg", "let n = -9223372036854775808\n-n"),
+        (
+            "neg-parenthesized",
+            "let n = -((0x8000_0000_0000_0000))\n-n",
+        ),
         ("negative-index", "\"x\".at(-1)"),
         ("bounds", "\"x\".at(1)"),
         ("slice", "let v = \"x\".slice(1, 0)\nv.len()"),

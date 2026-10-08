@@ -10,6 +10,43 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn integer_literal_ranges_follow_radix_and_parenthesized_negation() {
+    for literal in [
+        "0x7fff_ffff_ffff_ffff",
+        "-0x8000_0000_0000_0000",
+        "-(9_223_372_036_854_775_808)",
+        "-((0x8000_0000_0000_0000))",
+        "0b0111_1111",
+        "-0b1000_0000",
+        "-0",
+    ] {
+        check_source(&format!(
+            "fn value()->I64{{{literal}}}\nfn main()->I64{{0}}"
+        ))
+        .unwrap_or_else(|error| panic!("{literal}: {} {}", error.code, error.message));
+    }
+    for literal in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "0x8000_0000_0000_0000",
+        "-0x8000_0000_0000_0001",
+        "184467440737095516160000",
+        "-(18446744073709551616)",
+    ] {
+        let source = format!("fn main()->I64{{{literal}}}");
+        let Err(error) = check_source(&source) else {
+            panic!("accepted {literal}");
+        };
+        assert_eq!(error.code, "T001", "{literal}");
+        assert_eq!(
+            error.message, "integer literal is outside the I64 range",
+            "{literal}"
+        );
+        assert_eq!(&source[error.span.start..error.span.end], literal);
+    }
+}
+
+#[test]
 fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
     for source in [
         "fn bits(x:I64,y:I64)->I64{~x & y ^ (x|y) << 1 >> 2}\nfn main()->I64{bits(1,2)}",

@@ -43,6 +43,12 @@ remain fixed, and explicit input origins still participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 
+Integer syntax retains digits, radix, and written sign in the AST, without
+parser-side machine-range clipping. Body checking selects the implemented I64
+range after literal negation, including parenthesized literals, and emits a
+canonical integer value. Negation of a typed value remains a checked operation.
+The checked representation contains no raw numeric spelling.
+
 ## Access and acquisition
 
 Source parameter modes resolve to four logical pass kinds: read-copy, shared
