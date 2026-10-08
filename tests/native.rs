@@ -920,12 +920,34 @@ fn main() -> Result[I64, IoError] {
 #[test]
 fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
+    let source = directory.write(
+        "remainder.kero",
+        r#"
+        fn main()->Result[I64,IoError] {
+            let minus_one = if argument(0)?.len() > 0 {-1} else {-2}
+            print_i64(-9223372036854775808 % minus_one)?
+            print_i64(9223372036854775807 % minus_one)?
+            print_i64(-7 % 3)?
+            print_i64(7 % -3)?
+            print_i64(-9223372036854775808 % 3)?
+            Ok(0)
+        }
+    "#,
+    );
+    let binary = directory.build(&source, "remainder");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"0\n0\n-1\n1\n-2\n",
+        b"",
+    );
     for (name, body) in [
         ("add", "9223372036854775807 + 1"),
         ("sub", "-9223372036854775808 - 1"),
         ("mul", "9223372036854775807 * 2"),
         ("div", "1 / 0"),
-        ("rem", "-9223372036854775808 % -1"),
+        ("div-overflow", "-9223372036854775808 / -1"),
+        ("rem-zero", "1 % 0"),
         ("neg", "let n = -9223372036854775808\n-n"),
         ("negative-index", "\"x\".at(-1)"),
         ("bounds", "\"x\".at(1)"),

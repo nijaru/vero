@@ -311,9 +311,8 @@ other binding and retains it until its lexical scope ends.
 
 `I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
 minimum-integer negation trap even in optimized output. Division truncates
-toward zero; remainder has the dividend's sign. The current implementation
-traps for both minimum-integer division and remainder by `-1`. The accepted
-core specifies zero for the latter; that change is not yet implemented. Indexing/slicing and byte
+toward zero; remainder has the dividend's sign. Minimum-integer division by
+`-1` traps, while its remainder by `-1` is zero. Indexing/slicing and byte
 writes check their bounds. Wrapping/saturating operations, floating point, and
 implicit integer conversions are not implemented.
 

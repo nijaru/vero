@@ -832,18 +832,25 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             Binary::Div | Binary::Rem => {
                 let zero = self.constant(0);
-                let min = self.constant(i64::MIN);
                 let minus_one = self.constant(-1);
                 let by_zero = self.cmp("eq", right, &zero);
-                let minimum = self.cmp("eq", left, &min);
                 let negative_one = self.cmp("eq", right, &minus_one);
-                let overflow = self.op(format!("arith.andi {minimum}, {negative_one} : i1"));
-                let bad = self.op(format!("arith.ori {by_zero}, {overflow} : i1"));
-                self.trap_if(&bad, 1);
-                self.op(format!(
-                    "arith.{} {left}, {right} : i64",
-                    if op == Binary::Div { "divsi" } else { "remsi" }
-                ))
+                if op == Binary::Div {
+                    let min = self.constant(i64::MIN);
+                    let minimum = self.cmp("eq", left, &min);
+                    let overflow = self.op(format!("arith.andi {minimum}, {negative_one} : i1"));
+                    let bad = self.op(format!("arith.ori {by_zero}, {overflow} : i1"));
+                    self.trap_if(&bad, 1);
+                    self.op(format!("arith.divsi {left}, {right} : i64"))
+                } else {
+                    self.trap_if(&by_zero, 1);
+                    // LLVM signed remainder also forbids MIN % -1. Every
+                    // remainder by -1 is zero, so use the safe divisor 1.
+                    let one = self.constant(1);
+                    let divisor =
+                        self.op(format!("arith.select {negative_one}, {one}, {right} : i64"));
+                    self.op(format!("arith.remsi {left}, {divisor} : i64"))
+                }
             }
             _ => unreachable!("numeric operation"),
         }
