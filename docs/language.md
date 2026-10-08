@@ -230,7 +230,8 @@ field. Whole replacement therefore cannot free a payload that its replacement
 still borrows.
 
 References may point to Views, Lists, Results, and nominal values containing
-shared descriptors, including nested shared references. A descriptor copy
+shared descriptors. Records and nested references may also contain exclusive
+descriptors. A descriptor copy
 forwards its data loans; borrowing its slot retains the slot's storage instead.
 For `&'slot Link['a, 'b]`, input well-formedness supplies `'a: 'slot` and
 `'b: 'slot`, not their converses.
@@ -252,13 +253,21 @@ A live reference keeps the referent's embedded loans live even after the owner's
 last direct use. Copying a stored descriptor does not keep its container alive.
 Temporary containers can lend an immediate read, but their slots cannot escape.
 
-Exclusive descriptors stored inside an aggregate or beneath another reference
-remain unsupported, as do recursive referent schemas. A borrowed exclusive root
-descriptor slot can be rebound for supported finite referents, including those
-containing shared borrows. Surviving children retain their old referent; children
-of the replacement suspend the new parent. Rebinding preserves the inner
-borrows' origins and does not grant authority to mutate their data.
-Owned exclusive descriptor bindings can be replaced. Ordinary type
+Records containing exclusive descriptors are affine. Whole-record relocation
+preserves their loans and suspension; it does not extract an individual affine
+field. Readonly parameters can read their referenced data but cannot mutate it.
+Taking or exclusive calls require unsuspended DATA for every referenced leaf,
+including through nested references. Lifetime evidence without actual Ex DATA
+may relocate, but exercising or passing that exclusive component diagnoses rather
+than fabricating authority.
+
+Exclusive descriptor slots can be rebound without retargeting surviving children
+of their old value. A callee may replace a referenced slot and return a child of
+its new value; that child suspends conflicting access through the updated parent.
+Rebinding an outer pointer preserves obligations in its original caller storage.
+Exclusive descriptors beneath variant payloads or collection elements remain
+unsupported, including through references. Recursive referent schemas remain
+unsupported. Ordinary type
 generics are not implemented. `View` remains a byte-only descriptor; generic
 slices and byte types are specified in the core design but not implemented. Lexing always treats
 `&&` as logical-and, so nested reference tokens must be separated.

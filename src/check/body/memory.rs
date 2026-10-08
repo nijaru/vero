@@ -3,7 +3,7 @@ use crate::ir::{
     Place, PlaceRoot, Ty,
     borrowing::{Borrowing, Component},
     incoming::Incoming,
-    loans::{LoanId, Site, Target},
+    loans::{Access, LoanId, Site, Target},
 };
 use crate::source::{Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,8 +75,16 @@ impl FunctionChecker<'_> {
             panic!("borrowing contents belong to referenced storage");
         };
         let mut contents = Borrowing::default();
+        let writable = self.program.writable_slots(self.function);
         for (path, leaf) in self.program.borrow_components(&referent) {
             let source = incoming.contents(&path);
+            let derived = if leaf.borrow().expect("stored descriptor").1 == Access::Exclusive
+                && writable.contains_key(&source)
+            {
+                crate::check::authority::proof::Proof::yes()
+            } else {
+                crate::check::authority::proof::Proof::no()
+            };
             let root = self.loans.issue(
                 Site::Incoming(source.clone()),
                 leaf.borrow().expect("stored descriptor").1,
@@ -91,7 +99,7 @@ impl FunctionChecker<'_> {
                     supplied: true,
                     access: leaf.borrow().expect("stored descriptor").1,
                     places: self.loans.places([root]).into_iter().collect(),
-                    derived: crate::check::authority::proof::Proof::no(),
+                    derived,
                 },
             );
             contents.insert(path.clone(), [root]);
@@ -111,11 +119,6 @@ impl FunctionChecker<'_> {
                 continue;
             }
             let (origin, access) = leaf.borrow().expect("descriptor schema");
-            assert_eq!(
-                access,
-                crate::ir::loans::Access::Shared,
-                "stored exclusive descriptors remain unsupported"
-            );
             let root = self.loans.issue(
                 Site::Lifetime(span, path.clone(), origin),
                 access,

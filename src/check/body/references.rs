@@ -260,6 +260,26 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
+    fn require_descriptor_data(
+        &self,
+        access: Access,
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+        span: Span,
+    ) -> Result<()> {
+        if access == Access::Exclusive
+            && !positions
+                .into_iter()
+                .any(|position| self.capabilities.value(&position).supplied)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "exercising an exclusive descriptor without DATA supply is not supported yet",
+            ));
+        }
+        Ok(())
+    }
+
     fn shared_storage(&self, storage: Option<&Place>) -> bool {
         storage.is_some_and(|place| match &place.root {
             PlaceRoot::Local(local) => self.locals[*local].parameter == Some(Passing::Shared),
@@ -279,6 +299,7 @@ impl FunctionChecker<'_> {
                 "dereference requires a reference",
             ));
         };
+        self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span)?;
         let holder = self.descriptor_holder(&value, &[]);
         let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {
             Access::Shared
@@ -311,6 +332,11 @@ impl FunctionChecker<'_> {
         access: Access,
         span: Span,
     ) -> Result<()> {
+        self.require_descriptor_data(
+            input.ty.borrow().expect("input descriptor").1,
+            input.positions.iter().cloned(),
+            span,
+        )?;
         let holder = input
             .storage
             .as_ref()

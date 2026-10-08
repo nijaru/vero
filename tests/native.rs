@@ -918,6 +918,129 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
+    let directory = Directory::new();
+    for (name, source, expected) in [
+        (
+            "constructor",
+            r#"
+struct Handle['a] { p: &'a mut I64 }
+fn make['a](move p: &'a mut I64)->Handle['a] { Handle {p:move p} }
+fn read['a](h:Handle['a])->I64 {*h.p}
+fn increment['a](move h:&mut Handle['a])->Unit {*h.p = *h.p + 1}
+fn main()->Result[I64,IoError] {
+ var x = 10
+ var h = make(&mut x)
+ print_i64(read(h))?
+ increment(&mut h)
+ print_i64(read(h))?
+ let moved = move h
+ print_i64(read(moved))?
+ Ok(0)
+}
+"#,
+            b"10\n11\n11\n".as_slice(),
+        ),
+        (
+            "peers",
+            r#"
+struct Point { x:I64,y:I64 }
+struct Pair['a] { left:&'a mut I64,right:&'a mut I64 }
+fn split['a](move p:&'a mut Point)->Pair['a] {Pair{left:&mut p.x,right:&mut p.y}}
+fn edit['a](p:Pair['a])->I64 {*p.left+*p.right}
+fn main()->Result[I64,IoError]{
+ var point=Point{x:1,y:2}
+ let pair=split(&mut point)
+ *pair.left=3
+ *pair.right=4
+ print_i64(edit(pair))?
+ print_i64(point.x+point.y)?
+ Ok(0)
+}
+"#,
+            b"7\n7\n".as_slice(),
+        ),
+        (
+            "replacement",
+            r#"
+struct Handle['a] { p: &'a mut I64 }
+fn replace['a](move h:&mut Handle['a], move n:&'a mut I64)->&'a mut I64 {
+ h.p = move n
+ &mut *h.p
+}
+fn rebind['outer,'a](move mut h:&'outer mut Handle['a], move n:&'outer mut Handle['a])->&'a mut I64 {
+ h = move n
+ &mut *h.p
+}
+fn main()->Result[I64,IoError] {
+ var a=10
+ var b=20
+ var c=30
+ var d=40
+ var h=Handle {p:&mut a}
+ let old=&*h.p
+ h.p=&mut b
+ *h.p=21
+ print_i64(*old)?
+ let child=replace(&mut h,&mut c)
+ *child=31
+ print_i64(*child)?
+ *h.p=32
+ print_i64(*h.p)?
+ var other=Handle {p:&mut d}
+ let rebound=rebind(&mut h,&mut other)
+ *rebound=41
+ print_i64(*rebound)?
+ *other.p=42
+ print_i64(*other.p)?
+ print_i64(*h.p)?
+ Ok(0)
+}
+"#,
+            b"10\n31\n32\n41\n42\n32\n".as_slice(),
+        ),
+        (
+            "cleanup",
+            r#"
+struct Bundle['a] { p:&'a mut I64, data:Bytes }
+fn bundle['a](move p:&'a mut I64, mark:I64)->Bundle['a] {
+ var data=bytes()
+ data.push(mark)
+ Bundle{p:move p,data:move data}
+}
+fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
+fn attempt['a](mut b:Bundle['a],move replacement:&'a mut I64)->Result[I64,IoError]{
+ b=Bundle{p:move replacement,data:fail()?}
+ Ok(*b.p)
+}
+fn consume['a](move b:Bundle['a])->Result[Unit,IoError]{
+ print_i64(*b.p)?
+ print_view(b.data.view())?
+ Ok(())
+}
+fn main()->Result[I64,IoError]{
+ var x=5
+ var y=6
+ var b=bundle(&mut x,65)
+ let moved=move b
+ b=move moved
+ match attempt(b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(*b.p)?}}
+ consume(move b)?
+ print_i64(x)?
+ print_i64(y)?
+ Ok(0)
+}
+"#,
+            b"5\n5\nA5\n6\n".as_slice(),
+        ),
+    ] {
+        let source = directory.write("records.kero", source);
+        let binary = directory.build(&source, name);
+        expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
+    }
+}
+
+#[test]
 fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
     let source = directory.write(

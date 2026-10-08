@@ -263,7 +263,10 @@ impl Frame {
         // current position retains all their effects, never the last formal's
         // candidates. Distinct formal ports cannot certify that merged value.
         let mut positions = BTreeMap::<Position, Outgoing>::new();
-        for output in outgoing {
+        for mut output in outgoing {
+            if !output.value.supplied {
+                output.value.derived = Proof::no();
+            }
             match positions.entry(output.position.clone()) {
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     entry.insert(output);

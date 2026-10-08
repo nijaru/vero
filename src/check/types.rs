@@ -281,17 +281,17 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         program: &crate::ir::CheckedProgram,
         ty: &Ty,
         span: Span,
-        stored: bool,
+        summary: bool,
         active: &mut Vec<Ty>,
     ) -> Result<()> {
         if !program.contains_borrow(ty) {
             return Ok(());
         }
-        if stored && matches!(ty.borrow(), Some((_, Access::Exclusive))) {
+        if summary && matches!(ty.borrow(), Some((_, Access::Exclusive))) {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "exclusive borrowed components in stored or referenced values are not supported yet",
+                "exclusive borrowed components beneath variants or collection elements are not supported yet",
             ));
         }
         if active.contains(ty) {
@@ -303,10 +303,18 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         }
         active.push(ty.clone());
         match ty {
-            Ty::Reference { referent, .. } => visit(program, referent, span, true, active)?,
+            Ty::Reference { referent, .. } => visit(program, referent, span, summary, active)?,
             Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
-                for (_, leaf) in program.borrow_components(ty) {
-                    visit(program, &leaf, span, true, active)?;
+                for (path, leaf) in program.borrow_components(ty) {
+                    let summary = summary
+                        || path.iter().any(|part| {
+                            matches!(
+                                part,
+                                crate::ir::borrowing::Component::Variant(_)
+                                    | crate::ir::borrowing::Component::Element
+                            )
+                        });
+                    visit(program, &leaf, span, summary, active)?;
                 }
             }
             _ => {}

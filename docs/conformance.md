@@ -53,13 +53,18 @@ regression checks complete authority-frame convergence before a loop exit.
 `tests/native.rs` compiles and executes the checked programs, including alias
 updates, sibling preservation, mixed owning cleanup, unchanged children after
 descriptor rebinding, and pattern payload acquisition with temporary/error cleanup.
+Stored-record exclusive cases cover readonly access, transported disjoint peers,
+referenced-slot replacement and returned children, outer-pointer rebinding, and
+mixed owning cleanup on an early-exiting replacement RHS. They do not qualify
+exclusive components beneath variant or collection-element paths.
 
 The two-module record parser exercises retained input, record indexing, borrowed
 keys, and early typed-error exits. Native cases cover valid and empty input,
 malformed/truncated records, invalid bytes, exact and oversized bounded reads,
 missing files and arguments, non-UTF-8 arguments, write failures, and CLI status
 forwarding. Numeric and bounds cases require defined trap status under
-optimization.
+optimization; minimum-integer remainder by a runtime `-1` returns zero while
+minimum-integer division by `-1` and zero divisors trap.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

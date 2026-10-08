@@ -115,7 +115,7 @@ mod tests {
     use crate::{
         check::{
             authority::proof::Proof,
-            body::capabilities::{Frame, Value},
+            body::capabilities::{Frame, Outgoing, Value},
         },
         ir::{
             Place, PlaceRoot,
@@ -216,6 +216,31 @@ mod tests {
         let joined = Frame::join(&[absent, supplied]);
         assert!(joined.value(&result).supplied);
         let outcome = freeze(&joined, ports);
-        assert_eq!(outcome.permissions[&(returned, slot)], Proof::yes());
+        assert_eq!(
+            outcome.permissions[&(returned.clone(), slot.clone())],
+            Proof::yes()
+        );
+        let mut ghost = Frame::default();
+        ghost.invoke(
+            0,
+            vec![Outgoing {
+                position: result.clone(),
+                port: Some(returned.clone()),
+                sources: BTreeSet::new(),
+                value: Value {
+                    supplied: false,
+                    access: Access::Exclusive,
+                    places: BTreeSet::new(),
+                    derived: Proof::yes(),
+                },
+            }],
+        );
+        assert_eq!(ghost.value(&result).derived, Proof::no());
+        let outcome = freeze(
+            &ghost,
+            BTreeMap::from([(returned.clone(), BTreeSet::from([result]))]),
+        );
+        assert!(!outcome.derived.contains_key(&returned));
+        assert!(outcome.permissions.is_empty());
     }
 }

@@ -37,9 +37,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     };
     let mut bounds = Bounds::default();
     bounds.require(origin(1), origin(0));
-    // Exercise the future nested schema through the actual checker machinery;
-    // the source-type guard intentionally remains in force until all nested
-    // call and outgoing contracts are implemented.
+    // Isolate exact-role handling and recursive DATA grants in the checker.
+    // Collection-summary cases below remain source-rejected.
     let program = CheckedProgram {
         records: vec![],
         enums: vec![],

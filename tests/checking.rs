@@ -226,10 +226,6 @@ fn references_preserve_authority_origins_and_retained_candidates() {
     }
     for (source, code) in [
         (
-            "fn nested['a,'r](mut target:&'r mut &'a mut I64,move source:&'r mut &'a mut I64)->Unit{target=move source}\nfn main()->I64{0}",
-            "T010",
-        ),
-        (
             "fn force['a](value: View['a]) -> View['static] where 'a: 'static { value }\nfn bad(value: Bytes) -> View['static] { force(value.view()) }\nfn main() -> I64 { 0 }",
             "B003",
         ),
@@ -1108,10 +1104,6 @@ Ok(0)
             "T010",
         ),
         (
-            "fn read['a](slot:& &'a mut I64)->Unit{}\nfn main()->I64{0}",
-            "T010",
-        ),
-        (
             r#"struct Row['a]{piece:View['a],payload:Bytes}
 fn save['a](mut piece:View['a],payload:&'a Bytes)->Unit{piece=payload.view()}
 fn main()->Result[I64,IoError]{
@@ -1466,12 +1458,106 @@ fn main()->Result[I64,IoError] {
 "#,
             "B003",
         ),
-        (
-            r#"struct Exclusive['a]{value:&'a mut I64}
-fn main()->I64{0}"#,
-            "T010",
-        ),
     ] {
         rejects(source, code);
     }
+}
+
+#[test]
+fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
+    let handle = "struct Handle['a]{p:&'a mut I64}\nfn read['a](h:Handle['a])->I64{*h.p}\n";
+    for body in [
+        "fn main()->I64{var x=1;var h=Handle{p:&mut x};let child=&*h.p;let n=read(h);n+*child}",
+        "fn main()->I64{var x=1;var y=2;var h=Handle{p:&mut x};let child=&mut *h.p;h.p=&mut y;*h.p=3;*child=4;*child+*h.p}",
+        "fn nested['a,'r](mut target:&'r mut &'a mut I64,move source:&'r mut &'a mut I64)->Unit{target=move source}\nfn main()->I64{0}",
+        "fn readonly['a](slot:& &'a mut I64)->I64{**slot}\nfn main()->I64{0}",
+    ] {
+        check_source(&format!("{handle}{body}")).unwrap();
+    }
+    for (body, code) in [
+        (
+            "fn bad['a](h:Handle['a])->Unit{*h.p=1}\nfn main()->I64{0}",
+            "B004",
+        ),
+        (
+            "fn bad['a](move h:Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
+            "B001",
+        ),
+        (
+            "fn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&mut *h.p;let n=read(h);*child=n;0}",
+            "B002",
+        ),
+        (
+            "fn take['a](move h:Handle['a])->I64{*h.p}\nfn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&*h.p;let n=take(move h);n+*child}",
+            "B002",
+        ),
+        (
+            "fn take['a](move h:&mut Handle['a])->Unit{}\nfn main()->I64{var x=1;var h=Handle{p:&mut x};let child=&*h.p;take(&mut h);*child}",
+            "B002",
+        ),
+        (
+            "fn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&mut *h.p;*h.p=2;*child}",
+            "B002",
+        ),
+        (
+            "struct Container['a]{items:List[&'a Handle['a]]}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "enum Container['a]{Item(&'a Handle['a]),Empty}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "fn blocked['a](v:& Result[Handle['a],Unit])->Unit{}\nfn main()->I64{0}",
+            "T010",
+        ),
+    ] {
+        rejects(&format!("{handle}{body}"), code);
+    }
+    // A recursive header can yield lifetime evidence without supplying DATA.
+    // Such descriptors may relocate, but no readonly route may launder them
+    // into an incoming exclusive DATA grant or an apparently valid read.
+    let ghost = "fn ghost()->Handle['static]{ghost()}\n";
+    for body in [
+        "fn main()->I64{let h=ghost();*h.p}",
+        "fn main()->I64{let h=ghost();*h.p=1;0}",
+        "fn main()->I64{let h=ghost();read(h)}",
+        "fn take['a](move h:Handle['a])->I64{*h.p}\nfn main()->I64{take(ghost())}",
+        "fn inspect['a](move h:&Handle['a])->I64{*h.p}\nfn main()->I64{let h=ghost();inspect(&h)}",
+    ] {
+        rejects(&format!("{handle}{ghost}{body}"), "T010");
+    }
+    rejects(
+        &format!(
+            "{handle}fn ghost()->&'static Handle['static]{{ghost()}}\nfn main()->I64{{*ghost().p}}"
+        ),
+        "T010",
+    );
+    rejects(
+        "struct Row['a]{v:View['a]}\nfn ghost()->&'static mut Row['static]{ghost()}\nfn main()->I64{ghost().v.len()}",
+        "T010",
+    );
+    check_source(&format!("{handle}{ghost}fn mix(move p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}")).unwrap();
+    let replace = "fn replace['a](move h:&mut Handle['a],move p:&'a mut I64)->&'a mut I64{h.p=move p;&mut *h.p}\n";
+    rejects(
+        &format!(
+            "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=replace(&mut h,&mut y);*h.p=3;*child}}"
+        ),
+        "B002",
+    );
+    rejects(
+        &format!(
+            "{handle}fn bad['a](move h:&Handle['a])->&'a mut I64{{&mut *h.p}}\nfn main()->I64{{0}}"
+        ),
+        "B004",
+    );
+    let pair = "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\n";
+    let relocate = "var x=1;let parent=&mut x;let child=&mut *parent;let pair=Pair{parent:move parent,child:move child};";
+    check_source(&format!("{pair}fn main()->I64{{{relocate}0}}")).unwrap();
+    rejects(
+        &format!(
+            "{pair}fn take['a](move p:Pair['a])->Unit{{}}\nfn main()->I64{{{relocate}take(move pair);0}}"
+        ),
+        "B002",
+    );
 }

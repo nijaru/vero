@@ -195,11 +195,16 @@ A nonreturning argument prevents invocation and outgoing-store effects. `?`
 validates the escaping error component and coerces extracted success without
 shortening a rigid Result application.
 
-Stored exclusive descriptors and recursive reference schemas remain guarded.
-Borrowed exclusive root slots can be rebound for supported finite referents,
-including those containing shared descriptors. Canonical referent contents keep
-the inner origins and retention obligations independently of outer-slot
-replacement. Exclusive descriptors beneath a reference remain unsupported.
+Field-only record schemas support stored exclusive descriptors and nested
+references. Exclusive incoming contents receive qualified derivation only when
+their full route belongs to the typed writable-slot schema; readonly edges cannot
+restore exclusivity deeper in that route. Canonical referent contents keep inner
+origins and retention obligations independently of descriptor replacement.
+Exclusive components beneath variant or collection-element paths remain guarded,
+including across dereferences, as do recursive reference schemas. Missing Ex
+components carry declared lifetime evidence with no DATA, derivation, or published
+permissions. Dereference and call preparation reject exercising that evidence,
+even through a readonly route; a genuine supplying alternative remains valid.
 
 ## Control flow
 
