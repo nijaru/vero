@@ -1,4 +1,4 @@
-use super::{CheckedProgram, Passing, borrowing::Component, incoming::Incoming, loans::Access};
+use super::{CheckedProgram, borrowing::Component, incoming::Incoming, loans::Access};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,15 +40,11 @@ impl Capabilities {
                 leaf.borrow().expect("result descriptor").1,
             );
         }
-        for (parameter, declaration) in signature.params.iter().enumerate() {
-            if declaration.passing == Passing::Exclusive {
-                for (path, leaf) in program.borrow_components(&declaration.ty) {
-                    ports.insert(
-                        Port::Slot(Incoming::new(parameter, path)),
-                        leaf.borrow().expect("caller-slot descriptor").1,
-                    );
-                }
-            }
+        for (source, leaf) in program.writable_slots(function) {
+            ports.insert(
+                Port::Slot(source),
+                leaf.borrow().expect("caller-slot descriptor").1,
+            );
         }
         assert!(
             self.derived

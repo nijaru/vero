@@ -1,8 +1,7 @@
 use super::FunctionChecker;
 use crate::ir::{
-    self, Expr, Passing, Ty,
+    self, Expr, Ty,
     borrowing::{Borrowing, Component},
-    incoming::Incoming,
 };
 use std::collections::BTreeMap;
 
@@ -29,30 +28,32 @@ impl FunctionChecker<'_> {
                 }
             }
         }
-        // Implicit writable parameter slots remain caller-owned on every exit,
-        // independently of whether their names are still syntactically live.
-        for (parameter, declaration) in self.program.signatures[self.function]
-            .params
-            .iter()
-            .enumerate()
-        {
-            if declaration.passing != Passing::Exclusive {
-                continue;
-            }
-            let state = &self.states[&parameter];
-            assert!(state.alive && !state.moved, "continuing caller slot");
-            for (path, roots) in state.borrowing.components() {
-                if !roots.is_empty() {
-                    frame.insert(
-                        Port::Slot(Incoming::new(parameter, path.to_vec())),
-                        state
-                            .borrowing
-                            .positions_at(path)
-                            .cloned()
-                            .collect::<std::collections::BTreeSet<_>>(),
-                    );
-                }
-            }
+        // Observe the original caller destinations, not the referents of a
+        // parameter's current pointer. Taking or rebinding that pointer cannot
+        // erase obligations in the storage supplied on entry.
+        for (source, _) in self.program.writable_slots(self.function) {
+            let positions = if let Some((address, path)) = source.storage() {
+                self.seed_incoming(&address);
+                self.incoming_contents[&address]
+                    .positions_at(&path)
+                    .cloned()
+                    .collect()
+            } else {
+                let state = &self.states[&source.parameter];
+                assert!(state.alive && !state.moved, "continuing caller slot");
+                let path = source
+                    .route
+                    .iter()
+                    .map(|step| {
+                        let ir::incoming::Step::Component(component) = step else {
+                            unreachable!("implicit slot")
+                        };
+                        component.clone()
+                    })
+                    .collect::<Vec<_>>();
+                state.borrowing.positions_at(&path).cloned().collect()
+            };
+            frame.insert(Port::Slot(source), positions);
         }
         let outcome = freeze(&self.capabilities, frame);
         self.proofs.outgoing.push(outcome);
@@ -119,10 +120,48 @@ mod tests {
         ir::{
             Place, PlaceRoot,
             capabilities::{Port, Position},
+            incoming::Incoming,
             loans::Access,
         },
     };
     use std::collections::BTreeSet;
+
+    #[test]
+    fn referenced_slot_observations_survive_taken_pointer_rebinding() {
+        let syntax = crate::parser::parse(
+            r#"
+            struct Row['data] { v: View['data] }
+            fn rebind['row,'data](move mut old: &'row mut Row['data],
+                move replacement: &'row mut Row['data]) -> &'row mut View['data]
+            where 'data:'row {
+                old = move replacement
+                &mut old.v
+            }
+            fn main()->I64 {0}
+        "#,
+            0,
+        )
+        .unwrap();
+        let program = crate::check::check(&[crate::check::Input {
+            syntax,
+            imports: BTreeMap::new(),
+        }])
+        .unwrap();
+        let result = Port::Result(vec![]);
+        let capabilities = &program.functions[0].capabilities;
+        assert!(capabilities.derived.contains(&result));
+        for parameter in [0, 1] {
+            let slot =
+                Port::Slot(Incoming::new(parameter, vec![]).contents(&[Component::Field(0)]));
+            assert!(
+                capabilities
+                    .permissions
+                    .contains(&(slot.clone(), result.clone()))
+            );
+            assert!(capabilities.permissions.contains(&(result.clone(), slot)));
+        }
+        capabilities.check_schema(&program, 0);
+    }
 
     #[test]
     fn lifetime_only_values_do_not_publish_authority_or_taint_supplied_alternatives() {

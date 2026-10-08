@@ -30,7 +30,7 @@ pub(crate) enum Site {
     Borrow(Span),
     Output(Span, usize),
     Lend(Span, usize, Incoming, Vec<Component>),
-    Stored(Span, usize, usize),
+    Stored(Span, Incoming),
 }
 
 #[derive(Clone, Debug)]

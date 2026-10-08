@@ -152,12 +152,10 @@ impl FunctionChecker<'_> {
         use crate::ir::capabilities::{Port, Position};
         struct Store {
             destination: crate::ir::Place,
-            parameter: usize,
-            index: usize,
+            source: crate::ir::incoming::Incoming,
             path: Vec<crate::ir::borrowing::Component>,
             access: Access,
             origin: Origin,
-            port: Option<Port>,
             candidates: super::inputs::Candidates,
         }
         let mut stored = vec![];
@@ -168,12 +166,7 @@ impl FunctionChecker<'_> {
             let Some(destination) = &value.place else {
                 continue;
             };
-            for (index, (path, leaf)) in self
-                .program
-                .borrow_components(&parameter.ty)
-                .into_iter()
-                .enumerate()
-            {
+            for (path, leaf) in self.program.borrow_components(&parameter.ty) {
                 let access = leaf.borrow().expect("caller-slot descriptor").1;
                 let candidates = self.candidate_parents(
                     &inputs,
@@ -185,12 +178,7 @@ impl FunctionChecker<'_> {
                 );
                 stored.push(Store {
                     destination: destination.clone(),
-                    parameter: parameter_id,
-                    index,
-                    port: Some(Port::Slot(crate::ir::incoming::Incoming::new(
-                        parameter_id,
-                        path.clone(),
-                    ))),
+                    source: crate::ir::incoming::Incoming::new(parameter_id, path.clone()),
                     path,
                     access,
                     origin: substitute(leaf.borrow().expect("caller-slot descriptor").0),
@@ -219,16 +207,7 @@ impl FunctionChecker<'_> {
                 },
                 fields: vec![],
             };
-            let offset = self
-                .program
-                .borrow_components(&signature.params[input.source.parameter].ty)
-                .len();
-            for (index, (path, leaf)) in self
-                .program
-                .borrow_components(referent)
-                .into_iter()
-                .enumerate()
-            {
+            for (path, leaf) in self.program.borrow_components(referent) {
                 let candidates = self.candidate_parents(
                     &inputs,
                     &signature.bounds,
@@ -239,12 +218,10 @@ impl FunctionChecker<'_> {
                 );
                 stored.push(Store {
                     destination: destination.clone(),
-                    parameter: input.source.parameter,
-                    index: offset + index,
+                    source: input.source.contents(&path),
                     path,
                     access: leaf.borrow().expect("referent descriptor").1,
                     origin: substitute(leaf.borrow().expect("referent descriptor").0),
-                    port: None,
                     candidates,
                 });
             }
@@ -301,19 +278,14 @@ impl FunctionChecker<'_> {
             } else {
                 Target::Lifetime(store.origin)
             });
-            let site = Site::Stored(span, store.parameter, store.index);
-            let root = if let Some(port) = &store.port {
-                self.loans.issue_output(
-                    site,
-                    store.access,
-                    target,
-                    store.candidates.roots,
-                    (id, port.clone()),
-                )
-            } else {
-                self.loans
-                    .issue(site, store.access, target, store.candidates.roots)
-            };
+            let port = Port::Slot(store.source.clone());
+            let root = self.loans.issue_output(
+                Site::Stored(span, store.source),
+                store.access,
+                target,
+                store.candidates.roots,
+                (id, port.clone()),
+            );
             if !returning {
                 continue;
             }
@@ -332,7 +304,7 @@ impl FunctionChecker<'_> {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
                 let position = Self::storage_position(&target.root, prefix);
-                let port = exact.then_some(store.port.clone()).flatten();
+                let port = exact.then_some(port.clone());
                 let mut sources = store.candidates.positions.clone();
                 let mut places = store.candidates.places.clone();
                 if self.capabilities.values.contains_key(&position) {

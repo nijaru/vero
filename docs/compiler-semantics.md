@@ -100,8 +100,10 @@ does not grant additional authority. Temporary-owner markers prohibit retaining
 references to temporary slots; loading an independently valid stored descriptor
 retains its own data roots. Scope exits check live holders before ending local
 storage, so another loop iteration cannot revive an earlier pointer. Caller-backed
-slots and canonical incoming contents remain outgoing holders through the callee,
-even after its last local pointer use. A precise replacement releases displaced
+slots and writable referenced components remain outgoing holders through the
+callee, even after its last local pointer use. Their typed outgoing ports observe
+original incoming storage, independently of taking or rebinding a local pointer.
+Readonly reference routes do not expose writable component ports. A precise replacement releases displaced
 loans; pointer liveness alone does not.
 
 A store cannot retain a borrow of its own destination's owner, including sibling

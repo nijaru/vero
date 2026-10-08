@@ -22,6 +22,31 @@ impl Incoming {
         }
     }
 
+    // The original descriptor supplying the last referent address and the
+    // component stored there. No dereference means an implicit parameter slot.
+    pub fn storage(&self) -> Option<(Self, Vec<Component>)> {
+        let index = self
+            .route
+            .iter()
+            .rposition(|step| *step == Step::Dereference)?;
+        let component = self.route[index + 1..]
+            .iter()
+            .map(|step| {
+                let Step::Component(component) = step else {
+                    unreachable!("last dereference")
+                };
+                component.clone()
+            })
+            .collect();
+        Some((
+            Self {
+                parameter: self.parameter,
+                route: self.route[..index].to_vec(),
+            },
+            component,
+        ))
+    }
+
     pub fn contents(&self, component: &[Component]) -> Self {
         let mut route = self.route.clone();
         route.push(Step::Dereference);
@@ -34,6 +59,51 @@ impl Incoming {
 }
 
 impl CheckedProgram {
+    // One typed schema for continuing caller slots, including storage reached
+    // through entitled exclusive descriptors. A readonly route never becomes
+    // writable merely because a deeper descriptor has exclusive access.
+    pub(crate) fn writable_slots(
+        &self,
+        function: usize,
+    ) -> std::collections::BTreeMap<Incoming, Ty> {
+        let mut slots = std::collections::BTreeMap::new();
+        let mut pending = self.signatures[function]
+            .params
+            .iter()
+            .enumerate()
+            .map(|(parameter, declaration)| {
+                (
+                    Incoming::new(parameter, vec![]),
+                    declaration.ty.clone(),
+                    matches!(
+                        declaration.passing,
+                        super::Passing::Take | super::Passing::Exclusive
+                    ),
+                    declaration.passing == super::Passing::Exclusive,
+                )
+            })
+            .collect::<Vec<_>>();
+        while let Some((base, ty, entitled, writable)) = pending.pop() {
+            for (path, leaf) in self.borrow_components(&ty) {
+                let mut source = base.clone();
+                source.route.extend(path.into_iter().map(Step::Component));
+                if writable {
+                    slots.insert(source.clone(), leaf.clone());
+                }
+                if entitled
+                    && let Ty::Reference {
+                        access: super::loans::Access::Exclusive,
+                        referent,
+                        ..
+                    } = leaf
+                {
+                    pending.push((source.contents(&[]), *referent, true, true));
+                }
+            }
+        }
+        slots
+    }
+
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
         let mut ty = self.signatures[function].params[incoming.parameter]
             .ty
@@ -128,5 +198,39 @@ mod tests {
         assert!(!program.signatures[0].bounds.outlives(outer, inner));
         assert_ne!(storage, piece);
         assert_ne!(piece, view);
+        assert!(program.writable_slots(0).is_empty());
+        let mut program = program;
+        program.signatures[0].params[0].passing = Passing::Take;
+        let Ty::Reference { access, .. } = &mut program.signatures[0].params[0].ty else {
+            unreachable!()
+        };
+        *access = Access::Exclusive;
+        assert_eq!(
+            program
+                .writable_slots(0)
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>(),
+            vec![piece.clone()]
+        );
+        let Ty::Reference { access, .. } = &mut program.records[0].fields[0].1 else {
+            unreachable!()
+        };
+        *access = Access::Exclusive;
+        let slots = program.writable_slots(0);
+        assert_eq!(
+            slots.keys().cloned().collect::<Vec<_>>(),
+            vec![piece.clone(), view.clone()]
+        );
+        assert_eq!(
+            piece.storage(),
+            Some((storage.clone(), vec![Component::Field(0)]))
+        );
+        assert_eq!(view.storage(), Some((piece, vec![])));
+        assert_eq!(storage.storage(), None);
+        program.signatures[0].params[0].passing = Passing::Shared;
+        assert!(program.writable_slots(0).is_empty());
+        program.signatures[0].params[0].passing = Passing::Exclusive;
+        assert!(program.writable_slots(0).contains_key(&storage));
     }
 }

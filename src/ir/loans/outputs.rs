@@ -47,14 +47,7 @@ impl Loans {
                     .borrow_components(&signature.result)
                     .into_iter()
                     .find_map(|(component, leaf)| (component == *path).then_some(leaf)),
-                Port::Slot(incoming) => {
-                    assert_eq!(
-                        signature.params[incoming.parameter].passing,
-                        crate::ir::Passing::Exclusive,
-                        "continuing caller slot"
-                    );
-                    Some(program.incoming_type(output.function, incoming))
-                }
+                Port::Slot(incoming) => program.writable_slots(output.function).remove(incoming),
             }
             .expect("resolved outgoing descriptor port");
             assert_eq!(
