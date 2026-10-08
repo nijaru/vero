@@ -42,6 +42,7 @@ Tests use source checking, native execution, and independent expected results.
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
+| Primitive operators | Integer bit patterns, signed shifts, runtime count guards, Bool/I64 equality, non-chaining comparisons, and operator precedence |
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
@@ -74,7 +75,12 @@ malformed/truncated records, invalid bytes, exact and oversized bounded reads,
 missing files and arguments, non-UTF-8 arguments, write failures, and CLI status
 forwarding. Numeric and bounds cases require defined trap status under
 optimization; minimum-integer remainder by a runtime `-1` returns zero while
-minimum-integer division by `-1` and zero divisors trap.
+minimum-integer division by `-1` and zero divisors trap. Bit cases verify
+complement, high-bit truncation, sign extension, and eager operand evaluation.
+Both shift directions execute with runtime counts at 0 and 63, and trap after
+operand effects for negative, 64, and larger counts. Logical operators skip
+invalid shifts on unevaluated operands; Bool equality lowers with its own scalar
+type rather than integer comparison storage.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run
@@ -95,7 +101,7 @@ Linux arm64 tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), using `clang-23`, `llvm-23`, and
 `mlir-23-tools` with `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. Source was mounted
 read-only, with build artifacts separate from the host's Cargo target.
-Later ownership, origin, stored-borrowing, and alias changes have fresh macOS
+Later ownership, origin, stored-borrowing, alias, and bit-operator changes have fresh macOS
 evidence only; Linux and Miri have not been rerun for them. Container evidence
 does not qualify bare-metal Linux, other distributions, or other libcs.
 

@@ -10,6 +10,45 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
+    for source in [
+        "fn bits(x:I64,y:I64)->I64{~x & y ^ (x|y) << 1 >> 2}\nfn main()->I64{bits(1,2)}",
+        "fn main()->I64{let n=7;let p=&n;*p & 3}",
+        "type Flag=Bool\nfn same(a:Flag,b:Flag)->Bool{a==b}\nfn main()->I64{if same(true,false)!=true {1} else {0}}",
+        "fn main()->I64{if (1<2)==true && 3|4==7 {1} else {0}}",
+        "fn stop()->Never{stop()}\nfn f()->Never{~stop()}\nfn g()->Never{stop()==false}\nfn main()->I64{0}",
+        "fn main()->I64{0 & {return 7}}",
+        "fn main()->I64{1<<-1}", // Count validity is a runtime check, not a source-constant exception.
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for source in [
+        "fn main()->I64{true & false}",
+        "fn main()->I64{1 | true}",
+        "fn main()->I64{1 ^ \"x\"}",
+        "fn main()->I64{1 << false}",
+        "fn main()->I64{false >> 1}",
+        "fn main()->I64{~true}",
+        "fn main()->I64{let n=1;1 & &n}",
+        "fn f()->Bool{true==1}\nfn main()->I64{0}",
+        "fn f()->Bool{true<false}\nfn main()->I64{0}",
+        "fn f()->Bool{\"a\"==\"a\"}\nfn main()->I64{0}",
+        "struct R{n:I64}\nfn f(r:R)->Bool{r==r}\nfn main()->I64{0}",
+        "fn f(p:&I64)->Bool{p==p}\nfn main()->I64{0}",
+        "fn stop()->Never{stop()}\nfn f()->Never{stop()==bytes()}\nfn main()->I64{0}",
+    ] {
+        rejects(source, "T001");
+    }
+    for expression in ["true == false == true", "1 < 2 == 3", "1 == 2 < 3"] {
+        rejects(
+            &format!("fn main()->I64{{if {expression} {{1}} else {{0}}}}"),
+            "parse",
+        );
+    }
+}
+
+#[test]
 fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
     // Compact declarations must diagnose expansion growth before exhausting
     // compiler memory, including aliases unused by executable functions.

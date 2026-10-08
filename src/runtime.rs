@@ -55,6 +55,7 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
         3 => "slice bounds invalid",
         4 => "byte value outside 0..255",
         5 => "exit status outside 0..255",
+        7 => "shift count outside 0..63",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {

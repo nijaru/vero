@@ -9,6 +9,7 @@ mod inputs;
 mod joins;
 mod matching;
 mod memory;
+mod operators;
 mod outgoing;
 mod reachability;
 mod references;
@@ -21,7 +22,7 @@ use super::{
     result,
     types::{Origins, Position},
 };
-use crate::ast::{self, Binary};
+use crate::ast;
 use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::incoming::Incoming;
 use crate::ir::loans::{Access, Loans, Site, Target};
@@ -924,70 +925,9 @@ impl<'a> FunctionChecker<'a> {
                     value
                 }
             }
-            ast::ExprKind::Unary(operator, inner) => {
-                let wanted = if *operator == ast::Unary::Not {
-                    Ty::Bool
-                } else {
-                    Ty::I64
-                };
-                let inner = self.expr(inner, Some(&wanted))?;
-                if !self.program.inhabited(&inner.ty) {
-                    inner
-                } else {
-                    self.expression(wanted, ExprKind::Unary(*operator, Box::new(inner)), span)
-                }
-            }
+            ast::ExprKind::Unary(operator, inner) => self.unary(*operator, inner, span)?,
             ast::ExprKind::Binary(operator, left, right) => {
-                let wanted = if matches!(operator, Binary::And | Binary::Or) {
-                    Ty::Bool
-                } else {
-                    Ty::I64
-                };
-                let left = self.expr(left, Some(&wanted))?;
-                if !self.program.inhabited(&left.ty) {
-                    let scope = self.hypothetical();
-                    let mut right = self.expr(right, Some(&wanted))?;
-                    self.finish_hypothetical_operands(scope, std::iter::once(&mut right), span)?;
-                    return Ok(left);
-                }
-                let before = self.snapshot();
-                let mut right = self.expr(right, Some(&wanted))?;
-                if matches!(operator, Binary::And | Binary::Or) {
-                    right = self.own(right)?;
-                    let after = self.snapshot();
-                    let mut paths = vec![before.clone()];
-                    if self.program.inhabited(&right.ty) {
-                        paths.push(after);
-                    }
-                    self.join(&before, &paths, span, &[]);
-                }
-                let ty = if matches!(
-                    operator,
-                    Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem
-                ) {
-                    Ty::I64
-                } else {
-                    Ty::Bool
-                };
-                if !self.program.inhabited(&right.ty)
-                    && !matches!(operator, Binary::And | Binary::Or)
-                {
-                    self.expression(
-                        Ty::Never,
-                        ExprKind::Sequence {
-                            prefix: vec![left],
-                            passes: vec![Passing::ReadCopy],
-                            terminal: Box::new(right),
-                        },
-                        span,
-                    )
-                } else {
-                    self.expression(
-                        ty,
-                        ExprKind::Binary(*operator, Box::new(left), Box::new(right)),
-                        span,
-                    )
-                }
+                self.binary(*operator, left, right, span)?
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,

@@ -55,6 +55,11 @@ pub(crate) enum Kind<'a> {
     Gt,
     Ge,
     Amp,
+    Pipe,
+    Caret,
+    Tilde,
+    Shl,
+    Shr,
     And,
     Or,
     Eof,
@@ -193,13 +198,18 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 b'=' => Kind::Assign,
                 b'!' if lexer.take(b'=') => Kind::Ne,
                 b'!' => Kind::Bang,
+                b'<' if lexer.take(b'<') => Kind::Shl,
                 b'<' if lexer.take(b'=') => Kind::Le,
                 b'<' => Kind::Lt,
+                b'>' if lexer.take(b'>') => Kind::Shr,
                 b'>' if lexer.take(b'=') => Kind::Ge,
                 b'>' => Kind::Gt,
                 b'&' if lexer.take(b'&') => Kind::And,
                 b'&' => Kind::Amp,
                 b'|' if lexer.take(b'|') => Kind::Or,
+                b'|' => Kind::Pipe,
+                b'^' => Kind::Caret,
+                b'~' => Kind::Tilde,
                 _ => {
                     // start is a UTF-8 boundary even when the byte is non-ASCII.
                     let ch = text[start..]
@@ -358,8 +368,8 @@ mod tests {
     }
 
     #[test]
-    fn ampersands_use_maximal_munch_even_at_prefix_positions() {
-        let tokens = lex("&& & & &&& &mut", 0).unwrap();
+    fn integer_and_logical_operators_use_maximal_munch() {
+        let tokens = lex("&& & & &&& &mut | || ^ ~ < <= << > >= >>", 0).unwrap();
         assert_eq!(
             tokens
                 .into_iter()
@@ -373,6 +383,16 @@ mod tests {
                 Kind::Amp,
                 Kind::Amp,
                 Kind::Mut,
+                Kind::Pipe,
+                Kind::Or,
+                Kind::Caret,
+                Kind::Tilde,
+                Kind::Lt,
+                Kind::Le,
+                Kind::Shl,
+                Kind::Gt,
+                Kind::Ge,
+                Kind::Shr,
                 Kind::Eof
             ]
         );
@@ -392,16 +412,7 @@ mod tests {
 
     #[test]
     fn invalid_lexemes_are_diagnosed_at_utf8_boundaries() {
-        for text in [
-            "café",
-            "λ",
-            "\"bad\\x\"",
-            "\"missing",
-            "\"end\\",
-            "1_000",
-            "a |> f",
-            "|x| x",
-        ] {
+        for text in ["café", "λ", "\"bad\\x\"", "\"missing", "\"end\\", "1_000"] {
             let error = lex(text, 0).unwrap_err();
             assert_eq!(error.code, "lex", "{text}");
             assert!(text.is_char_boundary(error.span.start));

@@ -1296,6 +1296,94 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "bits.kero",
+        r#"
+        fn left()->Result[I64,IoError]{print_i64(1)?;Ok(0)}
+        fn right()->Result[I64,IoError]{print_i64(2)?;Ok(3)}
+        fn equal(a:Bool,b:Bool)->I64{if a==b {11} else {22}}
+        fn flag(mark:I64,value:Bool)->Result[Bool,IoError]{print_i64(mark)?;Ok(value)}
+        fn main()->Result[I64,IoError]{
+            print_i64(~0)?
+            print_i64(~-9223372036854775808)?
+            print_i64(-9223372036854775808 & -1)?
+            print_i64(-16 & 15)?
+            print_i64(255 ^ 85)?
+            print_i64(-9223372036854775808 | 1)?
+            print_i64(1 << 0)?
+            print_i64(1 << 63)?
+            print_i64(9223372036854775807 << 1)?
+            print_i64(-9223372036854775808 << 1)?
+            print_i64(-1 >> 63)?
+            print_i64(-9223372036854775808 >> 63)?
+            print_i64(9223372036854775807 >> 63)?
+            print_i64(-3 >> 1)?
+            print_i64(8 >> 1 >> 1)?
+            print_i64(1 << 2+1)?
+            print_i64(1 | 2 ^ 3 & 6 << 1+2*1)?
+            print_i64(equal(true,true))?
+            print_i64(equal(true,false))?
+            print_i64(if (1<2)!=false {1} else {0})?
+            print_i64(left()? & right()?)?
+            print_i64(if flag(5,false)?==flag(6,false)? {7} else {8})?
+            if false && 1<<64==0 {return Ok(99)}
+            if true || 1>>-1==0 {print_i64(4)?}
+            Ok(0)
+        }
+    "#,
+    );
+    let binary = directory.build(&source, "bits");
+    expect(&Command::new(binary).output().unwrap(),0,b"-1\n9223372036854775807\n-9223372036854775808\n0\n170\n-9223372036854775807\n1\n-9223372036854775808\n-2\n0\n-1\n-1\n0\n-2\n2\n8\n3\n11\n22\n1\n1\n2\n0\n5\n6\n7\n4\n",b"");
+
+    for (name, operator, high_bit) in [
+        ("left-shift", "<<", b"-9223372036854775808\n".as_slice()),
+        ("right-shift", ">>", b"0\n".as_slice()),
+    ] {
+        let source = directory.write(
+            "shift.kero",
+            format!(
+                r#"
+            fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(1)}}
+            fn right(count:I64)->Result[I64,IoError]{{print_i64(2)?;Ok(count)}}
+            fn main()->Result[I64,IoError]{{
+                let count=argument(1)?.len()-1
+                print_i64(left()? {operator} right(count)?)?
+                Ok(0)
+            }}
+        "#
+            ),
+        );
+        let binary = directory.build(&source, name);
+        for (length, tail) in [(1, b"1\n".as_slice()), (64, high_bit)] {
+            let mut expected = b"1\n2\n".to_vec();
+            expected.extend_from_slice(tail);
+            expect(
+                &Command::new(&binary)
+                    .arg("x".repeat(length))
+                    .output()
+                    .unwrap(),
+                0,
+                &expected,
+                b"",
+            );
+        }
+        for length in [0, 65, 100] {
+            expect(
+                &Command::new(&binary)
+                    .arg("x".repeat(length))
+                    .output()
+                    .unwrap(),
+                70,
+                b"1\n2\n",
+                b"kero trap: shift count outside 0..63\n",
+            );
+        }
+    }
+}
+
+#[test]
 fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
     let source = directory.write(

@@ -81,8 +81,11 @@ and runtime contracts.
 
 ## Runtime behavior and targets
 
-`I64` operations remain checked under optimization. Invalid arithmetic,
-indices, slice bounds, byte values, and entry status trap with status 70.
+`I64` arithmetic and shift counts remain checked under optimization. Bitwise
+operations retain all 64 bits; left shift discards high bits and right shift
+sign-extends. Lowering guards counts before emitting shifts to avoid LLVM
+poison for invalid counts. Invalid arithmetic, shift counts, indices, slice
+bounds, byte values, and entry status trap with status 70.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no

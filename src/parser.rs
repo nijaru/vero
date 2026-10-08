@@ -661,12 +661,13 @@ impl<'a> Parser<'a> {
             self.newlines();
         }
         let mut left = self.prefix(records, multiline)?;
+        let mut compared = false;
         loop {
             if multiline {
                 self.newlines();
             }
             // Suffixes bind more tightly than all prefix and binary operators.
-            if min_bp <= 15 {
+            if min_bp <= 21 {
                 if self.eat(&Kind::LParen).is_some() {
                     let mut args = Vec::new();
                     self.newlines();
@@ -717,6 +718,16 @@ impl<'a> Parser<'a> {
             if bp < min_bp {
                 break;
             }
+            if op.is_comparison() {
+                if compared {
+                    return Err(Diagnostic::new(
+                        self.peek().span,
+                        "parse",
+                        "comparisons do not chain; parenthesize each comparison",
+                    ));
+                }
+                compared = true;
+            }
             self.bump();
             let right = self.expr(bp + 1, records, multiline)?;
             left = Expr {
@@ -755,7 +766,7 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
-            Kind::Minus | Kind::Bang | Kind::Move | Kind::Amp | Kind::Star => {
+            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Amp | Kind::Star => {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
@@ -768,7 +779,7 @@ impl<'a> Parser<'a> {
                     return integer(digits, true, start.join(number.span));
                 }
                 let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
-                let value = self.expr(13, records, multiline)?;
+                let value = self.expr(19, records, multiline)?;
                 let span = start.join(value.span);
                 let kind = match token.kind {
                     Kind::Move => ExprKind::Move(Box::new(value)),
@@ -779,6 +790,7 @@ impl<'a> Parser<'a> {
                     Kind::Star => ExprKind::Deref(Box::new(value)),
                     Kind::Minus => ExprKind::Unary(Unary::Neg, Box::new(value)),
                     Kind::Bang => ExprKind::Unary(Unary::Not, Box::new(value)),
+                    Kind::Tilde => ExprKind::Unary(Unary::BitNot, Box::new(value)),
                     _ => unreachable!("prefix token was checked before consumption"),
                 };
                 return Ok(Expr { kind, span });
@@ -975,15 +987,20 @@ fn binary(kind: &Kind<'_>) -> Option<(Binary, u8)> {
         Kind::And => (Binary::And, 3),
         Kind::Eq => (Binary::Eq, 5),
         Kind::Ne => (Binary::Ne, 5),
-        Kind::Lt => (Binary::Lt, 7),
-        Kind::Le => (Binary::Le, 7),
-        Kind::Gt => (Binary::Gt, 7),
-        Kind::Ge => (Binary::Ge, 7),
-        Kind::Plus => (Binary::Add, 9),
-        Kind::Minus => (Binary::Sub, 9),
-        Kind::Star => (Binary::Mul, 11),
-        Kind::Slash => (Binary::Div, 11),
-        Kind::Percent => (Binary::Rem, 11),
+        Kind::Lt => (Binary::Lt, 5),
+        Kind::Le => (Binary::Le, 5),
+        Kind::Gt => (Binary::Gt, 5),
+        Kind::Ge => (Binary::Ge, 5),
+        Kind::Pipe => (Binary::BitOr, 7),
+        Kind::Caret => (Binary::BitXor, 9),
+        Kind::Amp => (Binary::BitAnd, 11),
+        Kind::Shl => (Binary::Shl, 13),
+        Kind::Shr => (Binary::Shr, 13),
+        Kind::Plus => (Binary::Add, 15),
+        Kind::Minus => (Binary::Sub, 15),
+        Kind::Star => (Binary::Mul, 17),
+        Kind::Slash => (Binary::Div, 17),
+        Kind::Percent => (Binary::Rem, 17),
         _ => return None,
     })
 }
@@ -1211,6 +1228,37 @@ mod tests {
     }
 
     #[test]
+    fn comparisons_require_grouping_and_unsupported_pipe_forms_still_diagnose() {
+        for expression in [
+            "a < b < c",
+            "a == b != c",
+            "a < b == c",
+            "a == b > c",
+            "a <= b & c >= d",
+            "a |> f",
+            "|x| x",
+        ] {
+            let source = format!("fn f()->Bool{{{expression}}}");
+            let error = parse(&source, 0).unwrap_err();
+            assert_eq!(error.code, "parse", "{expression}");
+            if !expression.contains('|') {
+                assert!(
+                    error.message.starts_with("comparisons do not chain"),
+                    "{expression}: {error:?}"
+                );
+            }
+        }
+        for expression in [
+            "(a < b) == c",
+            "a == (b > c)",
+            "a < b && c >= d",
+            "a < b || c == d",
+        ] {
+            body(expression);
+        }
+    }
+
+    #[test]
     fn precedence_associativity_and_suffixes() {
         let block = body("!a || b && c == d + e * f");
         let (not, and) = bin(block.tail.as_ref().unwrap(), Binary::Or);
@@ -1219,6 +1267,33 @@ mod tests {
         let (_, add) = bin(eq, Binary::Eq);
         let (_, mul) = bin(add, Binary::Add);
         bin(mul, Binary::Mul);
+
+        let block = body("a || b && c < d | e ^ f & g << h + i * ~j");
+        let (_, and) = bin(block.tail.as_ref().unwrap(), Binary::Or);
+        let (_, comparison) = bin(and, Binary::And);
+        let (_, or) = bin(comparison, Binary::Lt);
+        let (_, xor) = bin(or, Binary::BitOr);
+        let (_, and) = bin(xor, Binary::BitXor);
+        let (_, shift) = bin(and, Binary::BitAnd);
+        let (_, add) = bin(shift, Binary::Shl);
+        let (_, mul) = bin(add, Binary::Add);
+        let (_, complement) = bin(mul, Binary::Mul);
+        assert!(matches!(complement.kind, ExprKind::Unary(Unary::BitNot, _)));
+
+        let block = body("*p & 7");
+        assert!(matches!(
+            bin(block.tail.as_ref().unwrap(), Binary::BitAnd).0.kind,
+            ExprKind::Deref(_)
+        ));
+        let block = body("~f().field?");
+        assert!(
+            matches!(&block.tail.unwrap().kind, ExprKind::Unary(Unary::BitNot, inner) if matches!(inner.kind, ExprKind::Try(_)))
+        );
+        let block = body("a << b >> c");
+        bin(
+            bin(block.tail.as_ref().unwrap(), Binary::Shr).0,
+            Binary::Shl,
+        );
 
         let block = body("a - b - c");
         let (left, _) = bin(block.tail.as_ref().unwrap(), Binary::Sub);

@@ -233,6 +233,7 @@ pub enum MatchMode {
 pub enum Unary {
     Neg,
     Not,
+    BitNot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,6 +243,11 @@ pub enum Binary {
     Mul,
     Div,
     Rem,
+    Shl,
+    Shr,
+    BitAnd,
+    BitXor,
+    BitOr,
     Eq,
     Ne,
     Lt,
@@ -250,6 +256,15 @@ pub enum Binary {
     Ge,
     And,
     Or,
+}
+
+impl Binary {
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Eq | Self::Ne | Self::Lt | Self::Le | Self::Gt | Self::Ge
+        )
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -309,9 +309,13 @@ slices and byte types are specified in the core design but not implemented. Lexi
 ## Expressions, control flow, and errors
 
 Calls, operands, and record initializers evaluate left-to-right. `&&` and `||`
-short-circuit. Arithmetic/comparison operands are `I64`; logical operands are
-`Bool`. The supported operators are `+ - * / %`, unary `-`,
-`== != < <= > >=`, `&& ||`, and `!`, with ordinary precedence.
+short-circuit; bitwise operators and equality evaluate both operands.
+Arithmetic, bitwise, shift, and ordering operands are `I64`; `==` and `!=`
+accept matching `I64` or `Bool` operands. Logical operands are `Bool`.
+Precedence, high to low: postfix calls/fields/`?`; prefix `- ! ~` and
+borrow/dereference/move; `* / %`; `+ -`; `<< >>`; `&`; `^`; `|`;
+`== != < <= > >=`; `&&`; `||`. Comparisons cannot chain; group them explicitly.
+Prefix `&` borrows a place; infix `&` is integer bitwise-and.
 
 `if condition { value } else { value }` and `match` are expressions. `while`
 is a statement with a Boolean condition and a Unit-valued continuing body.
@@ -380,9 +384,14 @@ other binding and retains it until its lexical scope ends.
 `I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
 minimum-integer negation trap even in optimized output. Division truncates
 toward zero; remainder has the dividend's sign. Minimum-integer division by
-`-1` traps, while its remainder by `-1` is zero. Indexing/slicing and byte
-writes check their bounds. Wrapping/saturating operations, floating point, and
-implicit integer conversions are not implemented.
+`-1` traps, while its remainder by `-1` is zero. Bitwise `& | ^ ~` operate on
+64-bit two's-complement representations. Left shift discards high bits without
+an overflow trap; right shift sign-extends. Both shifts require a count in
+`0..63`, checked after evaluating both operands. Negative counts and counts
+at least 64 trap, including in optimized output.
+Indexing/slicing and byte writes check their bounds. Other numeric widths,
+wrapping/saturating operations, floating point, and implicit integer conversions
+are not implemented.
 
 ## Bytes and builtins
 

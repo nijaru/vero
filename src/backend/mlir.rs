@@ -775,6 +775,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.numeric(Binary::Sub, &zero, &value)
                     }
                     Unary::Not => self.op(format!("arith.xori {value}, %true : i1")),
+                    Unary::BitNot => {
+                        let ones = self.constant(-1);
+                        self.op(format!("arith.xori {value}, {ones} : i64"))
+                    }
                 };
                 self.materialize(&expr.ty, &result)
             }
@@ -973,11 +977,29 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.op(format!("arith.remsi {left}, {divisor} : i64"))
                 }
             }
-            _ => unreachable!("numeric operation"),
+            Binary::BitAnd | Binary::BitXor | Binary::BitOr => {
+                let name = match op {
+                    Binary::BitAnd => "andi",
+                    Binary::BitXor => "xori",
+                    _ => "ori",
+                };
+                self.op(format!("arith.{name} {left}, {right} : i64"))
+            }
+            Binary::Shl | Binary::Shr => {
+                let width = self.constant(64);
+                // Unsigned comparison catches both negative I64 counts and
+                // counts >= 64. Guard before shifting: LLVM would produce poison.
+                let invalid = self.cmp("uge", right, &width);
+                self.trap_if(&invalid, 7);
+                let name = if op == Binary::Shl { "shli" } else { "shrsi" };
+                self.op(format!("arith.{name} {left}, {right} : i64"))
+            }
+            _ => unreachable!("integer operation"),
         }
     }
     fn binary(&mut self, op: Binary, left: &Expr, right: &Expr, ty: &Ty) -> Option<Value> {
         let left = self.expr(left)?;
+        let operand_type = self.module.llvm(&left.ty);
         let left = self.load(&left);
         if matches!(op, Binary::And | Binary::Or) {
             let output = self.slot(&Ty::Bool, true);
@@ -1000,9 +1022,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let right = self.expr(right)?;
         let right = self.load(&right);
         let value = match op {
-            Binary::Add | Binary::Sub | Binary::Mul | Binary::Div | Binary::Rem => {
-                self.numeric(op, &left, &right)
-            }
+            Binary::Add
+            | Binary::Sub
+            | Binary::Mul
+            | Binary::Div
+            | Binary::Rem
+            | Binary::BitAnd
+            | Binary::BitXor
+            | Binary::BitOr
+            | Binary::Shl
+            | Binary::Shr => self.numeric(op, &left, &right),
             Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
                 let predicate = match op {
                     Binary::Eq => "eq",
@@ -1012,7 +1041,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     Binary::Gt => "sgt",
                     _ => "sge",
                 };
-                self.cmp(predicate, &left, &right)
+                self.op(format!(
+                    "arith.cmpi {predicate}, {left}, {right} : {operand_type}"
+                ))
             }
             _ => unreachable!("short-circuit handled separately"),
         };
