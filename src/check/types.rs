@@ -17,7 +17,7 @@ pub(super) enum Position {
 }
 
 pub(super) struct Origins {
-    owner: Owner,
+    owner: Option<Owner>,
     named: BTreeMap<String, Origin>,
     pub labels: Vec<String>,
     incoming: BTreeSet<Origin>,
@@ -26,7 +26,7 @@ pub(super) struct Origins {
 impl Origins {
     pub fn declaration(owner: Owner, declared: &[ast::OriginExpr]) -> Result<Self> {
         let mut origins = Self {
-            owner,
+            owner: Some(owner),
             named: BTreeMap::new(),
             labels: vec![],
             incoming: BTreeSet::new(),
@@ -51,7 +51,7 @@ impl Origins {
 
     pub fn body(function: usize, labels: &[String]) -> Self {
         Self {
-            owner: Owner::Function(function),
+            owner: Some(Owner::Function(function)),
             named: labels
                 .iter()
                 .enumerate()
@@ -67,6 +67,38 @@ impl Origins {
                 })
                 .collect(),
             labels: labels.to_vec(),
+            incoming: BTreeSet::new(),
+        }
+    }
+
+    fn include_type(&mut self, ty: &Ty) {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::View(origin) => {
+                    self.incoming.insert(*origin);
+                }
+                Ty::Reference {
+                    origin, referent, ..
+                } => {
+                    self.incoming.insert(*origin);
+                    pending.push(referent);
+                }
+                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                    self.incoming.extend(arguments.iter().copied());
+                }
+                Ty::List(item) => pending.push(item),
+                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn closed() -> Self {
+        Self {
+            owner: None,
+            named: BTreeMap::new(),
+            labels: vec![],
             incoming: BTreeSet::new(),
         }
     }
@@ -112,7 +144,7 @@ impl Origins {
                     let index = self.labels.len();
                     self.labels.push(String::new());
                     Origin::Parameter {
-                        owner: self.owner,
+                        owner: self.owner.expect("input declaration origin owner"),
                         index,
                     }
                 }
@@ -127,7 +159,7 @@ impl Origins {
                     *self.incoming.first().expect("one incoming origin")
                 }
                 Position::Local => {
-                    let Owner::Function(function) = self.owner else {
+                    let Some(Owner::Function(function)) = self.owner else {
                         unreachable!("local inference belongs to a function")
                     };
                     Origin::inferred(function, span, 0)
@@ -136,7 +168,7 @@ impl Origins {
                     return Err(Diagnostic::new(
                         span,
                         "T001",
-                        "nominal field origins must be explicitly declared",
+                        "declaration origins must be explicitly specified",
                     ));
                 }
             },
@@ -218,6 +250,20 @@ impl Names<'_> {
                         let owner = match self.symbol(module, path, syntax.span)? {
                             super::Symbol::Record(id) => Owner::Record(id),
                             super::Symbol::Enum(id) => Owner::Enum(id),
+                            super::Symbol::Alias(id) => {
+                                if !args.is_empty() {
+                                    return Err(Diagnostic::new(
+                                        syntax.span,
+                                        "T001",
+                                        "type alias takes no arguments",
+                                    ));
+                                }
+                                let ty = self.alias_type(program, id, syntax.span)?;
+                                if matches!(position, Position::Input) {
+                                    origins.include_type(&ty);
+                                }
+                                return Ok(ty);
+                            }
                             super::Symbol::Function(_) => {
                                 return Err(Diagnostic::new(
                                     syntax.span,

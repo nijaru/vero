@@ -184,13 +184,39 @@ impl<'a> Parser<'a> {
                     Kind::Fn => Decl::Function(self.function(start, public)?),
                     Kind::Struct => self.record_decl(start, public)?,
                     Kind::Enum => self.enum_decl(start, public)?,
-                    _ => return Err(self.error("expected fn, struct, enum, or import declaration")),
+                    Kind::Type => self.alias_decl(start, public)?,
+                    _ => {
+                        return Err(
+                            self.error("expected fn, struct, enum, type, or import declaration")
+                        );
+                    }
                 };
                 module.declarations.push(declaration);
             }
             self.statement_end(&Kind::Eof)?;
         }
         Ok(module)
+    }
+
+    fn alias_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
+        self.bump(); // type
+        self.newlines();
+        let (name, _) = self.name()?;
+        if self.at(&Kind::LBracket) {
+            return Err(Diagnostic::new(
+                self.peek().span,
+                "T010",
+                "parameterized type aliases are not supported yet",
+            ));
+        }
+        self.expect(&Kind::Assign, "'=' after type alias name")?;
+        let ty = self.ty(false)?;
+        Ok(Decl::Alias {
+            name,
+            public,
+            span: start.join(ty.span),
+            ty,
+        })
     }
 
     fn function(&mut self, start: Span, public: bool) -> Result<Function> {
@@ -994,6 +1020,50 @@ mod tests {
         };
         assert_eq!(*op, expected);
         (left, right)
+    }
+
+    #[test]
+    fn aliases_preserve_public_names_target_types_and_declaration_spans() {
+        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=&'static I64\nfn main()->I64{0}";
+        let module = parse(text, 3).unwrap();
+        let Decl::Alias {
+            name,
+            public,
+            ty,
+            span,
+        } = &module.declarations[0]
+        else {
+            panic!()
+        };
+        assert_eq!(name, "Buffer");
+        assert!(*public);
+        assert_eq!(
+            *span,
+            Span {
+                source: 3,
+                start: 0,
+                end: "pub type Buffer=List[Bytes]".len()
+            }
+        );
+        assert!(
+            matches!(&ty.kind,TypeExprKind::Named{path,args} if path==&["List"] && args.len()==1)
+        );
+        let Decl::Alias { public, ty, .. } = &module.declarations[1] else {
+            panic!()
+        };
+        assert!(!public);
+        assert!(
+            matches!(&ty.kind,TypeExprKind::Reference{origin:Some(origin),exclusive:false,..} if origin.name=="static")
+        );
+        for invalid in [
+            "type",
+            "type A",
+            "type A=",
+            "type A=List[]",
+            "type A=I64 type B=Bool",
+        ] {
+            assert!(parse(invalid, 0).is_err(), "{invalid}");
+        }
     }
 
     #[test]

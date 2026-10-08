@@ -992,17 +992,28 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
             ast::ExprKind::Record { path, fields } => {
-                let Symbol::Record(id) = self.names.symbol(self.module, path, span)? else {
+                let ty = match self.names.symbol(self.module, path, span)? {
+                    Symbol::Record(id) => self.nominal_type(Owner::Record(id), expected, span),
+                    Symbol::Alias(id) => self.names.alias_type(self.program, id, span)?,
+                    _ => {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "record construction needs a record type",
+                        ));
+                    }
+                };
+                let Ty::Record(id, _) = &ty else {
                     return Err(Diagnostic::new(
                         span,
                         "T001",
                         "record construction needs a record type",
                     ));
                 };
+                let id = *id;
                 for field in 0..self.program.records[id].fields.len() {
                     self.field_access(id, field, span)?;
                 }
-                let ty = self.nominal_type(Owner::Record(id), expected, span);
                 let base = self.active_values.len();
                 let mut seen = BTreeSet::new();
                 let mut values = Vec::new();

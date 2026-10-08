@@ -78,16 +78,33 @@ impl FunctionChecker<'_> {
         } else {
             None
         };
-        let Some(Symbol::Enum(id)) = owner.map(|declaration| declaration.symbol) else {
+        let ty = match owner.map(|declaration| declaration.symbol) {
+            Some(Symbol::Enum(id)) => {
+                self.names.symbol(self.module, prefix, span)?;
+                self.nominal_type(Owner::Enum(id), expected, span)
+            }
+            Some(Symbol::Alias(id)) => {
+                self.names.symbol(self.module, prefix, span)?;
+                self.names.alias_type(self.program, id, span)?
+            }
+            _ => return Ok(None),
+        };
+        if ty == Ty::IoError {
+            let variant = ir::IO_VARIANTS
+                .iter()
+                .position(|&name| name == path.last().expect("nonempty"))
+                .ok_or_else(|| Diagnostic::new(span, "N002", "unknown IoError variant"))?;
+            return Ok(Some((Tag::IoError(variant), Ty::IoError, None)));
+        }
+        let Ty::Enum(id, _) = &ty else {
             return Ok(None);
         };
-        self.names.symbol(self.module, prefix, span)?;
+        let id = *id;
         let variant = self.program.enums[id]
             .variants
             .iter()
             .position(|(name, _)| name == path.last().expect("nonempty"))
             .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
-        let ty = self.nominal_type(Owner::Enum(id), expected, span);
         let payload = self.program.variant_type(&ty, variant);
         Ok(Some((Tag::Variant { id, variant }, ty, payload)))
     }

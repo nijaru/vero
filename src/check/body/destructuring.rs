@@ -18,12 +18,26 @@ impl FunctionChecker<'_> {
         syntax: &ast::Expr,
         span: Span,
     ) -> Result<ir::Stmt> {
-        let Symbol::Record(record) = self.names.symbol(self.module, path, span)? else {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "destructuring needs a record type",
-            ));
+        let (record, expected) = match self.names.symbol(self.module, path, span)? {
+            Symbol::Record(record) => (record, None),
+            Symbol::Alias(alias) => {
+                let ty = self.names.alias_type(self.program, alias, span)?;
+                let Ty::Record(record, _) = &ty else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "destructuring needs a record type",
+                    ));
+                };
+                (*record, Some(ty))
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "destructuring needs a record type",
+                ));
+            }
         };
         for field in 0..self.program.records[record].fields.len() {
             self.field_access(record, field, span)?;
@@ -54,7 +68,7 @@ impl FunctionChecker<'_> {
                 "record pattern must list every field",
             ));
         }
-        let value = self.expr(syntax, None)?;
+        let value = self.expr(syntax, expected.as_ref())?;
         let continuing = self.program.inhabited(&value.ty);
         if continuing && !matches!(value.ty,Ty::Record(id,_) if id==record) {
             return Err(Diagnostic::new(

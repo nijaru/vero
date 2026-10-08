@@ -1,3 +1,4 @@
+mod aliases;
 mod authority;
 mod body;
 mod flow;
@@ -23,6 +24,7 @@ pub(crate) struct Input {
 
 #[derive(Clone, Copy)]
 enum Symbol {
+    Alias(usize),
     Record(usize),
     Enum(usize),
     Function(usize),
@@ -46,9 +48,20 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut functions = Vec::new();
     let mut record_defs = Vec::new();
     let mut enum_defs = Vec::new();
+    let mut alias_defs = Vec::new();
     for (module, input) in inputs.iter().enumerate() {
         for declaration in &input.syntax.declarations {
             let (name, span, symbol, public) = match declaration {
+                ast::Decl::Alias {
+                    name,
+                    public,
+                    ty,
+                    span,
+                } => {
+                    let id = alias_defs.len();
+                    alias_defs.push(aliases::Definition { module, name, ty });
+                    (name, *span, Symbol::Alias(id), *public)
+                }
                 ast::Decl::Record {
                     name,
                     public,
@@ -124,7 +137,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             }
         }
     }
-    let names = Names { inputs, symbols };
+    let names = Names {
+        inputs,
+        symbols,
+        aliases: aliases::Aliases::new(alias_defs),
+    };
+    names.resolve_aliases(&program)?;
     for (id, (module, fields, _, origins)) in record_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
         for field in *fields {
@@ -211,6 +229,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     }
     program.resolve_inhabitation();
     well_formed::nominal_bounds(&mut program);
+    names.check_aliases(&program)?;
     for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
         let arguments = (0..program.records[id].origins.len())
             .map(|index| Origin::Parameter {
@@ -477,6 +496,7 @@ fn classify(
 struct Names<'a> {
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,
+    aliases: aliases::Aliases<'a>,
 }
 
 impl Names<'_> {

@@ -11,9 +11,9 @@ Only `build` and `run` invoke the native toolchain.
 
 | Stage | Implementation | Responsibility |
 |---|---|---|
-| Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, cycle rejection |
+| Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, header-first import cycles |
 | Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
-| Declarations | `src/check/mod.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
+| Declarations | `src/check/mod.rs`, `aliases.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
 | Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
@@ -32,6 +32,16 @@ including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads
 or stored loans. Their finite closure precedes body checking. Body requirements
 are obligations, not new assumptions for callers.
+
+Alias headers share declaration visibility and resolve their targets in the
+owning module. Resolution memoizes canonical types, rejects expansion cycles
+through any type constructor, and checks unused definitions too. Public alias
+expansions pass the same nominal privacy boundary as other public contracts.
+Aliases disappear before body checking; constructors, patterns, passing modes,
+loan schemas, and native layouts use the underlying type. Fixed alias origins
+remain fixed, and explicit input origins still participate in output elision.
+A type-expression size guard bounds exponential expansion of compact alias
+DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 
 ## Access and acquisition
 

@@ -59,6 +59,12 @@ pub struct Import {
 
 #[derive(Clone, Debug)]
 pub enum Decl {
+    Alias {
+        name: String,
+        public: bool,
+        ty: TypeExpr,
+        span: Span,
+    },
     Record {
         name: String,
         public: bool,

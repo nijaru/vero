@@ -748,6 +748,96 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
+    let directory = Directory::new();
+    directory.write(
+        "library.kero",
+        r#"
+        import "main.kero" as app
+        pub type Count=app.Count
+        pub struct Packet {pub data:Bytes,pub n:Count}
+        pub type Bag=Packet
+        pub enum Choice {Data(Bag),Empty}
+        pub type Outcome=Choice
+        pub type Label=View['static]
+        type Private=I64
+        pub struct Opaque {secret:Count}
+        pub type Token=Opaque
+        pub fn make()->Bag {
+            var b=bytes();b.push(65)
+            Bag{data:move b,n:7}
+        }
+        pub fn label(v:Label)->View {v}
+    "#,
+    );
+    let source = directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as library
+        pub type Count=I64
+        type Payload=library.Bag
+        type Exit=Result[Count,IoError]
+        fn main()->Exit {
+            let Payload{data,n}=library.make()
+            print_view(data.view())?
+            print_i64(n)?
+            print_i64(library.label("hello").len())?
+            let choice=library.Outcome.Data(library.Bag{data:bytes(),n:8})
+            match move choice {
+                library.Outcome.Data(p)=>{
+                    let Payload{data:_,n}=move p
+                    print_i64(n)?
+                },
+                library.Outcome.Empty=>{}
+            }
+            Ok(0)
+        }
+    "#,
+    );
+    expect(
+        &cli().arg("check").arg(&source).output().unwrap(),
+        0,
+        b"checked 2 source file(s)\n",
+        b"",
+    );
+    let binary = directory.build(&source, "aliases");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"A7\n5\n8\n",
+        b"",
+    );
+    for (name, body, code) in [
+        (
+            "private-alias",
+            "pub type Count=I64\ntype X=library.Private\nfn main()->I64{0}",
+            "N003",
+        ),
+        (
+            "private-field",
+            "pub type Count=I64\nfn main()->I64{let token=library.Token{secret:7};0}",
+            "N003",
+        ),
+        (
+            "alias-cycle",
+            "pub type Count=library.Count\nfn main()->I64{0}",
+            "T001",
+        ),
+    ] {
+        let source = directory.write(
+            "main.kero",
+            format!("import \"library.kero\" as library\n{body}"),
+        );
+        let output = cli().arg("check").arg(source).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{name}: {output:?}"
+        );
+    }
+}
+
+#[test]
 fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
     let directory = Directory::new();
     let source = directory.write(

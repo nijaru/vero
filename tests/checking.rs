@@ -10,6 +10,85 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
+    // Compact declarations must diagnose expansion growth before exhausting
+    // compiler memory, including aliases unused by executable functions.
+    let mut expansion = String::from("type A0=I64\n");
+    for id in 1..=16 {
+        expansion.push_str(&format!("type A{id}=Result[A{},A{}]\n", id - 1, id - 1));
+    }
+    expansion.push_str("fn main()->I64{0}");
+    let Err(error) = check_source(&expansion) else {
+        panic!("expansion growth was not diagnosed");
+    };
+    assert_eq!(error.code, "T010");
+    assert_eq!(
+        error.message,
+        "type alias expansion exceeds the compiler type-size limit"
+    );
+    for source in [
+        "type Count=I64\ntype Total=Count\nfn main()->Total{7}",
+        "type Chunk=Bytes\nfn pass(move b:Chunk)->Chunk{b}\nfn main()->I64{let b=pass(bytes());b.len()}",
+        "type Packet=Record\nstruct Record{data:Bytes,n:I64}\nfn main()->I64{let Packet{n,data:_}=Packet{data:bytes(),n:7};n}",
+        "type Choice=Error\nenum Error{Data(I64),Empty}\nfn main()->I64{match Choice.Data(7){Choice.Data(n)=>{n},Choice.Empty=>{0}}}",
+        "type Label=View['static]\nfn prefix(v:Label)->View{v}\nfn main()->I64{prefix(\"hi\").len()}",
+        "type Failure=IoError\nfn fail()->Failure{Failure.Open}\nfn main()->I64{0}",
+        "type Bottom=Never\nfn stop()->Bottom{stop()}\nfn main()->I64{0}",
+        "type Missing=Empty\nenum Empty{}\nfn f(move x:Missing)->I64{match move x{}}\nfn main()->I64{0}",
+        "type Fixed=Row['static]\nstruct Row['a]{v:View['a]}\nfn main()->I64{let Fixed{v}=Fixed{v:\"hi\"};v.len()}",
+        "type Items=List[Bytes]\ntype Fallible=Result[Items,IoError]\nfn make()->Fallible{Ok(list())}\nfn main()->I64{match make(){Ok(items)=>{items.len()},Err(e)=>{1}}}",
+    ] {
+        check_source(source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for (source, code) in [
+        ("type A=A\nfn main()->I64{0}", "T001"),
+        (
+            "type A=List[B]\ntype B=&'static A\nfn main()->I64{0}",
+            "T001",
+        ),
+        ("type A=missing\nfn main()->I64{0}", "N002"),
+        ("type I64=Bool\nfn main()->I64{0}", "N001"),
+        ("type A=I64\nstruct A{}\nfn main()->I64{0}", "N001"),
+        ("type A=I64\nfn main()->A[I64]{0}", "T001"),
+        ("type A=View\nfn main()->I64{0}", "T001"),
+        ("type A=View['_]\nfn main()->I64{0}", "T001"),
+        ("type A=View['missing]\nfn main()->I64{0}", "N002"),
+        ("type A['a]=View['a]\nfn main()->I64{0}", "T010"),
+        (
+            "type Chunk=Bytes\nfn take(move b:Chunk)->I64{b.len()}\nfn main()->I64{let b=bytes();take(b)}",
+            "B001",
+        ),
+        (
+            "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
+            "T003",
+        ),
+        (
+            "type Fallible=Result[Unit,IoError]\nfn fail()->Fallible{Ok(())}\nfn main()->I64{fail();0}",
+            "T003",
+        ),
+        (
+            "type Fixed=Row['static]\nstruct Row['a]{v:View['a]}\nfn main()->I64{let b=bytes();let Fixed{v}=Row{v:b.view()};v.len()}",
+            "B003",
+        ),
+        (
+            "type Alias=A\nstruct A{n:I64}\nstruct B{n:I64}\nfn f(a:Alias)->B{a}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "struct Private{}\npub type Leaked=Private\nfn main()->I64{0}",
+            "N003",
+        ),
+        (
+            "struct Private{}\ntype Hidden=List[Private]\npub fn leak()->Hidden{list()}\nfn main()->I64{0}",
+            "N003",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn loop_targets_join_only_actual_exits_and_all_backedges() {
     let support = "fn stop()->Never{stop()}\nfn target(a:I64,b:I64)->I64{a+b}\nenum Empty{}\n";
     for function in [
