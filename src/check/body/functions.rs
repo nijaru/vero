@@ -64,49 +64,51 @@ impl FunctionChecker<'_> {
                 },
             )?;
             self.expect(&value, &contextual)?;
-            self.retain_origin_evidence(&value.ty, &value.borrowing, false);
-            if !self.inference.applications(
-                &value.ty,
-                &contextual,
-                false,
-                &self.program.signatures[self.function].bounds,
-            ) {
-                return Err(Diagnostic::new(
-                    value.span,
-                    "B003",
-                    "borrow-containing applications require invariant origins",
-                ));
-            }
-            if parameter.passing == Passing::Exclusive
-                && let (Some((supplied, _)), Some((required, _))) =
-                    (value.ty.borrow(), contextual.borrow())
-            {
-                // A writable standalone descriptor slot constrains this call,
-                // not all future replacements of a local inferred descriptor.
-                let supplied = self.inference.resolve(supplied);
-                if !matches!(supplied, Origin::Inferred { .. })
-                    && !self.inference.equate(
-                        required,
-                        supplied,
-                        &self.program.signatures[self.function].bounds,
-                    )
-                {
+            if self.program.inhabited(&value.ty) {
+                self.retain_origin_evidence(&value.ty, &value.borrowing, false);
+                if !self.inference.applications(
+                    &value.ty,
+                    &contextual,
+                    false,
+                    &self.program.signatures[self.function].bounds,
+                ) {
                     return Err(Diagnostic::new(
                         value.span,
                         "B003",
                         "borrow-containing applications require invariant origins",
                     ));
                 }
-            }
-            // Keep evidence for the call's variables even for ordinary root
-            // descriptors, whose local slots may independently shorten later.
-            for input in
-                self.input_descriptors(parameter_id, parameter.passing, &parameter.ty, &value)
-            {
-                self.inference.supply(
-                    incoming(input.ty.borrow().expect("incoming descriptor").0),
-                    input.roots,
-                );
+                if parameter.passing == Passing::Exclusive
+                    && let (Some((supplied, _)), Some((required, _))) =
+                        (value.ty.borrow(), contextual.borrow())
+                {
+                    // A writable standalone descriptor slot constrains this call,
+                    // not all future replacements of a local inferred descriptor.
+                    let supplied = self.inference.resolve(supplied);
+                    if !matches!(supplied, Origin::Inferred { .. })
+                        && !self.inference.equate(
+                            required,
+                            supplied,
+                            &self.program.signatures[self.function].bounds,
+                        )
+                    {
+                        return Err(Diagnostic::new(
+                            value.span,
+                            "B003",
+                            "borrow-containing applications require invariant origins",
+                        ));
+                    }
+                }
+                // Keep evidence for the call's variables even for ordinary root
+                // descriptors, whose local slots may independently shorten later.
+                for input in
+                    self.input_descriptors(parameter_id, parameter.passing, &parameter.ty, &value)
+                {
+                    self.inference.supply(
+                        incoming(input.ty.borrow().expect("incoming descriptor").0),
+                        input.roots,
+                    );
+                }
             }
             self.validate_inference(value.span)?;
             let value = self.argument(value, parameter.passing)?;
@@ -130,6 +132,21 @@ impl FunctionChecker<'_> {
             .zip(values)
             .map(|(parameter, value)| self.coerce(value, &parameter.ty.substitute(&substitute)))
             .collect::<crate::source::Result<Vec<_>>>()?;
+        let output_ty = signature.result.substitute(&substitute);
+        if !values.iter().all(|value| self.program.inhabited(&value.ty))
+            || !self.program.inhabited(&output_ty)
+        {
+            self.active_arguments.truncate(base);
+            let mut invocation =
+                self.invocation(Call::Function(id), values, passes, output_ty, span);
+            if let ExprKind::Call {
+                origins: actual, ..
+            } = &mut invocation.kind
+            {
+                *actual = origins;
+            }
+            return Ok(invocation);
+        }
         let mut inputs = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
             inputs.extend(self.input_descriptors(
@@ -236,27 +253,22 @@ impl FunctionChecker<'_> {
                 candidates,
             ));
         }
-        let returning = values.iter().all(|value| value.ty != Ty::Never);
-        if returning
-            && stored.iter().any(|store| {
-                self.loans
-                    .temporary(self.retained_loans(store.candidates.roots.iter().copied()))
-            })
-        {
+        if stored.iter().any(|store| {
+            self.loans
+                .temporary(self.retained_loans(store.candidates.roots.iter().copied()))
+        }) {
             return Err(Diagnostic::new(
                 span,
                 "B003",
                 "writable storage cannot retain a temporary owner; bind the owner first",
             ));
         }
-        if returning {
-            for store in &stored {
-                self.check_storage_retention(
-                    &store.destination,
-                    store.candidates.roots.iter().copied(),
-                    span,
-                )?;
-            }
+        for store in &stored {
+            self.check_storage_retention(
+                &store.destination,
+                store.candidates.roots.iter().copied(),
+                span,
+            )?;
         }
 
         // All before-call candidates and relationships are computed before any
@@ -279,9 +291,6 @@ impl FunctionChecker<'_> {
                 store.candidates.roots,
                 (id, port.clone()),
             );
-            if !returning {
-                continue;
-            }
             let targets = self.physical(&store.destination);
             let exact = targets.len() == 1
                 && targets.iter().all(|target| {
@@ -353,9 +362,6 @@ impl FunctionChecker<'_> {
                 candidates.roots,
                 (id, port.clone()),
             );
-            if !returning {
-                continue;
-            }
             let position = Position::Expression(span, path.clone());
             let mut derived = Proof::fact(Fact::Derived(id, port.clone()));
             for source in candidates
@@ -383,11 +389,9 @@ impl FunctionChecker<'_> {
             result.insert(path.clone(), [root]);
             result.locate(&path, [position]);
         }
-        if returning {
-            self.capabilities.invoke(id, outgoing);
-            for (target, path, borrowing, weak) in writes {
-                self.store_contents(&target, &path, &borrowing, weak, span)?;
-            }
+        self.capabilities.invoke(id, outgoing);
+        for (target, path, borrowing, weak) in writes {
+            self.store_contents(&target, &path, &borrowing, weak, span)?;
         }
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(
@@ -403,9 +407,7 @@ impl FunctionChecker<'_> {
         {
             *actual = origins;
         }
-        if invocation.ty != Ty::Never {
-            invocation.borrowing = result;
-        }
+        invocation.borrowing = result;
         Ok(invocation)
     }
 }

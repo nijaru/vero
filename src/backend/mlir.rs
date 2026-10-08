@@ -225,8 +225,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
         }
         assert_eq!(param, params.len());
-        let llvm = this.module.llvm(&result);
-        writeln!(header, ") -> {llvm} {{").unwrap();
+        if this.module.program.inhabited(&result) {
+            let llvm = this.module.llvm(&result);
+            writeln!(header, ") -> {llvm} {{").unwrap();
+        } else {
+            writeln!(header, ") {{").unwrap();
+        }
         if let Some(value) = this.block(&function.body) {
             this.return_value(&value);
         }
@@ -745,6 +749,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 arms,
             } => {
                 let value = self.expr(value)?;
+                if !arms.iter().any(|arm| arm.reachable) {
+                    self.line("llvm.unreachable");
+                    return None;
+                }
                 let tag = self.load_raw(&value.ptr, "i64");
                 assert!(
                     !consuming || value.owned(),
@@ -757,7 +765,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 let join = self.label();
                 let mut any = false;
-                for arm in arms {
+                for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
                     let number = self.constant(tag_number(arm.tag) as i64);
@@ -805,7 +813,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Block(block) => return self.block(block),
         };
-        if expr.ty == Ty::Never {
+        if !self.module.program.inhabited(&expr.ty) {
             // A Never local is uninhabited: no enclosing operation can run.
             self.line("llvm.unreachable");
             None
@@ -918,12 +926,21 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&invalid);
         self.line("llvm.unreachable");
         self.mark(&error);
-        let payload = self.consume_payload(&value, &error_ty);
-        let result_ty = self.result.clone();
-        let result = self.construct(&result_ty, Tag::Err, Some(&payload));
-        self.return_value(&result);
+        if self.module.program.inhabited(&error_ty) {
+            let payload = self.consume_payload(&value, &error_ty);
+            let result_ty = self.result.clone();
+            let result = self.construct(&result_ty, Tag::Err, Some(&payload));
+            self.return_value(&result);
+        } else {
+            self.line("llvm.unreachable");
+        }
         self.mark(&ok);
-        Some(self.consume_payload(&value, ty))
+        if self.module.program.inhabited(ty) {
+            Some(self.consume_payload(&value, ty))
+        } else {
+            self.line("llvm.unreachable");
+            None
+        }
     }
     fn prepare(&mut self, arg: &Expr, passing: Passing) -> Option<Value> {
         let value = self.expr(arg)?;
@@ -978,18 +995,27 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.initialized(value, false);
                     }
                 }
-                let llvm = self.module.llvm(ty);
-                let result = self
-                    .call(&format!("k_fn_{id}"), &arguments, Some(&llvm))
-                    .unwrap();
-                if *ty == Ty::Never {
+                if self.module.program.inhabited(ty) {
+                    let llvm = self.module.llvm(ty);
+                    let result = self
+                        .call(&format!("k_fn_{id}"), &arguments, Some(&llvm))
+                        .unwrap();
+                    Some(self.materialize(ty, &result))
+                } else {
+                    self.call(&format!("k_fn_{id}"), &arguments, None);
                     self.line("llvm.unreachable");
                     None
-                } else {
-                    Some(self.materialize(ty, &result))
                 }
             }
-            Call::Builtin(builtin) => Some(self.builtin(builtin, &prepared, ty)),
+            Call::Builtin(builtin) => {
+                let value = self.builtin(builtin, &prepared, ty);
+                if self.module.program.inhabited(ty) {
+                    Some(value)
+                } else {
+                    self.line("llvm.unreachable");
+                    None
+                }
+            }
         }
     }
     fn view(&mut self, data: &str, len: &str) -> Value {
@@ -1234,13 +1260,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let ty = module.types.entries[id].ty.clone();
         let mut this = Self::new(module, Ty::Unit);
         this.drop_at(&ty, "%slot");
-        this.line("llvm.return");
+        if this.module.program.inhabited(&ty) {
+            this.line("llvm.return");
+        }
         format!(
             "  llvm.func internal @k_drop_{id}(%slot: {PTR}) {{\n{}{}  }}\n",
             this.entry, this.code
         )
     }
     fn drop_at(&mut self, ty: &Ty, ptr: &str) {
+        if !self.module.program.inhabited(ty) {
+            self.line("llvm.unreachable");
+            return;
+        }
         if !self.module.program.needs_drop(ty) {
             return;
         }
@@ -1287,6 +1319,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let tag = self.load_raw(ptr, "i64");
         let done = self.label();
         for (index, payload) in payloads.iter().enumerate() {
+            if payload
+                .as_ref()
+                .is_some_and(|ty| !self.module.program.inhabited(ty))
+            {
+                continue;
+            }
             let selected = self.label();
             let next = self.label();
             let number = self.constant(index as i64);

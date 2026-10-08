@@ -9,11 +9,22 @@ use crate::source::{Diagnostic, Result, Span};
 impl FunctionChecker<'_> {
     pub(super) fn tags(&self, ty: &Ty, span: Span) -> Result<Vec<Tag>> {
         match ty {
-            Ty::Result(..) => Ok(vec![Tag::Ok, Tag::Err]),
+            Ty::Result(ok, error) => Ok([(Tag::Ok, ok), (Tag::Err, error)]
+                .into_iter()
+                .filter(|(_, ty)| self.program.inhabited(ty))
+                .map(|(tag, _)| tag)
+                .collect()),
             Ty::Enum(id, _) => Ok((0..self.program.enums[*id].variants.len())
+                .filter(|&variant| {
+                    self.program
+                        .variant_type(ty, variant)
+                        .as_ref()
+                        .is_none_or(|payload| self.program.inhabited(payload))
+                })
                 .map(|variant| Tag::Variant { id: *id, variant })
                 .collect()),
             Ty::IoError => Ok((0..ir::IO_VARIANTS.len()).map(Tag::IoError).collect()),
+            _ if !self.program.inhabited(ty) => Ok(vec![]),
             _ => Err(Diagnostic::new(
                 span,
                 "T001",
@@ -96,7 +107,7 @@ impl FunctionChecker<'_> {
                     (Some(ty), [syntax]) => {
                         let value = self.expr(syntax, Some(&ty))?;
                         let value = self.own(value)?;
-                        if value.ty == Ty::Never {
+                        if !self.program.inhabited(&value.ty) {
                             return Ok(value);
                         }
                         Some(Box::new(value))
@@ -185,7 +196,7 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn argument(&mut self, mut value: Expr, passing: Passing) -> Result<Expr> {
-        if value.ty == Ty::Never {
+        if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
         if let Some(place) = &value.place {
@@ -307,7 +318,10 @@ impl FunctionChecker<'_> {
         output: Ty,
         span: Span,
     ) -> Expr {
-        if let Some(index) = args.iter().position(|value| value.ty == Ty::Never) {
+        if let Some(index) = args
+            .iter()
+            .position(|value| !self.program.inhabited(&value.ty))
+        {
             args.truncate(index + 1);
             let terminal = args.pop().expect("diverging argument");
             passes.truncate(index);
@@ -548,7 +562,7 @@ impl FunctionChecker<'_> {
             }
         }
         if matches!(builtin, Builtin::ListAt)
-            && expression.ty != Ty::Never
+            && self.program.inhabited(&expression.ty)
             && self.program.copyable(&expression.ty)
         {
             expression = self.acquisition(expression, ExprKind::Copy);

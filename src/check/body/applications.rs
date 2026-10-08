@@ -58,8 +58,14 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn resolve_applications(&self) -> Result<()> {
+    pub(super) fn resolve_applications(
+        &self,
+        deferred: Option<&std::collections::BTreeSet<(Span, Origin)>>,
+    ) -> Result<()> {
         for &(span, origin) in &self.inferred_applications {
+            if deferred.is_some_and(|applications| applications.contains(&(span, origin))) {
+                continue;
+            }
             if matches!(self.inference.resolve(origin), Origin::Inferred { .. })
                 && !self.inference.has_suppliers(origin, &self.loans)
             {

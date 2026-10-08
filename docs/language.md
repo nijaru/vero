@@ -64,8 +64,9 @@ shadow these names in value expressions.
 ## Types and access
 
 Types include `Unit`, `I64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
-`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, and enums. `Never`
-is the compiler's internal type for nonreturning expressions; it cannot be named in source type annotations.
+`&'a mut T`, `IoError`, `List[T]`, `Result[T, E]`, records, enums, and `Never`.
+`Never` has no values and may appear in source contracts. A function returning
+it must have no continuing return path.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
 aggregates containing either are affine. Scalars and all-copy aggregates are
 copyable. A `View` is a copyable read-only byte descriptor, not an owner.
@@ -312,10 +313,19 @@ requires writable nominal storage and binds an exclusive payload reference,
 even for Copy payloads. Use `match mut *reference` to select a referent explicitly.
 Neither reading nor mutable matching clones or clears the owner.
 
+Empty enums are uninhabited. A record needs inhabited fields, an enum needs an
+inhabited alternative, and a reference needs an inhabited referent. Lists remain
+inhabited through their empty form. Matches cover only inhabited alternatives:
+`Result[Never, E]` needs only `Err` when `E` is inhabited. Written impossible arms
+are still checked, but contribute no continuing state or result type.
+`match value {}` is allowed only for a proved uninhabited scrutinee.
+
 Branch value types must agree, except for nonreturning paths. A return inside a
 mandatory operand ends that path before the enclosing resolved operation runs;
 earlier operands have already evaluated. Nonreturning conditions never select a
 branch or enter a loop. Only continuing paths contribute state to later joins.
+Reachability is structural: `while true` remains Unit-valued, not a proof of
+divergence. `loop`, `break`, `continue`, and labels are not implemented yet.
 
 `Result[T, E]` has explicit `Ok(value)` and `Err(error)` construction.
 `operation()?` extracts success or returns the same error type from the current

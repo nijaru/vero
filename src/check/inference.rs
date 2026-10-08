@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Equality of application arguments is distinct from outlives and from the
 // address/authority graph. Only flexible variables acquire substitution links.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Inference {
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
@@ -95,7 +95,7 @@ impl Inference {
                     && x.len() == y.len()
                     && x.iter().zip(y).all(|(&x, &y)| self.equate(x, y, bounds))
             }
-            _ => actual == expected || *actual == Ty::Never,
+            _ => actual == expected,
         }
     }
 

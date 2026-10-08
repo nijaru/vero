@@ -66,6 +66,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
                         fields: vec![],
+                        inhabited: false,
                         copyable: false,
                         needs_drop: false,
                         contains_borrow: false,
@@ -90,6 +91,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         origins: origin_scope.labels.clone(),
                         bounds: requirements,
                         variants: vec![],
+                        inhabited: false,
                         copyable: false,
                         needs_drop: false,
                         contains_borrow: false,
@@ -144,14 +146,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             });
         }
     }
-    for (id, (module, variants, span, origins)) in enum_defs.iter_mut().enumerate() {
-        if variants.is_empty() {
-            return Err(Diagnostic::new(
-                *span,
-                "T001",
-                "an enum needs at least one variant",
-            ));
-        }
+    for (id, (module, variants, _, origins)) in enum_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
         for variant in *variants {
             if !seen.insert(&variant.name) {
@@ -214,6 +209,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         program.enums[id].needs_drop = properties.needs_drop;
         program.enums[id].contains_borrow = properties.contains_borrow;
     }
+    program.resolve_inhabitation();
     well_formed::nominal_bounds(&mut program);
     for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
         let arguments = (0..program.records[id].origins.len())

@@ -819,6 +819,47 @@ fn main() -> Result[I64, IoError] {{
             b"",
         );
     }
+    let source=directory.write("inhabitation.kero",r#"
+enum Empty{}
+struct Dead{bytes:Bytes,empty:Empty}
+enum Choice{Missing(Dead),Present(Bytes)}
+fn absurd(move n:Empty)->Never{match move n{}}
+fn pointer(move p:&mut Empty)->I64{match p{}}
+fn from_error(r:Result[Never,I64])->Result[I64,I64]{r?}
+fn no_error(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}
+fn measure(move e:Choice)->I64{match move e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{b.len()}}}
+fn main()->Result[I64,IoError]{
+    match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
+    print_i64(no_error(Ok(8))?)?
+    var b=bytes()
+    b.push(65)
+    print_i64(measure(Choice.Present(move b)))?
+    Ok(0)
+}
+"#);
+    let binary = directory.build(&source, "inhabitation");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n8\n1\n",
+        b"",
+    );
+    let source = directory.write(
+        "bottom-operand.kero",
+        r#"
+fn stop()->Never{let list:List[Never]=list();list.at(0)}
+fn target(a:I64,b:I64)->I64{let _=print_i64(999);a+b}
+fn effect()->I64{let _=print_i64(2);2}
+fn main()->I64{target(effect(),stop())}
+"#,
+    );
+    let binary = directory.build(&source, "bottom-operand");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        70,
+        b"2\n",
+        b"kero trap: index out of bounds\n",
+    );
 }
 
 #[cfg(unix)]

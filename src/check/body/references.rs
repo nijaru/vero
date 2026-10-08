@@ -114,10 +114,10 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn compatible(&self, expression: &Expr, expected: &Ty) -> bool {
-        if expression.ty != Ty::Never
-            && expected.borrow().is_some()
-            && expression.borrowing.is_empty()
-        {
+        if !self.program.inhabited(&expression.ty) {
+            return true;
+        }
+        if expected.borrow().is_some() && expression.borrowing.is_empty() {
             return false;
         }
         self.compatible_contents(&expression.ty, &expression.borrowing, expected, false)
@@ -130,9 +130,6 @@ impl FunctionChecker<'_> {
         expected: &Ty,
         invariant: bool,
     ) -> bool {
-        if *actual == Ty::Never {
-            return true;
-        }
         let actual = self.inference.ty(actual);
         let expected = self.inference.ty(expected);
         let (actual, expected) = (&actual, &expected);
@@ -208,6 +205,11 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
+        if !self.program.inhabited(&value.ty) {
+            self.require_type(&value.ty, value.span)?;
+            self.require_type(expected, value.span)?;
+            return Ok(value);
+        }
         self.retain_origin_evidence(&value.ty, &value.borrowing, false);
         self.require_type(&value.ty, value.span)?;
         self.require_type(expected, value.span)?;
@@ -229,7 +231,7 @@ impl FunctionChecker<'_> {
         }
         self.validate_inference(value.span)?;
         let resolved = self.inference.ty(expected);
-        if value.ty == resolved || value.ty == Ty::Never {
+        if value.ty == resolved {
             return Ok(value);
         }
         let place = value.place.clone();
@@ -299,6 +301,9 @@ impl FunctionChecker<'_> {
                 "dereference requires a reference",
             ));
         };
+        if !self.program.inhabited(&value.ty) {
+            return Ok(self.expression(*referent.clone(), ExprKind::Deref(Box::new(value)), span));
+        }
         self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span)?;
         let holder = self.descriptor_holder(&value, &[]);
         let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {

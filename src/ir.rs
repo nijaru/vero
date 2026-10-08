@@ -1,6 +1,7 @@
 pub(crate) mod borrowing;
 pub(crate) mod capabilities;
 pub(crate) mod incoming;
+mod inhabitation;
 pub(crate) mod loans;
 pub(crate) mod origins;
 
@@ -36,6 +37,7 @@ pub(crate) struct Record {
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
     pub fields: Vec<Field>,
+    pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
     pub contains_borrow: bool,
@@ -55,6 +57,7 @@ pub(crate) struct Enum {
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
     pub variants: Vec<(String, Option<Ty>)>,
+    pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
     pub contains_borrow: bool,
@@ -526,6 +529,7 @@ impl Tag {
 
 pub(crate) struct Arm {
     pub tag: Tag,
+    pub reachable: bool,
     pub binding: Option<usize>,
     pub passing: Passing,
     pub body: Block,

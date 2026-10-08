@@ -55,6 +55,9 @@ impl FunctionChecker<'_> {
             .position(|field| field.name == name)
             .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown field {name}")))?;
         self.field_access(*id, field, span)?;
+        if !self.program.inhabited(&base.ty) {
+            return Ok(base);
+        }
         let ty = self.program.field_type(&base.ty, field);
         let place = base.place.as_ref().map(|place| {
             let mut place = place.clone();

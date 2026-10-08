@@ -1,13 +1,13 @@
 use super::FunctionChecker;
 use crate::ir::{
-    self, Expr, Ty,
+    self, Expr,
     borrowing::{Borrowing, Component},
 };
 use std::collections::BTreeMap;
 
 impl FunctionChecker<'_> {
     pub(super) fn observe_return(&mut self, value: &Expr) {
-        if value.ty != Ty::Never {
+        if self.program.inhabited(&value.ty) {
             self.observe_outgoing(Some(&value.borrowing));
         }
     }

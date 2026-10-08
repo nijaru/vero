@@ -41,7 +41,7 @@ fn resolved_types_calls_and_exhaustive_patterns() {
         ),
         (
             "fn f() -> Never { return 0 }\nfn main() -> I64 { 0 }",
-            "T010",
+            "T001",
         ),
         (
             "enum Error { Bad, Empty }\nfn main() -> I64 { match Error.Bad { Error.Bad => { 0 } } }",
@@ -1457,6 +1457,50 @@ fn main()->Result[I64,IoError] {
 }
 "#,
             "B003",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
+fn uninhabited_operands_and_matches_preserve_structural_continuation() {
+    for source in [
+        "fn spin()->Never{spin()}\nfn f()->I64{spin()}\nfn main()->I64{0}",
+        "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(move x:Dead)->Never{match move x{}}\nfn g(x:&Empty)->Never{match x{}}\nfn main()->I64{0}",
+        "fn f(r:Result[Never,I64])->I64{match r{Err(n)=>{n},Ok(x)=>{true}}}\nfn main()->I64{f(Err(3))}",
+        "fn f(r:Result[Never,IoError])->Result[I64,IoError]{r?}\nfn main()->I64{0}",
+        "fn f(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}\nfn main()->I64{0}",
+        "fn f(r:Result[I64,Never])->Result[I64,IoError]{Ok((move r)?)}\nfn main()->I64{0}",
+        "struct Token['a]{}\nfn use_token(t:Token['static])->Unit{}\nfn main()->I64{let t=Token{};let r:Result[Never,I64]=Err(0);match r{Ok(n)=>{()},Err(n)=>{()}};use_token(t);0}",
+        "fn f(move b:Bytes,r:Result[Never,Unit])->I64{match r{Ok(n)=>{let moved=move b;1},Err(u)=>{0}};b.len()}\nfn main()->I64{0}",
+        "fn f(flag:Bool,r:Result[Never,IoError])->Result[I64,IoError]{(if flag{r}else{r})?}\nfn main()->I64{0}",
+    ] {
+        check_source(source).unwrap();
+    }
+    for (source, code) in [
+        ("fn f()->Never{}\nfn main()->I64{0}", "T001"),
+        ("fn f()->Never{while true{}}\nfn main()->I64{0}", "T001"),
+        ("fn main()->I64{match 1{}}", "T001"),
+        (
+            "fn f(r:Result[I64,Never])->I64{match r{}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "fn f(r:Result[Never,I64])->I64{match r{Ok(n)=>{missing},Err(n)=>{n}}}\nfn main()->I64{0}",
+            "N002",
+        ),
+        (
+            "fn f(r:Result[Never,I64])->I64{match r{Ok(n)=>{true},Ok(n)=>{false},Err(n)=>{n}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "fn take(x:List[I64])->Unit{}\nfn main()->I64{var x:List[Never]=list();take(x);0}",
+            "T001",
+        ),
+        (
+            "fn take(r:Result[I64,Unit])->Unit{}\nfn main()->I64{let r:Result[Never,Unit]=Err(());take(r);0}",
+            "T001",
         ),
     ] {
         rejects(source, code);

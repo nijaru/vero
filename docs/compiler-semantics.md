@@ -191,9 +191,22 @@ checked callee can install. Other inputs keep every candidate even when their
 caller-side addresses share an owner; actual self-retaining RHS values still
 diagnose. Direct insertion and outgoing stores also reject temporary owners.
 
-A nonreturning argument prevents invocation and outgoing-store effects. `?`
-validates the escaping error component and coerces extracted success without
-shortening a rigid Result application.
+A nonreturning argument prevents invocation and outgoing-store effects. A call
+with an uninhabited result still executes, but has no completion state or output
+publication. Native uninhabited-result functions return void and calls terminate
+with `llvm.unreachable`, without materializing a result.
+
+Declaration-owned inhabitation is the least fixed point of record fields and
+enum alternatives. References require inhabited referents; empty lists do not
+require inhabited elements. Checked expressions retain their precise types;
+noncontinuing blocks have type Never. Checked match arms carry reachability:
+impossible arms undergo validation in isolated inference state but supply no
+continuing join or outgoing observation and are not emitted.
+
+`?` validates only an inhabited escaping error component and coerces extracted
+success without shortening a rigid Result application. Constructor guidance is
+separate from whole-expression coercion so an impossible success/error alternative
+does not change the operand's representation.
 
 Field-only record schemas support stored exclusive descriptors and nested
 references. Exclusive incoming contents receive qualified derivation only when

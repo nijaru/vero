@@ -12,6 +12,7 @@ impl FunctionChecker<'_> {
         syntax: &ast::Expr,
         arms: &[ast::Arm],
         expected: Option<&Ty>,
+        required: bool,
         span: Span,
     ) -> Result<Expr> {
         let mut value = self.expr(syntax, None)?;
@@ -77,6 +78,15 @@ impl FunctionChecker<'_> {
                 ));
             }
             seen.push(tag);
+            let reachable = self.program.inhabited(&value.ty) && tags.contains(&tag);
+            let isolated = (!reachable).then(|| {
+                (
+                    self.inference.clone(),
+                    self.inferred_applications.clone(),
+                    self.proofs.outgoing.len(),
+                    self.locals.len(),
+                )
+            });
             if let Some(place) = &place {
                 self.select_variant(place, tag.component());
             }
@@ -144,9 +154,19 @@ impl FunctionChecker<'_> {
                 }
             };
             let inferred = if ty == Ty::Never { None } else { Some(&ty) };
-            let body = self.block(&arm.body, expected.or(inferred))?;
-            ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
-                .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
+            let mut body = self.block_context(
+                &arm.body,
+                if reachable {
+                    expected.or(inferred)
+                } else {
+                    None
+                },
+                required && reachable,
+            )?;
+            if reachable {
+                ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
+                    .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
+            }
             if let Some(local) = binding {
                 if body.ty != Ty::Never {
                     let escapes = body.tail.as_ref().is_some_and(|tail| {
@@ -176,18 +196,29 @@ impl FunctionChecker<'_> {
                 }
                 self.states.get_mut(&local).expect("pattern state").alive = false;
             }
-            if body.ty != Ty::Never {
+            if reachable && body.ty != Ty::Never {
                 paths.push(self.snapshot());
+            }
+            if let Some((inference, applications, outgoing, first_local)) = isolated {
+                self.validate_inference(arm.pattern.span)?;
+                // Outer applications may receive constraints after this match.
+                self.resolve_applications(Some(&applications))?;
+                self.inference
+                    .finish(&mut self.locals[first_local..], &mut body);
+                self.inference = inference;
+                self.inferred_applications = applications;
+                self.proofs.outgoing.truncate(outgoing);
             }
             self.depth -= 1;
             checked_arms.push(ir::Arm {
                 tag,
+                reachable,
                 binding,
                 passing,
                 body,
             });
         }
-        if seen.len() != tags.len() || tags.iter().any(|tag| !seen.contains(tag)) {
+        if tags.iter().any(|tag| !seen.contains(tag)) {
             return Err(Diagnostic::new(
                 span,
                 "T004",
@@ -196,7 +227,7 @@ impl FunctionChecker<'_> {
         }
         let values = checked_arms
             .iter()
-            .filter(|arm| arm.body.ty != Ty::Never)
+            .filter(|arm| arm.reachable && arm.body.ty != Ty::Never)
             .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
             .collect::<Vec<_>>();
         let borrowing = self.join(&before, &paths, span, &values);

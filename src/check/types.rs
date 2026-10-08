@@ -213,13 +213,7 @@ impl Names<'_> {
                     [name] if args.is_empty() && name == "Bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
                     [name] if args.is_empty() && name == "IoError" => Ty::IoError,
-                    [name] if args.is_empty() && name == "Never" => {
-                        return Err(Diagnostic::new(
-                            syntax.span,
-                            "T010",
-                            "Never is an internal control-flow type, not a supported source type",
-                        ));
-                    }
+                    [name] if args.is_empty() && name == "Never" => Ty::Never,
                     _ => {
                         let owner = match self.symbol(module, path, syntax.span)? {
                             super::Symbol::Record(id) => Owner::Record(id),

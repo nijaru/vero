@@ -38,7 +38,7 @@ Tests use source checking, native execution, and independent expected results.
 | Area | Protection |
 |---|---|
 | Lexer and parser | UTF-8 byte spans, precedence, reference/operator boundaries, declarations, origin headers, separators, and rejected syntax |
-| Type and access checking | Declaration/field privacy, public-interface type visibility, resolution, exhaustive read/move/mutable matching, affine transfer, initialization, last use, pattern/scope escape, loop joins, authority, and child suspension |
+| Type and access checking | Declaration/field privacy, public-interface type visibility, resolution, source Never/inhabitation, reachable-alternative read/move/mutable matching, affine transfer, initialization, last use, pattern/scope escape, loop joins, authority, and child suspension |
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |

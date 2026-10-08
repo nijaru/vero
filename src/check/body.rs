@@ -145,7 +145,7 @@ impl<'a> FunctionChecker<'a> {
             self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
         self.validate_inference(span)?;
-        self.resolve_applications()?;
+        self.resolve_applications(None)?;
         self.inference.finish(&mut self.locals, &mut body);
         Ok(authority::Draft {
             function: crate::ir::Function {
@@ -217,7 +217,7 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn expect(&self, expression: &Expr, expected: &Ty) -> Result<()> {
-        if !self.compatible(expression, expected) && expression.ty != Ty::Never {
+        if !self.compatible(expression, expected) {
             if self.program.contains_borrow(&expression.ty)
                 && self.program.contains_borrow(expected)
                 && expression.ty.physical() == expected.physical()
@@ -280,7 +280,7 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn own(&mut self, value: Expr) -> Result<Expr> {
-        if value.is_value() {
+        if !self.program.inhabited(&value.ty) || value.is_value() {
             Ok(value)
         } else if self.program.copyable(&value.ty) {
             Ok(self.acquisition(value, ExprKind::Copy))
@@ -297,7 +297,10 @@ impl<'a> FunctionChecker<'a> {
     // acquire a value: copy proven-Copy storage, or take a whole affine owner.
     // Borrowed affine storage is never a transferable value.
     fn extract(&mut self, value: Expr) -> Result<Expr> {
-        if value.is_value() || self.program.copyable(&value.ty) {
+        if !self.program.inhabited(&value.ty)
+            || value.is_value()
+            || self.program.copyable(&value.ty)
+        {
             return self.own(value);
         }
         let place = value.place.as_ref().ok_or_else(|| {
@@ -521,6 +524,15 @@ impl<'a> FunctionChecker<'a> {
         syntax: &ast::Block,
         expected: Option<&Ty>,
     ) -> Result<ir::Block> {
+        self.block_context(syntax, expected, true)
+    }
+
+    fn block_context(
+        &mut self,
+        syntax: &ast::Block,
+        expected: Option<&Ty>,
+        required: bool,
+    ) -> Result<ir::Block> {
         self.depth += 1;
         let first_local = self.locals.len();
         let mut statements = Vec::new();
@@ -586,7 +598,7 @@ impl<'a> FunctionChecker<'a> {
                         None,
                         value.borrowing.clone(),
                     );
-                    if value.ty == Ty::Never {
+                    if !self.program.inhabited(&value.ty) {
                         ir::Stmt::Expr(value)
                     } else {
                         ir::Stmt::Let { local, value }
@@ -600,7 +612,7 @@ impl<'a> FunctionChecker<'a> {
                     self.writable_storage(place, target.span)?;
                     let value = self.expr(value, Some(&target.ty))?;
                     let value = self.own(value)?;
-                    if value.ty == Ty::Never {
+                    if !self.program.inhabited(&value.ty) {
                         // No replacement occurs after a nonreturning RHS.
                         ir::Stmt::Expr(value)
                     } else {
@@ -641,7 +653,9 @@ impl<'a> FunctionChecker<'a> {
                 ast::StmtKind::While { condition, body } => self.check_loop(condition, body)?,
                 ast::StmtKind::Expr(value) => {
                     let value = self.expr(value, None)?;
-                    if matches!(value.ty, Ty::Result(..)) || !self.program.copyable(&value.ty) {
+                    if self.program.inhabited(&value.ty)
+                        && (matches!(value.ty, Ty::Result(..)) || !self.program.copyable(&value.ty))
+                    {
                         return Err(Diagnostic::new(
                             value.span,
                             "T003",
@@ -653,7 +667,7 @@ impl<'a> FunctionChecker<'a> {
             };
             terminated = match &checked {
                 ir::Stmt::Return(_) => true,
-                ir::Stmt::Expr(value) => value.ty == Ty::Never,
+                ir::Stmt::Expr(value) => !self.program.inhabited(&value.ty),
                 _ => false,
             };
             statements.push(checked);
@@ -662,7 +676,7 @@ impl<'a> FunctionChecker<'a> {
             if terminated {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
-            let value = self.expr(tail, expected)?;
+            let value = self.expr_context(tail, expected, true, required)?;
             let value = self.extract(value)?;
             if !value.borrowing.is_empty()
                 && (self.temporary_escapes(&value.borrowing)
@@ -685,12 +699,17 @@ impl<'a> FunctionChecker<'a> {
         } else {
             None
         };
-        let ty = if terminated {
+        let ty = if terminated
+            || tail
+                .as_ref()
+                .is_some_and(|tail| !self.program.inhabited(&tail.ty))
+        {
             Ty::Never
         } else {
             tail.as_ref().map_or(Ty::Unit, |value| value.ty.clone())
         };
         if let Some(expected) = expected
+            && required
             && ty != *expected
             && ty != Ty::Never
             && !tail
@@ -753,7 +772,7 @@ impl<'a> FunctionChecker<'a> {
             let mut exit = self.snapshot();
             exit.locals.retain(|id, _| header.locals.contains_key(id));
             let body = self.block(body, Some(&Ty::Unit))?;
-            if condition.ty == Ty::Never {
+            if !self.program.inhabited(&condition.ty) {
                 return Ok(ir::Stmt::Expr(condition));
             }
             if body.ty == Ty::Never {
@@ -786,14 +805,32 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
     ) -> Result<Expr> {
         self.capabilities.forget_expression(syntax.span);
+        self.expr_context(syntax, expected, reading, true)
+    }
+
+    // Propagation guides constructors without coercing the whole Result:
+    // success and error are checked independently after selecting their edges.
+    fn expr_context(
+        &mut self,
+        syntax: &ast::Expr,
+        expected: Option<&Ty>,
+        reading: bool,
+        required: bool,
+    ) -> Result<Expr> {
         self.live = self.flow.after[&syntax.span].clone();
         // Keep field-chain recursion outside the large expression dispatcher's
         // debug stack frame, which would otherwise grow with every suffix.
         if let ast::ExprKind::Field(base, name) = &syntax.kind {
             let checked = self.field(syntax, base, name, expected, reading)?;
-            return self.finish_expression(checked, expected, reading, syntax.span);
+            return self.finish_expression(
+                checked,
+                expected.filter(|_| required),
+                reading,
+                syntax.span,
+            );
         }
-        self.nonfield_expression(syntax, expected, reading)
+        let checked = self.nonfield_expression(syntax, expected, reading, required)?;
+        self.finish_expression(checked, expected.filter(|_| required), reading, syntax.span)
     }
 
     fn nonfield_expression(
@@ -801,6 +838,7 @@ impl<'a> FunctionChecker<'a> {
         syntax: &ast::Expr,
         expected: Option<&Ty>,
         reading: bool,
+        required: bool,
     ) -> Result<Expr> {
         let span = syntax.span;
         let checked = match &syntax.kind {
@@ -844,7 +882,7 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Borrow { exclusive, place } => {
                 let value = self.expr_access(place, None, false)?;
-                if value.ty == Ty::Never {
+                if !self.program.inhabited(&value.ty) {
                     return Ok(value);
                 }
                 if let Some(place) = &value.place {
@@ -882,15 +920,17 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Deref(inner) => {
                 let value = self.expr(inner, None)?;
-                if value.ty == Ty::Never {
+                if !self.program.inhabited(&value.ty) {
                     value
                 } else {
                     self.dereference(value, span, reading)?
                 }
             }
             ast::ExprKind::Move(inner) => {
-                let inner = self.expr(inner, expected)?;
-                if self.program.copyable(&inner.ty) {
+                let inner = self.expr_context(inner, expected, true, required)?;
+                if !self.program.inhabited(&inner.ty) {
+                    inner
+                } else if self.program.copyable(&inner.ty) {
                     let mut value = self.acquisition(inner, ExprKind::Copy);
                     value.span = span;
                     value
@@ -914,7 +954,7 @@ impl<'a> FunctionChecker<'a> {
                     Ty::I64
                 };
                 let inner = self.expr(inner, Some(&wanted))?;
-                if inner.ty == Ty::Never {
+                if !self.program.inhabited(&inner.ty) {
                     inner
                 } else {
                     self.expression(wanted, ExprKind::Unary(*operator, Box::new(inner)), span)
@@ -933,7 +973,7 @@ impl<'a> FunctionChecker<'a> {
                     right = self.own(right)?;
                     let after = self.snapshot();
                     let mut paths = vec![before.clone()];
-                    if right.ty != Ty::Never {
+                    if self.program.inhabited(&right.ty) {
                         paths.push(after);
                     }
                     self.join(&before, &paths, span, &[]);
@@ -946,9 +986,11 @@ impl<'a> FunctionChecker<'a> {
                 } else {
                     Ty::Bool
                 };
-                if left.ty == Ty::Never {
+                if !self.program.inhabited(&left.ty) {
                     left
-                } else if right.ty == Ty::Never && !matches!(operator, Binary::And | Binary::Or) {
+                } else if !self.program.inhabited(&right.ty)
+                    && !matches!(operator, Binary::And | Binary::Or)
+                {
                     self.expression(
                         Ty::Never,
                         ExprKind::Sequence {
@@ -1013,7 +1055,10 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 }
                 self.active_values.truncate(base);
-                if let Some(index) = values.iter().position(|(_, value)| value.ty == Ty::Never) {
+                if let Some(index) = values
+                    .iter()
+                    .position(|(_, value)| !self.program.inhabited(&value.ty))
+                {
                     values.truncate(index + 1);
                     let terminal = values.pop().expect("diverging initializer").1;
                     let passes = vec![Passing::Take; index];
@@ -1042,8 +1087,8 @@ impl<'a> FunctionChecker<'a> {
                         Ty::Result(_, error) => self.propagation_context(ok, error, span),
                         _ => Ty::Unit,
                     });
-                let inner = self.expr(inner, expected_inner.as_ref())?;
-                if inner.ty == Ty::Never {
+                let inner = self.expr_context(inner, expected_inner.as_ref(), true, false)?;
+                if !self.program.inhabited(&inner.ty) {
                     return Ok(inner);
                 }
                 let Ty::Result(ok, error) = &inner.ty else {
@@ -1057,38 +1102,44 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 };
                 let error_borrowing = inner.borrowing.project(Component::Variant(1));
-                if !self.compatible_contents(error, &error_borrowing, target, false) {
-                    if self.program.contains_borrow(error) && error.physical() == target.physical()
-                    {
+                let error_returns = self.program.inhabited(error);
+                if error_returns {
+                    if !self.compatible_contents(error, &error_borrowing, target, false) {
+                        if self.program.contains_borrow(error)
+                            && error.physical() == target.physical()
+                        {
+                            return Err(Diagnostic::new(
+                                span,
+                                "B003",
+                                "error borrow does not satisfy the enclosing origin contract",
+                            ));
+                        }
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "? requires an enclosing Result with the same error type",
+                        ));
+                    }
+                    self.retain_origin_evidence(error, &error_borrowing, false);
+                    if !self.inference.applications(
+                        error,
+                        target,
+                        false,
+                        &self.program.signatures[self.function].bounds,
+                    ) {
                         return Err(Diagnostic::new(
                             span,
                             "B003",
                             "error borrow does not satisfy the enclosing origin contract",
                         ));
                     }
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "? requires an enclosing Result with the same error type",
-                    ));
+                    self.validate_inference(span)?;
                 }
-                self.retain_origin_evidence(error, &error_borrowing, false);
-                if !self.inference.applications(
-                    error,
-                    target,
-                    false,
-                    &self.program.signatures[self.function].bounds,
-                ) {
-                    return Err(Diagnostic::new(
-                        span,
-                        "B003",
-                        "error borrow does not satisfy the enclosing origin contract",
-                    ));
-                }
-                self.validate_inference(span)?;
                 let ok = *ok.clone();
                 let inner = self.extract(inner)?;
-                self.observe_error(&inner.borrowing);
+                if error_returns {
+                    self.observe_error(&inner.borrowing);
+                }
                 let borrowing = inner.borrowing.project(Component::Variant(0));
                 let mut value = self.expression(ok, ExprKind::Try(Box::new(inner)), span);
                 value.borrowing = borrowing;
@@ -1101,7 +1152,7 @@ impl<'a> FunctionChecker<'a> {
             } => {
                 let condition = self.expr(condition, Some(&Ty::Bool))?;
                 let before = self.snapshot();
-                let then_block = self.block(then_block, expected)?;
+                let then_block = self.block_context(then_block, expected, required)?;
                 let then_state = self.snapshot();
                 self.restore(before.clone());
                 let second_expected = expected.or_else(|| {
@@ -1113,10 +1164,10 @@ impl<'a> FunctionChecker<'a> {
                 });
                 let else_block = else_block
                     .as_ref()
-                    .map(|body| self.block(body, second_expected))
+                    .map(|body| self.block_context(body, second_expected, required))
                     .transpose()?;
                 let else_ty = else_block.as_ref().map_or(Ty::Unit, |body| body.ty.clone());
-                let ty = if condition.ty == Ty::Never {
+                let ty = if !self.program.inhabited(&condition.ty) {
                     Ty::Never
                 } else {
                     unify(
@@ -1141,7 +1192,7 @@ impl<'a> FunctionChecker<'a> {
                     );
                 }
                 let borrowing = self.join(&before, &paths, span, &values);
-                if condition.ty == Ty::Never {
+                if !self.program.inhabited(&condition.ty) {
                     return Ok(condition);
                 }
                 let mut expression = self.expression(
@@ -1157,10 +1208,10 @@ impl<'a> FunctionChecker<'a> {
                 expression
             }
             ast::ExprKind::Match { mode, value, arms } => {
-                self.matching(*mode, value, arms, expected, span)?
+                self.matching(*mode, value, arms, expected, required, span)?
             }
             ast::ExprKind::Block(body) => {
-                let body = self.block(body, expected)?;
+                let body = self.block_context(body, expected, required)?;
                 let mut value = self.expression(body.ty.clone(), ExprKind::Block(body), span);
                 if let ExprKind::Block(body) = &value.kind
                     && let Some(tail) = &body.tail
@@ -1170,7 +1221,7 @@ impl<'a> FunctionChecker<'a> {
                 value
             }
         };
-        self.finish_expression(checked, expected, reading, span)
+        Ok(checked)
     }
 
     fn finish_expression(
@@ -1180,13 +1231,21 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
         span: Span,
     ) -> Result<Expr> {
+        self.live = self.flow.after[&span].clone();
+        if !self.program.inhabited(&checked.ty) {
+            self.require_type(&checked.ty, span)?;
+            if let Some(expected) = expected {
+                self.require_type(expected, span)?;
+            }
+            self.validate_inference(span)?;
+            return Ok(checked);
+        }
         if matches!(checked.kind, ExprKind::Construct { .. }) {
             // Inactive payloads still have declared lifetimes. Preserve them
             // before alternative values merge, not only after projection.
             checked.borrowing = self.complete_projection(&checked.ty, checked.borrowing, span);
         }
         self.locate_constants(&mut checked.borrowing, span);
-        self.live = self.flow.after[&span].clone();
         if reading
             && !checked.borrowing.is_empty()
             && self
