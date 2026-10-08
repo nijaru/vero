@@ -1,12 +1,22 @@
 use super::FunctionChecker;
 use crate::{
     ast::{self, Binary, Unary},
-    ir::{ArithmeticPolicy, Builtin, Expr, ExprKind, IntegerArithmetic, Passing, Ty},
+    ir::{ArithmeticPolicy, Builtin, Expr, ExprKind, IntegerOperation, Passing, Ty},
     source::{Diagnostic, Result, Span},
 };
 
 impl FunctionChecker<'_> {
     pub(super) fn integer_method(name: &str) -> Option<Builtin> {
+        if let Some(operation) = match name {
+            "rotate_left" => Some(IntegerOperation::RotateLeft),
+            "rotate_right" => Some(IntegerOperation::RotateRight),
+            _ => None,
+        } {
+            return Some(Builtin::Integer {
+                operation,
+                policy: ArithmeticPolicy::Wrapping,
+            });
+        }
         let (policy, operation) = if let Some(operation) = name.strip_prefix("try_") {
             (ArithmeticPolicy::Try, operation)
         } else if let Some(operation) = name.strip_prefix("wrapping_") {
@@ -18,14 +28,14 @@ impl FunctionChecker<'_> {
             )
         };
         let operation = match operation {
-            "add" => IntegerArithmetic::Add,
-            "sub" => IntegerArithmetic::Sub,
-            "mul" => IntegerArithmetic::Mul,
-            "div" => IntegerArithmetic::Div,
-            "neg" => IntegerArithmetic::Neg,
-            "rem" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Rem,
-            "shl" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Shl,
-            "shr" if policy == ArithmeticPolicy::Try => IntegerArithmetic::Shr,
+            "add" => IntegerOperation::Add,
+            "sub" => IntegerOperation::Sub,
+            "mul" => IntegerOperation::Mul,
+            "div" => IntegerOperation::Div,
+            "neg" => IntegerOperation::Neg,
+            "rem" if policy == ArithmeticPolicy::Try => IntegerOperation::Rem,
+            "shl" if policy != ArithmeticPolicy::Saturating => IntegerOperation::Shl,
+            "shr" if policy != ArithmeticPolicy::Saturating => IntegerOperation::Shr,
             _ => return None,
         };
         Some(Builtin::Integer { operation, policy })

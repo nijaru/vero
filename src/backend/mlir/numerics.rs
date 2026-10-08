@@ -1,7 +1,7 @@
 use super::{Emitter, Value};
 use crate::{
     ast::Binary,
-    ir::{ArithmeticPolicy, BuiltinEnum, BuiltinVariant, IntegerArithmetic, Tag, Ty},
+    ir::{ArithmeticPolicy, BuiltinEnum, BuiltinVariant, IntegerOperation, Tag, Ty},
 };
 
 impl Emitter<'_, '_> {
@@ -73,23 +73,38 @@ impl Emitter<'_, '_> {
 
     pub(super) fn integer_method(
         &mut self,
-        operation: IntegerArithmetic,
+        operation: IntegerOperation,
         policy: ArithmeticPolicy,
         args: &[Value],
     ) -> Value {
         let receiver = self.load(&args[0]);
+        if policy == ArithmeticPolicy::Wrapping
+            && matches!(
+                operation,
+                IntegerOperation::Shl
+                    | IntegerOperation::Shr
+                    | IntegerOperation::RotateLeft
+                    | IntegerOperation::RotateRight
+            )
+        {
+            let count = self.load(&args[1]);
+            return self.wrapping_bits(operation, &receiver, &count);
+        }
         let (operation, left, right) = match operation {
-            IntegerArithmetic::Neg => (Binary::Sub, self.constant(0), receiver),
+            IntegerOperation::Neg => (Binary::Sub, self.constant(0), receiver),
             _ => {
                 let operation = match operation {
-                    IntegerArithmetic::Add => Binary::Add,
-                    IntegerArithmetic::Sub => Binary::Sub,
-                    IntegerArithmetic::Mul => Binary::Mul,
-                    IntegerArithmetic::Div => Binary::Div,
-                    IntegerArithmetic::Rem => Binary::Rem,
-                    IntegerArithmetic::Shl => Binary::Shl,
-                    IntegerArithmetic::Shr => Binary::Shr,
-                    IntegerArithmetic::Neg => unreachable!("normalized negation"),
+                    IntegerOperation::Add => Binary::Add,
+                    IntegerOperation::Sub => Binary::Sub,
+                    IntegerOperation::Mul => Binary::Mul,
+                    IntegerOperation::Div => Binary::Div,
+                    IntegerOperation::Rem => Binary::Rem,
+                    IntegerOperation::Shl => Binary::Shl,
+                    IntegerOperation::Shr => Binary::Shr,
+                    IntegerOperation::Neg => unreachable!("normalized negation"),
+                    IntegerOperation::RotateLeft | IntegerOperation::RotateRight => {
+                        unreachable!("lowered rotation")
+                    }
                 };
                 (operation, receiver, self.load(&args[1]))
             }
@@ -143,6 +158,30 @@ impl Emitter<'_, '_> {
             let max = self.constant(i64::MAX);
             let bound = self.op(format!("arith.select {negative}, {min}, {max} : i64"));
             self.op(format!("arith.select {overflow}, {bound}, {result} : i64"))
+        };
+        self.materialize(&Ty::I64, &result)
+    }
+
+    fn wrapping_bits(&mut self, operation: IntegerOperation, value: &str, count: &str) -> Value {
+        let zero = self.constant(0);
+        let negative = self.cmp("slt", count, &zero);
+        self.trap_if(&negative, 8);
+        let mask = self.constant(63);
+        let count = self.op(format!("arith.andi {count}, {mask} : i64"));
+        let result = match operation {
+            IntegerOperation::Shl => self.op(format!("arith.shli {value}, {count} : i64")),
+            IntegerOperation::Shr => self.op(format!("arith.shrsi {value}, {count} : i64")),
+            IntegerOperation::RotateLeft | IntegerOperation::RotateRight => {
+                let name = if operation == IntegerOperation::RotateLeft {
+                    "fshl"
+                } else {
+                    "fshr"
+                };
+                self.op(format!(
+                    "\"llvm.intr.{name}\"({value}, {value}, {count}) : (i64, i64, i64) -> i64"
+                ))
+            }
+            _ => unreachable!("checked wrapping bit operation"),
         };
         self.materialize(&Ty::I64, &result)
     }

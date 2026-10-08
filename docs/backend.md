@@ -92,7 +92,9 @@ normalize invalid inputs before LLVM operations, then select success or the
 appropriate NumericError variant; they do not trap for numeric failure.
 Bitwise operations retain all 64 bits; left shift discards high bits and right
 shift sign-extends. Lowering guards counts before emitting shifts to avoid LLVM
-poison for invalid counts. Invalid arithmetic, shift counts, indices, slice
+poison for invalid counts. Wrapping shifts and rotations reject negative counts,
+then mask the count to 0..63. Rotations use LLVM funnel-shift intrinsics with
+the same value as both inputs; no width-sized shift is emitted at count zero. Invalid arithmetic, shift counts, indices, slice
 bounds, byte values, and entry status trap with status 70.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up

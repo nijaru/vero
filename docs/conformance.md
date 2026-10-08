@@ -94,7 +94,11 @@ and error identities with checked fixed-width references, including successful
 MIN % -1. Runtime divisors and shift counts return errors without traps or
 skipped operand effects. Numeric-error propagation crosses owned parameters and
 locals into a Result with a different success layout; both builtin error enums
-retain exhaustive matching and transparent alias identity.
+retain exhaustive matching and transparent alias identity. Wrapping shifts and
+rotations compare fixed-width bit patterns and counts through I64::MAX against Rust's
+fixed-width reference. Runtime counts cover modulo-width boundaries, and negative
+counts trap only after both operand effects. Ordinary shift traps and fallible
+shift error identities remain independently covered.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

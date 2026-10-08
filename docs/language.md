@@ -413,9 +413,13 @@ not implemented. `try_div` returns `Overflow` for MIN / -1; `try_rem` succeeds
 with zero for MIN % -1. Left shifts still discard high bits rather than report
 arithmetic overflow.
 
+I64 `wrapping_shl/shr` and `rotate_left/right` take an I64 count and return
+I64. They reduce nonnegative counts modulo 64; negative counts trap after both
+operands evaluate. Wrapping right shifts sign-extend. Rotations move discarded
+bits to the opposite end, preserving the complete bit pattern.
+
 Indexing/slicing and byte writes check their bounds. Other numeric widths,
-wrapping/saturating shifts and conversions, floating point, and implicit integer
-conversions are not implemented.
+conversions, and floating point are not implemented.
 
 ## Bytes and builtins
 

@@ -1296,6 +1296,74 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
+    let operations = [
+        ("wrapping_shl", i64::wrapping_shl as fn(i64, u32) -> i64),
+        ("wrapping_shr", i64::wrapping_shr),
+        ("rotate_left", i64::rotate_left),
+        ("rotate_right", i64::rotate_right),
+    ];
+    let directory = Directory::new();
+    let mut source = String::from("fn main()->Result[I64,IoError]{\n");
+    let mut expected = String::new();
+    for (method, reference) in operations {
+        for value in [0, 1, -1, i64::MIN, i64::MAX, 0x1234_5678_9abc_def0] {
+            for count in [0, 1, 63, 64, 65, 127, i64::MAX] {
+                source.push_str(&format!("print_i64(({value}).{method}({count}))?\n"));
+                expected.push_str(&format!("{}\n", reference(value, (count % 64) as u32)));
+            }
+        }
+    }
+    source.push_str("var value=1\nprint_i64(value.rotate_left({value=2;1}))?\nprint_i64(value)?\nlet reference=&value\nprint_i64(reference.wrapping_shr(65))?\nOk(0)\n}");
+    expected.push_str("2\n2\n1\n");
+    let source = directory.write("modular-bits.kero", source);
+    let binary = directory.build(&source, "modular-bits");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        expected.as_bytes(),
+        b"",
+    );
+    for (method, reference) in operations {
+        let source = directory.write(
+            &format!("{method}.kero"),
+            format!(
+                r#"
+            fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775807)}}
+            fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(argument(1)?.len()-1)}}
+            fn main()->Result[I64,IoError]{{
+                print_i64(left()?.{method}(right()?))?
+                print_i64(999)?
+                Ok(0)
+            }}
+        "#
+            ),
+        );
+        let binary = directory.build(&source, method);
+        for length in [1, 2, 64, 65, 66, 128] {
+            let count = ((length - 1) % 64) as u32;
+            let value = reference(i64::MIN + 1, count);
+            let expected = format!("1\n2\n{value}\n999\n");
+            expect(
+                &Command::new(&binary)
+                    .arg("x".repeat(length))
+                    .output()
+                    .unwrap(),
+                0,
+                expected.as_bytes(),
+                b"",
+            );
+        }
+        expect(
+            &Command::new(&binary).arg("").output().unwrap(),
+            70,
+            b"1\n2\n",
+            b"kero trap: negative wrapping shift or rotation count\n",
+        );
+    }
+}
+
+#[test]
 fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects() {
     const HELPERS: &str = r#"
         type Fault=NumericError

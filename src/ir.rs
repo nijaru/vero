@@ -537,13 +537,13 @@ pub(crate) enum Builtin {
     Push,
     Set,
     Integer {
-        operation: IntegerArithmetic,
+        operation: IntegerOperation,
         policy: ArithmeticPolicy,
     },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IntegerArithmetic {
+pub(crate) enum IntegerOperation {
     Add,
     Sub,
     Mul,
@@ -552,6 +552,8 @@ pub(crate) enum IntegerArithmetic {
     Neg,
     Shl,
     Shr,
+    RotateLeft,
+    RotateRight,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -428,7 +428,7 @@ impl FunctionChecker<'_> {
                     Builtin::Integer { operation, policy }
                         if receiver.ty == Ty::I64 || !self.program.inhabited(&receiver.ty) =>
                     {
-                        let parameters = if operation == ir::IntegerArithmetic::Neg {
+                        let parameters = if operation == ir::IntegerOperation::Neg {
                             vec![]
                         } else {
                             vec![(Mode::Read, Ty::I64)]

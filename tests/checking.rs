@@ -10,6 +10,51 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn modular_bit_methods_preserve_scalar_types_and_normal_argument_checks() {
+    for method in [
+        "wrapping_shl",
+        "wrapping_shr",
+        "rotate_left",
+        "rotate_right",
+    ] {
+        check_source(&format!(
+            "fn f(x:&I64)->I64{{x.{method}(9223372036854775807)}}\nfn main()->I64{{0}}"
+        ))
+        .unwrap();
+        check_source(&format!("fn main()->I64{{loop {{}}.{method}(1)}}")).unwrap();
+        for (expression, code) in [
+            (format!("(1).{method}(true)"), "T001"),
+            (format!("true.{method}(1)"), "T001"),
+            (format!("(1).{method}()"), "T001"),
+            (format!("(1).{method}(1,2)"), "T001"),
+            (format!("loop {{}}.{method}(true)"), "T001"),
+        ] {
+            let Err(error) = check_source(&format!("fn main()->I64{{{expression}}}")) else {
+                panic!("accepted {expression}")
+            };
+            assert_eq!(error.code, code, "{expression}: {}", error.message);
+        }
+    }
+    let Err(error) =
+        check_source("fn main()->I64{var x=1;let p=&mut x;let n=x.rotate_left(1);*p+n}")
+    else {
+        panic!("accepted conflicting receiver read")
+    };
+    assert_eq!(error.code, "B002", "{}", error.message);
+    for method in [
+        "saturating_shl",
+        "saturating_shr",
+        "try_rotate_left",
+        "wrapping_rem",
+    ] {
+        let Err(error) = check_source(&format!("fn main()->I64{{(1).{method}(1)}}")) else {
+            panic!("accepted {method}")
+        };
+        assert_eq!(error.code, "N002", "{method}: {}", error.message);
+    }
+}
+
+#[test]
 fn fallible_integer_operations_preserve_typed_errors_and_result_obligations() {
     for expression in [
         "(9223372036854775807).try_add(1)",
