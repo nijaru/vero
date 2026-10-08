@@ -150,7 +150,7 @@ impl<'a> FunctionChecker<'a> {
         if body.ty != Ty::Never {
             self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
-        self.inference.finalize_integers()?;
+        self.inference.finalize_numbers()?;
         self.validate_inference(span)?;
         self.resolve_applications(None)?;
         self.inference.finish(&mut self.locals, &mut body);
@@ -833,7 +833,9 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<Expr> {
         let span = syntax.span;
         let checked = match &syntax.kind {
-            ast::ExprKind::Int(literal) => self.integer_literal(literal, literal.negative, span)?,
+            ast::ExprKind::Number(literal) => {
+                self.numeric_literal(literal, literal.negative, span)?
+            }
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
             ast::ExprKind::Bytes(value) => {
                 let loan = self.loans.issue(

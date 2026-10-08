@@ -241,7 +241,8 @@ impl Expr {
 }
 
 #[derive(Clone, Debug)]
-pub struct IntegerLiteral {
+pub struct NumberLiteral {
+    pub floating: bool,
     pub digits: String,
     pub radix: u32,
     pub negative: bool,
@@ -249,7 +250,7 @@ pub struct IntegerLiteral {
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
-    Int(IntegerLiteral),
+    Number(NumberLiteral),
     Bool(bool),
     Bytes(Vec<u8>),
     Unit,

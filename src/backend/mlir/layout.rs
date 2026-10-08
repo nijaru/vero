@@ -91,7 +91,7 @@ impl Types {
     fn expr(&mut self, program: &CheckedProgram, expr: &Expr) -> Result<(), String> {
         self.intern(program, &expr.ty)?;
         match &expr.kind {
-            ExprKind::IntegerLiteral(_) => unreachable!("unselected literal in checked program"),
+            ExprKind::NumericLiteral => unreachable!("unselected literal in checked program"),
             ExprKind::Sequence {
                 prefix, terminal, ..
             } => {
@@ -148,6 +148,7 @@ impl Types {
                 self.block(program, block)?
             }
             ExprKind::Int(_)
+            | ExprKind::Float(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
             | ExprKind::Unit
@@ -176,8 +177,12 @@ impl Types {
                 let size = u64::from(kind.width() / 8);
                 (format!("i{}", kind.width()), size, size, None)
             }
+            Ty::Float(kind) => {
+                let size = u64::from(kind.width() / 8);
+                (format!("f{}", kind.width()), size, size, None)
+            }
             Ty::BuiltinEnum(_) => ("i64".into(), 8, 8, None),
-            Ty::IntegerVariable(_) => unreachable!("unresolved integer type in checked program"),
+            Ty::NumericVariable(_) => unreachable!("unresolved numeric type in checked program"),
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
                 self.intern(program, item)?;

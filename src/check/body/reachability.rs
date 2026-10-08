@@ -1,4 +1,5 @@
-use super::{FunctionChecker, Inference, memory::Snapshot};
+use super::{FunctionChecker, memory::Snapshot};
+use crate::check::inference::OriginCheckpoint;
 use crate::{
     ir,
     ir::origins::Origin,
@@ -8,7 +9,7 @@ use std::collections::BTreeSet;
 
 pub(super) struct Hypothetical {
     memory: Snapshot,
-    inference: Inference,
+    inference: OriginCheckpoint,
     applications: BTreeSet<(Span, Origin)>,
     outgoing: usize,
     first_local: usize,
@@ -25,7 +26,7 @@ impl FunctionChecker<'_> {
         }
         Hypothetical {
             memory: self.snapshot(),
-            inference: self.inference.clone(),
+            inference: self.inference.origin_checkpoint(),
             applications: self.inferred_applications.clone(),
             outgoing: self.proofs.outgoing.len(),
             first_local: self.locals.len(),

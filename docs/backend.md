@@ -47,7 +47,7 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 
 The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
-handles occupy eight bytes.
+handles occupy eight bytes. F32/F64 occupy four/eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.
 Checked origins erase from native layouts and signatures, not from source
 checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
@@ -95,6 +95,13 @@ values and the U64 high bit. Checked conversions guard range before truncation;
 fallible conversions publish OutOfRange rather than an invalid payload.
 Wrapping conversions extend or truncate bit patterns; saturation clamps first.
 No public i128 type or runtime-object representation is introduced.
+
+F32/F64 literals arrive as selected-format bit patterns. Arithmetic uses typed
+floating operations without fast-math flags; ordinary multiply/add are separate,
+while resolved `mul_add` emits LLVM fma. Equality/order use ordered comparisons;
+inequality also succeeds for unordered NaN operands. Signed zero and gradual
+underflow remain part of the scalar contract. Floating conversions have no
+lowering route until their range/exactness checks are implemented.
 
 Fallible methods construct ordinary typed Results with the receiver's scalar
 payload. Division/remainder and shifts normalize invalid inputs before LLVM

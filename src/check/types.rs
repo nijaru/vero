@@ -241,6 +241,9 @@ impl Names<'_> {
                     [name] if args.is_empty() && crate::ir::IntegerType::named(name).is_some() => {
                         Ty::Integer(crate::ir::IntegerType::named(name).expect("integer name"))
                     }
+                    [name] if args.is_empty() && crate::ir::FloatType::named(name).is_some() => {
+                        Ty::Float(crate::ir::FloatType::named(name).expect("float name"))
+                    }
                     [name] if args.is_empty() && name == "Bool" => Ty::Bool,
                     [name] if args.is_empty() && name == "Bytes" => Ty::Bytes,
                     [name] if args.is_empty() && name == "Never" => Ty::Never,

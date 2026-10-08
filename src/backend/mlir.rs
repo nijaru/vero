@@ -717,7 +717,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 return self.expr(terminal);
             }
-            ExprKind::IntegerLiteral(_) => unreachable!("unselected literal in checked program"),
+            ExprKind::NumericLiteral => unreachable!("unselected literal in checked program"),
+            ExprKind::Float(bits) => {
+                let llvm = self.module.llvm(&expr.ty);
+                let value = self.op(format!("arith.constant 0x{bits:X} : {llvm}"));
+                self.materialize(&expr.ty, &value)
+            }
             ExprKind::Int(value) => {
                 let value = self.integer_constant(
                     expr.ty.integer().expect("integer literal"),
@@ -777,6 +782,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let value = self.expr(inner)?;
                 let value = self.load(&value);
                 let result = match op {
+                    Unary::Neg if matches!(expr.ty, Ty::Float(_)) => {
+                        let llvm = self.module.llvm(&expr.ty);
+                        self.op(format!("arith.negf {value} : {llvm}"))
+                    }
                     Unary::Neg => {
                         let kind = expr.ty.integer().expect("integer negation");
                         let zero = self.integer_constant(kind, 0);
@@ -951,6 +960,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let left = self.expr(left)?;
         let operand_type = self.module.llvm(&left.ty);
         let kind = left.ty.integer();
+        let floating = matches!(left.ty, Ty::Float(_));
         let left = self.load(&left);
         if matches!(op, Binary::And | Binary::Or) {
             let output = self.slot(&Ty::Bool, true);
@@ -973,6 +983,31 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let right = self.expr(right)?;
         let count_kind = right.ty.integer();
         let right = self.load(&right);
+        if floating {
+            let operation = match op {
+                Binary::Add => "addf",
+                Binary::Sub => "subf",
+                Binary::Mul => "mulf",
+                Binary::Div => "divf",
+                _ => "cmpf",
+            };
+            let operands = if operation == "cmpf" {
+                let predicate = match op {
+                    Binary::Eq => "oeq",
+                    Binary::Ne => "une",
+                    Binary::Lt => "olt",
+                    Binary::Le => "ole",
+                    Binary::Gt => "ogt",
+                    Binary::Ge => "oge",
+                    _ => unreachable!("checked float operator"),
+                };
+                format!("{predicate}, {left}, {right}")
+            } else {
+                format!("{left}, {right}")
+            };
+            let value = self.op(format!("arith.{operation} {operands} : {operand_type}"));
+            return Some(self.materialize(ty, &value));
+        }
         let value = match op {
             Binary::Add
             | Binary::Sub
@@ -1225,6 +1260,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
         match builtin {
             Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),
+            Builtin::MulAdd => {
+                let llvm = self.module.llvm(ty);
+                let a = self.load(&args[0]);
+                let b = self.load(&args[1]);
+                let c = self.load(&args[2]);
+                let value = self.op(format!(
+                    "llvm.intr.fma({a}, {b}, {c}) : ({llvm}, {llvm}, {llvm}) -> {llvm}"
+                ));
+                self.materialize(ty, &value)
+            }
             Builtin::IntegerConversion {
                 destination,
                 policy,

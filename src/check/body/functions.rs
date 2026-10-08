@@ -94,7 +94,7 @@ impl FunctionChecker<'_> {
                 },
             )?;
             if self.program.inhabited(&value.ty)
-                && !self.inference.integer_equations(&value.ty, &contextual)
+                && !self.inference.numeric_equations(&value.ty, &contextual)
             {
                 return Err(self.mismatch(value.span, &self.inference.ty(&value.ty), &contextual));
             }

@@ -64,32 +64,3 @@ impl IntegerType {
         (1_i128 << (self.width() - u32::from(self.signed()))) - 1
     }
 }
-
-// Mathematical source values survive until the whole function's type
-// constraints have been solved. Overflow here means larger than every integer
-// magnitude we support; it is not a wrapped or clipped source value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct IntegerLiteral {
-    pub magnitude: Option<u64>,
-    pub negative: bool,
-}
-
-impl IntegerLiteral {
-    pub fn bits(self, kind: IntegerType) -> Option<u64> {
-        let magnitude = self.magnitude?;
-        let value = if self.negative {
-            -i128::from(magnitude)
-        } else {
-            i128::from(magnitude)
-        };
-        if value < kind.min() || value > kind.max() {
-            return None;
-        }
-        let bits = if self.negative {
-            0_u64.wrapping_sub(magnitude)
-        } else {
-            magnitude
-        };
-        Some(bits & (u64::MAX >> (64 - kind.width())))
-    }
-}

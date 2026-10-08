@@ -1,4 +1,5 @@
-mod integers;
+mod literals;
+mod numbers;
 
 use crate::ir::{
     self, Ty,
@@ -9,13 +10,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Equality of application arguments is distinct from outlives and from the
 // address/authority graph. Only flexible variables acquire substitution links.
-#[derive(Clone, Default)]
+pub(super) struct OriginCheckpoint {
+    links: BTreeMap<Origin, Origin>,
+    suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
+    outlives: BTreeSet<(Origin, Origin)>,
+    revision: usize,
+}
+
+#[derive(Default)]
 pub(super) struct Inference {
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
     outlives: BTreeSet<(Origin, Origin)>,
     revision: usize,
-    integers: integers::Integers,
+    numbers: numbers::Numbers,
 }
 
 impl Inference {
@@ -27,58 +35,83 @@ impl Inference {
     }
 
     pub fn ty(&self, ty: &Ty) -> Ty {
-        self.integers
+        self.numbers
             .ty(&ty.substitute(&|origin| self.resolve(origin)))
     }
 
     pub fn revision(&self) -> usize {
-        self.revision + self.integers.revision
+        self.revision + self.numbers.revision
+    }
+
+    pub fn numeric_variable(&mut self, span: crate::source::Span) -> Ty {
+        self.numbers.variable(span)
     }
 
     pub fn integer_variable(&mut self, span: crate::source::Span) -> Ty {
-        self.integers.variable(span)
+        let ty = self.numeric_variable(span);
+        assert!(self.numbers.integer(&ty), "integer operand domain");
+        ty
     }
 
-    pub fn integer_literal(
+    pub fn numeric_literal(
         &mut self,
         span: crate::source::Span,
-        literal: ir::IntegerLiteral,
-    ) -> Ty {
-        self.integers.literal(span, literal)
+        literal: &crate::ast::NumberLiteral,
+        negative: bool,
+    ) -> crate::source::Result<Ty> {
+        self.numbers
+            .literal(span, literals::Literal::new(literal, negative))
     }
 
-    pub fn integer_equations(&mut self, left: &Ty, right: &Ty) -> bool {
+    pub fn floating_number(&mut self, ty: &Ty) -> bool {
+        self.numbers.floating(ty)
+    }
+    pub fn integer_number(&mut self, ty: &Ty) -> bool {
+        self.numbers.integer(ty)
+    }
+
+    pub fn numeric_equations(&mut self, left: &Ty, right: &Ty) -> bool {
         match (left, right) {
-            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
-                self.integers.equate(left, right)
-            }
+            (
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+            ) => self.numbers.equate(left, right),
             (
                 Ty::Reference { referent: left, .. },
                 Ty::Reference {
                     referent: right, ..
                 },
             )
-            | (Ty::List(left), Ty::List(right)) => self.integer_equations(left, right),
+            | (Ty::List(left), Ty::List(right)) => self.numeric_equations(left, right),
             (Ty::Result(a, b), Ty::Result(c, d)) => {
-                self.integer_equations(a, c) && self.integer_equations(b, d)
+                self.numeric_equations(a, c) && self.numeric_equations(b, d)
             }
             _ => true,
         }
     }
 
-    pub fn integer_compatible(&self, left: &Ty, right: &Ty) -> bool {
-        self.integers.compatible(left, right)
+    pub fn numeric_compatible(&self, left: &Ty, right: &Ty) -> bool {
+        self.numbers.compatible(left, right)
     }
 
-    pub fn signed_integer(&mut self, ty: &Ty) -> bool {
-        self.integers.signed(ty)
+    pub fn negatable_number(&mut self, ty: &Ty) -> bool {
+        self.numbers.negatable(ty)
     }
 
-    pub fn finalize_integers(&mut self) -> crate::source::Result<()> {
-        self.integers.finalize()
+    pub fn finalize_numbers(&mut self) -> crate::source::Result<()> {
+        self.numbers.finalize()
     }
 
-    pub fn restore_origins(&mut self, previous: Self) {
+    pub fn origin_checkpoint(&self) -> OriginCheckpoint {
+        OriginCheckpoint {
+            links: self.links.clone(),
+            suppliers: self.suppliers.clone(),
+            outlives: self.outlives.clone(),
+            revision: self.revision,
+        }
+    }
+
+    pub fn restore_origins(&mut self, previous: OriginCheckpoint) {
         // Numeric type constraints are lexical facts, not conditional runtime
         // loan evidence. Hypothetical source still constrains the one binding.
         self.links = previous.links;
@@ -127,9 +160,10 @@ impl Inference {
         let actual = self.ty(actual);
         let expected = self.ty(expected);
         match (&actual, &expected) {
-            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
-                self.integers.equate(&actual, &expected)
-            }
+            (
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+            ) => self.numbers.equate(&actual, &expected),
             (Ty::View(a), Ty::View(b)) => !invariant || self.equate(*a, *b, bounds),
             (
                 Ty::Reference {
@@ -310,14 +344,11 @@ impl Inference {
 
     fn expression(&self, expression: &mut ir::Expr) {
         expression.ty = self.ty(&expression.ty);
-        if self.integers.finalized
-            && let ir::ExprKind::IntegerLiteral(literal) = expression.kind
-        {
-            let Ty::Integer(kind) = expression.ty else {
-                unreachable!("selected integer literal");
+        if self.numbers.finalized && matches!(expression.kind, ir::ExprKind::NumericLiteral) {
+            expression.kind = match self.numbers.value(expression.span) {
+                literals::Value::Integer(bits) => ir::ExprKind::Int(bits),
+                literals::Value::Float(bits) => ir::ExprKind::Float(bits),
             };
-            expression.kind =
-                ir::ExprKind::Int(literal.bits(kind).expect("validated literal range"));
         }
         match &mut expression.kind {
             ir::ExprKind::Sequence {
@@ -376,7 +407,8 @@ impl Inference {
                 }
             }
             ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
-            ir::ExprKind::IntegerLiteral(_)
+            ir::ExprKind::NumericLiteral
+            | ir::ExprKind::Float(_)
             | ir::ExprKind::Int(_)
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Bytes(_)

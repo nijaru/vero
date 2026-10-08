@@ -821,12 +821,14 @@ impl<'a> Parser<'a> {
     fn prefix(&mut self, records: bool, multiline: bool) -> Result<Expr> {
         let start = self.peek().span;
         let kind = match &self.peek().kind {
-            Kind::Int(_) => {
+            Kind::Int(_) | Kind::Float(_) => {
                 let token = self.bump();
-                let Kind::Int(digits) = token.kind else {
-                    unreachable!()
+                let (digits, floating) = match token.kind {
+                    Kind::Int(digits) => (digits, false),
+                    Kind::Float(digits) => (digits, true),
+                    _ => unreachable!(),
                 };
-                return Ok(integer(digits, false, token.span));
+                return Ok(number(digits, false, floating, token.span));
             }
             Kind::Bytes(_) => {
                 let token = self.bump();
@@ -851,12 +853,16 @@ impl<'a> Parser<'a> {
                 if multiline {
                     self.newlines();
                 }
-                if token.kind == Kind::Minus && matches!(self.peek().kind, Kind::Int(_)) {
-                    let number = self.bump();
-                    let Kind::Int(digits) = number.kind else {
-                        unreachable!()
+                if token.kind == Kind::Minus
+                    && matches!(self.peek().kind, Kind::Int(_) | Kind::Float(_))
+                {
+                    let token = self.bump();
+                    let (digits, floating) = match token.kind {
+                        Kind::Int(digits) => (digits, false),
+                        Kind::Float(digits) => (digits, true),
+                        _ => unreachable!(),
                     };
-                    return Ok(integer(digits, true, start.join(number.span)));
+                    return Ok(number(digits, true, floating, start.join(token.span)));
                 }
                 let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
                 let value = self.expr(19, records, multiline)?;
@@ -1037,7 +1043,7 @@ fn is_path(expr: &Expr) -> bool {
     }
 }
 
-fn integer(text: &str, negative: bool, span: Span) -> Expr {
+fn number(text: &str, negative: bool, floating: bool, span: Span) -> Expr {
     let (radix, digits) = if let Some(digits) = text.strip_prefix("0x") {
         (16, digits)
     } else if let Some(digits) = text.strip_prefix("0b") {
@@ -1046,7 +1052,8 @@ fn integer(text: &str, negative: bool, span: Span) -> Expr {
         (10, text)
     };
     Expr {
-        kind: ExprKind::Int(IntegerLiteral {
+        kind: ExprKind::Number(NumberLiteral {
+            floating,
             digits: digits.into(),
             radix,
             negative,
@@ -1271,7 +1278,7 @@ mod tests {
                 StmtKind::Break { value: None, .. }
             ));
             assert!(
-                matches!(block.tail.unwrap().kind, ExprKind::Int(literal) if literal.digits=="42" && !literal.negative)
+                matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="42" && !literal.negative)
             );
         }
         let block = body("break 42\n7");
@@ -1279,14 +1286,14 @@ mod tests {
             block.statements[0].kind,
             StmtKind::Break {
                 value: Some(Expr {
-                    kind: ExprKind::Int(ref literal),
+                    kind: ExprKind::Number(ref literal),
                     ..
                 }),
                 ..
             } if literal.digits=="42" && !literal.negative
         ));
         assert!(
-            matches!(block.tail.unwrap().kind, ExprKind::Int(literal) if literal.digits=="7" && !literal.negative)
+            matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="7" && !literal.negative)
         );
         // Even in a multiline call argument, the block's jump obeys statement rules.
         let block = body("f(loop { break\n42 })");
@@ -2117,7 +2124,7 @@ pub fn handle(mut
             ("-0b10_01", "10_01", 2, true),
         ] {
             let expression = body(text).tail.unwrap();
-            let ExprKind::Int(literal) = expression.kind else {
+            let ExprKind::Number(literal) = expression.kind else {
                 panic!()
             };
             assert_eq!(
@@ -2128,7 +2135,7 @@ pub fn handle(mut
         }
         let expression = body("-(9223372036854775808)").tail.unwrap();
         assert!(
-            matches!(expression.kind,ExprKind::Unary(Unary::Neg,inner) if matches!(inner.kind,ExprKind::Int(_)))
+            matches!(expression.kind,ExprKind::Unary(Unary::Neg,inner) if matches!(inner.kind,ExprKind::Number(_)))
         );
     }
 

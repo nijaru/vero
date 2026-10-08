@@ -1,0 +1,233 @@
+use super::literals::{Literal, Value};
+use crate::{
+    ir::{FloatType, IntegerType, Ty},
+    source::{Diagnostic, Result, Span},
+};
+use std::collections::BTreeMap;
+
+const INTEGERS: u16 = 0xff;
+const FLOATS: u16 = 0x300;
+const NUMBERS: u16 = INTEGERS | FLOATS;
+
+struct Node {
+    parent: Span,
+    domain: u16,
+}
+
+enum LiteralState {
+    Source(Literal),
+    Checked(Value),
+}
+
+#[derive(Default)]
+pub(super) struct Numbers {
+    nodes: BTreeMap<Span, Node>,
+    literals: BTreeMap<Span, LiteralState>,
+    pub revision: usize,
+    pub finalized: bool,
+}
+
+impl Numbers {
+    fn bit(ty: &Ty) -> u16 {
+        match ty {
+            Ty::Integer(kind) => {
+                1 << IntegerType::ALL
+                    .into_iter()
+                    .position(|k| k == *kind)
+                    .expect("integer kind")
+            }
+            Ty::Float(FloatType::F32) => 0x100,
+            Ty::Float(FloatType::F64) => 0x200,
+            _ => 0,
+        }
+    }
+
+    pub fn variable(&mut self, site: Span) -> Ty {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.nodes.entry(site) {
+            entry.insert(Node {
+                parent: site,
+                domain: NUMBERS,
+            });
+            self.revision += 1;
+        }
+        Ty::NumericVariable(site)
+    }
+
+    pub fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
+        let floating = value.floating;
+        match self.literals.entry(site) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(LiteralState::Source(value));
+            }
+            std::collections::btree_map::Entry::Occupied(entry) => {
+                let LiteralState::Source(previous) = entry.get() else {
+                    unreachable!("literal replay after defaulting")
+                };
+                assert_eq!(previous, &value, "replayed mathematical literal");
+            }
+        }
+        let ty = self.variable(site);
+        if floating && !self.floating(&ty) {
+            return Err(Diagnostic::new(
+                site,
+                "T001",
+                "floating literal requires a floating type",
+            ));
+        }
+        Ok(ty)
+    }
+
+    fn root(&self, mut site: Span) -> Span {
+        loop {
+            let parent = self.nodes[&site].parent;
+            if parent == site {
+                return site;
+            }
+            site = parent;
+        }
+    }
+
+    fn domain(&self, ty: &Ty) -> u16 {
+        match ty {
+            Ty::NumericVariable(site) => self.nodes[&self.root(*site)].domain,
+            _ => Self::bit(ty),
+        }
+    }
+
+    pub fn compatible(&self, left: &Ty, right: &Ty) -> bool {
+        self.domain(left) & self.domain(right) != 0
+    }
+
+    pub fn equate(&mut self, left: &Ty, right: &Ty) -> bool {
+        let domain = self.domain(left) & self.domain(right);
+        if domain == 0 {
+            return false;
+        }
+        let roots = [left, right].map(|ty| match ty {
+            Ty::NumericVariable(site) => Some(self.root(*site)),
+            _ => None,
+        });
+        if let Some(root) = roots.into_iter().flatten().min() {
+            for site in roots.into_iter().flatten() {
+                let node = self.nodes.get_mut(&site).expect("registered number");
+                if node.parent != root || node.domain != domain {
+                    node.parent = root;
+                    node.domain = domain;
+                    self.revision += 1;
+                }
+            }
+        }
+        true
+    }
+
+    fn restrict(&mut self, ty: &Ty, allowed: u16) -> bool {
+        let domain = self.domain(ty) & allowed;
+        if domain == 0 {
+            return false;
+        }
+        if let Ty::NumericVariable(site) = ty {
+            let root = self.root(*site);
+            let node = self.nodes.get_mut(&root).expect("registered number");
+            self.revision += usize::from(domain != node.domain);
+            node.domain = domain;
+        }
+        true
+    }
+
+    pub fn integer(&mut self, ty: &Ty) -> bool {
+        self.restrict(ty, INTEGERS)
+    }
+    pub fn floating(&mut self, ty: &Ty) -> bool {
+        self.restrict(ty, FLOATS)
+    }
+    pub fn negatable(&mut self, ty: &Ty) -> bool {
+        self.restrict(ty, 0x0f | FLOATS)
+    }
+
+    pub fn ty(&self, ty: &Ty) -> Ty {
+        match ty {
+            Ty::NumericVariable(site) => {
+                let site = self.root(*site);
+                let domain = self.nodes[&site].domain;
+                match domain {
+                    0x100 => Ty::Float(FloatType::F32),
+                    0x200 => Ty::Float(FloatType::F64),
+                    _ if domain.count_ones() == 1 => {
+                        Ty::Integer(IntegerType::ALL[domain.trailing_zeros() as usize])
+                    }
+                    _ => Ty::NumericVariable(site),
+                }
+            }
+            Ty::Reference {
+                origin,
+                access,
+                referent,
+            } => Ty::Reference {
+                origin: *origin,
+                access: *access,
+                referent: Box::new(self.ty(referent)),
+            },
+            Ty::List(item) => Ty::List(Box::new(self.ty(item))),
+            Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
+            _ => ty.clone(),
+        }
+    }
+
+    pub fn finalize(&mut self) -> Result<()> {
+        for (&site, node) in &mut self.nodes {
+            if node.parent == site && node.domain.count_ones() != 1 {
+                // Numeric equality never chooses a fitting width from a literal
+                // magnitude. Float-only domains default to F64, others to I64.
+                let default = if node.domain & INTEGERS != 0 {
+                    Self::bit(&Ty::Integer(IntegerType::I64))
+                } else {
+                    Self::bit(&Ty::Float(FloatType::F64))
+                };
+                assert_ne!(node.domain & default, 0);
+                node.domain = default;
+            }
+        }
+        for (&site, state) in &mut self.literals {
+            let LiteralState::Source(literal) = state else {
+                unreachable!("single numeric defaulting")
+            };
+            let node = self.nodes[&site].parent;
+            // Resolve the representative without borrowing the mutable literal table.
+            let mut root = node;
+            while self.nodes[&root].parent != root {
+                root = self.nodes[&root].parent;
+            }
+            let domain = self.nodes[&root].domain;
+            let (value, selected) = match domain {
+                0x100 => (literal.float(FloatType::F32), Ty::Float(FloatType::F32)),
+                0x200 => (literal.float(FloatType::F64), Ty::Float(FloatType::F64)),
+                _ => {
+                    let kind = IntegerType::ALL[domain.trailing_zeros() as usize];
+                    (literal.integer(kind), Ty::Integer(kind))
+                }
+            };
+            let Some(value) = value else {
+                let message = match selected {
+                    Ty::Float(kind) => {
+                        format!("numeric literal rounds to infinity in {}", kind.name())
+                    }
+                    Ty::Integer(kind) => {
+                        format!("integer literal is outside the {} range", kind.name())
+                    }
+                    _ => unreachable!("selected numeric type"),
+                };
+                return Err(Diagnostic::new(site, "T001", message));
+            };
+            *state = LiteralState::Checked(value);
+        }
+        self.finalized = true;
+        Ok(())
+    }
+
+    pub fn value(&self, site: Span) -> Value {
+        let LiteralState::Checked(value) = self.literals[&site] else {
+            unreachable!("literal before defaulting")
+        };
+        value
+    }
+}

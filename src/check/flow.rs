@@ -189,7 +189,7 @@ impl Flow {
             }
             ExprKind::Loop { body, .. } => self.loop_live(expression.span, None, body, live),
             ExprKind::Block(body) => self.block(body, live),
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => live,
+            ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => live,
         }
     }
 }
@@ -355,7 +355,7 @@ impl Resolver {
                 self.loops.pop();
             }
             ExprKind::Block(body) => self.block(body)?,
-            ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => {}
+            ExprKind::Number(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => {}
         }
         Ok(())
     }

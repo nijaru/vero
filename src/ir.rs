@@ -2,10 +2,12 @@ pub(crate) mod borrowing;
 mod builtin_enums;
 pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
+mod floats;
 pub(crate) mod incoming;
 mod inhabitation;
+pub(crate) use floats::FloatType;
 mod integers;
-pub(crate) use integers::{IntegerLiteral, IntegerType};
+pub(crate) use integers::IntegerType;
 pub(crate) mod loans;
 pub(crate) mod origins;
 
@@ -19,7 +21,8 @@ pub(crate) enum Ty {
     Unit,
     Never,
     Integer(IntegerType),
-    IntegerVariable(Span),
+    Float(FloatType),
+    NumericVariable(Span),
     Bool,
     Bytes,
     View(Origin),
@@ -160,7 +163,8 @@ impl CheckedProgram {
             Ty::Unit => "Unit".into(),
             Ty::Never => "Never".into(),
             Ty::Integer(kind) => kind.name().into(),
-            Ty::IntegerVariable(_) => "integer".into(),
+            Ty::Float(kind) => kind.name().into(),
+            Ty::NumericVariable(_) => "number".into(),
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::View(origin) => format!("View[{}]", self.origin_name(*origin)),
@@ -465,11 +469,13 @@ impl Expr {
                     | Builtin::Push
                     | Builtin::Set
                     | Builtin::Integer { .. }
+                    | Builtin::MulAdd
                     | Builtin::IntegerConversion { .. } => true,
                 },
             },
             ExprKind::Sequence { .. }
-            | ExprKind::IntegerLiteral(_)
+            | ExprKind::NumericLiteral
+            | ExprKind::Float(_)
             | ExprKind::Int(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
@@ -498,7 +504,8 @@ pub(crate) enum ExprKind {
         passes: Vec<Passing>,
         terminal: Box<Expr>,
     },
-    IntegerLiteral(IntegerLiteral),
+    NumericLiteral,
+    Float(u64),
     Int(u64),
     Bool(bool),
     Bytes(Vec<u8>),
@@ -567,6 +574,7 @@ pub(crate) enum Builtin {
         operation: IntegerOperation,
         policy: ArithmeticPolicy,
     },
+    MulAdd,
     IntegerConversion {
         destination: IntegerType,
         policy: IntegerConversionPolicy,

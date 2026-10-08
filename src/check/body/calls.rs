@@ -156,40 +156,75 @@ impl FunctionChecker<'_> {
         let Some(policy) = ir::IntegerConversionPolicy::named(name) else {
             return Ok(None);
         };
-        let primitive = if let [name] = prefix {
-            ir::IntegerType::named(name)
-        } else {
-            None
-        };
-        let destination = if let Some(kind) = primitive {
-            if value_path.arguments(prefix.len(), span)?.is_some() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    format!("{} takes no origin arguments", kind.name()),
-                ));
-            }
-            kind
-        } else {
-            let Some(Symbol::Alias(id)) = self.type_symbol(prefix) else {
-                return Ok(None);
-            };
-            self.names.symbol(self.module, prefix, span)?;
-            let Ty::Integer(kind) = self.names.alias_template(self.program, id, span)?.ty else {
-                return Ok(None);
-            };
-            self.alias_value_type(
-                id,
-                value_path.arguments(prefix.len(), span)?,
-                Some(&Ty::Integer(kind)),
-                span,
-            )?;
-            kind
+        let Some(Ty::Integer(destination)) = self.numeric_prefix(value_path, prefix, span)? else {
+            return Ok(None);
         };
         Ok(Some(Builtin::IntegerConversion {
             destination,
             policy,
         }))
+    }
+
+    fn numeric_prefix(
+        &mut self,
+        path: &ast::ValuePath<'_>,
+        prefix: &[String],
+        span: Span,
+    ) -> Result<Option<Ty>> {
+        let primitive = if let [name] = prefix {
+            ir::IntegerType::named(name)
+                .map(Ty::Integer)
+                .or_else(|| ir::FloatType::named(name).map(Ty::Float))
+        } else {
+            None
+        };
+        if let Some(ty) = primitive {
+            if path.arguments(prefix.len(), span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("{} takes no origin arguments", self.program.type_name(&ty)),
+                ));
+            }
+            return Ok(Some(ty));
+        }
+        let Some(Symbol::Alias(id)) = self.type_symbol(prefix) else {
+            return Ok(None);
+        };
+        self.names.symbol(self.module, prefix, span)?;
+        let ty = self.names.alias_template(self.program, id, span)?.ty;
+        if !matches!(ty, Ty::Integer(_) | Ty::Float(_)) {
+            return Ok(None);
+        }
+        self.alias_value_type(id, path.arguments(prefix.len(), span)?, Some(&ty), span)?;
+        Ok(Some(ty))
+    }
+
+    pub(super) fn float_constant(
+        &mut self,
+        path: &ast::ValuePath<'_>,
+        span: Span,
+    ) -> Result<Option<Expr>> {
+        let Some((name, prefix)) = path.names.split_last() else {
+            return Ok(None);
+        };
+        if !matches!(name.as_str(), "INFINITY" | "NAN") {
+            return Ok(None);
+        }
+        let Some(Ty::Float(kind)) = self.numeric_prefix(path, prefix, span)? else {
+            return Ok(None);
+        };
+        let bits = match (kind, name.as_str()) {
+            (ir::FloatType::F32, "INFINITY") => u64::from(f32::INFINITY.to_bits()),
+            (ir::FloatType::F32, _) => u64::from(f32::NAN.to_bits()),
+            (ir::FloatType::F64, "INFINITY") => f64::INFINITY.to_bits(),
+            (ir::FloatType::F64, _) => f64::NAN.to_bits(),
+        };
+        Ok(Some(self.expression(
+            Ty::Float(kind),
+            ExprKind::Float(bits),
+            span,
+        )))
     }
 
     fn builtin_constructor(
@@ -296,6 +331,7 @@ impl FunctionChecker<'_> {
                 receiver = self.dereference(receiver, span, false)?;
             }
             let builtin = match method.as_str() {
+                "mul_add" => Builtin::MulAdd,
                 "len" => Builtin::Len,
                 "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
                 "at" => Builtin::ByteAt,
@@ -537,9 +573,22 @@ impl FunctionChecker<'_> {
                 let receiver = receiver.as_ref().expect("method receiver");
                 let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
                 match builtin {
+                    Builtin::MulAdd
+                        if !self.program.inhabited(&receiver.ty)
+                            || self.inference.floating_number(&receiver.ty) =>
+                    {
+                        let ty = if self.program.inhabited(&receiver.ty) {
+                            receiver.ty.clone()
+                        } else {
+                            let ty = self.inference.numeric_variable(span);
+                            assert!(self.inference.floating_number(&ty));
+                            ty
+                        };
+                        (ty.clone(), vec![(Mode::Read, ty.clone()), (Mode::Read, ty)])
+                    }
                     Builtin::Integer { operation, policy }
-                        if matches!(receiver.ty, Ty::Integer(_) | Ty::IntegerVariable(_))
-                            || !self.program.inhabited(&receiver.ty) =>
+                        if !self.program.inhabited(&receiver.ty)
+                            || self.inference.integer_number(&receiver.ty) =>
                     {
                         let ty = if self.program.inhabited(&receiver.ty) {
                             receiver.ty.clone()

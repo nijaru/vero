@@ -385,6 +385,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
 pub(crate) fn reserved_name(name: &str) -> bool {
     ir::BuiltinEnum::named(name).is_some()
         || ir::IntegerType::named(name).is_some()
+        || ir::FloatType::named(name).is_some()
         || matches!(
             name,
             "Unit"

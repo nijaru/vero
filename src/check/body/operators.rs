@@ -41,46 +41,27 @@ impl FunctionChecker<'_> {
         Some(Builtin::Integer { operation, policy })
     }
 
-    pub(super) fn integer_literal(
+    pub(super) fn numeric_literal(
         &mut self,
-        literal: &ast::IntegerLiteral,
+        literal: &ast::NumberLiteral,
         negative: bool,
         span: Span,
     ) -> Result<Expr> {
-        // Keep mathematical values until all same-function uses constrain
-        // their type. Literal magnitudes must not bias integer defaulting.
-        let magnitude = literal
-            .digits
-            .chars()
-            .filter(|&digit| digit != '_')
-            .try_fold(0_u64, |value, digit| {
-                value
-                    .checked_mul(u64::from(literal.radix))?
-                    .checked_add(u64::from(
-                        digit
-                            .to_digit(literal.radix)
-                            .expect("validated integer digit"),
-                    ))
-            });
-        let literal = crate::ir::IntegerLiteral {
-            magnitude,
-            negative,
-        };
-        let ty = self.inference.integer_literal(span, literal);
-        Ok(self.expression(ty, ExprKind::IntegerLiteral(literal), span))
+        let ty = self.inference.numeric_literal(span, literal, negative)?;
+        Ok(self.expression(ty, ExprKind::NumericLiteral, span))
     }
 
     fn equality_operand(&self, value: &Expr) -> Result<()> {
         if self.program.inhabited(&value.ty)
             && !matches!(
                 self.inference.ty(&value.ty),
-                Ty::Bool | Ty::Integer(_) | Ty::IntegerVariable(_)
+                Ty::Bool | Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
             )
         {
             return Err(Diagnostic::new(
                 value.span,
                 "T001",
-                "equality requires matching integer or Bool operands",
+                "equality requires matching numeric or Bool operands",
             ));
         }
         Ok(())
@@ -93,25 +74,26 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         if operator == Unary::Neg
-            && let ast::ExprKind::Int(literal) = &syntax.kind
-            && !literal.negative
+            && let ast::ExprKind::Number(literal) = &syntax.kind
         {
-            return self.integer_literal(literal, true, span);
+            return self.numeric_literal(literal, !literal.negative, span);
         }
         let wanted = if operator == Unary::Not {
             Ty::Bool
-        } else {
+        } else if operator == Unary::BitNot {
             self.inference.integer_variable(span)
+        } else {
+            self.inference.numeric_variable(span)
         };
         let inner = self.expr(syntax, Some(&wanted))?;
         if operator == Unary::Neg
             && self.program.inhabited(&inner.ty)
-            && !self.inference.signed_integer(&inner.ty)
+            && !self.inference.negatable_number(&inner.ty)
         {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "unary negation requires a signed integer",
+                "unary negation requires a signed integer or float",
             ));
         }
         Ok(if !self.program.inhabited(&inner.ty) {
@@ -135,8 +117,18 @@ impl FunctionChecker<'_> {
         } else {
             Some(if short_circuit {
                 Ty::Bool
-            } else {
+            } else if matches!(
+                operator,
+                Binary::Rem
+                    | Binary::BitAnd
+                    | Binary::BitXor
+                    | Binary::BitOr
+                    | Binary::Shl
+                    | Binary::Shr
+            ) {
                 self.inference.integer_variable(span)
+            } else {
+                self.inference.numeric_variable(span)
             })
         };
         let left = self.expr(left, wanted.as_ref())?;

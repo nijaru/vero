@@ -155,8 +155,11 @@ impl FunctionChecker<'_> {
             );
         }
         let shape = match (actual, expected) {
-            (Ty::Integer(_) | Ty::IntegerVariable(_), Ty::Integer(_) | Ty::IntegerVariable(_)) => {
-                return self.inference.integer_compatible(actual, expected);
+            (
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
+            ) => {
+                return self.inference.numeric_compatible(actual, expected);
             }
             (Ty::View(_), Ty::View(_)) => true,
             (
@@ -216,7 +219,7 @@ impl FunctionChecker<'_> {
         self.retain_origin_evidence(&value.ty, &value.borrowing, false);
         self.require_type(&value.ty, value.span)?;
         self.require_type(expected, value.span)?;
-        if !self.inference.integer_equations(&value.ty, expected) {
+        if !self.inference.numeric_equations(&value.ty, expected) {
             return Err(self.mismatch(
                 value.span,
                 &self.inference.ty(&value.ty),

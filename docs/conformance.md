@@ -137,7 +137,24 @@ errors with independent mathematical bounds. Runtime-derived operands prevent
 qualification from relying solely on folded constants. Optimized trap cases
 cover narrow overflow, unsigned underflow/zero division, mixed-width invalid
 counts, minimum negation, and out-of-range conversion after operand effects.
-This does not qualify floating types, literals, or conversions.
+These integer cases do not qualify floating conversions.
+
+`tests/floats.rs` checks F32/F64 literal inference, conflicting concrete types,
+integer-only operator/method rejection, malformed floating spellings, and range
+validation in hypothetical source. Native cases exercise both scalar layouts,
+references and writable parameters, Result payloads, List/record Copy transport,
+module aliases/privacy, and evaluation-time receiver snapshots. Decimal cases
+include a binary32 double-rounding counterexample and even halfway rounding;
+binary/hexadecimal cases retain mathematical values beyond U64. A checker-only
+probe one below the mathematical binary32 overflow midpoint accepts direct
+rounding but rejects an experimentally introduced binary64 intermediate. Radix
+rounding also compares significand/guard/sticky results with direct Rust integer
+to floating conversion, including rounding carry and overflow.
+Optimized native cases cover default F64 precision, arithmetic, NaN comparison,
+infinity, negative zero and underflow sign, subnormals, and fused versus unfused
+multiply-add. Runtime-derived operands keep these checks from relying solely on
+folded arithmetic. This does not qualify floating conversions or NaN payload
+portability; other-platform floating behavior has not been refreshed.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

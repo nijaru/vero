@@ -93,7 +93,7 @@ shadow these names in value expressions.
 ## Types and access
 
 Types include `Unit`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
-`Bool`, `Bytes`, `View['a]`, `&'a T`,
+`F32`, `F64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
 `&'a mut T`, `IoError`, `NumericError`, `List[T]`, `Result[T, E]`, records, enums,
 and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
@@ -336,9 +336,10 @@ slices and byte types are specified in the core design but not implemented. Lexi
 
 Calls, operands, and record initializers evaluate left-to-right. `&&` and `||`
 short-circuit; bitwise operators and equality evaluate both operands.
-Arithmetic, bitwise, and ordering operands have one matching integer type;
-`==` and `!=` accept matching integer or Bool operands. Shift counts can have
-any integer type independently of the left operand. Logical operands are Bool.
+Arithmetic and ordering operands have one matching numeric type; bitwise and
+remainder operands are integers. `==` and `!=` accept matching numeric or Bool
+operands. Shift counts can have any integer type independently of the left
+operand. Logical operands are Bool.
 Precedence, high to low: postfix calls/fields/`?`; prefix `- ! ~` and
 borrow/dereference/move; `* / %`; `+ -`; `<< >>`; `&`; `^`; `|`;
 `== != < <= > >=`; `&&`; `||`. Comparisons cannot chain; group them explicitly.
@@ -420,7 +421,9 @@ Integer literals support decimal, lowercase `0x` hexadecimal, and lowercase
 `0b` binary prefixes. Underscores may occur only between digits of that radix;
 suffixes are not supported. Each function body is one inference region:
 annotations, later uses and assignments, and declared call signatures constrain
-literal bindings before unconstrained integers default to I64. For example,
+literal bindings before unconstrained integers default to I64 and floating
+literals to F64. Integer literals may select a floating type from context; this
+is literal typing, not conversion of an already typed runtime integer. For example,
 `let n = 255; consume_u8(n)` selects U8. Inconsistent I64/U8 uses diagnose;
 a binding cannot change type between uses. Other function bodies are not inspected.
 Hypothetical source still contributes type constraints, not runtime loan evidence.
@@ -470,8 +473,29 @@ Each takes one read-copy argument; Bool and references are not numeric inputs.
 
 Indexing/slicing and byte writes check their bounds. Existing byte, collection,
 printing, and hosted-entry builtins retain their explicit I64 contracts; use an
-explicit conversion for a differently typed integer. Floating types, literals,
-and conversions are not implemented.
+explicit conversion for a differently typed integer.
+
+Floating literals contain decimal digits with a fractional part or exponent:
+`0.1`, `1.0`, `1e3`, and `1.5e-2`. Decimal points require digits on both sides;
+`.5` and `1.` are not floating literals. Separators occur only between digits,
+including exponent digits. Literals round directly to the selected F32 or F64
+format, nearest ties-to-even, rather than through a wider intermediate. Finite
+literals rounding to infinity diagnose; underflow to signed zero is valid.
+Large integer literals, including hexadecimal and binary spellings, can select
+a floating format without clipping their mathematical value to a machine integer.
+
+F32/F64 operators are `+ - * /`, unary minus, and IEEE comparisons. Division by
+zero, infinity, NaN, signed zero, and gradual underflow do not trap. NaN compares
+unequal to every value, including itself; ordered comparisons with NaN are false.
+`F32.INFINITY`, `F64.INFINITY`, and their `NAN` constants are also available through
+transparent aliases; unary minus constructs negative infinity. NaN payloads are
+not portable. Integer wrapping/saturating/fallible methods do not accept floats.
+
+Ordinary float operations do not reassociate or fuse. `a.mul_add(b, c)` explicitly
+requests one fused multiply-add in the receiver's format. Its receiver copies
+before argument evaluation, as for integer methods. Mixed F32/F64 operations
+and implicit numeric conversions diagnose. Floating conversions and float
+printing are not implemented.
 
 ## Bytes and builtins
 

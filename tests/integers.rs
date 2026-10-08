@@ -1,12 +1,7 @@
+mod support;
 use kero::check_source;
-use std::{
-    fs,
-    path::PathBuf,
-    process::{Command, Output},
-    sync::atomic::{AtomicU64, Ordering},
-};
-
-static NEXT: AtomicU64 = AtomicU64::new(0);
+use std::process::Command;
+use support::{Directory, expect};
 
 const TYPES: [(&str, u32, bool); 8] = [
     ("I8", 8, true),
@@ -72,43 +67,6 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
             .unwrap_or_else(|| panic!("accepted: {source}"));
         assert_eq!(error.code, "T001", "{}: {source}", error.message);
     }
-}
-
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "kero-integers-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-    fn build(&self, source: &str, name: &str) -> PathBuf {
-        let path = self.0.join(format!("{name}.kero"));
-        fs::write(&path, source).unwrap();
-        let binary = self.0.join(name);
-        let output = Command::new(env!("CARGO_BIN_EXE_kero"))
-            .args(["build"])
-            .arg(path)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        expect(&output, 0, b"", b"");
-        binary
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
-fn expect(output: &Output, status: i32, stdout: &[u8], stderr: &[u8]) {
-    assert_eq!(output.status.code(), Some(status), "{output:?}");
-    assert_eq!(output.stdout, stdout, "{output:?}");
-    assert_eq!(output.stderr, stderr, "{output:?}");
 }
 
 #[test]

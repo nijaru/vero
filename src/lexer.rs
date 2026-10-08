@@ -7,6 +7,7 @@ pub(crate) enum Kind<'a> {
     Ident(&'a str),
     Origin(&'a str),
     Int(&'a str),
+    Float(&'a str),
     Bytes(Vec<u8>),
     Fn,
     Pub,
@@ -156,7 +157,7 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             }
             Kind::Origin(&text[name_start..lexer.offset])
         } else if byte.is_ascii_digit() {
-            Kind::Int(lexer.integer()?)
+            lexer.number()?
         } else if byte == b'"' {
             Kind::Bytes(lexer.string()?)
         } else {
@@ -238,6 +239,85 @@ struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
+    fn number(&mut self) -> Result<Kind<'a>> {
+        let start = self.offset;
+        if matches!(
+            self.text.as_bytes().get(start..start + 2),
+            Some(b"0x" | b"0b")
+        ) {
+            return self.integer().map(Kind::Int);
+        }
+        self.decimal_digits()?;
+        let mut floating = false;
+        if self.text.as_bytes().get(self.offset) == Some(&b'.')
+            && self
+                .text
+                .as_bytes()
+                .get(self.offset + 1)
+                .is_some_and(u8::is_ascii_digit)
+        {
+            floating = true;
+            self.offset += 1;
+            self.decimal_digits()?;
+        }
+        if matches!(self.text.as_bytes().get(self.offset), Some(b'e' | b'E')) {
+            floating = true;
+            self.offset += 1;
+            if matches!(self.text.as_bytes().get(self.offset), Some(b'+' | b'-')) {
+                self.offset += 1;
+            }
+            self.decimal_digits()?;
+        }
+        if self
+            .text
+            .as_bytes()
+            .get(self.offset)
+            .is_some_and(|ch| ch.is_ascii_alphanumeric() || *ch == b'_')
+        {
+            return Err(self.error(
+                start,
+                self.offset + 1,
+                "invalid digit or suffix in numeric literal",
+            ));
+        }
+        let text = &self.text[start..self.offset];
+        Ok(if floating {
+            Kind::Float(text)
+        } else {
+            Kind::Int(text)
+        })
+    }
+
+    fn decimal_digits(&mut self) -> Result<()> {
+        let start = self.offset;
+        while self
+            .text
+            .as_bytes()
+            .get(self.offset)
+            .is_some_and(|ch| ch.is_ascii_digit() || *ch == b'_')
+        {
+            self.offset += 1;
+        }
+        let digits = &self.text.as_bytes()[start..self.offset];
+        if digits.is_empty() {
+            return Err(self.error(start, self.offset, "numeric component needs digits"));
+        }
+        for (index, &digit) in digits.iter().enumerate() {
+            if digit == b'_'
+                && (index == 0
+                    || !digits[index - 1].is_ascii_digit()
+                    || !digits.get(index + 1).is_some_and(u8::is_ascii_digit))
+            {
+                return Err(self.error(
+                    start + index,
+                    start + index + 1,
+                    "numeric separators must occur between digits",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn integer(&mut self) -> Result<&'a str> {
         let start = self.offset;
         let (radix, prefix) = match self.text.as_bytes().get(start..start + 2) {

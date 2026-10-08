@@ -28,12 +28,16 @@ impl FunctionChecker<'_> {
         let span = syntax.span;
         if let Some(path) = syntax.path()
             && self.flow.local(syntax).is_none()
-            && let Some((tag, ty, payload)) = self.constructor(&path, span, expected)?
         {
-            if payload.is_some() {
-                return Err(Diagnostic::new(span, "T001", "variant needs a payload"));
+            if let Some(value) = self.float_constant(&path, span)? {
+                return Ok(value);
             }
-            return Ok(self.expression(ty, ExprKind::Construct { tag, payload: None }, span));
+            if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
+                if payload.is_some() {
+                    return Err(Diagnostic::new(span, "T001", "variant needs a payload"));
+                }
+                return Ok(self.expression(ty, ExprKind::Construct { tag, payload: None }, span));
+            }
         }
         let mut base = self.expr_access(base, None, false)?;
         while matches!(base.ty, Ty::Reference { .. }) {

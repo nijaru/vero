@@ -60,17 +60,27 @@ Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 
-Integer syntax retains digits, radix, and sign in the AST without machine-range
-clipping. The function's Inference owns finite integer equality constraints and
+Numeric syntax retains digits, radix, sign, and integer/floating literal class
+in the AST without machine-range clipping. The function's Inference owns finite
+numeric equality constraints and
 mathematical literal facts alongside, but separate from, origin constraints.
 Annotations, assignments, operators, and declared signatures constrain one type
-per binding before defaulting open integer variables to I64. Literal magnitudes
-do not choose a fitting width. Hypothetical checking restores origin and runtime
-facts but retains lexical numeric constraints, including discarded operand suffixes.
+per binding before defaulting open integer literal variables to I64 and floats
+to F64. Integer literals may select a floating type; concrete runtime integers
+cannot. Literal magnitudes do not choose a fitting width. Hypothetical checking
+captures an origin-only checkpoint and restores runtime facts, retaining lexical
+numeric constraints and mathematical literals, including discarded operand suffixes.
 All literal ranges are checked after selection; one Draft canonicalization then
 publishes concrete widths, signedness, and bit patterns. The checked program
 contains neither numeric variables nor mathematical literal nodes. Typed unsigned
-unary negation diagnoses; signed negation remains checked.
+unary negation diagnoses; signed integer negation remains checked.
+Decimal literals parse directly in their selected format using Rust's specified
+nearest, ties-to-even [FromStr](https://doc.rust-lang.org/core/primitive.f32.html#impl-FromStr-for-f32).
+Binary/hexadecimal mathematical integers use selected significand, guard, and
+sticky bits, without a machine-integer or other floating-format intermediate.
+Validated literal facts become cached bit patterns before Draft canonicalization;
+source strings and numeric variables do not reach native lowering. Finite literal
+overflow diagnoses; underflow preserves the written sign of zero.
 
 Primitive methods retain resolved operations and policies. Conversion calls
 freeze their destination integer type and policy while typing the source
@@ -83,6 +93,13 @@ these introduce no public primitive or runtime ABI. Fallible methods and
 conversions return ordinary Results with a distinct NumericError type. Builtin enum declarations
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.
+
+Float arithmetic lowers with no fast-math flags; comparisons distinguish ordered
+equality/order from unordered inequality. `mul_add` has a distinct resolved
+Builtin and uses LLVM fma, not optional contraction of ordinary multiply/add.
+F32/F64 infinity and NaN constants resolve through numeric type prefixes with the
+same alias visibility/bounds and value-shadowing rules as integer conversions.
+Floating conversions remain unsupported rather than using an unchecked cast.
 
 ## Access and acquisition
 
