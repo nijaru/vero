@@ -1,11 +1,31 @@
 use super::FunctionChecker;
 use crate::{
     ast::{self, Binary, Unary},
-    ir::{Expr, ExprKind, Passing, Ty},
+    ir::{ArithmeticPolicy, Builtin, Expr, ExprKind, IntegerArithmetic, Passing, Ty},
     source::{Diagnostic, Result, Span},
 };
 
 impl FunctionChecker<'_> {
+    pub(super) fn integer_method(name: &str) -> Option<Builtin> {
+        let (policy, operation) = if let Some(operation) = name.strip_prefix("wrapping_") {
+            (ArithmeticPolicy::Wrapping, operation)
+        } else {
+            (
+                ArithmeticPolicy::Saturating,
+                name.strip_prefix("saturating_")?,
+            )
+        };
+        let operation = match operation {
+            "add" => IntegerArithmetic::Add,
+            "sub" => IntegerArithmetic::Sub,
+            "mul" => IntegerArithmetic::Mul,
+            "div" => IntegerArithmetic::Div,
+            "neg" => IntegerArithmetic::Neg,
+            _ => return None,
+        };
+        Some(Builtin::Integer { operation, policy })
+    }
+
     pub(super) fn integer_literal(
         &self,
         literal: &ast::IntegerLiteral,

@@ -437,7 +437,8 @@ impl Expr {
                     | Builtin::Slice
                     | Builtin::View
                     | Builtin::Push
-                    | Builtin::Set => true,
+                    | Builtin::Set
+                    | Builtin::Integer { .. } => true,
                 },
             },
             ExprKind::Sequence { .. }
@@ -533,6 +534,25 @@ pub(crate) enum Builtin {
     View,
     Push,
     Set,
+    Integer {
+        operation: IntegerArithmetic,
+        policy: ArithmeticPolicy,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IntegerArithmetic {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Neg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArithmeticPolicy {
+    Wrapping,
+    Saturating,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

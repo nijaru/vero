@@ -5,6 +5,7 @@
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
 mod layout;
+mod numerics;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
@@ -938,65 +939,6 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Some(value)
         }
     }
-    fn numeric(&mut self, op: Binary, left: &str, right: &str) -> String {
-        match op {
-            Binary::Add | Binary::Sub | Binary::Mul => {
-                let name = match op {
-                    Binary::Add => "sadd",
-                    Binary::Sub => "ssub",
-                    _ => "smul",
-                };
-                let pair_ty = "!llvm.struct<(i64, i1)>";
-                let pair = self.op(format!(
-                    "\"llvm.intr.{name}.with.overflow\"({left}, {right}) : (i64, i64) -> {pair_ty}"
-                ));
-                let result = self.op(format!("llvm.extractvalue {pair}[0] : {pair_ty}"));
-                let overflow = self.op(format!("llvm.extractvalue {pair}[1] : {pair_ty}"));
-                self.trap_if(&overflow, 1);
-                result
-            }
-            Binary::Div | Binary::Rem => {
-                let zero = self.constant(0);
-                let minus_one = self.constant(-1);
-                let by_zero = self.cmp("eq", right, &zero);
-                let negative_one = self.cmp("eq", right, &minus_one);
-                if op == Binary::Div {
-                    let min = self.constant(i64::MIN);
-                    let minimum = self.cmp("eq", left, &min);
-                    let overflow = self.op(format!("arith.andi {minimum}, {negative_one} : i1"));
-                    let bad = self.op(format!("arith.ori {by_zero}, {overflow} : i1"));
-                    self.trap_if(&bad, 1);
-                    self.op(format!("arith.divsi {left}, {right} : i64"))
-                } else {
-                    self.trap_if(&by_zero, 1);
-                    // LLVM signed remainder also forbids MIN % -1. Every
-                    // remainder by -1 is zero, so use the safe divisor 1.
-                    let one = self.constant(1);
-                    let divisor =
-                        self.op(format!("arith.select {negative_one}, {one}, {right} : i64"));
-                    self.op(format!("arith.remsi {left}, {divisor} : i64"))
-                }
-            }
-            Binary::BitAnd | Binary::BitXor | Binary::BitOr => {
-                let name = match op {
-                    Binary::BitAnd => "andi",
-                    Binary::BitXor => "xori",
-                    _ => "ori",
-                };
-                self.op(format!("arith.{name} {left}, {right} : i64"))
-            }
-            Binary::Shl | Binary::Shr => {
-                let width = self.constant(64);
-                // Unsigned comparison catches both negative I64 counts and
-                // counts >= 64. Guard before shifting: LLVM would produce poison.
-                let invalid = self.cmp("uge", right, &width);
-                self.trap_if(&invalid, 7);
-                let name = if op == Binary::Shl { "shli" } else { "shrsi" };
-                self.op(format!("arith.{name} {left}, {right} : i64"))
-            }
-            _ => unreachable!("integer operation"),
-        }
-    }
     fn binary(&mut self, op: Binary, left: &Expr, right: &Expr, ty: &Ty) -> Option<Value> {
         let left = self.expr(left)?;
         let operand_type = self.module.llvm(&left.ty);
@@ -1241,6 +1183,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
         match builtin {
+            Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),
             Builtin::Bytes => {
                 let handle = self.rt("k_rt_bytes_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)

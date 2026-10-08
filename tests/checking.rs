@@ -10,6 +10,52 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn integer_arithmetic_methods_use_explicit_policies_and_ordinary_reads() {
+    for policy in ["wrapping", "saturating"] {
+        for expression in [
+            format!("(9223372036854775807).{policy}_add(1)"),
+            format!("(-9223372036854775808).{policy}_sub(1)"),
+            format!("(-9223372036854775808).{policy}_mul(-1)"),
+            format!("(-9223372036854775808).{policy}_div(-1)"),
+            format!("(-9223372036854775808).{policy}_neg()"),
+            format!("(1).{policy}_div(0)"),
+            format!("loop {{}}.{policy}_neg()"),
+            format!("(1).{policy}_add(loop {{}})"),
+        ] {
+            check_source(&format!("fn main()->I64{{{expression}}}"))
+                .unwrap_or_else(|error| panic!("{expression}: {} {}", error.code, error.message));
+        }
+        for expression in [
+            format!("true.{policy}_neg()"),
+            format!("bytes().{policy}_add(1)"),
+            format!("(1).{policy}_add(true)"),
+            format!("(1).{policy}_add()"),
+            format!("(1).{policy}_neg(1)"),
+            format!("loop {{}}.{policy}_add(true)"),
+        ] {
+            let Err(error) = check_source(&format!("fn main()->I64{{{expression}}}")) else {
+                panic!("accepted {expression}");
+            };
+            assert_eq!(error.code, "T001", "{expression}");
+        }
+        for source in [
+            format!(
+                "fn main()->I64{{var x=1; let r=&mut x; let answer=x.{policy}_add(1); *r=2; answer}}"
+            ),
+            format!(
+                "fn main()->I64{{var x=1; let parent=&mut x; let child=&mut *parent; let answer=parent.{policy}_neg(); *child=2; answer}}"
+            ),
+        ] {
+            let Err(error) = check_source(&source) else {
+                panic!("accepted conflicting read: {source}");
+            };
+            assert_eq!(error.code, "B002", "{source}: {}", error.message);
+        }
+    }
+    check_source("type Count=I64\nfn read['a](x:&'a Count)->I64{x.wrapping_add(1)}\nfn main()->I64{var x=7; x.saturating_add({x=9;1})}").unwrap();
+}
+
+#[test]
 fn integer_literal_ranges_follow_radix_and_parenthesized_negation() {
     for literal in [
         "0x7fff_ffff_ffff_ffff",

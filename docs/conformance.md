@@ -42,7 +42,7 @@ Tests use source checking, native execution, and independent expected results.
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
-| Primitive operators | Integer radix/separator syntax and range selection, bit patterns, signed shifts, runtime count guards, Bool/I64 equality, non-chaining comparisons, and operator precedence |
+| Primitive operators | Integer radix/separator syntax and range selection, explicit I64 wrapping/saturating arithmetic, bit patterns, signed shifts, runtime count guards, Bool/I64 equality, non-chaining comparisons, and operator precedence |
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
@@ -84,7 +84,12 @@ type rather than integer comparison storage. Literal cases preserve mathematical
 digits through parsing, reject I64 range overflow during checking, and execute
 radix/separator literals and parenthesized minimum literals. Negating a bound
 minimum value still traps; literal negation does not become an unchecked
-runtime conversion.
+runtime conversion. I64 wrapping/saturating methods execute representative signed
+boundary cases against Rust's fixed-width arithmetic reference. Runtime-supplied
+divisors exercise MIN / -1, normal division, and zero traps after both operand
+effects. Copied receivers preserve their evaluation-time values across later
+argument mutations; checker cases reject reads through live exclusive loans
+and suspended parent descriptors.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

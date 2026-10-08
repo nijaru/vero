@@ -1296,6 +1296,108 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluation() {
+    let directory = Directory::new();
+    let mut source = String::from("fn main()->Result[I64,IoError]{\n");
+    let mut expected = String::new();
+    for (policy, operations) in [
+        (
+            "wrapping",
+            [
+                ("add", i64::wrapping_add as fn(i64, i64) -> i64),
+                ("sub", i64::wrapping_sub),
+                ("mul", i64::wrapping_mul),
+                ("div", i64::wrapping_div),
+            ],
+        ),
+        (
+            "saturating",
+            [
+                ("add", i64::saturating_add as fn(i64, i64) -> i64),
+                ("sub", i64::saturating_sub),
+                ("mul", i64::saturating_mul),
+                ("div", i64::saturating_div),
+            ],
+        ),
+    ] {
+        for (operation, reference) in operations {
+            for (left, right) in [
+                (i64::MAX, 1),
+                (i64::MIN, -1),
+                (i64::MIN, 1),
+                (i64::MAX, -1),
+                (i64::MAX, 2),
+                (i64::MIN, 2),
+                (i64::MAX, -2),
+                (i64::MIN, i64::MIN),
+                (i64::MAX, i64::MIN),
+                (-3, -4),
+                (-7, 3),
+                (7, -3),
+                (0, 1),
+            ] {
+                source.push_str(&format!(
+                    "print_i64(({left}).{policy}_{operation}({right}))?\n"
+                ));
+                expected.push_str(&format!("{}\n", reference(left, right)));
+            }
+        }
+        for left in [i64::MIN, i64::MAX, -1, 0, 1] {
+            source.push_str(&format!("print_i64(({left}).{policy}_neg())?\n"));
+            let result = if policy == "wrapping" {
+                left.wrapping_neg()
+            } else {
+                left.saturating_neg()
+            };
+            expected.push_str(&format!("{result}\n"));
+        }
+    }
+    // The receiver is copied before later arguments change its source slot.
+    source.push_str("var x=7\nprint_i64(x.wrapping_add({x=9;1}))?\nprint_i64(x)?\nlet pointer=&x\nprint_i64(pointer.saturating_mul(2))?\nOk(0)\n}");
+    expected.push_str("8\n9\n18\n");
+    let source = directory.write("arithmetic.kero", &source);
+    let binary = directory.build(&source, "arithmetic");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        expected.as_bytes(),
+        b"",
+    );
+
+    for (policy, bound) in [("wrapping", i64::MIN), ("saturating", i64::MAX)] {
+        let source = directory.write(
+            &format!("{policy}-division.kero"),
+            format!(
+                r#"
+            fn left()->Result[I64,IoError]{{ print_i64(1)?; Ok(-9223372036854775808) }}
+            fn right()->Result[I64,IoError]{{ print_i64(2)?; Ok(argument(1)?.len()-3) }}
+            fn main()->Result[I64,IoError]{{
+                print_i64(left()?.{policy}_div(right()?))?
+                print_i64(999)?
+                Ok(0)
+            }}
+        "#
+            ),
+        );
+        let binary = directory.build(&source, &format!("{policy}-division"));
+        for (argument, value) in [("xx", bound), ("xxxx", i64::MIN), ("xxxxx", i64::MIN / 2)] {
+            expect(
+                &Command::new(&binary).arg(argument).output().unwrap(),
+                0,
+                format!("1\n2\n{value}\n999\n").as_bytes(),
+                b"",
+            );
+        }
+        expect(
+            &Command::new(&binary).arg("xxx").output().unwrap(),
+            70,
+            b"1\n2\n",
+            b"kero trap: I64 arithmetic overflow or zero divisor\n",
+        );
+    }
+}
+
+#[test]
 fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
     let directory = Directory::new();
     let source = directory.write(

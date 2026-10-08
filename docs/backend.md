@@ -81,9 +81,14 @@ and runtime contracts.
 
 ## Runtime behavior and targets
 
-`I64` arithmetic and shift counts remain checked under optimization. Bitwise
-operations retain all 64 bits; left shift discards high bits and right shift
-sign-extends. Lowering guards counts before emitting shifts to avoid LLVM
+Ordinary `I64` arithmetic operators and shift counts remain checked under
+optimization. Explicit wrapping methods use unflagged fixed-width operations;
+saturating methods select a signed bound on overflow. Wrapping/saturating
+division guards zero and normalizes MIN / -1 before emitting division, rather
+than trying to repair an invalid LLVM result afterward. Numeric operations lower
+in `src/backend/mlir/numerics.rs` from checked operation/policy identities.
+Bitwise operations retain all 64 bits; left shift discards high bits and right
+shift sign-extends. Lowering guards counts before emitting shifts to avoid LLVM
 poison for invalid counts. Invalid arithmetic, shift counts, indices, slice
 bounds, byte values, and entry status trap with status 70.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record

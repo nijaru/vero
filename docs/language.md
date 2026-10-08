@@ -387,7 +387,7 @@ suffixes are not supported. Range checking selects I64 after literal negation,
 including harmless parentheses: `-(9_223_372_036_854_775_808)` is I64 minimum.
 Negating a bound minimum value is an arithmetic operation and still traps.
 
-`I64` is signed 64-bit. Arithmetic overflow, division/remainder by zero, and
+`I64` is signed 64-bit. Ordinary operator overflow, division/remainder by zero, and
 minimum-integer negation trap even in optimized output. Division truncates
 toward zero; remainder has the dividend's sign. Minimum-integer division by
 `-1` traps, while its remainder by `-1` is zero. Bitwise `& | ^ ~` operate on
@@ -395,9 +395,16 @@ toward zero; remainder has the dividend's sign. Minimum-integer division by
 an overflow trap; right shift sign-extends. Both shifts require a count in
 `0..63`, checked after evaluating both operands. Negative counts and counts
 at least 64 trap, including in optimized output.
+I64 methods `wrapping_add/sub/mul/neg` reduce modulo 64 bits;
+`saturating_add/sub/mul/neg` clamp to the signed range. `wrapping_div` maps
+minimum divided by `-1` to minimum, while `saturating_div` maps it to maximum.
+Both still trap on division by zero. Binary methods require an I64 argument;
+negation methods take none. They copy their receiver before evaluating arguments,
+including when the receiver is accessed through a reference.
+
 Indexing/slicing and byte writes check their bounds. Other numeric widths,
-wrapping/saturating operations, floating point, and implicit integer conversions
-are not implemented.
+wrapping/saturating shifts and conversions, typed numeric errors, floating point,
+and implicit integer conversions are not implemented.
 
 ## Bytes and builtins
 

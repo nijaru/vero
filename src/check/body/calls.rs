@@ -195,13 +195,9 @@ impl FunctionChecker<'_> {
                 "view" => Builtin::View,
                 "push" => Builtin::Push,
                 "set" => Builtin::Set,
-                _ => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "N002",
-                        format!("unknown method {method}"),
-                    ));
-                }
+                _ => Self::integer_method(method).ok_or_else(|| {
+                    Diagnostic::new(span, "N002", format!("unknown method {method}"))
+                })?,
             };
             return self.builtin(builtin, Some(receiver), args, span, expected);
         }
@@ -218,6 +214,11 @@ impl FunctionChecker<'_> {
         }
         if let Some(place) = &value.place {
             self.available(place, value.span)?;
+            if passing == Passing::ReadCopy {
+                // Receivers are resolved without reading their storage first.
+                // A copied argument must perform that read before preparation.
+                self.conflict(place, false, value.span)?;
+            }
         }
         for place in self
             .loans
@@ -408,6 +409,16 @@ impl FunctionChecker<'_> {
                 let receiver = receiver.as_ref().expect("method receiver");
                 let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
                 match builtin {
+                    Builtin::Integer { operation, .. }
+                        if receiver.ty == Ty::I64 || !self.program.inhabited(&receiver.ty) =>
+                    {
+                        let parameters = if operation == ir::IntegerArithmetic::Neg {
+                            vec![]
+                        } else {
+                            vec![(Mode::Read, Ty::I64)]
+                        };
+                        (Ty::I64, parameters)
+                    }
                     Builtin::Len if collection => (Ty::I64, vec![]),
                     Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => {
                         (Ty::I64, vec![(Mode::Read, Ty::I64)])
