@@ -5,6 +5,7 @@
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
 mod conversions;
+mod float_conversions;
 mod layout;
 mod numerics;
 
@@ -1270,10 +1271,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 ));
                 self.materialize(ty, &value)
             }
-            Builtin::IntegerConversion {
+            Builtin::NumericConversion {
                 destination,
                 policy,
-            } => self.integer_conversion(destination, policy, &args[0]),
+            } => self.numeric_conversion(destination, policy, &args[0]),
             Builtin::Bytes => {
                 let handle = self.rt("k_rt_bytes_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)

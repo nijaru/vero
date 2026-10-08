@@ -156,6 +156,20 @@ multiply-add. Runtime-derived operands keep these checks from relying solely on
 folded arithmetic. This does not qualify floating conversions or NaN payload
 portability; other-platform floating behavior has not been refreshed.
 
+`tests/float_conversions.rs` separately exercises all eight integer destinations
+from both float formats and every integer source to both float destinations.
+Expected ranges use independent integer bounds and floor/ceil of represented
+source values; rounding comparisons use Rust's direct numeric conversions.
+Native cases cover signed/unsigned extremes, rounding beyond an original integer
+range, original versus truncated fractional boundaries, nonfinite values,
+OutOfRange/Inexact precedence, and exact success payloads. All four format pairs
+cover NaN, same-signed infinity, signed zero, precision loss, finite overflow,
+and subnormal/halfway underflow. Runtime-derived operands avoid solely folded
+arithmetic. Alias/privacy checks, Result propagation through owned cleanup,
+once-only operand effects, and trapping after effects exercise actual CLI builds.
+These checks have not been refreshed on other platforms and do not qualify NaN
+payload portability or user-defined Drop behavior.
+
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run
 the generated MLIR programs and has not qualified generated reference code.

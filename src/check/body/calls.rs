@@ -144,7 +144,7 @@ impl FunctionChecker<'_> {
         owner.map(|declaration| declaration.symbol)
     }
 
-    fn integer_conversion(
+    fn numeric_conversion(
         &mut self,
         value_path: &ast::ValuePath<'_>,
         span: Span,
@@ -153,13 +153,33 @@ impl FunctionChecker<'_> {
         let Some((name, prefix)) = path.split_last() else {
             return Ok(None);
         };
-        let Some(policy) = ir::IntegerConversionPolicy::named(name) else {
+        let Some(policy) = ir::ConversionPolicy::named(name) else {
             return Ok(None);
         };
-        let Some(Ty::Integer(destination)) = self.numeric_prefix(value_path, prefix, span)? else {
+        let Some(ty) = self.numeric_prefix(value_path, prefix, span)? else {
             return Ok(None);
         };
-        Ok(Some(Builtin::IntegerConversion {
+        let destination = match ty {
+            Ty::Integer(kind) if policy != ir::ConversionPolicy::Round => {
+                ir::NumericType::Integer(kind)
+            }
+            Ty::Float(kind)
+                if matches!(
+                    policy,
+                    ir::ConversionPolicy::Round | ir::ConversionPolicy::Try
+                ) =>
+            {
+                ir::NumericType::Float(kind)
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "conversion policy is not supported for this destination",
+                ));
+            }
+        };
+        Ok(Some(Builtin::NumericConversion {
             destination,
             policy,
         }))
@@ -249,7 +269,7 @@ impl FunctionChecker<'_> {
         if let Some(path) = callee.path()
             && self.flow.local(callee).is_none()
         {
-            if let Some(conversion) = self.integer_conversion(&path, span)? {
+            if let Some(conversion) = self.numeric_conversion(&path, span)? {
                 return self.builtin(conversion, None, args, span, expected);
             }
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
@@ -519,20 +539,34 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
     ) -> Result<Expr> {
         let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
-            Builtin::IntegerConversion {
+            Builtin::NumericConversion {
                 destination,
                 policy,
-            } => (
-                if policy == ir::IntegerConversionPolicy::Try {
-                    result(
-                        Ty::Integer(destination),
-                        Ty::BuiltinEnum(ir::BuiltinEnum::NumericError),
-                    )
+            } => {
+                let source = match policy {
+                    ir::ConversionPolicy::Checked
+                    | ir::ConversionPolicy::Wrapping
+                    | ir::ConversionPolicy::Saturating => self.inference.integer_variable(span),
+                    ir::ConversionPolicy::Truncate | ir::ConversionPolicy::TryTruncate => {
+                        let ty = self.inference.numeric_variable(span);
+                        assert!(self.inference.floating_number(&ty));
+                        ty
+                    }
+                    ir::ConversionPolicy::Round | ir::ConversionPolicy::Try => {
+                        self.inference.numeric_variable(span)
+                    }
+                };
+                let output = destination.ty();
+                let output = if matches!(
+                    policy,
+                    ir::ConversionPolicy::Try | ir::ConversionPolicy::TryTruncate
+                ) {
+                    result(output, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
                 } else {
-                    Ty::Integer(destination)
-                },
-                vec![(Mode::Read, self.inference.integer_variable(span))],
-            ),
+                    output
+                };
+                (output, vec![(Mode::Read, source)])
+            }
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

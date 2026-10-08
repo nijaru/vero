@@ -83,9 +83,9 @@ source strings and numeric variables do not reach native lowering. Finite litera
 overflow diagnoses; underflow preserves the written sign of zero.
 
 Primitive methods retain resolved operations and policies. Conversion calls
-freeze their destination integer type and policy while typing the source
-independently. They preserve type-prefix privacy and value shadowing and accept
-one integer read-copy argument. Native lowering uses the selected scalar width,
+freeze their numeric destination and conversion policy while typing the source
+independently within that policy's family. They preserve type-prefix privacy and
+value shadowing and accept one numeric read-copy argument. Native lowering uses the selected scalar width,
 signed or unsigned overflow/comparison/division operations, and safe normalized
 counts and divisors before operations that could otherwise produce LLVM poison.
 Integer conversion range comparisons use internal i128 mathematical values;
@@ -99,7 +99,15 @@ equality/order from unordered inequality. `mul_add` has a distinct resolved
 Builtin and uses LLVM fma, not optional contraction of ordinary multiply/add.
 F32/F64 infinity and NaN constants resolve through numeric type prefixes with the
 same alias visibility/bounds and value-shadowing rules as integer conversions.
-Floating conversions remain unsupported rather than using an unchecked cast.
+Floating conversions share the resolved conversion identity and ordinary Result
+construction. Integer-to-float exactness compares a guarded integer round trip;
+a rounded U64 maximum can become 2^64, so this cast also needs validation.
+Float-to-integer casts receive a sanitized zero on every invalid path before
+LLVM fptosi/fptoui executes, rather than masking poison afterward. Truncating
+conversion checks the truncated value; exact conversion checks the original
+mathematical range before classifying fractions. Float-to-float exactness
+rejects NaN and distinguishes finite narrowing overflow from precision loss.
+Signed zero and same-signed infinity survive exact floating conversions.
 
 ## Access and acquisition
 

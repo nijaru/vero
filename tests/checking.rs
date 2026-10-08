@@ -439,7 +439,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
             "type Unused['a]=I64\nfn main()->I64{Unused.from(1)}",
             "T001",
         ),
-        ("fn main()->I64{I64.round_from(1)}", "N002"),
+        ("fn main()->I64{I64.round_from(1)}", "T001"),
         ("fn main()->I64{I64.from(9223372036854775808)}", "T001"),
     ] {
         rejects(source, code);

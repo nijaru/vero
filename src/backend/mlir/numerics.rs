@@ -376,18 +376,17 @@ impl Emitter<'_, '_> {
             }
             _ => unreachable!("fallible integer operation"),
         };
-        self.numeric_result(kind, &value, &failed, &error)
+        self.numeric_result(&Ty::Integer(kind), &value, &failed, &error)
     }
 
     pub(super) fn numeric_result(
         &mut self,
-        kind: IntegerType,
+        value_ty: &Ty,
         value: &str,
         failed: &str,
         error: &str,
     ) -> Value {
         let error_ty = Ty::BuiltinEnum(BuiltinEnum::NumericError);
-        let value_ty = Ty::Integer(kind);
         let ty = Ty::Result(Box::new(value_ty.clone()), Box::new(error_ty.clone()));
         let output = self.slot(&ty, true);
         let err = self.label();
@@ -400,7 +399,7 @@ impl Emitter<'_, '_> {
         self.transfer(&output, &result);
         self.br(&done);
         self.mark(&ok);
-        let value = self.materialize(&value_ty, value);
+        let value = self.materialize(value_ty, value);
         let result = self.construct(&ty, Tag::Ok, Some(&value));
         self.transfer(&output, &result);
         self.br(&done);

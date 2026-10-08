@@ -33,7 +33,6 @@ fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
         "fn main()->I64{let n:I64=1;let _=n.mul_add(2,3);0}",
         "fn main()->I64{let n=1.0;let _=n==true;0}",
         "fn main()->I64{let n:I64=1.0;0}",
-        "fn main()->I64{let _=U8.try_from(1.0);0}",
         "fn main()->I64{let n:F32=1e39;0}",
         "fn main()->I64{let n:F64=1e309;0}",
         "fn main()->I64{let n:F32=0x100000000000000000000000000000000;0}",

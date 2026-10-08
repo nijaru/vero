@@ -100,8 +100,13 @@ F32/F64 literals arrive as selected-format bit patterns. Arithmetic uses typed
 floating operations without fast-math flags; ordinary multiply/add are separate,
 while resolved `mul_add` emits LLVM fma. Equality/order use ordered comparisons;
 inequality also succeeds for unordered NaN operands. Signed zero and gradual
-underflow remain part of the scalar contract. Floating conversions have no
-lowering route until their range/exactness checks are implemented.
+underflow remain part of the scalar contract. Numeric conversion destinations
+and policies arrive resolved; integer-to-float and format conversions use typed
+rounding operations. Exactness checks preserve signed zero/infinity and reject
+NaN. Float-to-integer and integer-to-float round-trip casts validate their operand
+ranges and select a safe zero before LLVM fptosi/fptoui. No invalid cast executes
+behind a later Result/error selection; finite narrowing overflow and precision
+loss produce distinct typed errors.
 
 Fallible methods construct ordinary typed Results with the receiver's scalar
 payload. Division/remainder and shifts normalize invalid inputs before LLVM

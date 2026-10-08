@@ -1,16 +1,31 @@
 use super::{Emitter, Value};
-use crate::ir::{BuiltinVariant, IntegerConversionPolicy, IntegerType, Ty};
+use crate::ir::{BuiltinVariant, ConversionPolicy, IntegerType, NumericType, Ty};
 
 impl Emitter<'_, '_> {
-    pub(super) fn integer_conversion(
+    pub(super) fn numeric_conversion(
+        &mut self,
+        destination: NumericType,
+        policy: ConversionPolicy,
+        input: &Value,
+    ) -> Value {
+        match destination {
+            NumericType::Float(kind) => self.float_conversion(kind, policy, input),
+            NumericType::Integer(kind) if matches!(input.ty, Ty::Float(_)) => {
+                self.float_to_integer(kind, policy, input)
+            }
+            NumericType::Integer(kind) => self.integer_conversion(kind, policy, input),
+        }
+    }
+
+    fn integer_conversion(
         &mut self,
         destination: IntegerType,
-        policy: IntegerConversionPolicy,
+        policy: ConversionPolicy,
         input: &Value,
     ) -> Value {
         let source = input.ty.integer().expect("integer conversion input");
         let value = self.load(input);
-        if policy == IntegerConversionPolicy::Wrapping {
+        if policy == ConversionPolicy::Wrapping {
             let value = self.integer_cast(&value, source, destination);
             return self.materialize(&Ty::Integer(destination), &value);
         }
@@ -26,13 +41,13 @@ impl Emitter<'_, '_> {
         let below = self.op(format!("arith.cmpi slt, {wide}, {min} : i128"));
         let above = self.op(format!("arith.cmpi sgt, {wide}, {max} : i128"));
         let failed = self.op(format!("arith.ori {below}, {above} : i1"));
-        let wide = if policy == IntegerConversionPolicy::Saturating {
+        let wide = if policy == ConversionPolicy::Saturating {
             let lower = self.op(format!("arith.select {below}, {min}, {wide} : i128"));
             self.op(format!("arith.select {above}, {max}, {lower} : i128"))
         } else {
             wide
         };
-        if policy == IntegerConversionPolicy::Checked {
+        if policy == ConversionPolicy::Checked {
             self.trap_if(&failed, 9);
         }
         // Integer truncation is always defined, even on the error path. The
@@ -41,9 +56,9 @@ impl Emitter<'_, '_> {
             "arith.trunci {wide} : i128 to i{}",
             destination.width()
         ));
-        if policy == IntegerConversionPolicy::Try {
+        if policy == ConversionPolicy::Try {
             let error = self.constant(BuiltinVariant::OutOfRange.number() as i64);
-            self.numeric_result(destination, &value, &failed, &error)
+            self.numeric_result(&Ty::Integer(destination), &value, &failed, &error)
         } else {
             self.materialize(&Ty::Integer(destination), &value)
         }

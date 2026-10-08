@@ -470,7 +470,7 @@ impl Expr {
                     | Builtin::Set
                     | Builtin::Integer { .. }
                     | Builtin::MulAdd
-                    | Builtin::IntegerConversion { .. } => true,
+                    | Builtin::NumericConversion { .. } => true,
                 },
             },
             ExprKind::Sequence { .. }
@@ -575,9 +575,9 @@ pub(crate) enum Builtin {
         policy: ArithmeticPolicy,
     },
     MulAdd,
-    IntegerConversion {
-        destination: IntegerType,
-        policy: IntegerConversionPolicy,
+    NumericConversion {
+        destination: NumericType,
+        policy: ConversionPolicy,
     },
 }
 
@@ -603,21 +603,42 @@ pub(crate) enum ArithmeticPolicy {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum IntegerConversionPolicy {
+pub(crate) enum ConversionPolicy {
     Checked,
     Try,
     Wrapping,
     Saturating,
+    Round,
+    Truncate,
+    TryTruncate,
 }
 
-impl IntegerConversionPolicy {
+impl ConversionPolicy {
     pub fn named(name: &str) -> Option<Self> {
         match name {
             "from" => Some(Self::Checked),
             "try_from" => Some(Self::Try),
             "wrapping_from" => Some(Self::Wrapping),
             "saturating_from" => Some(Self::Saturating),
+            "round_from" => Some(Self::Round),
+            "from_trunc" => Some(Self::Truncate),
+            "try_from_trunc" => Some(Self::TryTruncate),
             _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NumericType {
+    Integer(IntegerType),
+    Float(FloatType),
+}
+
+impl NumericType {
+    pub fn ty(self) -> Ty {
+        match self {
+            Self::Integer(kind) => Ty::Integer(kind),
+            Self::Float(kind) => Ty::Float(kind),
         }
     }
 }

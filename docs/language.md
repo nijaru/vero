@@ -494,8 +494,32 @@ not portable. Integer wrapping/saturating/fallible methods do not accept floats.
 Ordinary float operations do not reassociate or fuse. `a.mul_add(b, c)` explicitly
 requests one fused multiply-add in the receiver's format. Its receiver copies
 before argument evaluation, as for integer methods. Mixed F32/F64 operations
-and implicit numeric conversions diagnose. Floating conversions and float
-printing are not implemented.
+and implicit numeric conversions diagnose. Float printing is not implemented.
+
+Float destinations provide `round_from` and `try_from` for integer or floating
+sources. `F32.round_from(x)` rounds to nearest, ties-to-even, permitting finite
+overflow to infinity. `F32.try_from(x)` returns `Result[F32, NumericError]` and
+requires exactness: finite floating overflow reports OutOfRange; precision loss
+or NaN reports Inexact. Identity/widening conversions preserve signed zero and
+same-signed infinity exactly; NaN never satisfies exactness. F64 provides the
+same methods, including through transparent aliases.
+
+Integer destinations also accept floats through exact `try_from`, or explicitly
+truncating `from_trunc`/`try_from_trunc`. Truncating forms discard the fractional
+part toward zero before range checking, trapping or returning OutOfRange for
+nonfinite/unrepresentable results. Exact `try_from` first checks the original
+value's range and then reports Inexact for an in-range fractional value.
+`U8.try_from(-0.5)` reports OutOfRange, while `U8.try_from_trunc(-0.5)` succeeds
+with zero. `U8.try_from(255.5)` reports OutOfRange; `U8.try_from(1.5)` reports
+Inexact. Negative zero converts exactly to integer zero.
+
+Conversion destinations do not choose the source width/format. Unconstrained
+source literals still default to I64 or F64 within their permitted family;
+`F32.round_from(0.1)` converts a default F64 value, whereas `let n:F32=0.1`
+rounds the mathematical literal directly to F32. Concrete runtime sources
+must belong to the method's family: integer `from`/`wrapping_from`/
+`saturating_from` remain integer-only, and truncating methods are float-only.
+All conversions take one ordinary read-copy argument and evaluate it once.
 
 ## Bytes and builtins
 
