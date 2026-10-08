@@ -1,6 +1,7 @@
 mod applications;
 mod calls;
 mod capabilities;
+mod destructuring;
 mod fields;
 mod functions;
 mod inputs;
@@ -604,6 +605,12 @@ impl<'a> FunctionChecker<'a> {
                         ir::Stmt::Let { local, value }
                     }
                 }
+                ast::StmtKind::Destructure {
+                    path,
+                    fields,
+                    mutable,
+                    value,
+                } => self.destructure(path, fields, *mutable, value, statement.span)?,
                 ast::StmtKind::Assign { target, value } => {
                     let target = self.expr_access(target, None, false)?;
                     let place = target.place.as_ref().ok_or_else(|| {

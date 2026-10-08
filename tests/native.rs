@@ -713,6 +713,41 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn whole_record_destructuring_executes_transfer_rebinding_and_error_cleanup() {
+    let directory = Directory::new();
+    let source=directory.write("destructure.kero",r#"
+struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
+struct Both['a]{p:&'a mut I64,c:&'a mut I64}
+struct Handle['a]{p:&'a mut I64}
+fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
+fn split(move packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
+fn early(move packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+arg.len())}
+fn rebind['a](move h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}
+fn main()->Result[I64,IoError]{
+    let bytes=split(packet())
+    print_view(bytes.view())?
+    match early(packet()){Ok(n)=>{print_i64(n)?},Err(e)=>{print_i64(5)?}}
+    var n=1
+    let p=&mut n
+    let c=&mut *p
+    let both=Both{p:move p,c:move c}
+    let Both{c:child,p:parent}=move both
+    *child=3
+    print_i64(*parent)?
+    print_i64(rebind(Handle{p:move parent}))?
+    Ok(0)
+}
+"#);
+    let binary = directory.build(&source, "destructure");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A5\n3\n7\n",
+        b"",
+    );
+}
+
+#[test]
 fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
     let directory = Directory::new();
     for (name, body, prefix) in [
@@ -1403,7 +1438,8 @@ fn main()->Result[I64,IoError] {
     print_i64(vault.secret(token))?
     print_i64(*vault.borrow(&token))?
     let open=vault.Open{value:9}
-    print_i64(open.value)?
+    let vault.Open{value:opened}=open
+    print_i64(opened)?
     match vault.Event.Data(token) {vault.Event.Data(value)=>{print_i64(value.count)?},vault.Event.Empty=>{}}
     Ok(0)
 }
@@ -1423,6 +1459,8 @@ fn main()->Result[I64,IoError] {
         "let token=vault.make(1);let p=&token;p.secret.value",
         "var token=vault.make(1);let p=&mut token;p.secret.value=2;0",
         "vault.Token{count:3};0",
+        "let vault.Token{count,secret:_}=vault.make(1);count",
+        "let vault.Token{count}=vault.make(1);count",
     ] {
         fs::write(
             &main,

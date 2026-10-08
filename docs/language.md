@@ -106,6 +106,19 @@ A moved owner cannot be read or transferred until its whole writable storage
 still requires an initialized record, including after evaluation of the RHS.
 The RHS evaluates before replacement; a nonreturning RHS performs no replacement. After branching, an
 owner must be initialized on every continuing path.
+Whole-record bindings acquire every field:
+
+```kero
+let Packet { header, payload } = move packet
+var Packet { payload: data, header: _ } = make_packet()
+```
+
+List every field exactly once, in any order. `field: name` renames a binding;
+`field: _` retains an unwanted owner for lexical cleanup. Bindings are created
+in written order; `var` makes each binding writable. Copy records may copy;
+existing affine records require `move`, and fresh records transfer directly.
+External patterns require access to every field. Descriptor fields retain their
+loans and suspension relationships; relocation does not grant referent access.
 Partial moves and consuming borrowed parameters or borrowed list elements are
 rejected.
 

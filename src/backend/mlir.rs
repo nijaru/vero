@@ -523,11 +523,21 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn statement(&mut self, statement: &Stmt) -> bool {
         // Lexical bindings belong below, not inside, their initializer region.
-        if let Stmt::Let { local, .. } = statement {
-            self.regions
+        match statement {
+            Stmt::Let { local, .. } => self
+                .regions
                 .last_mut()
                 .unwrap()
-                .push(self.locals[*local].clone());
+                .push(self.locals[*local].clone()),
+            Stmt::Destructure { fields, .. } => {
+                for (_, local) in fields {
+                    self.regions
+                        .last_mut()
+                        .unwrap()
+                        .push(self.locals[*local].clone());
+                }
+            }
+            _ => {}
         }
         self.push_region();
         let continuing = match statement {
@@ -535,6 +545,28 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 if let Some(value) = self.expr(value) {
                     let local = self.locals[*local].clone();
                     self.transfer(&local, &value);
+                    true
+                } else {
+                    false
+                }
+            }
+            Stmt::Destructure { fields, value } => {
+                if let Some(value) = self.expr(value) {
+                    assert!(
+                        value.owned(),
+                        "whole-record destructuring requires an acquired owner"
+                    );
+                    // All fields relocate before disabling the aggregate's cleanup;
+                    // no user operation or failure occurs within this transfer.
+                    for (field, local) in fields {
+                        let address = self.field(&value, *field);
+                        let loaded = self.load(&address);
+                        let destination = self.locals[*local].clone();
+                        let llvm = self.module.llvm(&address.ty);
+                        self.store_raw(&destination.ptr, &loaded, &llvm);
+                        self.initialized(&destination, true);
+                    }
+                    self.initialized(&value, false);
                     true
                 } else {
                     false

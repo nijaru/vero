@@ -1,0 +1,114 @@
+use super::{FunctionChecker, Symbol};
+use crate::{
+    ast,
+    ir::{
+        self, Ty,
+        borrowing::{Borrowing, Component},
+    },
+    source::{Diagnostic, Result, Span},
+};
+use std::collections::BTreeSet;
+
+impl FunctionChecker<'_> {
+    pub(super) fn destructure(
+        &mut self,
+        path: &[String],
+        fields: &[ast::FieldBinding],
+        mutable: bool,
+        syntax: &ast::Expr,
+        span: Span,
+    ) -> Result<ir::Stmt> {
+        let Symbol::Record(record) = self.names.symbol(self.module, path, span)? else {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "destructuring needs a record type",
+            ));
+        };
+        for field in 0..self.program.records[record].fields.len() {
+            self.field_access(record, field, span)?;
+        }
+        let mut seen = BTreeSet::new();
+        let mut selected = vec![];
+        for field in fields {
+            let index = self.program.records[record]
+                .fields
+                .iter()
+                .position(|member| member.name == field.field)
+                .ok_or_else(|| {
+                    Diagnostic::new(field.span, "N002", format!("unknown field {}", field.field))
+                })?;
+            if !seen.insert(index) {
+                return Err(Diagnostic::new(
+                    field.span,
+                    "N001",
+                    "duplicate destructured field",
+                ));
+            }
+            selected.push(index);
+        }
+        if seen.len() != self.program.records[record].fields.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "record pattern must list every field",
+            ));
+        }
+        let value = self.expr(syntax, None)?;
+        let continuing = self.program.inhabited(&value.ty);
+        if continuing && !matches!(value.ty,Ty::Record(id,_) if id==record) {
+            return Err(Diagnostic::new(
+                value.span,
+                "T001",
+                "record pattern does not match the value type",
+            ));
+        }
+        let value = self.own(value)?;
+        if self
+            .loans
+            .temporary(self.retained_loans(value.borrowing.loans()))
+        {
+            return Err(Diagnostic::new(
+                value.span,
+                "B003",
+                "a view cannot retain a temporary owner; bind the owner first",
+            ));
+        }
+        let mut bindings = vec![];
+        for (field, index) in fields.iter().zip(selected) {
+            let (mut ty, borrowing) = if continuing {
+                (
+                    self.program.field_type(&value.ty, index),
+                    value.borrowing.project(Component::Field(index)),
+                )
+            } else {
+                (Ty::Never, Borrowing::default())
+            };
+            if continuing && ty.borrow().is_some() {
+                // Like an unannotated ordinary binding, a standalone descriptor
+                // gets its own inferred outer origin; its referent stays invariant.
+                ty = self.open_descriptor(&ty, field.span);
+                self.retain_origin_evidence(&ty, &borrowing, true);
+                self.require_type(&ty, field.span)?;
+                self.validate_inference(field.span)?;
+            }
+            let local = self.bind(
+                self.flow.bindings[&field.span],
+                &field.binding,
+                ty,
+                mutable,
+                None,
+                borrowing,
+            );
+            bindings.push((index, local));
+        }
+        Ok(if continuing {
+            ir::Stmt::Destructure {
+                fields: bindings,
+                value,
+            }
+        } else {
+            ir::Stmt::Expr(value)
+        })
+    }
+}

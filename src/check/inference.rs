@@ -205,9 +205,10 @@ impl Inference {
         block.ty = self.ty(&block.ty);
         for statement in &mut block.statements {
             match statement {
-                ir::Stmt::Let { value, .. } | ir::Stmt::Return(value) | ir::Stmt::Expr(value) => {
-                    self.expression(value)
-                }
+                ir::Stmt::Let { value, .. }
+                | ir::Stmt::Destructure { value, .. }
+                | ir::Stmt::Return(value)
+                | ir::Stmt::Expr(value) => self.expression(value),
                 ir::Stmt::Assign { target, value } => {
                     self.expression(target);
                     self.expression(value);

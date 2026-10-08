@@ -135,6 +135,12 @@ pub enum StmtKind {
         annotation: Option<TypeExpr>,
         value: Expr,
     },
+    Destructure {
+        path: Vec<String>,
+        fields: Vec<FieldBinding>,
+        mutable: bool,
+        value: Expr,
+    },
     Assign {
         target: Expr,
         value: Expr,
@@ -145,6 +151,13 @@ pub enum StmtKind {
         body: Block,
     },
     Expr(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldBinding {
+    pub field: String,
+    pub binding: String,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

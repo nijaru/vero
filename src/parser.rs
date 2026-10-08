@@ -416,6 +416,60 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn binding(&mut self, start: Span) -> Result<Stmt> {
+        let mutable = self.bump().kind == Kind::Var;
+        let (mut path, _) = self.path(false)?;
+        let (fields, annotation) = if self.eat(&Kind::LBrace).is_some() {
+            self.newlines();
+            let mut fields = vec![];
+            while !self.at(&Kind::RBrace) {
+                let (field, field_span) = self.name()?;
+                let (binding, span) = if self.eat(&Kind::Colon).is_some() {
+                    let (binding, end) = self.name()?;
+                    (binding, field_span.join(end))
+                } else {
+                    (field.clone(), field_span)
+                };
+                fields.push(FieldBinding {
+                    field,
+                    binding,
+                    span,
+                });
+                self.member_end()?;
+            }
+            self.expect(&Kind::RBrace, "'}' after record pattern")?;
+            (Some(fields), None)
+        } else {
+            if path.len() != 1 {
+                return Err(self.error("qualified bindings need a record pattern"));
+            }
+            let annotation = if self.eat(&Kind::Colon).is_some() {
+                Some(self.ty(false)?)
+            } else {
+                None
+            };
+            (None, annotation)
+        };
+        self.expect(&Kind::Assign, "'=' in binding")?;
+        let value = self.expr(0, true, false)?;
+        let span = start.join(value.span);
+        let kind = match fields {
+            Some(fields) => StmtKind::Destructure {
+                path,
+                fields,
+                mutable,
+                value,
+            },
+            None => StmtKind::Let {
+                name: path.remove(0),
+                mutable,
+                annotation,
+                value,
+            },
+        };
+        Ok(Stmt { span, kind })
+    }
+
     fn block(&mut self) -> Result<Block> {
         let start = self.expect(&Kind::LBrace, "'{' before block")?;
         let mut statements = Vec::new();
@@ -424,26 +478,7 @@ impl<'a> Parser<'a> {
         while !self.at(&Kind::RBrace) {
             let start = self.peek().span;
             let statement = match self.peek().kind {
-                Kind::Let | Kind::Var => {
-                    let mutable = self.bump().kind == Kind::Var;
-                    let (name, _) = self.name()?;
-                    let annotation = if self.eat(&Kind::Colon).is_some() {
-                        Some(self.ty(false)?)
-                    } else {
-                        None
-                    };
-                    self.expect(&Kind::Assign, "'=' in binding")?;
-                    let value = self.expr(0, true, false)?;
-                    Stmt {
-                        span: start.join(value.span),
-                        kind: StmtKind::Let {
-                            name,
-                            mutable,
-                            annotation,
-                            value,
-                        },
-                    }
-                }
+                Kind::Let | Kind::Var => self.binding(start)?,
                 Kind::Return => {
                     self.bump();
                     let value = if self.at(&Kind::Newline)
@@ -1073,6 +1108,39 @@ pub fn handle(mut
             text[text.find("pub fn").unwrap()..].trim_end()
         );
         assert_eq!(value.span.source, 4);
+    }
+
+    #[test]
+    fn record_bindings_preserve_written_order_aliases_and_member_spans() {
+        let text = "fn f()->I64{var mod.Pair{\nright:_,\nleft:local,\n}=move owner;local}";
+        let module = parse(text, 0).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!("function");
+        };
+        let parsed = &function.body;
+        let StmtKind::Destructure {
+            path,
+            fields,
+            mutable,
+            value,
+        } = &parsed.statements[0].kind
+        else {
+            panic!("record binding")
+        };
+        assert_eq!(path, &["mod", "Pair"]);
+        assert!(*mutable);
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| (
+                    field.field.as_str(),
+                    field.binding.as_str(),
+                    &text[field.span.start..field.span.end]
+                ))
+                .collect::<Vec<_>>(),
+            [("right", "_", "right:_"), ("left", "local", "left:local")]
+        );
+        assert!(matches!(value.kind, ExprKind::Move(_)));
     }
 
     #[test]

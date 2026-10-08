@@ -48,6 +48,12 @@ impl Flow {
                     live.remove(&self.bindings[&statement.span]);
                     self.expression(value, live)
                 }
+                StmtKind::Destructure { fields, value, .. } => {
+                    for field in fields {
+                        live.remove(&self.bindings[&field.span]);
+                    }
+                    self.expression(value, live)
+                }
                 StmtKind::Assign { target, value } => {
                     // A whole-local write replaces the descriptor/value, not a
                     // use of its old contents. Field writes still require a base.
@@ -188,6 +194,12 @@ impl Resolver {
                 StmtKind::Let { name, value, .. } => {
                     self.expression(value)?;
                     self.bind(name, statement.span)?;
+                }
+                StmtKind::Destructure { fields, value, .. } => {
+                    self.expression(value)?;
+                    for field in fields {
+                        self.bind(&field.binding, field.span)?;
+                    }
                 }
                 StmtKind::Assign { target, value } => {
                     self.expression(target)?;

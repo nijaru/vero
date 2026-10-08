@@ -196,6 +196,15 @@ with an uninhabited result still executes, but has no completion state or output
 publication. Native uninhabited-result functions return void and calls terminate
 with `llvm.unreachable`, without materializing a result.
 
+Whole-record destructuring checks full field visibility and coverage before
+checking the RHS. The checked statement carries one acquired aggregate and
+written-order field/local identities. Each new binding receives that field's
+borrowed components and current-value authority without exercising referent DATA;
+standalone descriptors get inferred outer origins like ordinary local bindings.
+Lowering relocates all fields into lexical local slots, then disables aggregate
+cleanup. Anonymous bindings retain their owners until lexical cleanup; normal
+and error exits exclude transferred fields and destroy remaining owners.
+
 Declaration-owned inhabitation is the least fixed point of record fields and
 enum alternatives. References require inhabited referents; empty lists do not
 require inhabited elements. Checked expressions retain their precise types;

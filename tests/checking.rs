@@ -1464,6 +1464,72 @@ fn main()->Result[I64,IoError] {
 }
 
 #[test]
+fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
+    for source in [
+        "struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
+        "struct Owned{a:Bytes,b:Bytes}\nfn main()->I64{var p=Owned{a:bytes(),b:bytes()};let Owned{b:_,a}=move p;p=Owned{a:bytes(),b:bytes()};a.len()+p.b.len()}",
+        "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;*child=3;*parent}",
+        "struct Handle['a]{p:&'a mut I64}\nfn f['a](move h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}\nfn main()->I64{0}",
+        "struct Shared['a]{v:View['a]}\nfn f['a](h:Shared['a])->View['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
+        "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
+    ] {
+        check_source(source).unwrap();
+    }
+    for (source, code) in [
+        (
+            "struct Pair{a:I64,b:I64}\nfn main()->I64{let Pair{a}=Pair{a:1,b:2};a}",
+            "T001",
+        ),
+        (
+            "struct Pair{a:I64,b:I64}\nfn main()->I64{let Pair{a:x,a:y,b}=Pair{a:1,b:2};x}",
+            "N001",
+        ),
+        (
+            "struct Pair{a:I64,b:I64}\nfn main()->I64{let Pair{a:x,b:x}=Pair{a:1,b:2};x}",
+            "N001",
+        ),
+        (
+            "struct Pair{a:I64}\nfn main()->I64{let Pair{other}=Pair{a:1};0}",
+            "N002",
+        ),
+        (
+            "struct Pair{a:I64}\nfn main()->I64{let Pair{a}=1;a}",
+            "T001",
+        ),
+        (
+            "struct Owned{a:Bytes}\nfn main()->I64{let p=Owned{a:bytes()};let Owned{a}=p;a.len()}",
+            "B001",
+        ),
+        (
+            "struct Owned{a:Bytes}\nfn main()->I64{let p=Owned{a:bytes()};let Owned{a}=move p;p.a.len()}",
+            "B001",
+        ),
+        (
+            "struct Owned{a:Bytes}\nfn f(p:Owned)->I64{let Owned{a}=move p;a.len()}\nfn main()->I64{0}",
+            "B001",
+        ),
+        (
+            "struct Inner{a:Bytes}\nstruct Outer{p:Inner}\nfn main()->I64{let o=Outer{p:Inner{a:bytes()}};let Inner{a}=move o.p;a.len()}",
+            "B001",
+        ),
+        (
+            "struct Pair{a:I64}\nfn main()->I64{let Pair{a}=Pair{a:1};a=2;a}",
+            "B004",
+        ),
+        (
+            "struct Shared['a]{v:View['a]}\nfn f()->View['static]{let owner=bytes();let h=Shared{v:owner.view()};let Shared{v}=h;v}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let pair=Both{p:move p,c:move c};let Both{p:parent,c:child}=move pair;let read=*parent;*child+read}",
+            "B002",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn uninhabited_operands_and_matches_preserve_structural_continuation() {
     for source in [
         "fn spin()->Never{spin()}\nfn f()->I64{spin()}\nfn main()->I64{0}",

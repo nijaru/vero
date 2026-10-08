@@ -60,9 +60,10 @@ impl Types {
         self.intern(program, &block.ty)?;
         for statement in &block.statements {
             match statement {
-                Stmt::Let { value, .. } | Stmt::Return(value) | Stmt::Expr(value) => {
-                    self.expr(program, value)?
-                }
+                Stmt::Let { value, .. }
+                | Stmt::Destructure { value, .. }
+                | Stmt::Return(value)
+                | Stmt::Expr(value) => self.expr(program, value)?,
                 Stmt::Assign { target, value } => {
                     self.expr(program, target)?;
                     self.expr(program, value)?;

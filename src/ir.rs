@@ -380,10 +380,23 @@ pub(crate) struct Block {
 }
 
 pub(crate) enum Stmt {
-    Let { local: usize, value: Expr },
-    Assign { target: Box<Expr>, value: Expr },
+    Let {
+        local: usize,
+        value: Expr,
+    },
+    Destructure {
+        fields: Vec<(usize, usize)>,
+        value: Expr,
+    },
+    Assign {
+        target: Box<Expr>,
+        value: Expr,
+    },
     Return(Expr),
-    While { condition: Expr, body: Block },
+    While {
+        condition: Expr,
+        body: Block,
+    },
     Expr(Expr),
 }
 
