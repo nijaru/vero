@@ -124,6 +124,35 @@ impl Frame {
         self.replace(position, value, permissions);
     }
 
+    pub fn simultaneous(&self, components: &[(Access, BTreeSet<Position>)]) -> Proof {
+        let mut proof = Proof::yes();
+        for (index, (left_access, left)) in components.iter().enumerate() {
+            for (right_access, right) in &components[..index] {
+                for held in left {
+                    for accessed in right {
+                        let a = self.value(held);
+                        let b = self.value(accessed);
+                        if !(*left_access == Access::Exclusive
+                            || *right_access == Access::Exclusive
+                            || a.access == Access::Exclusive
+                            || b.access == Access::Exclusive)
+                            || !a
+                                .places
+                                .iter()
+                                .any(|place| b.places.iter().any(|other| place.overlaps(other)))
+                        {
+                            continue;
+                        }
+                        proof = proof
+                            .and(&self.permission(held, accessed))
+                            .and(&self.permission(accessed, held));
+                    }
+                }
+            }
+        }
+        proof
+    }
+
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         assert!(!sources.is_empty(), "relocated descriptor sources");
         let access = self
@@ -556,6 +585,44 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn relocation_preserves_suspension_without_granting_simultaneous_data() {
+        let mut frame = Frame::default();
+        let parent = local(0);
+        let child = local(1);
+        let moved_parent = Position::Local(2, vec![Component::Field(0)]);
+        let moved_child = Position::Local(2, vec![Component::Field(1)]);
+        frame.seed(parent.clone(), value(BTreeSet::from([place(100)])));
+        frame.borrow(
+            child.clone(),
+            Access::Exclusive,
+            BTreeSet::from([place(100)]),
+            &BTreeSet::from([parent.clone()]),
+        );
+        frame.copy(moved_parent.clone(), &BTreeSet::from([parent]));
+        frame.copy(moved_child.clone(), &BTreeSet::from([child]));
+        assert_eq!(frame.permission(&moved_parent, &moved_child), Proof::yes());
+        assert_eq!(frame.permission(&moved_child, &moved_parent), Proof::no());
+        for access in [Access::Shared, Access::Exclusive] {
+            assert_eq!(
+                frame.simultaneous(&[
+                    (access, BTreeSet::from([moved_parent.clone()])),
+                    (access, BTreeSet::from([moved_child.clone()]))
+                ]),
+                Proof::no()
+            );
+        }
+        let other = local(3);
+        frame.seed(other.clone(), value(BTreeSet::from([place(101)])));
+        assert_eq!(
+            frame.simultaneous(&[
+                (Access::Exclusive, BTreeSet::from([moved_child])),
+                (Access::Exclusive, BTreeSet::from([other]))
+            ]),
+            Proof::yes()
+        );
+    }
+
     #[test]
     fn overlapping_weak_effects_preserve_every_candidate() {
         let mut frame = Frame::default();

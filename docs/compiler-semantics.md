@@ -151,7 +151,12 @@ apply only among that invocation's new values. Relationships to retained older
 values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Prepared data and descriptor
-storage retain separate reservations through later operands.
+storage retain separate reservations through later operands. Every borrowed leaf
+receives its passing-mode DATA check; aggregate acquisition cannot hide internal
+suspension by moving the source. Overlapping exclusive leaves require simultaneous
+peer entitlement, including under a shared aggregate call. Constructor prefixes
+instead retain ordinary value holders: pure relocation preserves parent-child
+suspension without demanding call entitlement.
 
 Access and exit obligations freeze conditional proofs at evaluation points.
 Proofs are normalized finite formulas over callee interface facts, independent

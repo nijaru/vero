@@ -52,6 +52,7 @@ pub(super) struct FunctionChecker<'a> {
     inference: Inference,
     inferred_applications: BTreeSet<(Span, Origin)>,
     active_arguments: Vec<ir::capabilities::Position>,
+    active_values: Vec<ir::capabilities::Position>,
     proofs: Proofs,
 }
 
@@ -81,6 +82,7 @@ impl<'a> FunctionChecker<'a> {
             inference: Inference::default(),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
+            active_values: vec![],
             proofs: Proofs::default(),
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
@@ -420,10 +422,12 @@ impl<'a> FunctionChecker<'a> {
             return Ok(());
         }
         let mut retained = self.retained_positions(
-            self.incoming_contents
-                .values()
-                .flat_map(Borrowing::positions)
-                .cloned(),
+            self.active_values.iter().cloned().chain(
+                self.incoming_contents
+                    .values()
+                    .flat_map(Borrowing::positions)
+                    .cloned(),
+            ),
         );
         for (&local, state) in &self.states {
             let caller_slot = self.locals[local].parameter.is_some_and(Passing::borrowed);
@@ -980,7 +984,7 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 };
                 let ty = self.nominal_type(Owner::Record(id), expected, span);
-                let base = self.active_arguments.len();
+                let base = self.active_values.len();
                 let mut seen = BTreeSet::new();
                 let mut values = Vec::new();
                 for (name, syntax) in fields {
@@ -1001,7 +1005,7 @@ impl<'a> FunctionChecker<'a> {
                     let field_ty = self.program.field_type(&ty, field);
                     let value = self.expr(syntax, Some(&field_ty))?;
                     let value = self.own(value)?;
-                    self.active_arguments
+                    self.active_values
                         .extend(value.borrowing.positions().cloned());
                     values.push((field, value));
                 }
@@ -1012,7 +1016,7 @@ impl<'a> FunctionChecker<'a> {
                         "record initializer is missing fields",
                     ));
                 }
-                self.active_arguments.truncate(base);
+                self.active_values.truncate(base);
                 if let Some(index) = values.iter().position(|(_, value)| value.ty == Ty::Never) {
                     values.truncate(index + 1);
                     let terminal = values.pop().expect("diverging initializer").1;

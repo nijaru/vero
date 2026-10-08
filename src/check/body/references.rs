@@ -302,8 +302,16 @@ impl FunctionChecker<'_> {
         Ok(reference)
     }
 
-    pub(super) fn exercise(&mut self, value: &Expr, access: Access) -> Result<()> {
-        let holder = value.place.as_ref().and_then(Place::holder);
+    pub(super) fn exercise_component(
+        &mut self,
+        value: &Expr,
+        component: &[crate::ir::borrowing::Component],
+        access: Access,
+    ) -> Result<()> {
+        let mut holder = value.place.as_ref().and_then(Place::holder);
+        if let Some(holder) = &mut holder {
+            holder.component.extend_from_slice(component);
+        }
         if access == Access::Exclusive && self.shared_descriptor_storage(value) {
             return Err(Diagnostic::new(
                 value.span,
@@ -313,8 +321,8 @@ impl FunctionChecker<'_> {
         }
         let place = Place {
             root: PlaceRoot::Through {
-                loans: value.borrowing.loans().collect(),
-                positions: value.borrowing.positions().cloned().collect(),
+                loans: value.borrowing.at(component).to_vec(),
+                positions: value.borrowing.positions_at(component).cloned().collect(),
                 access,
                 holder,
             },
