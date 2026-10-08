@@ -236,7 +236,10 @@ even through a readonly route; a genuine supplying alternative remains valid.
 ## Control flow
 
 Backward liveness uses resolved lexical IDs and expression evaluation points,
-with binding/write kills and loop fixed points. Joins include only continuing
+with binding/write kills and target-sensitive loop fixed points. Jump targets
+are resolved lexical identities, not reconstructed during lowering. Break
+liveness follows the target exit; continue liveness follows its header, including
+outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
 union their possible addresses, and retain only authority proved on every
 coexisting predecessor. A one-way child permission does not establish peers.
@@ -248,10 +251,18 @@ after RHS evaluation and revalidate partial-place initialization.
 
 A nonreturning RHS performs no replacement. Nonreturning operands retain already
 prepared values in a checked sequence, without invoking the enclosing operation.
-Nonreturning conditions do not select branches or enter loops. Loop convergence
-includes entry and backedges, initialization, canonical contents, the complete
-authority frame, loan revisions, and inferred-origin constraints. A next-iteration read needs initialized storage;
-constant conditions do not excuse invalid branches.
+Nonreturning conditions do not select branches or enter while bodies. Own
+breaks during a condition can still continue the while; own continues feed its
+header. The checked node freezes whether the loop can continue. Loop convergence
+includes entry, fallthrough, all continue backedges, initialization, canonical
+contents, the complete authority frame, loan revisions, and inferred-origin
+constraints. Actual break states and result borrowing join at the target exit.
+Jumps reject retained borrows into crossed owner scopes and prune ended storage.
+Nested fixed-point replay discards provisional enclosing jumps. Hypothetical
+checking suppresses jumps into existing targets without constraining their
+result type; loops declared inside hypothetical code are still checked normally.
+A next-iteration read needs initialized storage; constant conditions do not
+excuse invalid branches.
 
 ## Lowering boundary
 
@@ -259,6 +270,10 @@ Native storage distinguishes owned slots from borrowed addresses. Initialization
 flags control cleanup, not transfer authority. Installing a prepared value
 requires an owned source. Consuming a variant acquires its selected payload and
 retires the parent; calculating a field or payload address cannot transfer it.
+Loop result storage sits outside the target's cleanup boundary. A break
+transfers its acquired payload there before unwinding crossed regions; a continue
+unwinds those regions before branching to the header. Neither jump destroys
+outer preparations or mutates the emitter's region stack for sibling paths.
 Copy acquisition leaves its source and backing aggregate initialized.
 
 Match arms carry frozen payload acquisition kinds: Copy, shared reference,

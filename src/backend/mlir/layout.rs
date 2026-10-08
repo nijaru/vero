@@ -68,7 +68,15 @@ impl Types {
                     self.expr(program, target)?;
                     self.expr(program, value)?;
                 }
-                Stmt::While { condition, body } => {
+                Stmt::Break { value, .. } => {
+                    if let Some(value) = value {
+                        self.expr(program, value)?;
+                    }
+                }
+                Stmt::Continue { .. } => {}
+                Stmt::While {
+                    condition, body, ..
+                } => {
                     self.expr(program, condition)?;
                     self.block(program, body)?;
                 }
@@ -135,7 +143,9 @@ impl Types {
                     self.block(program, &arm.body)?;
                 }
             }
-            ExprKind::Block(block) => self.block(program, block)?,
+            ExprKind::Block(block) | ExprKind::Loop { body: block } => {
+                self.block(program, block)?
+            }
             ExprKind::Int(_)
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)

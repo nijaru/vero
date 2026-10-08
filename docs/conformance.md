@@ -38,7 +38,7 @@ Tests use source checking, native execution, and independent expected results.
 | Area | Protection |
 |---|---|
 | Lexer and parser | UTF-8 byte spans, precedence, reference/operator boundaries, declarations, origin headers, separators, and rejected syntax |
-| Type and access checking | Declaration/field privacy, public-interface type visibility, resolution, source Never/inhabitation, reachable-alternative read/move/mutable matching, whole-record destructuring, affine transfer, initialization, last use, pattern/scope escape, loop joins, authority, and child suspension |
+| Type and access checking | Declaration/field privacy, public-interface type visibility, resolution, source Never/inhabitation, reachable-alternative read/move/mutable matching, whole-record destructuring, affine transfer, initialization, last use, pattern/scope escape, labeled break/continue joins, authority, and child suspension |
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
@@ -50,9 +50,15 @@ unit tests also verify that incoming routes preserve each descriptor's origin,
 that different variant layouts cannot prove field disjointness, and that a new
 invocation's peer facts do not authorize access to an older result. A source
 regression checks complete authority-frame convergence before a loop exit.
+Loop cases cover structural reachability, Unit iteration bodies, typed exits,
+condition jumps, outer continue backedges, scope escape, and exclusion of
+hypothetical jumps and outgoing authority.
 `tests/native.rs` compiles and executes the checked programs, including alias
 updates, sibling preservation, mixed owning cleanup, unchanged children after
 descriptor rebinding, and pattern payload acquisition with temporary/error cleanup.
+Targeted loop execution covers nested labels, condition breaks/continues,
+exclusive descriptor transport, affine Bytes/List results, abandoned owning
+arguments, and preservation of an outer call's prepared borrow.
 Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify

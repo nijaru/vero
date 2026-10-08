@@ -129,6 +129,22 @@ mod tests {
     #[test]
     fn noncontinuing_operands_do_not_publish_hypothetical_exits() {
         for (body, result, passing, publishes) in [
+            ("loop{break move p}", "&'a mut I64", "move", true),
+            ("loop{break {return move p}}", "&'a mut I64", "move", true),
+            (
+                "loop{if stop(){break move p}else{break move p}}",
+                "&'a mut I64",
+                "move",
+                false,
+            ),
+            (
+                "loop{target(stop(),{break move p})}",
+                "&'a mut I64",
+                "move",
+                false,
+            ),
+            ("while {continue}{}", "Unit", "mut", false),
+            ("while {break}{}", "Unit", "mut", true),
             (
                 "target({return move p},stop())",
                 "&'a mut I64",

@@ -11,6 +11,9 @@ pub(super) struct Flow {
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
     pub after: BTreeMap<Span, Live>,
+    pub targets: BTreeMap<Span, Span>,
+    pub headers: BTreeMap<Span, Live>,
+    pub exits: BTreeMap<Span, Live>,
 }
 
 impl Flow {
@@ -18,6 +21,7 @@ impl Flow {
         let mut resolver = Resolver {
             flow: Self::default(),
             scopes: vec![BTreeMap::new()],
+            loops: Vec::new(),
             next: function.params.len(),
         };
         for (id, parameter) in function.params.iter().enumerate() {
@@ -72,22 +76,51 @@ impl Flow {
                 }
                 StmtKind::Return(value) => self.expression(value, Live::new()),
                 StmtKind::Expr(value) => self.expression(value, live),
-                StmtKind::While { condition, body } => {
-                    let exit = live;
-                    let mut header = Live::new();
-                    loop {
-                        let mut continuation = self.block(body, header.clone());
-                        continuation.extend(&exit);
-                        let next = self.expression(condition, continuation);
-                        if next == header {
-                            break header;
-                        }
-                        header = next;
+                StmtKind::Break { value, .. } => {
+                    let exit = self.exits[&self.targets[&statement.span]].clone();
+                    self.after.insert(statement.span, exit.clone());
+                    match value {
+                        Some(value) => self.expression(value, exit),
+                        None => exit,
                     }
                 }
+                StmtKind::Continue { .. } => {
+                    let header = self.headers[&self.targets[&statement.span]].clone();
+                    self.after.insert(statement.span, header.clone());
+                    header
+                }
+                StmtKind::While {
+                    condition, body, ..
+                } => self.loop_live(statement.span, Some(condition), body, live),
             };
         }
         live
+    }
+
+    fn loop_live(
+        &mut self,
+        target: Span,
+        condition: Option<&ast::Expr>,
+        body: &ast::Block,
+        exit: Live,
+    ) -> Live {
+        self.after.insert(target, exit.clone());
+        self.exits.insert(target, exit.clone());
+        let mut header = Live::new();
+        loop {
+            // Keep every enclosing header/exit available while traversing inner
+            // loops: a labeled jump can bypass any number of their backedges.
+            self.headers.insert(target, header.clone());
+            let mut next = self.block(body, header.clone());
+            if let Some(condition) = condition {
+                next.extend(&exit); // condition-false edge
+                next = self.expression(condition, next);
+            }
+            if next == header {
+                return header;
+            }
+            header = next;
+        }
     }
 
     fn expression(&mut self, expression: &ast::Expr, mut live: Live) -> Live {
@@ -153,6 +186,7 @@ impl Flow {
                 }
                 self.expression(value, continuation)
             }
+            ExprKind::Loop { body, .. } => self.loop_live(expression.span, None, body, live),
             ExprKind::Block(body) => self.block(body, live),
             ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => live,
         }
@@ -162,6 +196,7 @@ impl Flow {
 struct Resolver {
     flow: Flow,
     scopes: Vec<BTreeMap<String, usize>>,
+    loops: Vec<(Span, Option<String>)>,
     next: usize,
 }
 
@@ -206,9 +241,25 @@ impl Resolver {
                     self.expression(value)?;
                 }
                 StmtKind::Return(value) | StmtKind::Expr(value) => self.expression(value)?,
-                StmtKind::While { condition, body } => {
+                StmtKind::Break { label, value } => {
+                    self.jump(statement.span, label.as_ref())?;
+                    if let Some(value) = value {
+                        self.expression(value)?;
+                    }
+                }
+                StmtKind::Continue { label } => self.jump(statement.span, label.as_ref())?,
+                StmtKind::While {
+                    label,
+                    condition,
+                    body,
+                } => {
+                    self.loops.push((
+                        statement.span,
+                        label.as_ref().map(|label| label.name.clone()),
+                    ));
                     self.expression(condition)?;
                     self.block(body)?;
+                    self.loops.pop();
                 }
             }
         }
@@ -216,6 +267,30 @@ impl Resolver {
             self.expression(tail)?;
         }
         self.scopes.pop();
+        Ok(())
+    }
+
+    fn jump(&mut self, span: Span, label: Option<&ast::OriginExpr>) -> Result<()> {
+        if self.loops.is_empty() {
+            return Err(Diagnostic::new(
+                span,
+                "T005",
+                "jump needs an enclosing loop",
+            ));
+        }
+        let target = self.loops.iter().rev().find(|(_, name)| {
+            label.is_none_or(|label| name.as_deref() == Some(label.name.as_str()))
+        });
+        let Some((target, _)) = target else {
+            return Err(Diagnostic::new(
+                label
+                    .expect("unlabeled jump selects the enclosing loop")
+                    .span,
+                "N002",
+                "unknown loop label",
+            ));
+        };
+        self.flow.targets.insert(span, *target);
         Ok(())
     }
 
@@ -269,9 +344,214 @@ impl Resolver {
                     self.scopes.pop();
                 }
             }
+            ExprKind::Loop { label, body } => {
+                self.loops.push((
+                    expression.span,
+                    label.as_ref().map(|label| label.name.clone()),
+                ));
+                self.block(body)?;
+                self.loops.pop();
+            }
             ExprKind::Block(body) => self.block(body)?,
             ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn function(text: &str) -> ast::Function {
+        let module = crate::parser::parse(text, 7).unwrap();
+        let ast::Decl::Function(function) = module.declarations.into_iter().next().unwrap() else {
+            panic!("expected function");
+        };
+        function
+    }
+
+    fn span(text: &str, fragment: &str) -> Span {
+        let start = text.find(fragment).unwrap();
+        Span {
+            source: 7,
+            start,
+            end: start + fragment.len(),
+        }
+    }
+
+    fn target(flow: &Flow, text: &str, jump: &str, prefix: &str) -> Span {
+        let resolved = flow.targets[&span(text, jump)];
+        assert_eq!(resolved.start, text.find(prefix).unwrap(), "{jump}");
+        assert_eq!(resolved.source, 7);
+        assert!(text[resolved.start..resolved.end].ends_with('}'));
+        resolved
+    }
+
+    #[test]
+    fn resolves_nearest_targets_and_shadowed_labels_in_a_distinct_namespace() {
+        let text = "fn f['outer](outer:I64)->Unit{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
+        let function = function(text);
+        let flow = Flow::resolve(&function).unwrap();
+        let outer = target(&flow, text, "continue 'outer", "'outer: loop {while");
+        let inner = target(&flow, text, "break 'outer outer", "'outer: loop {break");
+        target(&flow, text, "break", "while true");
+        assert_ne!(outer, inner);
+        let last_jump = function.body.tail.as_ref().unwrap();
+        let ExprKind::Loop { body, .. } = &last_jump.kind else {
+            panic!()
+        };
+        let StmtKind::Expr(inner_loop) = &body.statements[1].kind else {
+            panic!()
+        };
+        let ExprKind::Loop {
+            body: inner_body, ..
+        } = &inner_loop.kind
+        else {
+            panic!()
+        };
+        assert_eq!(flow.targets[&inner_body.statements[1].span], inner);
+        let last = body.statements.last().unwrap();
+        assert_eq!(flow.targets[&last.span], outer);
+        let payload = span(text, "outer; continue");
+        assert_eq!(
+            flow.uses[&Span {
+                end: payload.start + "outer".len(),
+                ..payload
+            }],
+            0
+        );
+    }
+
+    #[test]
+    fn while_target_is_in_scope_during_condition_evaluation() {
+        let text = "fn f()->Unit{'test: while {continue 'test; false} {break 'test}}";
+        let flow = Flow::resolve(&function(text)).unwrap();
+        let header = target(&flow, text, "continue 'test", "'test: while");
+        assert_eq!(target(&flow, text, "break 'test", "'test: while"), header);
+        assert!(flow.headers[&header].is_empty());
+    }
+
+    #[test]
+    fn jump_errors_include_unreachable_source_and_do_not_cross_functions() {
+        for (text, code, message, fragment) in [
+            (
+                "fn f()->Unit{break}",
+                "T005",
+                "jump needs an enclosing loop",
+                "break",
+            ),
+            (
+                "fn f()->Unit{continue 'missing}",
+                "T005",
+                "jump needs an enclosing loop",
+                "continue 'missing",
+            ),
+            (
+                "fn f()->Unit{loop {break 'missing}}",
+                "N002",
+                "unknown loop label",
+                "'missing",
+            ),
+            (
+                "fn f()->Unit{loop {return; continue 'missing}}",
+                "N002",
+                "unknown loop label",
+                "'missing",
+            ),
+            (
+                "fn f()->Unit{'x: loop {break}; break 'x}",
+                "T005",
+                "jump needs an enclosing loop",
+                "break 'x",
+            ),
+        ] {
+            let error = Flow::resolve(&function(text)).err().unwrap();
+            assert_eq!(error.code, code, "{text}");
+            assert_eq!(error.message, message, "{text}");
+            assert_eq!(error.span, span(text, fragment), "{text}");
+        }
+        let module = crate::parser::parse(
+            "fn a()->Unit{'x: loop {break}}\nfn b()->Unit{loop {continue 'x}}",
+            7,
+        )
+        .unwrap();
+        let ast::Decl::Function(first) = &module.declarations[0] else {
+            panic!()
+        };
+        let ast::Decl::Function(second) = &module.declarations[1] else {
+            panic!()
+        };
+        assert!(Flow::resolve(first).is_ok());
+        assert_eq!(Flow::resolve(second).err().unwrap().code, "N002");
+    }
+
+    #[test]
+    fn break_payload_uses_target_exit_not_the_unreachable_suffix() {
+        let text = "fn f(payload:I64, exit:I64, dead:I64)->Unit{let result=loop {break payload; use(dead)}; use(exit)}";
+        let flow = Flow::resolve(&function(text)).unwrap();
+        let target = target(&flow, text, "break payload", "loop {");
+        assert_eq!(flow.exits[&target], Live::from([1]));
+        assert_eq!(flow.after[&target], Live::from([1]));
+        assert_eq!(flow.headers[&target], Live::from([0, 1]));
+        assert_eq!(flow.after[&span(text, "break payload")], Live::from([1]));
+        let payload = span(text, "payload; use");
+        assert_eq!(
+            flow.after[&Span {
+                end: payload.start + "payload".len(),
+                ..payload
+            }],
+            Live::from([1])
+        );
+    }
+
+    #[test]
+    fn structural_backedges_do_not_import_unreachable_breaks_or_predict_constants() {
+        for (body, expected) in [
+            ("continue", Live::new()),
+            ("continue; break exit", Live::new()),
+            ("return; break exit", Live::new()),
+            ("if false {break exit}", Live::from([0])),
+        ] {
+            let text = format!("fn f(exit:I64)->Unit{{loop {{{body}}}; use(exit)}}");
+            let flow = Flow::resolve(&function(&text)).unwrap();
+            let target = span(&text, &format!("loop {{{body}}}"));
+            assert_eq!(flow.headers[&target], expected, "{body}");
+            assert_eq!(flow.after[&target], Live::from([0]), "{body}");
+        }
+    }
+
+    #[test]
+    fn nested_outer_jumps_use_enclosing_fixed_points_and_preserve_binding_ids() {
+        let text = "fn f(seed:I64, exit:I64)->Unit{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}}; use(exit)}";
+        let flow = Flow::resolve(&function(text)).unwrap();
+        let outer = target(&flow, text, "continue 'outer", "'outer: while");
+        let inner = span(
+            text,
+            "loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}",
+        );
+        assert_eq!(flow.bindings[&span(text, "var x=seed")], 2);
+        assert_eq!(flow.bindings[&span(text, "left:borrowed")], 3);
+        assert_eq!(flow.bindings[&span(text, "right:_")], 4);
+        assert_eq!(flow.exits[&outer], Live::from([1]));
+        assert_eq!(flow.after[&outer], Live::from([1]));
+        assert_eq!(flow.headers[&outer], Live::from([1, 2]));
+        assert_eq!(
+            flow.after[&span(text, "continue 'outer")],
+            flow.headers[&outer]
+        );
+        assert_eq!(flow.headers[&inner], Live::from([1, 2, 3]));
+        assert_eq!(
+            target(&flow, text, "break 'outer borrowed", "'outer: while"),
+            outer
+        );
+        let payload = span(text, "borrowed}; use");
+        assert_eq!(
+            flow.after[&Span {
+                end: payload.start + "borrowed".len(),
+                ..payload
+            }],
+            Live::from([1])
+        );
     }
 }

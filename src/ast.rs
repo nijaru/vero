@@ -146,7 +146,15 @@ pub enum StmtKind {
         value: Expr,
     },
     Return(Expr),
+    Break {
+        label: Option<OriginExpr>,
+        value: Option<Expr>,
+    },
+    Continue {
+        label: Option<OriginExpr>,
+    },
     While {
+        label: Option<OriginExpr>,
         condition: Expr,
         body: Block,
     },
@@ -200,6 +208,10 @@ pub enum ExprKind {
         mode: MatchMode,
         value: Box<Expr>,
         arms: Vec<Arm>,
+    },
+    Loop {
+        label: Option<OriginExpr>,
+        body: Block,
     },
     Block(Block),
 }

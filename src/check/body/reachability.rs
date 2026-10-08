@@ -14,10 +14,15 @@ pub(super) struct Hypothetical {
     first_local: usize,
     arguments: usize,
     values: usize,
+    controls: Vec<super::control::Target>,
 }
 
 impl FunctionChecker<'_> {
-    pub(super) fn hypothetical(&self) -> Hypothetical {
+    pub(super) fn hypothetical(&mut self) -> Hypothetical {
+        let controls = self.controls.clone();
+        for target in &mut self.controls {
+            target.hypothetical = true;
+        }
         Hypothetical {
             memory: self.snapshot(),
             inference: self.inference.clone(),
@@ -26,6 +31,7 @@ impl FunctionChecker<'_> {
             first_local: self.locals.len(),
             arguments: self.active_arguments.len(),
             values: self.active_values.len(),
+            controls,
         }
     }
 
@@ -65,6 +71,7 @@ impl FunctionChecker<'_> {
         self.proofs.outgoing.truncate(scope.outgoing);
         self.active_arguments.truncate(scope.arguments);
         self.active_values.truncate(scope.values);
+        self.controls = scope.controls;
         // Lexical IDs and checked access obligations remain: unreachable source
         // must still satisfy ordinary type, ownership, and access rules.
     }

@@ -16,6 +16,9 @@ pub(crate) enum Kind<'a> {
     Mut,
     Move,
     While,
+    Loop,
+    Break,
+    Continue,
     Return,
     If,
     Else,
@@ -23,7 +26,6 @@ pub(crate) enum Kind<'a> {
     Where,
     True,
     False,
-    Unsupported(&'a str),
     LParen,
     RParen,
     LBrace,
@@ -105,6 +107,9 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 "mut" => Kind::Mut,
                 "move" => Kind::Move,
                 "while" => Kind::While,
+                "loop" => Kind::Loop,
+                "break" => Kind::Break,
+                "continue" => Kind::Continue,
                 "return" => Kind::Return,
                 "if" => Kind::If,
                 "else" => Kind::Else,
@@ -112,7 +117,6 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 "where" => Kind::Where,
                 "true" => Kind::True,
                 "false" => Kind::False,
-                "break" | "continue" => Kind::Unsupported(word),
                 _ => Kind::Ident(word),
             }
         } else if byte == b'\'' {
@@ -310,6 +314,33 @@ mod tests {
         );
         assert_eq!(&text[tokens[1].span.start..tokens[1].span.end], &text[6..]);
         assert_eq!(tokens[2].span.start, text.len());
+    }
+
+    #[test]
+    fn loop_control_keywords_are_distinct_from_identifiers_and_label_tokens() {
+        let tokens = lex(
+            "loop break continue 'outer: while looped breaker continued",
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            tokens
+                .into_iter()
+                .map(|token| token.kind)
+                .collect::<Vec<_>>(),
+            [
+                Kind::Loop,
+                Kind::Break,
+                Kind::Continue,
+                Kind::Origin("outer"),
+                Kind::Colon,
+                Kind::While,
+                Kind::Ident("looped"),
+                Kind::Ident("breaker"),
+                Kind::Ident("continued"),
+                Kind::Eof,
+            ]
+        );
     }
 
     #[test]

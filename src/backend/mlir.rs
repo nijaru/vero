@@ -139,6 +139,15 @@ impl Value {
     }
 }
 
+#[derive(Clone)]
+struct LoopFrame {
+    id: crate::source::Span,
+    header: String,
+    exit: String,
+    output: Option<Value>,
+    regions: usize,
+}
+
 struct Emitter<'m, 'p> {
     module: &'m mut Module<'p>,
     locals: Vec<Value>,
@@ -147,6 +156,7 @@ struct Emitter<'m, 'p> {
     code: String,
     next: usize,
     regions: Vec<Vec<Value>>,
+    loops: Vec<LoopFrame>,
     frozen_bytes: Vec<(String, (String, String))>,
 }
 
@@ -162,6 +172,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             code: String::new(),
             next: 0,
             regions: vec![vec![]],
+            loops: vec![],
             frozen_bytes: vec![],
         }
     }
@@ -416,8 +427,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
     }
     fn cleanup(&mut self) {
-        let values = self
-            .regions
+        self.cleanup_from(0);
+    }
+    fn cleanup_from(&mut self, boundary: usize) {
+        let values = self.regions[boundary..]
             .iter()
             .rev()
             .flat_map(|region| region.iter().rev())
@@ -596,35 +609,97 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 false
             }
             Stmt::Expr(value) => self.expr(value).is_some(),
-            Stmt::While { condition, body } => {
-                let header = self.label();
-                let loop_body = self.label();
-                let exit = self.label();
-                self.br(&header);
-                self.mark(&header);
-                // Condition temporaries are destroyed on both edges each time.
-                self.push_region();
-                let condition = self.expr(condition);
-                let condition_ssa = condition.as_ref().map(|value| self.load(value));
-                self.pop_region(condition.is_some());
-                if let Some(condition) = condition_ssa {
-                    self.cond(&condition, &loop_body, &exit);
-                    self.mark(&loop_body);
-                    self.push_region();
-                    let continued = self.block(body).is_some();
-                    self.pop_region(continued);
-                    if continued {
-                        self.br(&header);
-                    }
-                    self.mark(&exit);
-                    true
-                } else {
-                    false
+            Stmt::Break { target, value } => {
+                let frame = self
+                    .loops
+                    .iter()
+                    .rev()
+                    .find(|frame| frame.id == *target)
+                    .expect("checked jump target")
+                    .clone();
+                let value = match value {
+                    Some(value) => Some(self.expr(value).expect("checked break payload continues")),
+                    None if frame.output.is_some() => Some(self.unit()),
+                    None => None,
+                };
+                if let Some(value) = value {
+                    self.transfer(frame.output.as_ref().expect("valued loop"), &value);
                 }
+                self.cleanup_from(frame.regions);
+                self.br(&frame.exit);
+                false
+            }
+            Stmt::Continue { target } => {
+                let frame = self
+                    .loops
+                    .iter()
+                    .rev()
+                    .find(|frame| frame.id == *target)
+                    .expect("checked jump target")
+                    .clone();
+                self.cleanup_from(frame.regions);
+                self.br(&frame.header);
+                false
+            }
+            Stmt::While {
+                target,
+                condition,
+                body,
+                continuing,
+            } => {
+                self.loop_body(*target, Some(condition), body, None, *continuing);
+                *continuing
             }
         };
         self.pop_region(continuing);
         continuing
+    }
+    fn loop_body(
+        &mut self,
+        id: crate::source::Span,
+        condition: Option<&Expr>,
+        body: &Block,
+        output: Option<Value>,
+        continuing: bool,
+    ) {
+        let frame = LoopFrame {
+            id,
+            header: self.label(),
+            exit: self.label(),
+            output,
+            regions: self.regions.len(),
+        };
+        self.loops.push(frame.clone());
+        self.br(&frame.header);
+        self.mark(&frame.header);
+        let enter_body = if let Some(condition) = condition {
+            let loop_body = self.label();
+            self.push_region();
+            let condition = self.expr(condition);
+            let ssa = condition.as_ref().map(|value| self.load(value));
+            self.pop_region(condition.is_some());
+            if let Some(ssa) = ssa {
+                self.cond(&ssa, &loop_body, &frame.exit);
+                self.mark(&loop_body);
+                true
+            } else {
+                false
+            }
+        } else {
+            true
+        };
+        if enter_body {
+            self.push_region();
+            let backedge = self.block(body).is_some();
+            self.pop_region(backedge);
+            if backedge {
+                self.br(&frame.header);
+            }
+        }
+        self.loops.pop();
+        if continuing {
+            self.mark(&frame.exit);
+        }
     }
     fn expr(&mut self, expr: &Expr) -> Option<Value> {
         let value = match &expr.kind {
@@ -842,6 +917,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 self.mark(&join);
                 output.unwrap()
+            }
+            ExprKind::Loop { body } => {
+                let continuing = self.module.program.inhabited(&expr.ty);
+                let output = continuing.then(|| self.slot(&expr.ty, true));
+                self.loop_body(expr.span, None, body, output.clone(), continuing);
+                return output;
             }
             ExprKind::Block(block) => return self.block(block),
         };

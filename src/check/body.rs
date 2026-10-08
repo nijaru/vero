@@ -1,6 +1,7 @@
 mod applications;
 mod calls;
 mod capabilities;
+mod control;
 mod destructuring;
 mod fields;
 mod functions;
@@ -56,6 +57,7 @@ pub(super) struct FunctionChecker<'a> {
     active_arguments: Vec<ir::capabilities::Position>,
     active_values: Vec<ir::capabilities::Position>,
     proofs: Proofs,
+    controls: Vec<control::Target>,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -86,6 +88,7 @@ impl<'a> FunctionChecker<'a> {
             active_arguments: vec![],
             active_values: vec![],
             proofs: Proofs::default(),
+            controls: vec![],
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(
@@ -658,7 +661,13 @@ impl<'a> FunctionChecker<'a> {
                     self.observe_return(&value);
                     ir::Stmt::Return(value)
                 }
-                ast::StmtKind::While { condition, body } => self.check_loop(condition, body)?,
+                ast::StmtKind::While {
+                    condition, body, ..
+                } => self.check_while(statement.span, condition, body)?,
+                ast::StmtKind::Break { value, .. } => {
+                    self.check_break(statement.span, value.as_ref())?
+                }
+                ast::StmtKind::Continue { .. } => self.check_continue(statement.span)?,
                 ast::StmtKind::Expr(value) => {
                     let value = self.expr(value, None)?;
                     if self.program.inhabited(&value.ty)
@@ -674,7 +683,8 @@ impl<'a> FunctionChecker<'a> {
                 }
             };
             terminated = match &checked {
-                ir::Stmt::Return(_) => true,
+                ir::Stmt::Return(_) | ir::Stmt::Break { .. } | ir::Stmt::Continue { .. } => true,
+                ir::Stmt::While { continuing, .. } => !continuing,
                 ir::Stmt::Expr(value) => !self.program.inhabited(&value.ty),
                 _ => false,
             };
@@ -759,50 +769,6 @@ impl<'a> FunctionChecker<'a> {
             tail,
             ty,
         })
-    }
-
-    fn check_loop(&mut self, condition: &ast::Expr, body: &ast::Block) -> Result<ir::Stmt> {
-        let span = body.span;
-        let local_count = self.locals.len();
-        let entry = self.snapshot();
-        let mut header = entry.clone();
-        let accesses = self.proofs.accesses.len();
-        let outgoing = self.proofs.outgoing.len();
-        loop {
-            self.proofs.accesses.truncate(accesses);
-            self.proofs.outgoing.truncate(outgoing);
-            // Recheck initialization and provenance over the actual entry and
-            // backedge predecessors. Only the final pass contributes typed IR.
-            let revision = (self.loans.revision(), self.inference.revision());
-            self.locals.truncate(local_count);
-            self.restore(header.clone());
-            let condition = self.expr(condition, Some(&Ty::Bool))?;
-            let mut exit = self.snapshot();
-            exit.locals.retain(|id, _| header.locals.contains_key(id));
-            if !self.program.inhabited(&condition.ty) {
-                let isolated = self.hypothetical();
-                let mut body = self.block(body, Some(&Ty::Unit))?;
-                self.finish_hypothetical(isolated, &mut body, span)?;
-                return Ok(ir::Stmt::Expr(condition));
-            }
-            let body = self.block(body, Some(&Ty::Unit))?;
-            if body.ty == Ty::Never {
-                self.restore(exit);
-                return Ok(ir::Stmt::While { condition, body });
-            }
-            let backedge = self.snapshot();
-            self.join(&entry, &[entry.clone(), backedge], span, &[]);
-            if self.states == header.locals
-                && self.incoming_contents == header.incoming
-                && self.temporary_contents == header.temporaries
-                && self.capabilities == header.capabilities
-                && (self.loans.revision(), self.inference.revision()) == revision
-            {
-                self.restore(exit);
-                return Ok(ir::Stmt::While { condition, body });
-            }
-            header = self.snapshot();
-        }
     }
 
     fn expr(&mut self, syntax: &ast::Expr, expected: Option<&Ty>) -> Result<Expr> {
@@ -1238,6 +1204,9 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Match { mode, value, arms } => {
                 self.matching(*mode, value, arms, expected, required, span)?
+            }
+            ast::ExprKind::Loop { body, .. } => {
+                self.check_unconditional_loop(span, body, expected, required)?
             }
             ast::ExprKind::Block(body) => {
                 let body = self.block_context(body, expected, required)?;

@@ -10,6 +10,63 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn loop_targets_join_only_actual_exits_and_all_backedges() {
+    let support = "fn stop()->Never{stop()}\nfn target(a:I64,b:I64)->I64{a+b}\nenum Empty{}\n";
+    for function in [
+        "fn f()->I64{loop{break 7}}",
+        "fn f()->Never{loop{continue}}",
+        "fn f()->Never{loop{()}}",
+        "fn f()->I64{loop{if false{break 7}}}",
+        "fn f()->Unit{loop{break}}",
+        "fn f()->Never{loop{break stop()}}",
+        "fn f()->Bytes{loop{let b=bytes();break b}}",
+        "fn f['a](move p:&'a mut I64)->&'a mut I64{loop{break p}}",
+        "fn f()->I64{while {break}{};0}",
+        "fn f()->Never{while {continue}{}}",
+        "fn f()->I64{'outer:loop{loop{break 'outer 7}}}",
+        "fn f(flag:Bool,move mut b:Bytes)->I64{loop{if flag{let _=move b;b=bytes();continue};break b.len()}}",
+        "fn f()->I64{loop{if stop(){break true}else{break ()}}}",
+        "fn f()->I64{loop{target(stop(),{break true})}}",
+        "fn f(move e:Empty)->I64{loop{match move e {} }}",
+        "fn f(move e:Result[Empty,I64])->I64{loop{match move e {Ok(x)=>{break true},Err(n)=>{break n}}}}",
+        "fn f()->I64{var x=1;var y=2;var p=&mut x;let old=loop{let saved=move p;p=&mut y;break saved};*old=7;*p=8;x+y}",
+        "fn f()->I64{var n=0;'scan:while {n=n+1;if n<3{continue 'scan};if n==5{break 'scan};true}{n=n+1};n}",
+    ] {
+        let source = format!("{support}{function}\nfn main()->I64{{0}}");
+        check_source(&source)
+            .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
+    }
+    for (function, code) in [
+        ("fn f()->I64{loop{1}}", "T001"),
+        ("fn f()->Unit{while true{break ()}}", "T001"),
+        (
+            "fn f(flag:Bool)->I64{loop{if flag{break true}else{break 1}}}",
+            "T001",
+        ),
+        ("fn f()->I64{loop{break bytes()};0}", "T003"),
+        ("fn f()->I64{break 1}", "T005"),
+        ("fn f()->I64{loop{continue 'missing}}", "N002"),
+        ("fn f()->I64{loop{break absent}}", "N002"),
+        ("fn f()->I64{while {continue}{};0}", "T002"),
+        (
+            "fn f(flag:Bool,move b:Bytes)->I64{loop{if flag{let _=move b;continue};break b.len()}}",
+            "B001",
+        ),
+        (
+            "fn f(flag:Bool,move b:Bytes)->I64{'outer:loop{loop{let _=move b;continue 'outer}}}",
+            "B001",
+        ),
+        ("fn f()->&'static I64{loop{let x=1;break &x}}", "B003"),
+        (
+            "fn f()->I64{loop{if stop(){break absent}else{break ()}}}",
+            "N002",
+        ),
+    ] {
+        rejects(&format!("{support}{function}\nfn main()->I64{{0}}"), code);
+    }
+}
+
+#[test]
 fn resolved_types_calls_and_exhaustive_patterns() {
     let valid = "enum Error { Bad(I64), Empty }\nfn parse(x: I64) -> Result[I64, Error] { if x < 0 { return Err(Error.Bad(x)) }\nOk(x) }\nfn main() -> I64 { match parse(3) { Ok(x) => { x }, Err(e) => { match e { Error.Bad(n) => { n }, Error.Empty => { 0 } } } } }";
     check_source(valid).unwrap_or_else(|error| panic!("{}", error.message));

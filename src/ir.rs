@@ -393,9 +393,18 @@ pub(crate) enum Stmt {
         value: Expr,
     },
     Return(Expr),
+    Break {
+        target: Span,
+        value: Option<Expr>,
+    },
+    Continue {
+        target: Span,
+    },
     While {
+        target: Span,
         condition: Expr,
         body: Block,
+        continuing: bool,
     },
     Expr(Expr),
 }
@@ -446,6 +455,7 @@ impl Expr {
             | ExprKind::Try(_)
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
+            | ExprKind::Loop { .. }
             | ExprKind::Block(_) => true,
         }
     }
@@ -495,6 +505,9 @@ pub(crate) enum ExprKind {
         value: Box<Expr>,
         consuming: bool,
         arms: Vec<Arm>,
+    },
+    Loop {
+        body: Block,
     },
     Block(Block),
 }

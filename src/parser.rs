@@ -481,10 +481,7 @@ impl<'a> Parser<'a> {
                 Kind::Let | Kind::Var => self.binding(start)?,
                 Kind::Return => {
                     self.bump();
-                    let value = if self.at(&Kind::Newline)
-                        || self.at(&Kind::Semi)
-                        || self.at(&Kind::RBrace)
-                    {
+                    let value = if self.payload_end() {
                         Expr {
                             kind: ExprKind::Unit,
                             span: Span {
@@ -501,16 +498,9 @@ impl<'a> Parser<'a> {
                         kind: StmtKind::Return(value),
                     }
                 }
-                Kind::While => {
-                    self.bump();
-                    let condition = self.expr(0, false, false)?;
-                    self.newlines();
-                    let body = self.block()?;
-                    Stmt {
-                        span: start.join(body.span),
-                        kind: StmtKind::While { condition, body },
-                    }
-                }
+                Kind::Break | Kind::Continue => self.jump()?,
+                Kind::While => self.while_stmt()?,
+                Kind::Origin(_) if self.labeled_while() => self.while_stmt()?,
                 _ => {
                     let value = self.expr(0, true, false)?;
                     if self.eat(&Kind::Assign).is_some() {
@@ -562,6 +552,81 @@ impl<'a> Parser<'a> {
             statements,
             tail,
             span: start.join(end),
+        })
+    }
+
+    fn payload_end(&self) -> bool {
+        self.at(&Kind::Newline) || self.at(&Kind::Semi) || self.at(&Kind::RBrace)
+    }
+
+    fn jump(&mut self) -> Result<Stmt> {
+        let token = self.bump();
+        let label = if matches!(self.peek().kind, Kind::Origin(_)) {
+            Some(self.origin()?)
+        } else {
+            None
+        };
+        let mut span = label
+            .as_ref()
+            .map_or(token.span, |label| token.span.join(label.span));
+        let kind = if token.kind == Kind::Break {
+            // Like return, a written payload must start on the same line.
+            let value = if self.payload_end() {
+                None
+            } else {
+                Some(self.expr(0, true, false)?)
+            };
+            if let Some(value) = &value {
+                span = span.join(value.span);
+            }
+            StmtKind::Break { label, value }
+        } else {
+            StmtKind::Continue { label }
+        };
+        Ok(Stmt { kind, span })
+    }
+
+    fn labeled_while(&self) -> bool {
+        let tokens = self.tokens.as_slice();
+        matches!(tokens.get(1).map(|token| &token.kind), Some(Kind::Colon))
+            && matches!(tokens.get(2).map(|token| &token.kind), Some(Kind::While))
+    }
+
+    fn loop_label(&mut self) -> Result<Option<OriginExpr>> {
+        if !matches!(self.peek().kind, Kind::Origin(_)) {
+            return Ok(None);
+        }
+        let label = self.origin()?;
+        self.expect(&Kind::Colon, "':' after loop label")?;
+        Ok(Some(label))
+    }
+
+    fn while_stmt(&mut self) -> Result<Stmt> {
+        let start = self.peek().span;
+        let label = self.loop_label()?;
+        self.expect(&Kind::While, "while after loop label")?;
+        let condition = self.expr(0, false, false)?;
+        self.newlines();
+        let body = self.block()?;
+        Ok(Stmt {
+            span: start.join(body.span),
+            kind: StmtKind::While {
+                label,
+                condition,
+                body,
+            },
+        })
+    }
+
+    fn loop_expr(&mut self) -> Result<Expr> {
+        let start = self.peek().span;
+        let label = self.loop_label()?;
+        self.expect(&Kind::Loop, "loop after loop label")?;
+        self.newlines();
+        let body = self.block()?;
+        Ok(Expr {
+            span: start.join(body.span),
+            kind: ExprKind::Loop { label, body },
         })
     }
 
@@ -715,7 +780,7 @@ impl<'a> Parser<'a> {
             }
             Kind::If => return self.if_expr(multiline),
             Kind::Match => return self.match_expr(multiline),
-            Kind::Unsupported(word) => return Err(self.error(format!("'{word}' is not supported"))),
+            Kind::Loop | Kind::Origin(_) => return self.loop_expr(),
             _ => return Err(self.error("expected an expression")),
         };
         Ok(Expr { kind, span: start })
@@ -929,6 +994,150 @@ mod tests {
         };
         assert_eq!(*op, expected);
         (left, right)
+    }
+
+    #[test]
+    fn loops_are_operands_and_labeled_whiles_are_statements() {
+        let text = "fn f()->Unit{let value = 1 + 'outer: loop\n{break 'outer (2\n+ 3)}; 'scan: while ready\n{continue 'scan}}";
+        let module = parse(text, 8).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!()
+        };
+        let StmtKind::Let { value, .. } = &function.body.statements[0].kind else {
+            panic!()
+        };
+        let (_, right) = bin(value, Binary::Add);
+        let ExprKind::Loop {
+            label: Some(label),
+            body: loop_body,
+        } = &right.kind
+        else {
+            panic!()
+        };
+        assert_eq!(label.name, "outer");
+        assert_eq!(&text[label.span.start..label.span.end], "'outer");
+        assert_eq!(label.span.source, 8);
+        assert_eq!(
+            &text[right.span.start..right.span.end],
+            "'outer: loop\n{break 'outer (2\n+ 3)}"
+        );
+        assert!(loop_body.tail.is_none());
+        let StmtKind::Break {
+            label: Some(label),
+            value: Some(value),
+        } = &loop_body.statements[0].kind
+        else {
+            panic!()
+        };
+        assert_eq!(label.name, "outer");
+        bin(value, Binary::Add);
+        let statement = &function.body.statements[1];
+        let StmtKind::While {
+            label: Some(label),
+            body: while_body,
+            ..
+        } = &statement.kind
+        else {
+            panic!()
+        };
+        assert_eq!(label.name, "scan");
+        assert_eq!(
+            &text[statement.span.start..statement.span.end],
+            "'scan: while ready\n{continue 'scan}"
+        );
+        assert!(
+            matches!(&while_body.statements[0].kind, StmtKind::Continue { label: Some(label) } if label.name == "scan")
+        );
+        assert!(function.body.tail.is_none());
+
+        let block = body("f(loop {break 1}, 2 * loop {break 3}).field?");
+        assert!(matches!(block.tail.unwrap().kind, ExprKind::Try(_)));
+        let block = body("while ready {break 1}"); // prohibition belongs to type checking
+        assert!(matches!(
+            block.statements[0].kind,
+            StmtKind::While { label: None, .. }
+        ));
+    }
+
+    #[test]
+    fn jumps_terminate_statements_and_do_not_continue_payloads_across_newlines() {
+        for source in [
+            "break",
+            "break 'outer",
+            "continue",
+            "continue 'outer",
+            "return",
+        ] {
+            for separator in ["", "\n", ";"] {
+                let block = body(&format!("{source}{separator}"));
+                assert_eq!(block.statements.len(), 1, "{source}{separator}");
+                assert!(block.tail.is_none());
+            }
+        }
+        for source in ["break\n42", "break 'outer\n42"] {
+            let block = body(source);
+            assert!(matches!(
+                block.statements[0].kind,
+                StmtKind::Break { value: None, .. }
+            ));
+            assert!(matches!(block.tail.unwrap().kind, ExprKind::Int(42)));
+        }
+        let block = body("break 42\n7");
+        assert!(matches!(
+            block.statements[0].kind,
+            StmtKind::Break {
+                value: Some(Expr {
+                    kind: ExprKind::Int(42),
+                    ..
+                }),
+                ..
+            }
+        ));
+        assert!(matches!(block.tail.unwrap().kind, ExprKind::Int(7)));
+        // Even in a multiline call argument, the block's jump obeys statement rules.
+        let block = body("f(loop { break\n42 })");
+        let ExprKind::Call { args, .. } = &block.tail.unwrap().kind else {
+            panic!()
+        };
+        let ExprKind::Loop { body, .. } = &args[0].kind else {
+            panic!()
+        };
+        assert!(matches!(
+            body.statements[0].kind,
+            StmtKind::Break { value: None, .. }
+        ));
+    }
+
+    #[test]
+    fn malformed_labels_and_jumps_are_rejected_without_panicking() {
+        for source in [
+            "'outer loop {}",
+            "'outer: {}",
+            "'outer: if true {}",
+            "'outer:\nloop {}",
+            "'outer: while {}",
+            "'outer: loop",
+            "break 'outer:",
+            "break 'outer 'other",
+            "break 1 2",
+            "continue 1",
+            "continue 'outer 1",
+            "continue 'outer 'other",
+            "f(break 1)",
+            "let x = continue",
+            "let x = 'outer: while true {}",
+        ] {
+            let text = format!("fn f()->Unit{{{source}}}");
+            let error = parse(&text, 0).unwrap_err();
+            assert_eq!(error.code, "parse", "{source}");
+            assert!(error.span.end <= text.len(), "{source}");
+        }
+        let text = "fn f()->Unit{'outer: loop {while true {break 'outer f(loop {continue})}}}";
+        for (end, _) in text.char_indices() {
+            if let Err(error) = parse(&text[..end], 0) {
+                assert!(error.span.end <= end);
+            }
+        }
     }
 
     #[test]
@@ -1573,8 +1782,6 @@ pub fn handle(mut
             "fn f() -> Int { match x { _ => { 1 } } }",
             "fn f() -> Int { f[Int](1) }",
             "fn f[T]() -> Int {}",
-            "fn f() -> Int { break }",
-            "fn f() -> Int { continue }",
             "fn f() -> Int { 1 = 2 }",
             "fn f() -> Int { 1 2 }",
             "fn f() -> Int { if X{value: true} { 1 } }",

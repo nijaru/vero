@@ -98,7 +98,7 @@ contract; this does not grant mutation of a shared descriptor's referent.
 Calls use ordinary expressions: `append(buffer, 65)` and
 `consume(move buffer)`. Fresh affine values transfer directly. Existing affine
 owners require `move` when passed to take parameters, bound to another owner,
-or stored in constructors. Return values, block results, `?`, and consuming
+or stored in constructors. Return and break values, block results, `?`, and consuming
 matches inherently acquire their results: Copy storage is copied, while whole
 affine owners transfer ownership.
 A moved owner cannot be read or transferred until its whole writable storage
@@ -301,8 +301,20 @@ short-circuit. Arithmetic/comparison operands are `I64`; logical operands are
 `== != < <= > >=`, `&& ||`, and `!`, with ordinary precedence.
 
 `if condition { value } else { value }` and `match` are expressions. `while`
-is a statement with a Boolean condition and a unit-valued body. Match arms
-are braced, exhaustive, and bind at most one variant payload:
+is a statement with a Boolean condition and a Unit-valued continuing body.
+`loop { ... }` is an expression whose result comes from its reachable `break`
+values, which must agree in type. Bare `break` supplies Unit. A continuing loop
+body must be Unit: `loop { 1 }` diagnoses rather than discarding its tail.
+With no reachable break, a loop has type Never.
+
+`break` and `continue` are terminating statements targeting the nearest loop.
+While breaks cannot carry a written value, even `()`. Apostrophe labels select
+an enclosing target: `'outer: loop { ... }`, `'scan: while condition { ... }`,
+`break 'outer value`, and `continue 'scan`. Labels have their own lexical
+namespace within each function; a while target includes its condition.
+Transferred break values retain ownership and loan obligations.
+
+Match arms are braced, exhaustive, and bind at most one variant payload:
 
 ```kero
 match result {
@@ -336,9 +348,13 @@ are still checked, but contribute no continuing state or result type.
 Branch value types must agree, except for nonreturning paths. A return inside a
 mandatory operand ends that path before the enclosing resolved operation runs;
 earlier operands have already evaluated. Nonreturning conditions never select a
-branch or enter a loop. Only continuing paths contribute state to later joins.
+branch or enter a while body. A break during condition evaluation can still exit
+that while; a continue returns to its header. Only continuing paths contribute
+state to later joins. Loop headers include entry, fallthrough, and all continues;
+exits include actual breaks. Impossible arms and unevaluated operand suffixes
+cannot supply loop exits or result types.
 Reachability is structural: `while true` remains Unit-valued, not a proof of
-divergence. `loop`, `break`, `continue`, and labels are not implemented yet.
+divergence, and `loop { if false { break 1 } }` is integer-valued.
 
 `Result[T, E]` has explicit `Ok(value)` and `Err(error)` construction.
 `operation()?` extracts success or returns the same error type from the current
@@ -392,8 +408,10 @@ hosted allocator; allocation failure is not a typed error.
 
 ## Cleanup and execution limits
 
-Ordinary exits, including typed-error returns, drop lexical owners without
-cloning. Locals drop in reverse declaration order; record fields in declaration
+Ordinary exits, including typed-error returns and loop jumps, drop initialized
+owners without cloning. Break values transfer before cleanup. Break and continue
+unwind only crossed lexical and expression regions; an inner operand-loop
+preserves preparations outside its target. Locals drop in reverse declaration order; record fields in declaration
 order. Borrow last use is not a destruction point. Explicit fallible output
 flushes are distinct from cleanup. There are no user-defined destructors or
 fallible finalization APIs yet.

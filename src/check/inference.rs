@@ -228,7 +228,15 @@ impl Inference {
                     self.expression(target);
                     self.expression(value);
                 }
-                ir::Stmt::While { condition, body } => {
+                ir::Stmt::Break { value, .. } => {
+                    if let Some(value) = value {
+                        self.expression(value);
+                    }
+                }
+                ir::Stmt::Continue { .. } => {}
+                ir::Stmt::While {
+                    condition, body, ..
+                } => {
                     self.expression(condition);
                     self.block(body);
                 }
@@ -297,7 +305,7 @@ impl Inference {
                     self.block(&mut arm.body);
                 }
             }
-            ir::ExprKind::Block(block) => self.block(block),
+            ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
             ir::ExprKind::Int(_)
             | ir::ExprKind::Bool(_)
             | ir::ExprKind::Bytes(_)

@@ -748,6 +748,81 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "loops.kero",
+        r#"
+        fn unfinished(move b:Bytes,n:I64)->I64 { 999 }
+        fn keep(b:Bytes,n:I64)->I64 { b.len()+n }
+        fn early()->Bytes {
+            'done:loop {
+                var discarded=bytes();discarded.push(90)
+                var returned=bytes();returned.push(65)
+                unfinished(move discarded,{break 'done returned})
+            }
+        }
+        fn parts()->List[Bytes] {
+            loop {
+                var parts:List[Bytes]=list()
+                var piece=bytes();piece.push(66)
+                parts.push(move piece)
+                break parts
+            }
+        }
+        fn forward['a](move p:&'a mut I64)->&'a mut I64 { loop{break p} }
+        fn run()->Result[Unit,IoError] {
+            let returned=early();print_view(returned.view())?
+            let pieces=parts();print_i64(pieces.len())?
+            var prefix=bytes();prefix.push(67)
+            print_i64(keep(prefix,loop{break 4}))?
+            var n=0
+            let found='outer:loop {
+                n=n+1
+                loop {
+                    if n<3{continue 'outer}
+                    break 'outer n
+                }
+            }
+            print_i64(found)?
+            n=0
+            'scan:while {
+                n=n+1
+                if n<3{continue 'scan}
+                if n==5{break 'scan}
+                true
+            } { n=n+1 }
+            print_i64(n)?
+            n=0
+            let last=loop {
+                var work=bytes();work.push(68)
+                n=n+1
+                if n<3{continue}
+                break work.len()
+            }
+            print_i64(last)?
+            var x=1;var y=2;var p=&mut x
+            let old=loop{let saved=move p;p=&mut y;break saved}
+            *old=7;*p=8
+            print_i64(x)?;print_i64(y)?
+            let final_pointer=forward(&mut x)
+            *final_pointer=9
+            print_i64(x)?
+            Ok(())
+        }
+        fn main()->I64{match run(){Ok(u)=>{0},Err(e)=>{1}}}
+    "#,
+    );
+    let binary = directory.build(&source, "loops");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"A1\n5\n3\n5\n1\n7\n8\n9\n",
+        b"",
+    );
+}
+
+#[test]
 fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
     let directory = Directory::new();
     for (name, body, prefix) in [
