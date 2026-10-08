@@ -254,6 +254,74 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
+    for source in [
+        "struct Row['a]{tag:View['a]}\ntype Family['a]=Row['a]\nfn f['a](tag:View['a])->Row['a]{Family['a]{tag:tag}}\nfn main()->I64{let row=Row['static]{tag:\"A\"};let Family['static]{tag}=row;tag.len()}",
+        "enum Reply['a]{Full(View['a]),Empty}\ntype Choice['a]=Reply['a]\nfn main()->I64{let e=Reply['_].Full(\"A\");match e{Choice['static].Full(v)=>{v.len()},Reply['static].Empty=>{0}}}",
+        "enum Reply['a]{Full(View['a]),Empty}\nfn main()->I64{let e=Reply['static].Empty;match e{Reply['static].Full(v)=>{v.len()},Reply['_].Empty=>{0}}}",
+        "type Outcome['a]=Result[View['a],IoError]\nfn main()->I64{let result=Outcome['static].Ok(\"A\");match result{Outcome['static].Ok(v)=>{v.len()},Outcome['static].Err(e)=>{0}}}",
+        "type Gate['a]=I64 where 'a:'static\nfn main()->I64{Gate['static].from(3)}",
+        "struct Token['a]{}\ntype Phantom['a]=Token['a]\nfn main()->I64{let token=Phantom['static]{};let Token['static]{}=token;0}",
+        "struct Row['a]{tag:View['a]}\nfn main()->I64{var bytes:Bytes=bytes();bytes.push(65);let row=Row['_]{tag:bytes.view()};let Row['_]{tag}=row;tag.len()}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
+    }
+    for (source, code) in [
+        (
+            "struct Row['a]{tag:View['a]}\nfn main()->I64{var bytes:Bytes=bytes();bytes.push(65);let row=Row['static]{tag:bytes.view()};row.tag.len()}",
+            "B003",
+        ),
+        (
+            "struct Row['a]{tag:View['a]}\nfn f['a](tag:View['a])->Row['a]{Row['static]{tag:\"A\"}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "enum E['a]{Empty}\nfn f['a](e:E['a])->I64{match e{E['static].Empty=>{0}}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "enum E['a]{Full(View['a]),Empty}\nfn main()->I64{var data:Bytes=bytes();data.push(65);let e=E['_].Full(data.view());match e{E['static].Full(v)=>{v.len()},E['static].Empty=>{0}}}",
+            "B003",
+        ),
+        (
+            "struct Token['a]{}\nfn f['a](t:Token['a])->I64{let Token['static]{}=t;0}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "struct Token['a]{}\nfn main()->I64{let t=Token['_]{};0}",
+            "T001",
+        ),
+        (
+            "struct Token['a]{}\nfn main()->I64{let t=Token['static,'static]{};0}",
+            "T001",
+        ),
+        (
+            "enum E['a]{Empty}\nfn main()->I64{let e=E.Empty['static]();0}",
+            "T001",
+        ),
+        (
+            "enum E['a]{Empty}\nfn main()->I64{let e=E['missing].Empty;0}",
+            "N002",
+        ),
+        (
+            "type Gate['a]=I64 where 'a:'static\nfn f['a](p:&'a I64)->I64{Gate['a].from(1)}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "struct Gate['a] where 'a:'static{}\nfn f['a](p:&'a I64)->I64{let t=Gate['a]{};0}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "enum E['a]{Empty}\nfn main()->I64{let E=1;E['static].Empty()}",
+            "T010",
+        ),
+        ("fn f['a]()->I64{0}\nfn main()->I64{f['static]}", "T010"),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
     for source in [
         "fn id['a](p:&'a I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{id['a](p)}\nfn main()->I64{let n=3;*id['_](&n)}",

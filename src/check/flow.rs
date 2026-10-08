@@ -36,7 +36,7 @@ impl Flow {
     pub fn local(&self, expression: &ast::Expr) -> Option<usize> {
         match &expression.kind {
             ExprKind::Name(_) => self.uses.get(&expression.span).copied(),
-            ExprKind::Field(base, _) => self.local(base),
+            ExprKind::Field(base, _) | ExprKind::Specialize { base, .. } => self.local(base),
             _ => None,
         }
     }
@@ -137,6 +137,7 @@ impl Flow {
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
+            | ExprKind::Specialize { base: inner, .. }
             | ExprKind::Try(inner) => self.expression(inner, live),
             ExprKind::Binary(_, left, right) => {
                 let before_right = self.expression(right, live.clone());
@@ -306,6 +307,7 @@ impl Resolver {
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
+            | ExprKind::Specialize { base: inner, .. }
             | ExprKind::Try(inner) => self.expression(inner)?,
             ExprKind::Binary(_, left, right) => {
                 self.expression(left)?;

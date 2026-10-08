@@ -59,7 +59,13 @@ private nominal identities.
 Aliases can declare origins: `type Ref['a] = &'a I64`. Applications specify
 all origin arguments, including local `'_` inference. Constructors and patterns
 infer alias origins from the surrounding type or supplied values; unconstrained
-arguments diagnose. An alias can add bounds after its target, such as
+arguments diagnose. Value applications can also specify the full vector, as in
+`Family['static] { tag: "A" }`, `Choice['_].Full(value)`, and
+`let Family['_] { tag } = value`. Brackets follow the declaration name, before
+fields or a variant name. The same syntax works for nominal types and enum
+patterns; aliases to `Result` support qualified `.Ok` and `.Err` constructors
+and patterns. Explicit arguments remain invariant with the surrounding type,
+including phantom parameters; `'_` may infer from context or actual suppliers. An alias can add bounds after its target, such as
 `type Gate['a] = I64 where 'a: 'static`. These obligations survive nested
 expansion and unused parameters: inputs assume them, outputs prove them, and
 local uses check them. Input-origin elision considers only the expanded type,
@@ -205,8 +211,7 @@ have static provenance. Arguments follow declaration order, including distinct
 origins introduced by elided inputs. Caller-bound names and `'static` fix an
 argument; `'_` retains ordinary call inference. Supplied origins still require
 all signature bounds and actual borrow suppliers to hold; they grant no DATA
-or access authority. Explicit type arguments and alias/nominal constructor
-specialization are not implemented.
+or access authority. Explicit type arguments are not implemented.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded

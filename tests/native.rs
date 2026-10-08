@@ -748,6 +748,92 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
+    let directory = Directory::new();
+    directory.write(
+        "library.kero",
+        r#"
+        pub struct Packet['a,'unused]{pub tag:View['a],pub data:Bytes}
+        pub type Family['a,'unused]=Packet['a,'unused]
+        pub enum Choice['a]{Full(Packet['a,'static]),Empty}
+        pub type Selected['a]=Choice['a]
+        pub type Answer['a]=Result[Packet['a,'static],IoError]
+        pub type Count['a]=I64 where 'a:'static
+        pub struct Handle['a]{pub p:&'a mut I64}
+        pub struct Secret['a]{hidden:View['a]}
+        pub fn make['a](tag:View['a])->Answer['a]{
+            var data:Bytes=bytes()
+            data.push(88)
+            Answer['a].Ok(Family['a,'static]{tag:tag,data:move data})
+        }
+    "#,
+    );
+    let source = directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as lib
+        fn main()->Result[I64,IoError]{
+            var input:Bytes=bytes()
+            input.push(65)
+            let family=lib.Family['_,'static]{tag:input.view(),data:bytes()}
+            let lib.Packet['_,'static]{tag:first,data:_}=move family
+            print_view(first)?
+            let choice=lib.Selected['_].Full(lib.make['_](input.view())?)
+            match move choice {
+                lib.Selected['_].Full(packet)=>{
+                    let lib.Family['_,'static]{tag,data}=move packet
+                    print_view(tag)?
+                    print_i64(data.len())?
+                },
+                lib.Choice['_].Empty=>{}
+            }
+            let literal=lib.Family['static,'static]{tag:"B",data:bytes()}
+            print_view(literal.tag)?
+            print_view("\n")?
+            print_i64(lib.Count['static].from(7))?
+            var value=5
+            let handle=lib.Handle['_]{p:&mut value}
+            let lib.Handle['_]{p}=move handle
+            *p=9
+            print_i64(*p)?
+            Ok(0)
+        }
+    "#,
+    );
+    let check = cli().arg("check").arg(&source).output().unwrap();
+    assert_eq!(check.status.code(), Some(0), "{check:?}");
+    let binary = directory.build(&source, "constructors");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"AA1\nB\n7\n9\n",
+        b"",
+    );
+    for (program, code) in [
+        (
+            "import \"library.kero\" as lib\nfn main()->I64{let secret=lib.Secret['static]{hidden:missing};0}",
+            "N003",
+        ),
+        (
+            "import \"library.kero\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};packet.tag.len()}",
+            "B003",
+        ),
+        (
+            "import \"library.kero\" as lib\nfn f['a](p:lib.Packet['a,'static])->I64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->I64{0}",
+            "B003",
+        ),
+    ] {
+        directory.write("main.kero", program);
+        let output = cli().arg("check").arg(&source).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots() {
     let directory = Directory::new();
     directory.write(

@@ -1,5 +1,5 @@
 use super::super::passing;
-use super::{FunctionChecker, Symbol, path, result};
+use super::{FunctionChecker, Symbol, result};
 use crate::ast::{self, Mode};
 use crate::ir::loans::{Access, Site, Target};
 use crate::ir::origins::{Origin, Owner};
@@ -37,11 +37,19 @@ impl FunctionChecker<'_> {
 
     pub(super) fn constructor(
         &mut self,
-        path: &[String],
+        value_path: &ast::ValuePath<'_>,
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Option<(Tag, Ty, Option<Ty>)>> {
+        let path = value_path.names.as_slice();
         if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
+            if value_path.application.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "Ok/Err takes no origin arguments",
+                ));
+            }
             let Some(ty @ Ty::Result(ok, error)) = expected else {
                 return Err(Diagnostic::new(
                     span,
@@ -59,6 +67,13 @@ impl FunctionChecker<'_> {
         if path.len() == 2
             && let Some(kind) = ir::BuiltinEnum::named(&path[0])
         {
+            if value_path.arguments(1, span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "builtin enum takes no origin arguments",
+                ));
+            }
             return self.builtin_constructor(kind, &path[1], span).map(Some);
         }
         if path.len() < 2 {
@@ -70,11 +85,21 @@ impl FunctionChecker<'_> {
         let ty = match self.type_symbol(prefix) {
             Some(Symbol::Enum(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
-                self.nominal_type(Owner::Enum(id), expected, span)
+                self.nominal_type(
+                    Owner::Enum(id),
+                    value_path.arguments(prefix.len(), span)?,
+                    expected,
+                    span,
+                )?
             }
             Some(Symbol::Alias(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
-                self.alias_value_type(id, expected, span)?
+                self.alias_value_type(
+                    id,
+                    value_path.arguments(prefix.len(), span)?,
+                    expected,
+                    span,
+                )?
             }
             _ => return Ok(None),
         };
@@ -82,6 +107,14 @@ impl FunctionChecker<'_> {
             return self
                 .builtin_constructor(kind, path.last().expect("nonempty"), span)
                 .map(Some);
+        }
+        if let Ty::Result(ok, error) = &ty {
+            let (tag, payload) = match path.last().expect("nonempty").as_str() {
+                "Ok" => (Tag::Ok, *ok.clone()),
+                "Err" => (Tag::Err, *error.clone()),
+                _ => return Err(Diagnostic::new(span, "N002", "unknown Result variant")),
+            };
+            return Ok(Some((tag, ty, Some(payload))));
         }
         let Ty::Enum(id, _) = &ty else {
             return Ok(None);
@@ -111,7 +144,12 @@ impl FunctionChecker<'_> {
         owner.map(|declaration| declaration.symbol)
     }
 
-    fn integer_conversion(&mut self, path: &[String], span: Span) -> Result<Option<Builtin>> {
+    fn integer_conversion(
+        &mut self,
+        value_path: &ast::ValuePath<'_>,
+        span: Span,
+    ) -> Result<Option<Builtin>> {
+        let path = value_path.names.as_slice();
         let Some((name, prefix)) = path.split_last() else {
             return Ok(None);
         };
@@ -126,7 +164,18 @@ impl FunctionChecker<'_> {
             if self.names.alias_template(self.program, id, span)?.ty != Ty::I64 {
                 return Ok(None);
             }
-            self.alias_value_type(id, Some(&Ty::I64), span)?;
+            self.alias_value_type(
+                id,
+                value_path.arguments(prefix.len(), span)?,
+                Some(&Ty::I64),
+                span,
+            )?;
+        } else if value_path.arguments(prefix.len(), span)?.is_some() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "I64 takes no origin arguments",
+            ));
         }
         Ok(Some(Builtin::IntegerConversion(policy)))
     }
@@ -146,27 +195,11 @@ impl FunctionChecker<'_> {
     pub(super) fn call(
         &mut self,
         callee: &ast::Expr,
-        origins: Option<&[ast::OriginExpr]>,
         args: &[ast::Expr],
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Expr> {
-        if let Some(origins) = origins {
-            let id = if self.flow.local(callee).is_none()
-                && let Some(path) = path(callee)
-                && let Symbol::Function(id) = self.names.symbol(self.module, &path, span)?
-            {
-                id
-            } else {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "explicit origin arguments require a resolved function",
-                ));
-            };
-            return self.function_call(id, Some(origins), args, span);
-        }
-        if let Some(path) = path(callee)
+        if let Some(path) = callee.path()
             && self.flow.local(callee).is_none()
         {
             if let Some(conversion) = self.integer_conversion(&path, span)? {
@@ -208,8 +241,9 @@ impl FunctionChecker<'_> {
                 value.borrowing = borrowing;
                 return Ok(value);
             }
-            if path.len() == 1
-                && let Some(builtin) = match path[0].as_str() {
+            if path.names.len() == 1
+                && path.application.is_none()
+                && let Some(builtin) = match path.names[0].as_str() {
                     "bytes" => Some(Builtin::Bytes),
                     "list" => Some(Builtin::List),
                     "argument" => Some(Builtin::Argument),
@@ -221,19 +255,28 @@ impl FunctionChecker<'_> {
             {
                 return self.builtin(builtin, None, args, span, expected);
             }
-            if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path, span) {
-                return self.function_call(id, None, args, span);
+            if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path.names, span) {
+                return self.function_call(id, path.arguments(path.names.len(), span)?, args, span);
             }
             // Resolve again to preserve a meaningful unknown/private error.
-            if path.len() <= 2
-                && (path.len() == 1
+            if path.names.len() <= 2
+                && (path.names.len() == 1
                     || self.names.inputs[self.module]
                         .imports
-                        .contains_key(&path[0]))
+                        .contains_key(&path.names[0]))
             {
-                self.names.symbol(self.module, &path, span)?;
+                self.names.symbol(self.module, &path.names, span)?;
                 return Err(Diagnostic::new(span, "T001", "declaration is not callable"));
             }
+        }
+        if callee.path().is_some_and(|path| path.application.is_some())
+            || matches!(callee.kind, ast::ExprKind::Specialize { .. })
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "explicit origin arguments require a resolved function or type",
+            ));
         }
         if let ast::ExprKind::Field(receiver, method) = &callee.kind {
             let mut receiver = self.expr_access(receiver, None, false)?;

@@ -144,7 +144,7 @@ pub enum StmtKind {
         value: Expr,
     },
     Destructure {
-        path: Vec<String>,
+        path: Expr,
         fields: Vec<FieldBinding>,
         mutable: bool,
         value: Expr,
@@ -182,6 +182,62 @@ pub struct Expr {
     pub span: Span,
 }
 
+pub struct OriginApplication<'a> {
+    pub prefix: usize,
+    pub arguments: &'a [OriginExpr],
+}
+
+pub struct ValuePath<'a> {
+    pub names: Vec<String>,
+    pub application: Option<OriginApplication<'a>>,
+}
+
+impl<'a> ValuePath<'a> {
+    pub fn arguments(
+        &self,
+        prefix: usize,
+        span: Span,
+    ) -> crate::source::Result<Option<&'a [OriginExpr]>> {
+        match &self.application {
+            Some(application) if application.prefix == prefix => Ok(Some(application.arguments)),
+            Some(_) => Err(crate::source::Diagnostic::new(
+                span,
+                "T001",
+                "origin arguments must follow the declaration name",
+            )),
+            None => Ok(None),
+        }
+    }
+}
+
+impl Expr {
+    pub fn path(&self) -> Option<ValuePath<'_>> {
+        match &self.kind {
+            ExprKind::Name(name) => Some(ValuePath {
+                names: vec![name.clone()],
+                application: None,
+            }),
+            ExprKind::Field(base, name) => {
+                let mut path = base.path()?;
+                path.names.push(name.clone());
+                Some(path)
+            }
+            ExprKind::Specialize { base, origins } => {
+                let mut path = base.path()?;
+                if path.application.is_some() {
+                    return None;
+                }
+                path.application = Some(OriginApplication {
+                    prefix: path.names.len(),
+                    arguments: origins,
+                });
+                Some(path)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct IntegerLiteral {
     pub digits: String,
@@ -205,13 +261,16 @@ pub enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
+    Specialize {
+        base: Box<Expr>,
+        origins: Vec<OriginExpr>,
+    },
     Call {
         callee: Box<Expr>,
-        origins: Option<Vec<OriginExpr>>,
         args: Vec<Expr>,
     },
     Record {
-        path: Vec<String>,
+        path: Box<Expr>,
         fields: Vec<(String, Expr)>,
     },
     Try(Box<Expr>),
@@ -285,7 +344,7 @@ pub struct Arm {
 
 #[derive(Clone, Debug)]
 pub struct Pattern {
-    pub path: Vec<String>,
+    pub path: Expr,
     pub binding: Option<String>,
     pub span: Span,
 }

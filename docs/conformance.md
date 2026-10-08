@@ -72,8 +72,12 @@ function origin calls cover named forwarding, static and inferred arguments,
 elided input arity, unsatisfied bounds, phantom outputs, and unknown names even
 on terminal operands. A two-module CLI case executes Shared returns, Ex pointer
 transport, writable descriptor-slot replacement, and owned cleanup; private
-calls and attempted static promotion fail checking. Type specialization and
-explicit constructor arguments remain unqualified.
+calls and attempted static promotion fail checking. Explicit constructor cases
+cover nominal/alias literals, payloadless and payload variants, qualified Result
+aliases, complete record bindings, phantom arguments, and constraints introduced
+by patterns. A two-module native case combines those forms with owned Bytes
+cleanup and field-only Ex transport; imported field privacy and invalid static
+promotion still diagnose. Type-parameter specialization remains unqualified.
 Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify

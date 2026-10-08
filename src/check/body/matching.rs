@@ -63,11 +63,17 @@ impl FunctionChecker<'_> {
         for arm in arms {
             self.restore(before.clone());
             let (tag, owner, payload) = self
-                .constructor(&arm.pattern.path, arm.pattern.span, Some(&value.ty))?
+                .constructor(
+                    &arm.pattern.path.path().expect("pattern has a parsed path"),
+                    arm.pattern.span,
+                    Some(&value.ty),
+                )?
                 .ok_or_else(|| {
                     Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
                 })?;
-            if owner != value.ty {
+            // An explicit pattern may anchor a still-inferred scrutinee argument.
+            // Compare their current constraints; Draft canonicalization happens once.
+            if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
                 return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
             }
             if seen.contains(&tag) {

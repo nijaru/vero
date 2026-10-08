@@ -69,28 +69,31 @@ impl<'a> Parser<'a> {
 
     fn origin_binders(&mut self) -> Result<Vec<OriginExpr>> {
         self.newlines();
-        let origins = self.origin_arguments()?;
+        let origins = if self.at(&Kind::LBracket) {
+            self.origin_arguments()?.0
+        } else {
+            Vec::new()
+        };
         self.newlines();
         Ok(origins)
     }
 
-    fn origin_arguments(&mut self) -> Result<Vec<OriginExpr>> {
+    fn origin_arguments(&mut self) -> Result<(Vec<OriginExpr>, Span)> {
+        self.expect(&Kind::LBracket, "'[' before origin arguments")?;
         let mut origins = Vec::new();
-        if self.eat(&Kind::LBracket).is_some() {
+        self.newlines();
+        origins.push(self.origin()?);
+        self.newlines();
+        while self.eat(&Kind::Comma).is_some() {
             self.newlines();
+            if self.at(&Kind::RBracket) {
+                break;
+            }
             origins.push(self.origin()?);
             self.newlines();
-            while self.eat(&Kind::Comma).is_some() {
-                self.newlines();
-                if self.at(&Kind::RBracket) {
-                    break;
-                }
-                origins.push(self.origin()?);
-                self.newlines();
-            }
-            self.expect(&Kind::RBracket, "']' after origin arguments")?;
         }
-        Ok(origins)
+        let end = self.expect(&Kind::RBracket, "']' after origin arguments")?;
+        Ok((origins, end))
     }
 
     fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
@@ -402,6 +405,38 @@ impl<'a> Parser<'a> {
         Ok((path, span))
     }
 
+    fn value_path(&mut self) -> Result<Expr> {
+        let (name, span) = self.name()?;
+        let mut path = Expr {
+            kind: ExprKind::Name(name),
+            span,
+        };
+        loop {
+            if self.eat(&Kind::Dot).is_some() {
+                let (name, end) = self.name()?;
+                path = Expr {
+                    span: path.span.join(end),
+                    kind: ExprKind::Field(Box::new(path), name),
+                };
+            } else if self.at(&Kind::LBracket) {
+                let (origins, end) = self.origin_arguments()?;
+                if path.path().is_some_and(|path| path.application.is_some()) {
+                    return Err(self.error("a path takes one origin application"));
+                }
+                path = Expr {
+                    span: path.span.join(end),
+                    kind: ExprKind::Specialize {
+                        base: Box::new(path),
+                        origins,
+                    },
+                };
+            } else {
+                break;
+            }
+        }
+        Ok(path)
+    }
+
     fn ty(&mut self, multiline: bool) -> Result<TypeExpr> {
         if multiline {
             self.newlines();
@@ -465,7 +500,7 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
-        let (mut path, _) = self.path(false)?;
+        let path = self.value_path()?;
         let (fields, annotation) = if self.eat(&Kind::LBrace).is_some() {
             self.newlines();
             let mut fields = vec![];
@@ -487,7 +522,7 @@ impl<'a> Parser<'a> {
             self.expect(&Kind::RBrace, "'}' after record pattern")?;
             (Some(fields), None)
         } else {
-            if path.len() != 1 {
+            if !matches!(path.kind, ExprKind::Name(_)) {
                 return Err(self.error("qualified bindings need a record pattern"));
             }
             let annotation = if self.eat(&Kind::Colon).is_some() {
@@ -508,7 +543,10 @@ impl<'a> Parser<'a> {
                 value,
             },
             None => StmtKind::Let {
-                name: path.remove(0),
+                name: match path.kind {
+                    ExprKind::Name(name) => name,
+                    _ => unreachable!("ordinary binding is a name"),
+                },
                 mutable,
                 annotation,
                 value,
@@ -689,16 +727,21 @@ impl<'a> Parser<'a> {
             }
             // Suffixes bind more tightly than all prefix and binary operators.
             if min_bp <= 21 {
-                if self.at(&Kind::LParen) || self.at(&Kind::LBracket) {
-                    let origins = if self.at(&Kind::LBracket) {
-                        Some(self.origin_arguments()?)
-                    } else {
-                        None
-                    };
-                    if multiline {
-                        self.newlines();
+                if self.at(&Kind::LBracket) {
+                    let (origins, end) = self.origin_arguments()?;
+                    if left.path().is_some_and(|path| path.application.is_some()) {
+                        return Err(self.error("a path takes one origin application"));
                     }
-                    self.expect(&Kind::LParen, "'(' after call specialization")?;
+                    left = Expr {
+                        span: left.span.join(end),
+                        kind: ExprKind::Specialize {
+                            base: Box::new(left),
+                            origins,
+                        },
+                    };
+                    continue;
+                }
+                if self.eat(&Kind::LParen).is_some() {
                     let mut args = Vec::new();
                     self.newlines();
                     while !self.at(&Kind::RParen) {
@@ -714,7 +757,6 @@ impl<'a> Parser<'a> {
                         span: left.span.join(end),
                         kind: ExprKind::Call {
                             callee: Box::new(left),
-                            origins,
                             args,
                         },
                     };
@@ -904,8 +946,15 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut arms = Vec::new();
         while !self.at(&Kind::RBrace) {
-            let (path, mut span) = self.path(false)?;
-            if path.iter().any(|part| part == "_") {
+            let path = self.value_path()?;
+            let mut span = path.span;
+            if path
+                .path()
+                .expect("parsed value path")
+                .names
+                .iter()
+                .any(|part| part == "_")
+            {
                 return Err(Diagnostic::new(
                     span,
                     "parse",
@@ -953,8 +1002,7 @@ impl<'a> Parser<'a> {
 
     fn record_expr(&mut self, path_expr: Expr) -> Result<Expr> {
         let start = path_expr.span;
-        let mut path = Vec::new();
-        into_path(path_expr, &mut path);
+        let path = Box::new(path_expr);
         self.bump(); // {
         self.newlines();
         let mut fields = Vec::new();
@@ -977,19 +1025,8 @@ impl<'a> Parser<'a> {
 fn is_path(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Name(_) => true,
-        ExprKind::Field(base, _) => is_path(base),
+        ExprKind::Field(base, _) | ExprKind::Specialize { base, .. } => is_path(base),
         _ => false,
-    }
-}
-
-fn into_path(expr: Expr, path: &mut Vec<String>) {
-    match expr.kind {
-        ExprKind::Name(name) => path.push(name),
-        ExprKind::Field(base, name) => {
-            into_path(*base, path);
-            path.push(name);
-        }
-        _ => unreachable!("record callee was checked to be a path"),
     }
 }
 
@@ -1500,7 +1537,7 @@ pub fn handle(mut
         let ExprKind::Record { path, fields } = &value.kind else {
             panic!()
         };
-        assert_eq!(path, &["rows", "Entry"]);
+        assert_eq!(path.path().unwrap().names, ["rows", "Entry"]);
         assert_eq!(fields.len(), 2);
         assert!(matches!(
             function.body.statements[1].kind,
@@ -1518,7 +1555,10 @@ pub fn handle(mut
         assert!(matches!(args[0].kind, ExprKind::Move(_)));
         assert_eq!(arms.len(), 3);
         assert_eq!(arms[1].pattern.binding.as_deref(), Some("_"));
-        assert_eq!(arms[2].pattern.path, ["Event", "Empty"]);
+        assert_eq!(
+            arms[2].pattern.path.path().unwrap().names,
+            ["Event", "Empty"]
+        );
         assert_eq!(arms[2].pattern.binding, None);
         assert_eq!(
             &text[function.span.start..function.span.end],
@@ -1529,7 +1569,8 @@ pub fn handle(mut
 
     #[test]
     fn record_bindings_preserve_written_order_aliases_and_member_spans() {
-        let text = "fn f()->I64{var mod.Pair{\nright:_,\nleft:local,\n}=move owner;local}";
+        let text =
+            "fn f()->I64{var mod.Pair['a,'static]{\nright:_,\nleft:local,\n}=move owner;local}";
         let module = parse(text, 0).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!("function");
@@ -1544,7 +1585,22 @@ pub fn handle(mut
         else {
             panic!("record binding")
         };
-        assert_eq!(path, &["mod", "Pair"]);
+        let applied = path.path().unwrap();
+        assert_eq!(applied.names, ["mod", "Pair"]);
+        let application = applied.application.unwrap();
+        assert_eq!(application.prefix, 2);
+        assert_eq!(
+            application
+                .arguments
+                .iter()
+                .map(|argument| argument.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "static"]
+        );
+        assert_eq!(
+            &text[path.span.start..path.span.end],
+            "mod.Pair['a,'static]"
+        );
         assert!(*mutable);
         assert_eq!(
             fields
@@ -1882,15 +1938,13 @@ pub fn handle(mut
             panic!("function")
         };
         let expression = function.body.tail.as_ref().unwrap();
-        let ExprKind::Call {
-            callee,
-            origins: Some(origins),
-            args,
-        } = &expression.kind
-        else {
+        let ExprKind::Call { callee, args } = &expression.kind else {
             panic!("specialized call")
         };
-        assert!(matches!(callee.kind,ExprKind::Field(_,ref name) if name=="forward"));
+        let ExprKind::Specialize { base, origins } = &callee.kind else {
+            panic!("applied function")
+        };
+        assert!(matches!(base.kind,ExprKind::Field(_,ref name) if name=="forward"));
         assert_eq!(
             origins
                 .iter()
@@ -1910,6 +1964,15 @@ pub fn handle(mut
             "module.forward[\n'a,\n'_,\n'static,\n](1)"
         );
         assert!(parse("fn f()->Unit{(g['static]\n(1))}", 0).is_ok());
+        let separated = body("g['static]\n(x)");
+        assert!(matches!(
+            &separated.statements[0].kind,
+            StmtKind::Expr(Expr {
+                kind: ExprKind::Specialize { .. },
+                ..
+            })
+        ));
+        assert!(matches!(&separated.tail.unwrap().kind,ExprKind::Name(name) if name=="x"));
     }
 
     #[test]
@@ -1928,10 +1991,9 @@ pub fn handle(mut
             "fn f(x: &mut 'a Item) -> Unit {}",
             "fn f(x: View[]) -> Unit {}",
             "fn f(mut move x: Item) -> Unit {}",
-            "fn f() -> Unit { g['a] }",
+            "fn f() -> Unit { g['a][ 'b ]() }",
             "fn f() -> Unit { g[I64](x) }",
             "fn f() -> Unit { g[]() }",
-            "fn f() -> Unit { g['static]\n(x) }",
             "fn f() -> Unit { &'a x }",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");

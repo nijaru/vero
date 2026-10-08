@@ -43,7 +43,14 @@ checked operations, loan schemas, and native layouts have no alias identity.
 Nested expansion carries extra bounds even when a parameter disappears from
 the canonical type. Field declarations inherit them, input headers assume them,
 output headers prove them, and local uses feed the existing inference obligations.
-Constructors and patterns infer arguments without changing fixed origins.
+Constructors and patterns infer arguments or accept explicit origin vectors
+without changing fixed origins. One AST application form serves calls, record
+literals, variant paths, complete record bindings, and enum patterns. Its path
+records which declaration prefix owns the arguments; a variant or module cannot
+consume another declaration's vector. Explicit nominal/alias uses enforce the
+same bounds and invariant applications as annotations. Patterns compare current
+inference representatives when they anchor an unresolved scrutinee argument;
+raw suppliers remain available for revalidation before Draft canonicalization.
 Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.

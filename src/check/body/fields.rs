@@ -1,4 +1,4 @@
-use super::{FunctionChecker, path};
+use super::FunctionChecker;
 use crate::ast;
 use crate::ir::{Expr, ExprKind, Ty, borrowing::Component};
 use crate::source::{Diagnostic, Result, Span};
@@ -26,7 +26,7 @@ impl FunctionChecker<'_> {
         reading: bool,
     ) -> Result<Expr> {
         let span = syntax.span;
-        if let Some(path) = path(syntax)
+        if let Some(path) = syntax.path()
             && self.flow.local(syntax).is_none()
             && let Some((tag, ty, payload)) = self.constructor(&path, span, expected)?
         {

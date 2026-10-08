@@ -12,16 +12,30 @@ use std::collections::BTreeSet;
 impl FunctionChecker<'_> {
     pub(super) fn destructure(
         &mut self,
-        path: &[String],
+        path: &ast::Expr,
         fields: &[ast::FieldBinding],
         mutable: bool,
         syntax: &ast::Expr,
         span: Span,
     ) -> Result<ir::Stmt> {
-        let (record, expected) = match self.names.symbol(self.module, path, span)? {
-            Symbol::Record(record) => (record, None),
+        let path = path.path().expect("destructuring has a parsed path");
+        let explicit = path.arguments(path.names.len(), span)?;
+        let (record, expected) = match self.names.symbol(self.module, &path.names, span)? {
+            Symbol::Record(record) => (
+                record,
+                if explicit.is_some() {
+                    Some(self.nominal_type(
+                        crate::ir::origins::Owner::Record(record),
+                        explicit,
+                        None,
+                        span,
+                    )?)
+                } else {
+                    None
+                },
+            ),
             Symbol::Alias(alias) => {
-                let ty = self.alias_value_type(alias, None, span)?;
+                let ty = self.alias_value_type(alias, explicit, None, span)?;
                 let Ty::Record(record, _) = &ty else {
                     return Err(Diagnostic::new(
                         span,

@@ -941,15 +941,22 @@ impl<'a> FunctionChecker<'a> {
                 self.binary(*operator, left, right, span)?
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
-            ast::ExprKind::Call {
-                callee,
-                origins,
-                args,
-            } => self.call(callee, origins.as_deref(), args, span, expected)?,
+            ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
+            ast::ExprKind::Specialize { .. } => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "origin application needs a call or constructor",
+                ));
+            }
             ast::ExprKind::Record { path, fields } => {
-                let ty = match self.names.symbol(self.module, path, span)? {
-                    Symbol::Record(id) => self.nominal_type(Owner::Record(id), expected, span),
-                    Symbol::Alias(id) => self.alias_value_type(id, expected, span)?,
+                let path = path.path().expect("record initializer has a parsed path");
+                let explicit = path.arguments(path.names.len(), span)?;
+                let ty = match self.names.symbol(self.module, &path.names, span)? {
+                    Symbol::Record(id) => {
+                        self.nominal_type(Owner::Record(id), explicit, expected, span)?
+                    }
+                    Symbol::Alias(id) => self.alias_value_type(id, explicit, expected, span)?,
                     _ => {
                         return Err(Diagnostic::new(
                             span,
@@ -1254,17 +1261,5 @@ fn unify(a: &Ty, b: &Ty) -> Option<Ty> {
         Some(a.clone())
     } else {
         None
-    }
-}
-
-fn path(expression: &ast::Expr) -> Option<Vec<String>> {
-    match &expression.kind {
-        ast::ExprKind::Name(name) => Some(vec![name.clone()]),
-        ast::ExprKind::Field(base, name) => {
-            let mut path = path(base)?;
-            path.push(name.clone());
-            Some(path)
-        }
-        _ => None,
     }
 }

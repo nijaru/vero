@@ -6,38 +6,95 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
-    pub(super) fn nominal_type(&self, owner: Owner, expected: Option<&Ty>, span: Span) -> Ty {
-        if let Some(ty) = expected {
+    pub(super) fn value_origins(
+        &self,
+        owner: Owner,
+        explicit: Option<&[crate::ast::OriginExpr]>,
+        span: Span,
+    ) -> Result<Vec<Origin>> {
+        let count = self.program.origin_labels(owner).len();
+        if explicit.is_some_and(|arguments| arguments.len() != count) {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "wrong number of value origin arguments",
+            ));
+        }
+        let scope = explicit.map(|_| {
+            super::super::types::Origins::body(
+                self.function,
+                &self.program.signatures[self.function].origins,
+            )
+        });
+        (0..count)
+            .map(|index| {
+                if let (Some(arguments), Some(scope)) = (explicit, &scope)
+                    && arguments[index].name != "_"
+                {
+                    scope.named(&arguments[index])
+                } else {
+                    Ok(Origin::inferred(self.function, span, index))
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn nominal_type(
+        &mut self,
+        owner: Owner,
+        explicit: Option<&[crate::ast::OriginExpr]>,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<Ty> {
+        if explicit.is_none()
+            && let Some(ty) = expected
+        {
             match (owner, ty) {
                 (Owner::Record(id), Ty::Record(other, _))
                 | (Owner::Enum(id), Ty::Enum(other, _))
                     if id == *other =>
                 {
-                    return ty.clone();
+                    return Ok(ty.clone());
                 }
                 _ => {}
             }
         }
-        let arguments = (0..self.program.origin_labels(owner).len())
-            .map(|index| Origin::inferred(self.function, span, index))
-            .collect();
-        match owner {
+        let arguments = self.value_origins(owner, explicit, span)?;
+        let ty = match owner {
             Owner::Record(id) => Ty::Record(id, arguments),
             Owner::Enum(id) => Ty::Enum(id, arguments),
             Owner::Alias(_) | Owner::Function(_) => unreachable!("nominal construction"),
+        };
+        if let Some(expected) = expected
+            && ty.physical() == expected.physical()
+            && !self.inference.applications(
+                &ty,
+                expected,
+                true,
+                &self.program.signatures[self.function].bounds,
+            )
+        {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "nominal application does not match the surrounding origin arguments",
+            ));
         }
+        if explicit.is_some() {
+            self.require_type(&ty, span)?;
+        }
+        Ok(self.inference.ty(&ty))
     }
 
     pub(super) fn alias_value_type(
         &mut self,
         id: usize,
+        explicit: Option<&[crate::ast::OriginExpr]>,
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Ty> {
         let template = self.names.alias_template(self.program, id, span)?;
-        let arguments = (0..self.program.origin_labels(Owner::Alias(id)).len())
-            .map(|index| Origin::inferred(self.function, span, index))
-            .collect::<Vec<_>>();
+        let arguments = self.value_origins(Owner::Alias(id), explicit, span)?;
         let expansion = template.instantiate(self.program, id, &arguments);
         if let Some(expected) = expected
             && expansion.ty.physical() == expected.physical()
@@ -59,6 +116,9 @@ impl FunctionChecker<'_> {
         }
         self.inferred_applications
             .extend(arguments.into_iter().map(|origin| (span, origin)));
+        if explicit.is_some() {
+            self.require_type(&expansion.ty, span)?;
+        }
         Ok(self.inference.ty(&expansion.ty))
     }
 
