@@ -171,11 +171,59 @@ expression-local read, but cannot be retained by a binding or borrowed result.
 Scope exits check live retained loans, including loop backedges; reusing a local
 binding in another iteration does not revive an earlier borrow.
 
+### Inherent methods
+
+Origin-free records and enums can define ordinary functions in `impl` blocks
+in their defining module. Transparent aliases preserve that nominal identity.
+Member names must be unique across all implementation blocks and cannot collide
+with fields or variant constructors. Members are private unless individually
+`pub`; public signatures obey the usual type-visibility rules.
+
+```kero
+struct Counter { value: I64 }
+impl Counter {
+    fn new(value: I64) -> Counter { Counter { value: value } }
+    fn get(self: Counter) -> I64 { self.value }
+    fn add(mut self: Counter, amount: I64) -> Unit {
+        self.value = self.value + amount
+    }
+    fn peek['a](self: &'a Counter) -> &'a I64 { &self.value }
+}
+```
+
+An associated function has no `self` parameter and uses `Counter.new(1)`.
+A method's first parameter is explicitly named and typed `self`, and uses
+`counter.get()`. Its receiver copies or borrows according to the declared pass
+kind, before explicit arguments evaluate. `mut self: Counter` requires writable
+storage. Taking an owning receiver requires `(move counter).method()` for an
+existing value; fresh owners can transfer directly.
+
+Reference receiver adjustment follows the signature:
+- `self: &Counter` copies a shared descriptor or borrows the referent shared.
+- `self: &mut Counter` reads an existing exclusive descriptor without granting
+  exclusive referent use.
+- `move self: &mut Counter` reborrows a writable referent exclusively, or accepts
+  an explicitly moved descriptor. It does not move an owning Counter.
+- `mut self: &mut Counter` borrows an existing writable descriptor slot; it
+  never invents a temporary slot.
+
+Returned references retain the adjusted referent's loans, not an implicit
+parameter-slot loan. Shared descriptor routes remain read-only. Ordinary
+function/associated-function arguments do not get receiver adjustment.
+Methods can declare origins and accept explicit full function-origin vectors,
+such as `counter.peek['_]()`. Alias arguments on an associated-function prefix
+remain type arguments: `Gate['static].new(...)`; arguments after the member name
+specialize the function. The current grammar accepts one explicit application in
+such a path; the other vector must infer. Taking a method as a value requires an explicit
+closure, which is not implemented. Parameterized implementations, type generics,
+and trait implementations remain unsupported.
+
 ### References and function origins
 
 `&place` borrows shared storage. `&mut place` requires writable authority and
 creates exclusive access. `*reference` denotes storage, not an owned value.
-Field and builtin method access dereference references automatically.
+Field access and method lookup follow references automatically. Reference
+receiver acquisition still obeys the declared adjustment above.
 
 ```kero
 struct Row { payload: Bytes }

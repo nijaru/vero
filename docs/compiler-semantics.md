@@ -13,7 +13,7 @@ Only `build` and `run` invoke the native toolchain.
 |---|---|---|
 | Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, header-first import cycles |
 | Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
-| Declarations | `src/check/mod.rs`, `aliases.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
+| Declarations | `src/check/mod.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
 | Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
@@ -59,6 +59,27 @@ raw suppliers remain available for revalidation before Draft canonicalization.
 Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
+
+Inherent members of origin-free nominal types register before function headers
+and bodies. Their defining module owns a single member namespace; aliases retain
+the canonical owner. Header checks reject foreign implementations, collisions,
+misplaced self parameters, and incompatible receiver types. Members share the
+ordinary function signature/body pipeline and resolved function IDs; private
+member lookup precedes explicit argument evaluation. Candidate alias lookup
+reads its template without creating an application or new inference variables.
+
+Associated-function alias arguments and function arguments use distinct source
+sites. A bound on a phantom alias parameter cannot anchor an unrelated function
+origin merely because both applications occur in one call.
+
+Receiver adjustment uses the declared type and frozen Passing, not the member
+name. It constructs the same borrow/dereference operations as source expressions,
+retaining read-only clamps and original descriptor-slot identity. Adjustment has
+a source site distinct from both the original receiver and the call, so its loan
+and inferred-origin identities cannot collide with either. The adjusted receiver
+is the first prepared argument in the ordinary call path; outgoing authority,
+all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
+No executable method wrapper or hidden bound-method environment is introduced.
 
 Numeric syntax retains digits, radix, sign, and integer/floating literal class
 in the AST without machine-range clipping. The function's Inference owns finite

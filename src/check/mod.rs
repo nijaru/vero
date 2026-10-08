@@ -3,6 +3,7 @@ mod authority;
 mod body;
 mod flow;
 mod inference;
+mod methods;
 mod types;
 mod well_formed;
 use body::FunctionChecker;
@@ -127,6 +128,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     enum_defs.push((module, variants, *span, origin_scope));
                     (name, *span, Symbol::Enum(id), *public)
                 }
+                ast::Decl::Implementation { .. } => continue,
                 ast::Decl::Function(function) => {
                     let id = functions.len();
                     functions.push((module, function));
@@ -152,9 +154,10 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             }
         }
     }
-    let names = Names {
+    let mut names = Names {
         inputs,
         symbols,
+        methods: BTreeMap::new(),
         aliases: aliases::Aliases::new(alias_defs),
     };
     names.resolve_aliases(&program)?;
@@ -271,6 +274,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             .collect();
         types::supported(&program, &Ty::Enum(id, arguments), *span)?;
     }
+    names.register_methods(&program, &mut functions)?;
     for (function_id, (module, function)) in functions.iter().enumerate() {
         let mut origins = Origins::declaration(Owner::Function(function_id), &function.origins)?;
         let mut bounds = origins.bounds(&function.bounds)?;
@@ -331,6 +335,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             result,
         });
     }
+    names.check_receivers(&program, &functions)?;
     let entry = match names.symbol(
         0,
         &["main".into()],
@@ -388,7 +393,10 @@ pub(crate) fn reserved_name(name: &str) -> bool {
         || ir::FloatType::named(name).is_some()
         || matches!(
             name,
-            "Unit"
+            "Copy"
+                | "Drop"
+                | "Self"
+                | "Unit"
                 | "Never"
                 | "Bool"
                 | "Bytes"
@@ -545,6 +553,7 @@ struct Names<'a> {
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,
     aliases: aliases::Aliases<'a>,
+    methods: BTreeMap<Owner, BTreeMap<String, methods::Member>>,
 }
 
 impl Names<'_> {

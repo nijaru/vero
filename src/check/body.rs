@@ -9,6 +9,7 @@ mod inputs;
 mod joins;
 mod matching;
 mod memory;
+mod methods;
 mod operators;
 mod outgoing;
 mod reachability;
@@ -875,41 +876,7 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Borrow { exclusive, place } => {
                 let value = self.expr_access(place, None, false)?;
-                if !self.program.inhabited(&value.ty) {
-                    return Ok(value);
-                }
-                if let Some(place) = &value.place {
-                    self.available(place, span)?;
-                    if *exclusive {
-                        self.writable(place, span)?;
-                    } else {
-                        self.conflict(place, false, span)?;
-                    }
-                } else if *exclusive {
-                    return Err(Diagnostic::new(
-                        span,
-                        "B004",
-                        "exclusive reference needs writable storage",
-                    ));
-                }
-                let access = if *exclusive {
-                    Access::Exclusive
-                } else {
-                    Access::Shared
-                };
-                let place = value
-                    .place
-                    .clone()
-                    .unwrap_or_else(|| self.temporary_place(span, &value.borrowing));
-                let borrowing = self.borrow_place(&place, access, span);
-                let ty = Ty::Reference {
-                    origin: Origin::inferred(self.function, span, 0),
-                    access,
-                    referent: Box::new(value.ty.clone()),
-                };
-                let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
-                borrowed.borrowing = borrowing;
-                borrowed
+                self.borrow_value(value, *exclusive, span)?
             }
             ast::ExprKind::Deref(inner) => {
                 let value = self.expr(inner, None)?;

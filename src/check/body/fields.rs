@@ -40,6 +40,13 @@ impl FunctionChecker<'_> {
             }
         }
         let mut base = self.expr_access(base, None, false)?;
+        if self.value_member(&base.ty, name, span)?.is_some() {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "taking a method as a value requires an explicit closure",
+            ));
+        }
         while matches!(base.ty, Ty::Reference { .. }) {
             base = self.dereference(base, span, false)?;
         }

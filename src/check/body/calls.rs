@@ -129,7 +129,7 @@ impl FunctionChecker<'_> {
         Ok(Some((Tag::Variant { id, variant }, ty, payload)))
     }
 
-    fn type_symbol(&self, prefix: &[String]) -> Option<Symbol> {
+    pub(super) fn type_symbol(&self, prefix: &[String]) -> Option<Symbol> {
         let owner = if prefix.len() == 1 {
             self.names.symbols[self.module].get(&prefix[0]).copied()
         } else if prefix.len() == 2 {
@@ -272,6 +272,14 @@ impl FunctionChecker<'_> {
             if let Some(conversion) = self.numeric_conversion(&path, span)? {
                 return self.builtin(conversion, None, args, span, expected);
             }
+            if let Some(member) = self.associated_member(&path, callee, span)? {
+                let explicit = path
+                    .application
+                    .as_ref()
+                    .filter(|application| application.prefix == path.names.len())
+                    .map(|application| application.arguments);
+                return self.function_call(member.function, explicit, None, args, span);
+            }
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
                 let payload = match (payload, args) {
                     (Some(ty), [syntax]) => {
@@ -323,7 +331,13 @@ impl FunctionChecker<'_> {
                 return self.builtin(builtin, None, args, span, expected);
             }
             if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path.names, span) {
-                return self.function_call(id, path.arguments(path.names.len(), span)?, args, span);
+                return self.function_call(
+                    id,
+                    path.arguments(path.names.len(), span)?,
+                    None,
+                    args,
+                    span,
+                );
             }
             // Resolve again to preserve a meaningful unknown/private error.
             if path.names.len() <= 2
@@ -336,6 +350,45 @@ impl FunctionChecker<'_> {
                 return Err(Diagnostic::new(span, "T001", "declaration is not callable"));
             }
         }
+        let (method_callee, explicit) =
+            if let ast::ExprKind::Specialize { base, origins } = &callee.kind {
+                (base.as_ref(), Some(origins.as_slice()))
+            } else {
+                (callee, None)
+            };
+        if let ast::ExprKind::Field(receiver, method) = &method_callee.kind {
+            let mut receiver = self.expr_access(receiver, None, false)?;
+            if let Some(member) = self.value_member(&receiver.ty, method, span)? {
+                // The adjustment is a distinct expression site from the call
+                // and the source receiver (which may itself create a loan).
+                return self.function_call(
+                    member.function,
+                    explicit,
+                    Some((receiver, method_callee.span)),
+                    args,
+                    span,
+                );
+            }
+            if explicit.is_none() {
+                while matches!(receiver.ty, Ty::Reference { .. }) {
+                    receiver = self.dereference(receiver, span, false)?;
+                }
+                let builtin = match method.as_str() {
+                    "mul_add" => Builtin::MulAdd,
+                    "len" => Builtin::Len,
+                    "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
+                    "at" => Builtin::ByteAt,
+                    "slice" => Builtin::Slice,
+                    "view" => Builtin::View,
+                    "push" => Builtin::Push,
+                    "set" => Builtin::Set,
+                    _ => Self::integer_method(method).ok_or_else(|| {
+                        Diagnostic::new(span, "N002", format!("unknown method {method}"))
+                    })?,
+                };
+                return self.builtin(builtin, Some(receiver), args, span, expected);
+            }
+        }
         if callee.path().is_some_and(|path| path.application.is_some())
             || matches!(callee.kind, ast::ExprKind::Specialize { .. })
         {
@@ -345,30 +398,10 @@ impl FunctionChecker<'_> {
                 "explicit origin arguments require a resolved function or type",
             ));
         }
-        if let ast::ExprKind::Field(receiver, method) = &callee.kind {
-            let mut receiver = self.expr_access(receiver, None, false)?;
-            while matches!(receiver.ty, Ty::Reference { .. }) {
-                receiver = self.dereference(receiver, span, false)?;
-            }
-            let builtin = match method.as_str() {
-                "mul_add" => Builtin::MulAdd,
-                "len" => Builtin::Len,
-                "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
-                "at" => Builtin::ByteAt,
-                "slice" => Builtin::Slice,
-                "view" => Builtin::View,
-                "push" => Builtin::Push,
-                "set" => Builtin::Set,
-                _ => Self::integer_method(method).ok_or_else(|| {
-                    Diagnostic::new(span, "N002", format!("unknown method {method}"))
-                })?,
-            };
-            return self.builtin(builtin, Some(receiver), args, span, expected);
-        }
         Err(Diagnostic::new(
             span,
             "T010",
-            "only resolved functions and supported container methods are callable",
+            "only resolved functions and methods are callable",
         ))
     }
 

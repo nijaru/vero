@@ -12,18 +12,20 @@ impl FunctionChecker<'_> {
         &mut self,
         id: usize,
         explicit: Option<&[ast::OriginExpr]>,
+        mut receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
         let signature = self.program.signatures[id].clone();
-        if signature.params.len() != args.len() {
+        let supplied = args.len() + usize::from(receiver.is_some());
+        if signature.params.len() != supplied {
             return Err(Diagnostic::new(
                 span,
                 "T001",
                 format!(
                     "{} expects {} argument(s), found {}",
                     signature.name,
-                    signature.params.len(),
+                    signature.params.len() - usize::from(receiver.is_some()),
                     args.len()
                 ),
             ));
@@ -80,19 +82,24 @@ impl FunctionChecker<'_> {
         let mut passes = Vec::new();
         let mut stopped = false;
         let mut isolated = None;
-        for (parameter_id, (syntax, parameter)) in args.iter().zip(&signature.params).enumerate() {
+        let mut syntax_args = args.iter();
+        for (parameter_id, parameter) in signature.params.iter().enumerate() {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), values.len()));
             }
             let contextual = parameter.ty.substitute(&incoming);
-            let value = self.expr(
-                syntax,
-                if parameter.ty.borrow().is_some() {
-                    None
-                } else {
-                    Some(&contextual)
-                },
-            )?;
+            let value = if let Some((value, receiver_span)) = receiver.take() {
+                self.adjust_receiver(value, &contextual, parameter.passing, receiver_span)?
+            } else {
+                self.expr(
+                    syntax_args.next().expect("checked call arity"),
+                    if parameter.ty.borrow().is_some() {
+                        None
+                    } else {
+                        Some(&contextual)
+                    },
+                )?
+            };
             if self.program.inhabited(&value.ty)
                 && !self.inference.numeric_equations(&value.ty, &contextual)
             {

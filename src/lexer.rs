@@ -10,6 +10,7 @@ pub(crate) enum Kind<'a> {
     Float(&'a str),
     Bytes(Vec<u8>),
     Fn,
+    Impl,
     Pub,
     MustUse,
     Struct,
@@ -112,6 +113,7 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             let word = &text[start..lexer.offset];
             match word {
                 "fn" => Kind::Fn,
+                "impl" => Kind::Impl,
                 "pub" => Kind::Pub,
                 "struct" => Kind::Struct,
                 "type" => Kind::Type,

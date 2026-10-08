@@ -46,6 +46,19 @@ Tests use source checking, native execution, and independent expected results.
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
+`tests/methods.rs` checks inherent member registration, collision/privacy rules,
+receiver types and access, explicit origin applications, temporary escape, and
+implicit parameter-slot escape. Receiver cases distinguish shared adjustment,
+exclusive reborrowing, read-only routes, descriptor-slot mutation, and explicit
+owning transfer. The two-module native case exercises associated functions through
+aliases, record and enum methods, returned field references, original-slot
+rebinding, evaluation-time Copy snapshots, typed Result propagation, and owned
+record cleanup. A checker-only regression accepts a nonstatic function argument
+through a statically bounded phantom alias prefix; reusing the call's inference
+site for that prefix wrongly rejects it. No generic/trait method or custom Drop
+qualification is implied. Current method checks ran on macOS arm64;
+other-platform method checks have not been refreshed.
+
 `tests/checking.rs` checks accepted source and invalid counterparts. Metadata
 unit tests also verify that incoming routes preserve each descriptor's origin,
 that different variant layouts cannot prove field disjointness, and that a new

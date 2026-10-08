@@ -86,6 +86,11 @@ pub enum Decl {
         span: Span,
     },
     Function(Function),
+    Implementation {
+        ty: TypeExpr,
+        functions: Vec<Function>,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug)]

@@ -10,6 +10,49 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn borrow_value(
+        &mut self,
+        value: Expr,
+        exclusive: bool,
+        span: Span,
+    ) -> Result<Expr> {
+        if !self.program.inhabited(&value.ty) {
+            return Ok(value);
+        }
+        if let Some(place) = &value.place {
+            self.available(place, span)?;
+            if exclusive {
+                self.writable(place, span)?;
+            } else {
+                self.conflict(place, false, span)?;
+            }
+        } else if exclusive {
+            return Err(Diagnostic::new(
+                span,
+                "B004",
+                "exclusive reference needs writable storage",
+            ));
+        }
+        let access = if exclusive {
+            Access::Exclusive
+        } else {
+            Access::Shared
+        };
+        let place = value
+            .place
+            .clone()
+            .unwrap_or_else(|| self.temporary_place(span, &value.borrowing));
+        let borrowing = self.borrow_place(&place, access, span);
+        let ty = Ty::Reference {
+            origin: Origin::inferred(self.function, span, 0),
+            access,
+            referent: Box::new(value.ty.clone()),
+        };
+        let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
+        borrowed.borrowing = borrowing;
+        Ok(borrowed)
+    }
+
     pub(super) fn borrow_place(
         &mut self,
         place: &Place,

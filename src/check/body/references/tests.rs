@@ -61,6 +61,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let names = Names {
         inputs: &[],
         symbols: vec![],
+        methods: Default::default(),
         aliases: crate::check::aliases::Aliases::new(vec![]),
     };
     let mut checker = FunctionChecker::new(&program, &names, 0, 0, syntax).unwrap();

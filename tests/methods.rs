@@ -1,0 +1,174 @@
+mod support;
+
+use std::process::Command;
+use support::{Directory, expect};
+
+#[test]
+fn inherent_members_resolve_headers_and_receiver_contracts_without_overloading() {
+    let declarations = r#"
+struct Counter { value:I64 }
+impl Counter {
+    fn new(value:I64)->Counter { Counter{value:value} }
+    fn get(self:Counter)->I64 { self.value }
+    fn len(self:Counter)->I64 { self.value }
+    fn read_ref(c:&Counter)->I64 { c.value }
+    fn from['a](n:&'a I64)->Counter { Counter{value:*n} }
+    fn take(move self:Counter)->I64 { self.value }
+    fn add(mut self:Counter,n:I64)->Unit { self.value=self.value+n }
+    fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
+    fn bump['a](move self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    fn inspect['a](self:&'a mut Counter)->I64 { self.value }
+    fn independent['a,'b](self:&'b Counter,n:&'a I64)->&'a I64 { n }
+    fn slot['a](mut self:&'a mut Counter)->Unit { self.value=self.value+1 }
+}
+"#;
+    for body in [
+        "var c=Counter.new(1);c.add(2);let n=c.get();let p=c.peek();*p+n",
+        "var c=Counter.new(1);c.bump(2);var r=&mut c;r.bump(3);r.slot();r.inspect()",
+        "var c=Counter.new(1);let r=&c;r.get()",
+        "var c=Counter.new(1);let r=&mut c;r.inspect();r.bump(2);0",
+        "let c=Counter.new(1);let p=c.peek['_]();*p",
+        "let c=Counter.new(1);let n=(move c).take();c.get()+n",
+        "var c=Counter.new(1);(&mut c).bump(2);c.get()",
+        "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",
+        "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
+        "var c=Counter.new(1);var r=&mut c;let p=&mut r;p.slot();p.inspect()",
+    ] {
+        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .unwrap_or_else(|error| panic!("{body}: {}", error.message));
+    }
+    kero::check_source(&format!("{declarations}\nfn forward(s:&'static I64)->&'static I64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->I64{{0}}" )).unwrap();
+    kero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->I64{{let n=2;let a=Gate.from(&n);let b=Gate['static].from(&n);let c=Gate.from['_](&n);a.get()+b.get()+c.get()}}" )).unwrap();
+    for (body, code) in [
+        ("let c=Counter.new(1);c.add(2);0", "B004"),
+        ("let c=Counter.new(1);c.bump(2);0", "B004"),
+        ("var c=Counter.new(1);c.slot();0", "T001"),
+        ("var c=Counter.new(1);(&mut c).slot();0", "B004"),
+        ("let c=Counter.new(1);c.take()", "B001"),
+        ("let p=Counter.new(1).peek();*p", "B003"),
+        ("let c=Counter.new(1);let p=c.peek['static]();*p", "B003"),
+        ("var c=Counter.new(1);c.inspect()", "T001"),
+        (
+            "var c=Counter.new(1);let r=&mut c;let p=&r;p.bump(1);0",
+            "B004",
+        ),
+        ("let c=Counter.new(1);Counter.read_ref(c)", "T001"),
+        ("var c=Counter.new(1);let r=&mut c;r.slot();0", "B004"),
+        ("var c=Counter.new(1);let r=&c;r.bump(1);0", "B004"),
+        ("var c=Counter.new(1);let p=c.peek();c.add(1);*p", "B002"),
+        ("var c=Counter.new(1);Counter.get(c)", "T001"),
+        ("let c=Counter.new(1);c.new(2);0", "T001"),
+        ("let c=Counter.new(1);let f=c.get;0", "T010"),
+    ] {
+        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+    for source in [
+        "struct C{x:I64}\nimpl C{fn x(self:C)->I64{0}}\nfn main()->I64{0}",
+        "struct C{x:I64}\nimpl C{fn get(self:C)->I64{0}}\nimpl C{fn get(self:C)->I64{1}}\nfn main()->I64{0}",
+        "enum E{Empty}\nimpl E{fn Empty()->E{E.Empty}}\nfn main()->I64{0}",
+    ] {
+        assert_eq!(kero::check_source(source).err().unwrap().code, "N001");
+    }
+    for source in [
+        "struct C{x:I64}\nimpl C{fn get(self:I64)->I64{0}}\nfn main()->I64{0}",
+        "struct C{x:I64}\nimpl C{fn get(n:I64,self:C)->I64{0}}\nfn main()->I64{0}",
+        "impl I64{fn get(self:I64)->I64{self}}\nfn main()->I64{0}",
+    ] {
+        assert_eq!(kero::check_source(source).err().unwrap().code, "T001");
+    }
+    for parameter in ["self:Counter", "mut self:Counter"] {
+        let source = format!(
+            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->&'a I64{{&self.value}}}}\nfn main()->I64{{0}}"
+        );
+        assert_eq!(kero::check_source(&source).err().unwrap().code, "B003");
+    }
+    for body in ["self.value=1", "self.bump(1)"] {
+        let source = format!(
+            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a mut Counter)->Unit{{{body}}}}}\nfn main()->I64{{0}}"
+        );
+        assert_eq!(kero::check_source(&source).err().unwrap().code, "B004");
+    }
+}
+
+#[test]
+fn native_methods_use_existing_calls_borrows_slots_and_owned_cleanup() {
+    let directory = Directory::new();
+    directory.write("counter.kero", r#"
+pub struct Counter { value:I64 }
+pub type Count=Counter
+impl Counter {
+    pub fn new(value:I64)->Counter { Counter{value:value} }
+    pub fn get(self:Counter)->I64 { self.value }
+    pub fn snapshot(self:Counter,n:I64)->I64 { self.value+n }
+    pub fn add(mut self:Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
+    pub fn bump['a](move self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn inspect['a](self:&'a mut Counter)->I64 { self.value }
+    pub fn redirect['a](mut self:&'a mut Counter,move other:&'a mut Counter)->Unit { self=move other }
+    fn hidden(self:Counter)->I64 { self.value }
+}
+pub struct Bag { data:Bytes }
+impl Bag {
+    pub fn new()->Bag { var b=bytes();b.push(65);Bag{data:move b} }
+    pub fn len(self:Bag)->I64 { self.data.len() }
+    pub fn try_len(self:Bag)->Result[I64,IoError] { Ok(self.data.len()) }
+    pub fn consume(move self:Bag)->I64 { self.data.len() }
+    pub fn append(move mut self:Bag)->Bag { self.data.push(66);move self }
+}
+impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }
+pub enum Code { Ready(I64), Empty }
+impl Code {
+    pub fn new(n:I64)->Code { Code.Ready(n) }
+    pub fn value(self:Code)->I64 { match self { Code.Ready(n)=>{n},Code.Empty=>{0} } }
+}
+"#);
+    let binary = directory.build(
+        r#"
+import "counter.kero" as c
+fn effect()->I64 { let _=print_view("E");2 }
+fn main()->Result[I64,IoError] {
+    var a=c.Count.new(1)
+    a.add(effect())
+    print_i64(a.get())?
+    print_i64(*a.peek['_]())?
+    a.bump(4)
+    var r=&mut a
+    r.bump(1)
+    print_i64(r.inspect())?
+    var b=c.Counter.new(9)
+    r.redirect(&mut b)
+    r.bump(1)
+    print_i64(a.get())?
+    print_i64(b.get())?
+    print_i64(a.snapshot({a.add(10);1}))?
+    print_i64(a.get())?
+    let bag=c.Bag.new()
+    print_i64(bag.try_len()?)?
+    let bag2=(move bag).append()
+    print_i64((move bag2).consume())?
+    print_i64(c.Bag.new().consume())?
+    print_i64(c.Code.new(4).value())?
+    print_i64(a.doubled())?
+    Ok(0)
+}
+"#,
+        "main",
+    );
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"E3\n3\n8\n8\n10\n9\n18\n1\n2\n1\n4\n36\n",
+        b"",
+    );
+    let hidden = directory.write(
+        "hidden.kero",
+        "import \"counter.kero\" as c\nfn main()->I64{c.Counter.new(1).hidden(unknown)}",
+    );
+    let error = kero::compile(&hidden).err().unwrap();
+    assert!(error.contains("N003"), "{error}");
+    let foreign=directory.write("foreign.kero", "import \"counter.kero\" as c\nimpl c.Counter{fn steal(self:c.Counter)->I64{0}}\nfn main()->I64{0}");
+    assert!(kero::compile(&foreign).err().unwrap().contains("N003"));
+}

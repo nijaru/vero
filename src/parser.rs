@@ -213,6 +213,7 @@ impl<'a> Parser<'a> {
                     Kind::Struct => self.record_decl(start, public, must_use)?,
                     Kind::Enum => self.enum_decl(start, public, must_use)?,
                     Kind::Type => self.alias_decl(start, public)?,
+                    Kind::Impl if !public => self.implementation(start)?,
                     _ => {
                         return Err(
                             self.error("expected fn, struct, enum, type, or import declaration")
@@ -224,6 +225,31 @@ impl<'a> Parser<'a> {
             self.statement_end(&Kind::Eof)?;
         }
         Ok(module)
+    }
+
+    fn implementation(&mut self, start: Span) -> Result<Decl> {
+        self.bump(); // impl
+        let ty = self.ty(false)?;
+        self.newlines();
+        self.expect(&Kind::LBrace, "'{' before implementation functions")?;
+        self.separators();
+        let mut functions = Vec::new();
+        while !self.at(&Kind::RBrace) {
+            let start = self.peek().span;
+            let public = self.eat(&Kind::Pub).is_some();
+            self.newlines();
+            if !self.at(&Kind::Fn) {
+                return Err(self.error("expected fn in implementation"));
+            }
+            functions.push(self.function(start, public)?);
+            self.statement_end(&Kind::RBrace)?;
+        }
+        let end = self.expect(&Kind::RBrace, "'}' after implementation")?;
+        Ok(Decl::Implementation {
+            ty,
+            functions,
+            span: start.join(end),
+        })
     }
 
     fn alias_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
@@ -1118,6 +1144,39 @@ mod tests {
         };
         assert_eq!(*op, expected);
         (left, right)
+    }
+
+    #[test]
+    fn implementations_preserve_member_visibility_receiver_modes_and_spans() {
+        let source = "impl Counter {\n pub fn peek['a](move self:&'a mut Counter)->&'a I64 { &self.value }\n fn new()->Counter { Counter{value:0} }\n}";
+        let module = parse(source, 2).unwrap();
+        let Decl::Implementation {
+            ty,
+            functions,
+            span,
+        } = &module.declarations[0]
+        else {
+            panic!()
+        };
+        assert_eq!((span.start, span.end), (0, source.len()));
+        assert!(
+            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Counter"] && args.is_empty())
+        );
+        assert_eq!(functions.len(), 2);
+        assert!(functions[0].public);
+        assert_eq!(functions[0].params[0].name, "self");
+        assert_eq!(functions[0].params[0].mode, Mode::Take);
+        assert_eq!(functions[0].origins[0].name, "a");
+        assert!(source[functions[0].span.start..functions[0].span.end].starts_with("pub fn"));
+        assert!(!functions[1].public);
+        assert!(functions[1].params.is_empty());
+        for source in [
+            "pub impl Counter {}",
+            "impl Counter {struct C{}}",
+            "impl Counter {#[must_use] fn new()->Counter{loop{}}}",
+        ] {
+            assert!(parse(source, 0).is_err(), "{source}");
+        }
     }
 
     #[test]
