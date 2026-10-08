@@ -11,6 +11,7 @@ impl FunctionChecker<'_> {
     pub(super) fn function_call(
         &mut self,
         id: usize,
+        explicit: Option<&[ast::OriginExpr]>,
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
@@ -27,19 +28,43 @@ impl FunctionChecker<'_> {
                 ),
             ));
         }
-        let origins = (0..signature.origins.len())
-            .map(|index| {
-                let parameter = Origin::Parameter {
-                    owner: Owner::Function(id),
-                    index,
-                };
-                if signature.bounds.outlives(parameter, Origin::Static) {
-                    Origin::Static
-                } else {
-                    Origin::inferred(self.function, span, index)
-                }
-            })
-            .collect::<Vec<_>>();
+        if explicit.is_some_and(|arguments| arguments.len() != signature.origins.len()) {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "wrong number of function origin arguments",
+            ));
+        }
+        let inferred = |index| {
+            let parameter = Origin::Parameter {
+                owner: Owner::Function(id),
+                index,
+            };
+            if signature.bounds.outlives(parameter, Origin::Static) {
+                Origin::Static
+            } else {
+                Origin::inferred(self.function, span, index)
+            }
+        };
+        let origins = if let Some(arguments) = explicit {
+            let scope = crate::check::types::Origins::body(
+                self.function,
+                &self.program.signatures[self.function].origins,
+            );
+            arguments
+                .iter()
+                .enumerate()
+                .map(|(index, argument)| {
+                    if argument.name == "_" {
+                        Ok(inferred(index))
+                    } else {
+                        scope.named(argument)
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?
+        } else {
+            (0..signature.origins.len()).map(inferred).collect()
+        };
         let incoming = |origin| match origin {
             Origin::Parameter {
                 owner: Owner::Function(function),

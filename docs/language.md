@@ -199,6 +199,15 @@ where 'a: 'out, 'b: 'out {
 fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
 ```
 
+Calls may explicitly supply the function's full origin vector, for example
+`choose['static, 'static, 'static](value, other, true)` when both references
+have static provenance. Arguments follow declaration order, including distinct
+origins introduced by elided inputs. Caller-bound names and `'static` fix an
+argument; `'_` retains ordinary call inference. Supplied origins still require
+all signature bounds and actual borrow suppliers to hold; they grant no DATA
+or access authority. Explicit type arguments and alias/nominal constructor
+specialization are not implemented.
+
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
 shared descriptors in nominal fields, Lists, and Results. Implicit read/mut

@@ -146,7 +146,12 @@ Function origins are rigid. Declared bounds justify shortening; omitted input
 origins are distinct, and output elision requires one incoming origin. Local
 inference checks actual suppliers and uses rather than extending every loan to
 its binding's lexical scope. Matching type spellings alone does not prove a
-rigid validity requirement.
+rigid validity requirement. Explicit call origin vectors have the full header
+arity, including elided input origins. Named arguments resolve in the caller's
+scope; `'_` uses the same fresh argument or required static anchor as an omitted
+vector. All arguments instantiate the existing signature bounds, input/output
+types, and checked-call origin map. Specialization neither inspects the callee
+body nor manufactures borrow suppliers or permissions.
 
 List, Result, nominal, and reference-referent applications are invariant,
 including phantom arguments. Invariant constraints can equate inferred

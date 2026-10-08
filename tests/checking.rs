@@ -254,6 +254,54 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
+    for source in [
+        "fn id['a](p:&'a I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{id['a](p)}\nfn main()->I64{let n=3;*id['_](&n)}",
+        "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a,'_](p,&n)}\nfn main()->I64{0}",
+        "fn shorter['a,'b](v:View['a])->View['b] where 'a:'b{v}\nfn f['a,'b](v:View['a])->View['b] where 'a:'b{shorter['a,'b](v)}\nfn main()->I64{shorter['static,'static](\"A\").len()}",
+        "struct Token['a]{}\nfn token['a]()->Token['a]{Token{}}\nfn main()->I64{let token=token['static]();0}",
+        "fn gate['a](n:I64)->I64 where 'a:'static{n}\nfn main()->I64{gate['_](1)}",
+        "fn id['a](p:&'a I64)->&'a I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{*id['static](stop())}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
+    }
+    for (source, code) in [
+        (
+            "fn id['a](p:&'a I64)->&'a I64{p}\nfn main()->I64{let n=3;*id['static](&n)}",
+            "B003",
+        ),
+        (
+            "fn id['a](p:&'a I64)->&'a I64{p}\nfn main()->I64{let n=3;*id['static,'static](&n)}",
+            "T001",
+        ),
+        (
+            "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a](p,&n)}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn id['a](p:&'a I64)->&'a I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{*id['missing](stop())}",
+            "N002",
+        ),
+        (
+            "fn plain(n:I64)->I64{n}\nfn main()->I64{plain['static](1)}",
+            "T001",
+        ),
+        (
+            "fn gate['a]()->I64 where 'a:'static{1}\nfn f['a](p:&'a I64)->I64{gate['a]()}\nfn main()->I64{0}",
+            "B003",
+        ),
+        ("fn main()->I64{let f=1;f['static](1)}", "T010"),
+        ("fn main()->I64{(1)['static](1)}", "T010"),
+        (
+            "struct Token['a]{}\nfn token['a]()->Token['a]{Token{}}\nfn main()->I64{let token=token['_]();0}",
+            "T001",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() {
     for source in [
         "type Count=I64\nfn main()->I64{I64.from(1)+Count.wrapping_from(-1)+Count.saturating_from(2)}",

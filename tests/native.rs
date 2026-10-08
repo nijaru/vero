@@ -748,6 +748,74 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots() {
+    let directory = Directory::new();
+    directory.write(
+        "library.kero",
+        r#"
+        pub fn echo['a](v:View['a])->View['a]{v}
+        pub fn forward['a](v:View['a])->View['a]{echo['a](v)}
+        pub fn cleanup['a](move owner:Bytes,v:View['a])->Result[View['a],IoError]{Ok(echo['a](v))}
+        pub fn bump['a](move p:&'a mut I64)->&'a mut I64{*p=*p+1;p}
+        pub fn replace['a](mut slot:&'a I64,next:&'a I64)->&'a I64{slot=next;slot}
+        fn hidden['a](v:View['a])->View['a]{v}
+    "#,
+    );
+    let source = directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as lib
+        fn main()->Result[I64,IoError]{
+            print_view(lib.echo['static]("A"))?
+            var buffer:Bytes=bytes()
+            buffer.push(66)
+            print_view(lib.forward['_](buffer.view()))?
+            print_view(lib.cleanup['_](bytes(),"C")?)?
+            var number=6
+            let p=lib.bump['_](&mut number)
+            print_i64(*p)?
+            number=8
+            print_i64(number)?
+            let left=12
+            let right=13
+            var slot:&I64=&left
+            let result=lib.replace['_](slot,&right)
+            print_i64(*result)?
+            print_i64(*slot)?
+            Ok(0)
+        }
+    "#,
+    );
+    let check = cli().arg("check").arg(&source).output().unwrap();
+    assert_eq!(check.status.code(), Some(0), "{check:?}");
+    let binary = directory.build(&source, "specialized");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"ABC7\n8\n13\n13\n",
+        b"",
+    );
+    for (program, code) in [
+        (
+            "import \"library.kero\" as lib\nfn main()->I64{lib.hidden['static](\"A\").len()}",
+            "N003",
+        ),
+        (
+            "import \"library.kero\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);lib.echo['static](data.view()).len()}",
+            "B003",
+        ),
+    ] {
+        directory.write("main.kero", program);
+        let output = cli().arg("check").arg(&source).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(code),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
 fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     let directory = Directory::new();
     directory.write(

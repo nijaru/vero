@@ -69,6 +69,12 @@ impl<'a> Parser<'a> {
 
     fn origin_binders(&mut self) -> Result<Vec<OriginExpr>> {
         self.newlines();
+        let origins = self.origin_arguments()?;
+        self.newlines();
+        Ok(origins)
+    }
+
+    fn origin_arguments(&mut self) -> Result<Vec<OriginExpr>> {
         let mut origins = Vec::new();
         if self.eat(&Kind::LBracket).is_some() {
             self.newlines();
@@ -82,8 +88,7 @@ impl<'a> Parser<'a> {
                 origins.push(self.origin()?);
                 self.newlines();
             }
-            self.expect(&Kind::RBracket, "']' after origin parameters")?;
-            self.newlines();
+            self.expect(&Kind::RBracket, "']' after origin arguments")?;
         }
         Ok(origins)
     }
@@ -684,7 +689,16 @@ impl<'a> Parser<'a> {
             }
             // Suffixes bind more tightly than all prefix and binary operators.
             if min_bp <= 21 {
-                if self.eat(&Kind::LParen).is_some() {
+                if self.at(&Kind::LParen) || self.at(&Kind::LBracket) {
+                    let origins = if self.at(&Kind::LBracket) {
+                        Some(self.origin_arguments()?)
+                    } else {
+                        None
+                    };
+                    if multiline {
+                        self.newlines();
+                    }
+                    self.expect(&Kind::LParen, "'(' after call specialization")?;
                     let mut args = Vec::new();
                     self.newlines();
                     while !self.at(&Kind::RParen) {
@@ -700,6 +714,7 @@ impl<'a> Parser<'a> {
                         span: left.span.join(end),
                         kind: ExprKind::Call {
                             callee: Box::new(left),
+                            origins,
                             args,
                         },
                     };
@@ -1860,6 +1875,44 @@ pub fn handle(mut
     }
 
     #[test]
+    fn call_origin_arguments_preserve_order_spans_and_list_continuations() {
+        let source = "fn f()->Unit{module.forward[\n'a,\n'_,\n'static,\n](1)}";
+        let program = parse(source, 0).unwrap();
+        let Decl::Function(function) = &program.declarations[0] else {
+            panic!("function")
+        };
+        let expression = function.body.tail.as_ref().unwrap();
+        let ExprKind::Call {
+            callee,
+            origins: Some(origins),
+            args,
+        } = &expression.kind
+        else {
+            panic!("specialized call")
+        };
+        assert!(matches!(callee.kind,ExprKind::Field(_,ref name) if name=="forward"));
+        assert_eq!(
+            origins
+                .iter()
+                .map(|origin| origin.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "_", "static"]
+        );
+        for origin in origins {
+            assert_eq!(
+                &source[origin.span.start..origin.span.end],
+                format!("'{}", origin.name)
+            );
+        }
+        assert_eq!(args.len(), 1);
+        assert_eq!(
+            &source[expression.span.start..expression.span.end],
+            "module.forward[\n'a,\n'_,\n'static,\n](1)"
+        );
+        assert!(parse("fn f()->Unit{(g['static]\n(1))}", 0).is_ok());
+    }
+
+    #[test]
     fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
         for text in [
             "fn f[]() -> Unit {}",
@@ -1875,7 +1928,10 @@ pub fn handle(mut
             "fn f(x: &mut 'a Item) -> Unit {}",
             "fn f(x: View[]) -> Unit {}",
             "fn f(mut move x: Item) -> Unit {}",
-            "fn f() -> Unit { g['a](x) }",
+            "fn f() -> Unit { g['a] }",
+            "fn f() -> Unit { g[I64](x) }",
+            "fn f() -> Unit { g[]() }",
+            "fn f() -> Unit { g['static]\n(x) }",
             "fn f() -> Unit { &'a x }",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");

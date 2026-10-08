@@ -941,7 +941,11 @@ impl<'a> FunctionChecker<'a> {
                 self.binary(*operator, left, right, span)?
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
-            ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
+            ast::ExprKind::Call {
+                callee,
+                origins,
+                args,
+            } => self.call(callee, origins.as_deref(), args, span, expected)?,
             ast::ExprKind::Record { path, fields } => {
                 let ty = match self.names.symbol(self.module, path, span)? {
                     Symbol::Record(id) => self.nominal_type(Owner::Record(id), expected, span),

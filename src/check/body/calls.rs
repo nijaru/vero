@@ -146,10 +146,26 @@ impl FunctionChecker<'_> {
     pub(super) fn call(
         &mut self,
         callee: &ast::Expr,
+        origins: Option<&[ast::OriginExpr]>,
         args: &[ast::Expr],
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Expr> {
+        if let Some(origins) = origins {
+            let id = if self.flow.local(callee).is_none()
+                && let Some(path) = path(callee)
+                && let Symbol::Function(id) = self.names.symbol(self.module, &path, span)?
+            {
+                id
+            } else {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "explicit origin arguments require a resolved function",
+                ));
+            };
+            return self.function_call(id, Some(origins), args, span);
+        }
         if let Some(path) = path(callee)
             && self.flow.local(callee).is_none()
         {
@@ -206,7 +222,7 @@ impl FunctionChecker<'_> {
                 return self.builtin(builtin, None, args, span, expected);
             }
             if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path, span) {
-                return self.function_call(id, args, span);
+                return self.function_call(id, None, args, span);
             }
             // Resolve again to preserve a meaningful unknown/private error.
             if path.len() <= 2

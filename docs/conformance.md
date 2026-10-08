@@ -67,7 +67,13 @@ and enum layouts, destructuring, and static-view output elision. Origin-paramete
 aliases cover nested and unused-parameter bounds at headers, local uses, callers,
 and record fields; unused arguments do not supply input-origin elision. A second
 cyclic-module CLI case executes borrowed/owned alias layouts, inferred construction
-and patterns, Shared/Ex reference transport, and bound rejection.
+and patterns, Shared/Ex reference transport, and bound rejection. Explicit
+function origin calls cover named forwarding, static and inferred arguments,
+elided input arity, unsatisfied bounds, phantom outputs, and unknown names even
+on terminal operands. A two-module CLI case executes Shared returns, Ex pointer
+transport, writable descriptor-slot replacement, and owned cleanup; private
+calls and attempted static promotion fail checking. Type specialization and
+explicit constructor arguments remain unqualified.
 Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify

@@ -151,7 +151,7 @@ impl Flow {
                 }
                 self.expression(left, live)
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 for argument in args.iter().rev() {
                     live = self.expression(argument, live);
                 }
@@ -311,7 +311,7 @@ impl Resolver {
                 self.expression(left)?;
                 self.expression(right)?;
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, .. } => {
                 self.expression(callee)?;
                 for argument in args {
                     self.expression(argument)?;
