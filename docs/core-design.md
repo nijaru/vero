@@ -426,8 +426,10 @@ library-provided consuming operation. External patterns obey field visibility.
 
 `if` and `match` are expressions. `while` has a Boolean condition and a
 Unit-valued body; `break` and `continue` target the nearest loop. `loop` is an
-expression: its `break value` expressions must agree in type; with no reachable
-break it has type `Never`. `break` in a while carries no value. Nested loops
+expression with a Unit-valued continuing body: its `break value` expressions
+must agree in type; with no reachable break it has type `Never`. A continuing
+non-Unit tail such as `loop { 1 }` is rejected, not silently discarded.
+`break` in a while carries no value. Nested loops
 may use explicit apostrophe labels, such as `'outer: loop { ... }`,
 `break 'outer value`, and `continue 'outer`. There is no general goto.
 
