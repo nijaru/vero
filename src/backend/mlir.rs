@@ -1185,6 +1185,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
         match builtin {
             Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),
+            Builtin::IntegerConversion(policy) => self.integer_conversion(policy, &args[0], ty),
             Builtin::Bytes => {
                 let handle = self.rt("k_rt_bytes_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)

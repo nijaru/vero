@@ -254,6 +254,48 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() {
+    for source in [
+        "type Count=I64\nfn main()->I64{I64.from(1)+Count.wrapping_from(-1)+Count.saturating_from(2)}",
+        "type Count=I64\nfn convert(n:I64)->Result[I64,NumericError]{Ok(Count.try_from(n)?)}\nfn main()->I64{match convert(1){Ok(n)=>{n},Err(e)=>{0}}}",
+        "fn stop()->Never{loop{}}\nfn main()->I64{I64.from(stop())}",
+        "fn stop()->Never{loop{}}\nfn f()->Result[I64,NumericError]{I64.try_from(stop())}\nfn main()->I64{0}",
+        "enum Wrapper{from(I64)}\ntype Alias=Wrapper\nfn main()->I64{match Alias.from(7){Alias.from(n)=>{n}}}",
+        "type Gate['a]=I64 where 'a:'static\nfn main()->I64{Gate.from(1)}",
+        "fn main()->I64{let I64=1;I64.wrapping_add(2)}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
+    }
+    for (source, code) in [
+        ("fn main()->I64{I64.from(true)}", "T001"),
+        ("fn main()->I64{I64.from()}", "T001"),
+        ("fn main()->I64{I64.wrapping_from(1,2)}", "T001"),
+        ("fn main()->I64{I64.try_from(1)}", "T001"),
+        ("fn main()->I64{I64.try_from(1);0}", "T003"),
+        (
+            "fn main()->Result[I64,IoError]{Ok(I64.try_from(1)?)}",
+            "T001",
+        ),
+        ("fn main()->I64{let n=1;I64.from(&n)}", "T001"),
+        (
+            "fn main()->I64{var n=1;let p=&mut n;let answer=I64.from(n);*p=2;answer}",
+            "B002",
+        ),
+        ("fn main()->I64{let I64=1;I64.from(2)}", "N002"),
+        ("fn main()->I64{1.from(2)}", "N002"),
+        ("fn main()->I64{Bool.from(true)}", "N002"),
+        (
+            "type Unused['a]=I64\nfn main()->I64{Unused.from(1)}",
+            "T001",
+        ),
+        ("fn main()->I64{I64.round_from(1)}", "N002"),
+        ("fn main()->I64{I64.from(9223372036854775808)}", "T001"),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
     for source in [
         "type Ref['a]=&'a I64\nfn forward['a](p:Ref['a])->Ref['a]{p}\nfn main()->I64{let n=7;let p:Ref['_]=&n;*forward(p)}",

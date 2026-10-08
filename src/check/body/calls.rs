@@ -67,18 +67,7 @@ impl FunctionChecker<'_> {
         // Constructor lookup only applies when the prefix names an enum;
         // ordinary values/methods remain in the value namespace.
         let prefix = &path[..path.len() - 1];
-        let owner = if prefix.len() == 1 {
-            self.names.symbols[self.module].get(&prefix[0]).copied()
-        } else if prefix.len() == 2 {
-            self.names.inputs[self.module]
-                .imports
-                .get(&prefix[0])
-                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
-                .copied()
-        } else {
-            None
-        };
-        let ty = match owner.map(|declaration| declaration.symbol) {
+        let ty = match self.type_symbol(prefix) {
             Some(Symbol::Enum(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
                 self.nominal_type(Owner::Enum(id), expected, span)
@@ -107,6 +96,41 @@ impl FunctionChecker<'_> {
         Ok(Some((Tag::Variant { id, variant }, ty, payload)))
     }
 
+    fn type_symbol(&self, prefix: &[String]) -> Option<Symbol> {
+        let owner = if prefix.len() == 1 {
+            self.names.symbols[self.module].get(&prefix[0]).copied()
+        } else if prefix.len() == 2 {
+            self.names.inputs[self.module]
+                .imports
+                .get(&prefix[0])
+                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
+                .copied()
+        } else {
+            None
+        };
+        owner.map(|declaration| declaration.symbol)
+    }
+
+    fn integer_conversion(&mut self, path: &[String], span: Span) -> Result<Option<Builtin>> {
+        let Some((name, prefix)) = path.split_last() else {
+            return Ok(None);
+        };
+        let Some(policy) = ir::IntegerConversionPolicy::named(name) else {
+            return Ok(None);
+        };
+        if prefix != ["I64"] {
+            let Some(Symbol::Alias(id)) = self.type_symbol(prefix) else {
+                return Ok(None);
+            };
+            self.names.symbol(self.module, prefix, span)?;
+            if self.names.alias_template(self.program, id, span)?.ty != Ty::I64 {
+                return Ok(None);
+            }
+            self.alias_value_type(id, Some(&Ty::I64), span)?;
+        }
+        Ok(Some(Builtin::IntegerConversion(policy)))
+    }
+
     fn builtin_constructor(
         &self,
         kind: ir::BuiltinEnum,
@@ -129,6 +153,9 @@ impl FunctionChecker<'_> {
         if let Some(path) = path(callee)
             && self.flow.local(callee).is_none()
         {
+            if let Some(conversion) = self.integer_conversion(&path, span)? {
+                return self.builtin(conversion, None, args, span, expected);
+            }
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
                 let payload = match (payload, args) {
                     (Some(ty), [syntax]) => {
@@ -385,6 +412,14 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
     ) -> Result<Expr> {
         let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
+            Builtin::IntegerConversion(policy) => (
+                if policy == ir::IntegerConversionPolicy::Try {
+                    result(Ty::I64, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                } else {
+                    Ty::I64
+                },
+                vec![(Mode::Read, Ty::I64)],
+            ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

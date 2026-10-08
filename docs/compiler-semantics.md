@@ -53,7 +53,11 @@ parser-side machine-range clipping. Body checking selects the implemented I64
 range after literal negation, including parenthesized literals, and emits a
 canonical integer value. Negation of a typed value remains a checked operation.
 The checked representation contains no raw numeric spelling. Primitive methods
-retain resolved arithmetic operations and policies. Fallible methods return
+retain resolved arithmetic operations and policies. Explicit I64 conversion
+calls retain a checked conversion policy, accept one I64 read-copy argument,
+and preserve type-prefix privacy and value shadowing. Same-type conversions
+are identity operations; fallible conversion constructs an ordinary success.
+Fallible methods return
 ordinary Results with a distinct NumericError type. Builtin enum declarations
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.

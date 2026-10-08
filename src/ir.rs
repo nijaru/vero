@@ -442,7 +442,8 @@ impl Expr {
                     | Builtin::View
                     | Builtin::Push
                     | Builtin::Set
-                    | Builtin::Integer { .. } => true,
+                    | Builtin::Integer { .. }
+                    | Builtin::IntegerConversion(_) => true,
                 },
             },
             ExprKind::Sequence { .. }
@@ -542,6 +543,7 @@ pub(crate) enum Builtin {
         operation: IntegerOperation,
         policy: ArithmeticPolicy,
     },
+    IntegerConversion(IntegerConversionPolicy),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -563,6 +565,26 @@ pub(crate) enum ArithmeticPolicy {
     Try,
     Wrapping,
     Saturating,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IntegerConversionPolicy {
+    Checked,
+    Try,
+    Wrapping,
+    Saturating,
+}
+
+impl IntegerConversionPolicy {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "from" => Some(Self::Checked),
+            "try_from" => Some(Self::Try),
+            "wrapping_from" => Some(Self::Wrapping),
+            "saturating_from" => Some(Self::Saturating),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

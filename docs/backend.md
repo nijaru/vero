@@ -87,6 +87,8 @@ saturating methods select a signed bound on overflow. Wrapping/saturating
 division guards zero and normalizes MIN / -1 before emitting division, rather
 than trying to repair an invalid LLVM result afterward. Numeric operations lower
 in `src/backend/mlir/numerics.rs` from checked operation/policy identities.
+Current I64-to-I64 conversions copy the scalar without a backend cast;
+`try_from` constructs the ordinary typed `Ok` result directly.
 Fallible methods construct ordinary typed Results. Division/remainder and shifts
 normalize invalid inputs before LLVM operations, then select success or the
 appropriate NumericError variant; they do not trap for numeric failure.

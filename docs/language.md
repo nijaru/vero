@@ -417,8 +417,8 @@ of trapping for arithmetic failure. `try_shl/shr` return the same type, with
 `InvalidShift` for invalid counts. Errors are ordinary values, matched or propagated with `?`;
 results still require explicit use or discard. `NumericError` variants are
 `Overflow`, `ZeroDivisor`, `OutOfRange`, `InvalidShift`, and `Inexact`.
-`OutOfRange` and `Inexact` can be constructed, but conversion operations are
-not implemented. `try_div` returns `Overflow` for MIN / -1; `try_rem` succeeds
+`OutOfRange` and `Inexact` can be constructed; wider and floating conversions
+are not implemented. `try_div` returns `Overflow` for MIN / -1; `try_rem` succeeds
 with zero for MIN % -1. Left shifts still discard high bits rather than report
 arithmetic overflow.
 
@@ -427,8 +427,14 @@ I64. They reduce nonnegative counts modulo 64; negative counts trap after both
 operands evaluate. Wrapping right shifts sign-extend. Rotations move discarded
 bits to the opposite end, preserving the complete bit pattern.
 
+`I64.from(x)`, `I64.wrapping_from(x)`, and `I64.saturating_from(x)` currently
+accept I64 and return the unchanged value. `I64.try_from(x)` returns
+`Result[I64, NumericError]`, always `Ok(x)` for these inputs. The same static
+methods work through I64 aliases. Each takes one ordinary read-copy argument;
+Bool and reference values are not implicitly converted.
+
 Indexing/slicing and byte writes check their bounds. Other numeric widths,
-conversions, and floating point are not implemented.
+cross-width conversions, and floating point are not implemented.
 
 ## Bytes and builtins
 

@@ -102,7 +102,11 @@ retain exhaustive matching and transparent alias identity. Wrapping shifts and
 rotations compare fixed-width bit patterns and counts through I64::MAX against Rust's
 fixed-width reference. Runtime counts cover modulo-width boundaries, and negative
 counts trap only after both operand effects. Ordinary shift traps and fallible
-shift error identities remain independently covered.
+shift error identities remain independently covered. Explicit I64 conversions
+execute signed boundary values and runtime arguments without changing their
+values; typed success, single operand effects, imported aliases, private-prefix
+rejection, and enum variants named `from` have distinct coverage. This does not
+qualify cross-width or floating conversions.
 
 Earlier Miri runs covered runtime aligned growth, nested owner transfer, Copy
 slots, zero-sized callbacks, byte views, and argument copies. Miri does not run

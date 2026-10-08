@@ -748,6 +748,69 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
+    let directory = Directory::new();
+    directory.write(
+        "numbers.kero",
+        r#"
+        pub type Count=I64
+        type Hidden=I64
+        pub fn convert(move owned:Bytes,n:I64)->Result[I64,NumericError]{Ok(Count.try_from(n)?)}
+        pub enum Wrapper{from(I64)}
+        pub type Wrapped=Wrapper
+    "#,
+    );
+    let mut text =
+        String::from("import \"numbers.kero\" as numbers\nfn main()->Result[I64,IoError]{\n");
+    let mut expected = String::new();
+    for value in [i64::MIN, -1, 0, 1, i64::MAX] {
+        for method in ["from", "wrapping_from", "saturating_from"] {
+            text.push_str(&format!("print_i64(numbers.Count.{method}({value}))?\n"));
+            expected.push_str(&format!("{value}\n"));
+        }
+        text.push_str(&format!("match numbers.convert(bytes(),{value}){{Ok(n)=>{{print_i64(n)?;()}},Err(e)=>{{print_i64(999)?;()}}}}\n"));
+        expected.push_str(&format!("{value}\n"));
+    }
+    text.push_str(r#"
+        var number=1
+        print_i64(I64.from({print_i64(2)?;number=3;number}))?
+        print_i64(number)?
+        match I64.try_from({print_i64(4)?;5}){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
+        match numbers.Wrapped.from(6){numbers.Wrapped.from(n)=>{print_i64(n)?;()}}
+        let dynamic=argument(1)?.len()-1
+        print_i64(I64.from(dynamic))?
+        print_i64(I64.wrapping_from(dynamic))?
+        print_i64(I64.saturating_from(dynamic))?
+        match numbers.Count.try_from(dynamic){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
+        Ok(0)
+    }
+    "#);
+    expected.push_str("2\n3\n3\n4\n5\n6\n");
+    let source = directory.write("main.kero", &text);
+    let binary = directory.build(&source, "conversions");
+    for input in ["", "X", "ABCD"] {
+        let number = input.len() as i64 - 1;
+        let output = format!("{expected}{number}\n{number}\n{number}\n{number}\n");
+        expect(
+            &Command::new(&binary).arg(input).output().unwrap(),
+            0,
+            output.as_bytes(),
+            b"",
+        );
+    }
+    directory.write(
+        "main.kero",
+        "import \"numbers.kero\" as numbers\nfn main()->I64{numbers.Hidden.from(1)}",
+    );
+    let output = cli().arg("check").arg(&source).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("N003"),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
     let directory = Directory::new();
     directory.write(

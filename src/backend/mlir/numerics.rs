@@ -5,6 +5,22 @@ use crate::{
 };
 
 impl Emitter<'_, '_> {
+    pub(super) fn integer_conversion(
+        &mut self,
+        policy: crate::ir::IntegerConversionPolicy,
+        input: &Value,
+        ty: &Ty,
+    ) -> Value {
+        // The current scalar source and destination are both I64. No cast or
+        // range test is needed; wider conversion contracts are not lowered yet.
+        if policy == crate::ir::IntegerConversionPolicy::Try {
+            self.construct(ty, Tag::Ok, Some(input))
+        } else {
+            let value = self.load(input);
+            self.materialize(ty, &value)
+        }
+    }
+
     pub(super) fn numeric(&mut self, op: Binary, left: &str, right: &str) -> String {
         match op {
             Binary::Add | Binary::Sub | Binary::Mul => {
