@@ -21,7 +21,7 @@ impl FunctionChecker<'_> {
         let (record, expected) = match self.names.symbol(self.module, path, span)? {
             Symbol::Record(record) => (record, None),
             Symbol::Alias(alias) => {
-                let ty = self.names.alias_type(self.program, alias, span)?;
+                let ty = self.alias_value_type(alias, None, span)?;
                 let Ty::Record(record, _) = &ty else {
                     return Err(Diagnostic::new(
                         span,

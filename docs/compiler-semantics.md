@@ -37,9 +37,14 @@ Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
 through any type constructor, and checks unused definitions too. Public alias
 expansions pass the same nominal privacy boundary as other public contracts.
-Aliases disappear before body checking; constructors, patterns, passing modes,
-loan schemas, and native layouts use the underlying type. Fixed alias origins
-remain fixed, and explicit input origins still participate in output elision.
+Declaration-owned alias templates retain origin parameters and bound obligations.
+Every use substitutes those parameters before consuming the underlying type;
+checked operations, loan schemas, and native layouts have no alias identity.
+Nested expansion carries extra bounds even when a parameter disappears from
+the canonical type. Field declarations inherit them, input headers assume them,
+output headers prove them, and local uses feed the existing inference obligations.
+Constructors and patterns infer arguments without changing fixed origins.
+Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 

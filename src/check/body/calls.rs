@@ -36,7 +36,7 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn constructor(
-        &self,
+        &mut self,
         path: &[String],
         span: Span,
         expected: Option<&Ty>,
@@ -85,7 +85,7 @@ impl FunctionChecker<'_> {
             }
             Some(Symbol::Alias(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
-                self.names.alias_type(self.program, id, span)?
+                self.alias_value_type(id, expected, span)?
             }
             _ => return Ok(None),
         };

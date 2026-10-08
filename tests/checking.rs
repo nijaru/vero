@@ -254,6 +254,72 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
+    for source in [
+        "type Ref['a]=&'a I64\nfn forward['a](p:Ref['a])->Ref['a]{p}\nfn main()->I64{let n=7;let p:Ref['_]=&n;*forward(p)}",
+        "type Unused['x]=I64\nfn choose['a,'b](p:&'a I64,n:Unused['b])->&I64{p}\nfn main()->I64{0}",
+        "type Nested['a,'b]=&'a &'b I64\nfn same['a,'b](p:Nested['a,'b])->Nested['a,'b]{p}\nfn main()->I64{0}",
+        "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn ok['a](p:&'a I64,n:Relay['a])->Relay['a]{n}\nfn pass(p:&'static I64)->I64{ok(p,3)}\nfn main()->I64{0}",
+        "struct Row['a]{pub data:View['a]}\ntype Family['a]=Row['a]\nfn main()->I64{let row:Family['static]=Family{data:\"A\"};let Family{data}=row;data.len()}",
+        "enum Choice['a]{Some(View['a]),None}\ntype Family['a]=Choice['a]\nfn main()->I64{let value:Family['static]=Family.Some(\"A\");match value{Family.Some(data)=>{data.len()},Family.None=>{0}}}",
+        "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn f['a](p:&'a I64,b:Box['a])->I64{b.n}\nfn pass(p:&'static I64)->I64{let b:Box['static]=Box{n:9};f(p,b)}\nfn main()->I64{0}",
+    ] {
+        check_source(source).unwrap();
+    }
+    for (source, code) in [
+        (
+            "type Ref['a]=&'a I64\nfn f(p:Ref)->I64{0}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Ref['a]=&'a I64\nfn f(p:Ref[I64])->I64{0}\nfn main()->I64{0}",
+            "T001",
+        ),
+        ("type Ref['a,'a]=&'a I64\nfn main()->I64{0}", "N001"),
+        ("type Ref['static]=I64\nfn main()->I64{0}", "N001"),
+        (
+            "type Bad['a]=I64 where 'a:'missing\nfn main()->I64{0}",
+            "N002",
+        ),
+        (
+            "enum Choice['a]{Some(View['a])}\ntype Fixed=Choice['static]\nfn bad['a](value:Choice['a])->I64{match value{Fixed.Some(piece)=>{piece.len()}}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        ("type Ref['a]=View['missing]\nfn main()->I64{0}", "N002"),
+        (
+            "type A['a]=B['a]\ntype B['b]=A['b]\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Unused['x]=I64\nfn bad['a](n:Unused['a])->&I64{&0}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:&'a I64)->Demand['a]{0}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:&'a I64)->I64{let n:Demand['a]=0;n}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn needs['a](p:&'a I64,n:Relay['a])->I64{n}\nfn main()->I64{let n=1;needs(&n,3)}",
+            "B003",
+        ),
+        (
+            "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn bad['a](p:&'a I64)->Box['a]{Box{n:0}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "type Unused['a]=I64\nfn main()->I64{let n:Unused['_]=0;n}",
+            "T001",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
     // Compact declarations must diagnose expansion growth before exhausting
     // compiler memory, including aliases unused by executable functions.
@@ -298,7 +364,7 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
         ("type A=View\nfn main()->I64{0}", "T001"),
         ("type A=View['_]\nfn main()->I64{0}", "T001"),
         ("type A=View['missing]\nfn main()->I64{0}", "N002"),
-        ("type A['a]=View['a]\nfn main()->I64{0}", "T010"),
+        ("type A[T]=List[T]\nfn main()->I64{0}", "parse"),
         (
             "type Chunk=Bytes\nfn take(move b:Chunk)->I64{b.len()}\nfn main()->I64{let b=bytes();take(b)}",
             "B001",

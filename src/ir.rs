@@ -100,6 +100,7 @@ pub(crate) struct Signature {
 }
 
 pub struct CheckedProgram {
+    pub(crate) alias_origins: Vec<Vec<String>>,
     pub(crate) records: Vec<Record>,
     pub(crate) enums: Vec<Enum>,
     pub(crate) signatures: Vec<Signature>,
@@ -187,6 +188,7 @@ impl CheckedProgram {
 
     pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
         match owner {
+            Owner::Alias(id) => &self.alias_origins[id],
             Owner::Function(id) => &self.signatures[id].origins,
             Owner::Record(id) => &self.records[id].origins,
             Owner::Enum(id) => &self.enums[id].origins,

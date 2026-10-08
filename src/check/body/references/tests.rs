@@ -40,6 +40,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     // Isolate exact-role handling and recursive DATA grants in the checker.
     // Collection-summary cases below remain source-rejected.
     let program = CheckedProgram {
+        alias_origins: vec![],
         records: vec![],
         enums: vec![],
         signatures: vec![Signature {

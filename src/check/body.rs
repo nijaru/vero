@@ -561,16 +561,27 @@ impl<'a> FunctionChecker<'a> {
                     let annotation = annotation
                         .as_ref()
                         .map(|ty| {
-                            self.names.type_in(
+                            let mut origins = Origins::body(
+                                self.function,
+                                &self.program.signatures[self.function].origins,
+                            );
+                            let resolved = self.names.type_in(
                                 self.program,
                                 self.module,
                                 ty,
-                                &mut Origins::body(
-                                    self.function,
-                                    &self.program.signatures[self.function].origins,
-                                ),
+                                &mut origins,
                                 Position::Local,
-                            )
+                            )?;
+                            for (longer, shorter) in origins.requirements.iter() {
+                                self.inference.require(longer, shorter);
+                            }
+                            self.inferred_applications.extend(
+                                origins
+                                    .alias_arguments
+                                    .into_iter()
+                                    .map(|origin| (ty.span, origin)),
+                            );
+                            Ok::<_, Diagnostic>(resolved)
                         })
                         .transpose()?;
                     if let Some(ty) = &annotation {
@@ -934,7 +945,7 @@ impl<'a> FunctionChecker<'a> {
             ast::ExprKind::Record { path, fields } => {
                 let ty = match self.names.symbol(self.module, path, span)? {
                     Symbol::Record(id) => self.nominal_type(Owner::Record(id), expected, span),
-                    Symbol::Alias(id) => self.names.alias_type(self.program, id, span)?,
+                    Symbol::Alias(id) => self.alias_value_type(id, expected, span)?,
                     _ => {
                         return Err(Diagnostic::new(
                             span,

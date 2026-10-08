@@ -49,17 +49,26 @@ payloads cannot expose private nominal types. Private fields may use private
 types inside an exported opaque record.
 
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
-They introduce no identity, conversion, copyability, or cleanup exception.
+They introduce no new type identity, conversion, copyability, or cleanup exception.
 Forward references and imported aliases resolve in the defining module;
 recursive alias expansion diagnoses even through references or containers.
 Aliases to records and enums also work in construction and patterns, preserving
 field privacy and any fixed origin arguments. Public aliases cannot expose
 private nominal identities.
 
-This subset has no parameterized aliases. Borrowed alias targets need explicit
-`'static` origins, such as `type Label = View['static]`; aliases cannot capture
-function origins or infer `'_`. The compiler limits each expanded alias type
-expression to 65,536 nodes to bound growth from compact alias graphs.
+Aliases can declare origins: `type Ref['a] = &'a I64`. Applications specify
+all origin arguments, including local `'_` inference. Constructors and patterns
+infer alias origins from the surrounding type or supplied values; unconstrained
+arguments diagnose. An alias can add bounds after its target, such as
+`type Gate['a] = I64 where 'a: 'static`. These obligations survive nested
+expansion and unused parameters: inputs assume them, outputs prove them, and
+local uses check them. Input-origin elision considers only the expanded type,
+not unused alias arguments.
+
+Alias declarations cannot capture function origins or infer `'_`; targets must
+use declared parameters or `'static`. Type parameters are not implemented. The
+compiler limits each expanded alias type expression to 65,536 nodes to bound
+growth from compact alias graphs.
 
 `import "rows.kero"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.kero" as records` chooses

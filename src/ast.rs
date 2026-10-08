@@ -62,6 +62,8 @@ pub enum Decl {
     Alias {
         name: String,
         public: bool,
+        origins: Vec<OriginExpr>,
+        bounds: Vec<OriginBound>,
         ty: TypeExpr,
         span: Span,
     },

@@ -24,8 +24,42 @@ impl FunctionChecker<'_> {
         match owner {
             Owner::Record(id) => Ty::Record(id, arguments),
             Owner::Enum(id) => Ty::Enum(id, arguments),
-            Owner::Function(_) => unreachable!("nominal construction"),
+            Owner::Alias(_) | Owner::Function(_) => unreachable!("nominal construction"),
         }
+    }
+
+    pub(super) fn alias_value_type(
+        &mut self,
+        id: usize,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<Ty> {
+        let template = self.names.alias_template(self.program, id, span)?;
+        let arguments = (0..self.program.origin_labels(Owner::Alias(id)).len())
+            .map(|index| Origin::inferred(self.function, span, index))
+            .collect::<Vec<_>>();
+        let expansion = template.instantiate(self.program, id, &arguments);
+        if let Some(expected) = expected
+            && expansion.ty.physical() == expected.physical()
+            && !self.inference.applications(
+                &expansion.ty,
+                expected,
+                true,
+                &self.program.signatures[self.function].bounds,
+            )
+        {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "alias does not match the surrounding origin arguments",
+            ));
+        }
+        for (longer, shorter) in expansion.requirements.iter() {
+            self.inference.require(longer, shorter);
+        }
+        self.inferred_applications
+            .extend(arguments.into_iter().map(|origin| (span, origin)));
+        Ok(self.inference.ty(&expansion.ty))
     }
 
     pub(super) fn require_type(&mut self, ty: &Ty, span: Span) -> Result<()> {
@@ -72,7 +106,7 @@ impl FunctionChecker<'_> {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
-                    "ambiguous nominal origin argument; add a type annotation",
+                    "ambiguous application origin argument; add a type annotation",
                 ));
             }
         }

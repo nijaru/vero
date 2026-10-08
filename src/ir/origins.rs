@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Owner {
+    Alias(usize),
     Function(usize),
     Record(usize),
     Enum(usize),

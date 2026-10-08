@@ -17,19 +17,23 @@ pub(super) enum Position {
 }
 
 pub(super) struct Origins {
-    owner: Option<Owner>,
+    owner: Owner,
     named: BTreeMap<String, Origin>,
     pub labels: Vec<String>,
     incoming: BTreeSet<Origin>,
+    pub requirements: Bounds,
+    pub alias_arguments: BTreeSet<Origin>,
 }
 
 impl Origins {
     pub fn declaration(owner: Owner, declared: &[ast::OriginExpr]) -> Result<Self> {
         let mut origins = Self {
-            owner: Some(owner),
+            owner,
             named: BTreeMap::new(),
             labels: vec![],
             incoming: BTreeSet::new(),
+            requirements: Bounds::default(),
+            alias_arguments: BTreeSet::new(),
         };
         for name in declared {
             if name.name == "_" || name.name == "static" || origins.named.contains_key(&name.name) {
@@ -51,7 +55,7 @@ impl Origins {
 
     pub fn body(function: usize, labels: &[String]) -> Self {
         Self {
-            owner: Some(Owner::Function(function)),
+            owner: Owner::Function(function),
             named: labels
                 .iter()
                 .enumerate()
@@ -68,6 +72,8 @@ impl Origins {
                 .collect(),
             labels: labels.to_vec(),
             incoming: BTreeSet::new(),
+            requirements: Bounds::default(),
+            alias_arguments: BTreeSet::new(),
         }
     }
 
@@ -91,15 +97,6 @@ impl Origins {
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
                 _ => {}
             }
-        }
-    }
-
-    pub fn closed() -> Self {
-        Self {
-            owner: None,
-            named: BTreeMap::new(),
-            labels: vec![],
-            incoming: BTreeSet::new(),
         }
     }
 
@@ -144,7 +141,7 @@ impl Origins {
                     let index = self.labels.len();
                     self.labels.push(String::new());
                     Origin::Parameter {
-                        owner: self.owner.expect("input declaration origin owner"),
+                        owner: self.owner,
                         index,
                     }
                 }
@@ -159,7 +156,7 @@ impl Origins {
                     *self.incoming.first().expect("one incoming origin")
                 }
                 Position::Local => {
-                    let Some(Owner::Function(function)) = self.owner else {
+                    let Owner::Function(function) = self.owner else {
                         unreachable!("local inference belongs to a function")
                     };
                     Origin::inferred(function, span, 0)
@@ -256,18 +253,49 @@ impl Names<'_> {
                             super::Symbol::Record(id) => Owner::Record(id),
                             super::Symbol::Enum(id) => Owner::Enum(id),
                             super::Symbol::Alias(id) => {
-                                if !args.is_empty() {
+                                let template = self.alias_template(program, id, syntax.span)?;
+                                let arity = program.origin_labels(Owner::Alias(id)).len();
+                                if args.len() != arity {
                                     return Err(Diagnostic::new(
                                         syntax.span,
                                         "T001",
-                                        "type alias takes no arguments",
+                                        "wrong number of alias origin arguments",
                                     ));
                                 }
-                                let ty = self.alias_type(program, id, syntax.span)?;
-                                if matches!(position, Position::Input) {
-                                    origins.include_type(&ty);
+                                let argument_position = if matches!(position, Position::Input) {
+                                    Position::Declaration
+                                } else {
+                                    position
+                                };
+                                let arguments = args
+                                    .iter()
+                                    .map(|argument| match argument {
+                                        TypeArg::Origin(origin) => origins.resolve(
+                                            Some(origin),
+                                            origin.span,
+                                            argument_position,
+                                        ),
+                                        TypeArg::Type(ty) => Err(Diagnostic::new(
+                                            ty.span,
+                                            "T001",
+                                            "type alias requires origin arguments",
+                                        )),
+                                    })
+                                    .collect::<Result<Vec<_>>>()?;
+                                origins.alias_arguments.extend(
+                                    arguments
+                                        .iter()
+                                        .copied()
+                                        .filter(|origin| matches!(origin, Origin::Inferred { .. })),
+                                );
+                                let expansion = template.instantiate(program, id, &arguments);
+                                for (longer, shorter) in expansion.requirements.iter() {
+                                    origins.requirements.require(longer, shorter);
                                 }
-                                return Ok(ty);
+                                if matches!(position, Position::Input) {
+                                    origins.include_type(&expansion.ty);
+                                }
+                                return Ok(expansion.ty);
                             }
                             super::Symbol::Function(_) => {
                                 return Err(Diagnostic::new(
@@ -311,7 +339,9 @@ impl Names<'_> {
                         match owner {
                             Owner::Record(id) => Ty::Record(id, arguments),
                             Owner::Enum(id) => Ty::Enum(id, arguments),
-                            Owner::Function(_) => unreachable!("resolved nominal declaration"),
+                            Owner::Alias(_) | Owner::Function(_) => {
+                                unreachable!("resolved nominal declaration")
+                            }
                         }
                     }
                 }

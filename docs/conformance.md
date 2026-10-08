@@ -63,7 +63,11 @@ arguments, and preservation of an outer call's prepared borrow.
 Alias cases check canonical ownership and origin rules, unchanged nominal
 identity, recursive expansion rejection, public/private boundaries, and bounded
 expansion growth. A cyclic two-module CLI case executes aliased owning record
-and enum layouts, destructuring, and static-view output elision.
+and enum layouts, destructuring, and static-view output elision. Origin-parameterized
+aliases cover nested and unused-parameter bounds at headers, local uses, callers,
+and record fields; unused arguments do not supply input-origin elision. A second
+cyclic-module CLI case executes borrowed/owned alias layouts, inferred construction
+and patterns, Shared/Ex reference transport, and bound rejection.
 Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify

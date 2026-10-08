@@ -39,6 +39,7 @@ struct Declaration {
 pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
+        alias_origins: vec![],
         records: vec![],
         enums: vec![],
         signatures: vec![],
@@ -55,11 +56,21 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Alias {
                     name,
                     public,
+                    origins,
+                    bounds,
                     ty,
                     span,
                 } => {
                     let id = alias_defs.len();
-                    alias_defs.push(aliases::Definition { module, name, ty });
+                    let scope = Origins::declaration(Owner::Alias(id), origins)?;
+                    program.alias_origins.push(scope.labels.clone());
+                    alias_defs.push(aliases::Definition {
+                        module,
+                        name,
+                        ty,
+                        bounds,
+                        origins,
+                    });
                     (name, *span, Symbol::Alias(id), *public)
                 }
                 ast::Decl::Record {
@@ -163,6 +174,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 public: field.public,
             });
         }
+        for (longer, shorter) in origins.requirements.iter() {
+            program.records[id].bounds.require(longer, shorter);
+        }
     }
     for (id, (module, variants, _, origins)) in enum_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
@@ -183,6 +197,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             program.enums[id]
                 .variants
                 .push((variant.name.clone(), payload));
+        }
+        for (longer, shorter) in origins.requirements.iter() {
+            program.enums[id].bounds.require(longer, shorter);
         }
     }
     // Recursive type graphs are outside the subset, including recursion through
@@ -272,6 +289,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 names.public_type(&program, &ty, parameter.ty.span)?;
             }
             types::supported(&program, &ty, parameter.ty.span)?;
+            well_formed::check_bounds(&origins.requirements, &mut bounds, true, parameter.span)?;
+            origins.requirements = ir::origins::Bounds::default();
             well_formed::check(&program, &ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
@@ -291,6 +310,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             names.public_type(&program, &result, function.result.span)?;
         }
         types::supported(&program, &result, function.result.span)?;
+        well_formed::check_bounds(
+            &origins.requirements,
+            &mut bounds,
+            false,
+            function.result.span,
+        )?;
         well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
             name: function.name.clone(),

@@ -89,25 +89,40 @@ impl<'a> Parser<'a> {
     }
 
     fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
+        if !self
+            .tokens
+            .as_slice()
+            .iter()
+            .find(|token| token.kind != Kind::Newline)
+            .is_some_and(|token| token.kind == Kind::Where)
+        {
+            return Ok(Vec::new());
+        }
         self.newlines();
+        self.bump(); // where
         let mut bounds = Vec::new();
-        if self.eat(&Kind::Where).is_some() {
-            loop {
-                self.newlines();
-                let longer = self.origin()?;
-                self.newlines();
-                self.expect(&Kind::Colon, "':' between origin bounds")?;
-                self.newlines();
-                let shorter = self.origin()?;
-                bounds.push(OriginBound { longer, shorter });
-                self.newlines();
-                if self.eat(&Kind::Comma).is_none() {
-                    break;
-                }
-                self.newlines();
-                if self.at(&Kind::LBrace) {
-                    break;
-                }
+        loop {
+            self.newlines();
+            let longer = self.origin()?;
+            self.newlines();
+            self.expect(&Kind::Colon, "':' between origin bounds")?;
+            self.newlines();
+            let shorter = self.origin()?;
+            bounds.push(OriginBound { longer, shorter });
+            if !self
+                .tokens
+                .as_slice()
+                .iter()
+                .find(|token| token.kind != Kind::Newline)
+                .is_some_and(|token| token.kind == Kind::Comma)
+            {
+                break;
+            }
+            self.newlines();
+            self.bump(); // comma
+            self.newlines();
+            if self.at(&Kind::LBrace) {
+                break;
             }
         }
         Ok(bounds)
@@ -202,19 +217,17 @@ impl<'a> Parser<'a> {
         self.bump(); // type
         self.newlines();
         let (name, _) = self.name()?;
-        if self.at(&Kind::LBracket) {
-            return Err(Diagnostic::new(
-                self.peek().span,
-                "T010",
-                "parameterized type aliases are not supported yet",
-            ));
-        }
-        self.expect(&Kind::Assign, "'=' after type alias name")?;
+        let origins = self.origin_binders()?;
+        self.expect(&Kind::Assign, "'=' after type alias name or origins")?;
         let ty = self.ty(false)?;
+        let bounds = self.origin_bounds()?;
+        let end = bounds.last().map_or(ty.span, |bound| bound.shorter.span);
         Ok(Decl::Alias {
             name,
             public,
-            span: start.join(ty.span),
+            origins,
+            bounds,
+            span: start.join(end),
             ty,
         })
     }
@@ -269,6 +282,7 @@ impl<'a> Parser<'a> {
         self.newlines();
         let result = self.ty(true)?;
         let bounds = self.origin_bounds()?;
+        self.newlines();
         let body = self.block()?;
         let span = start.join(body.span);
         Ok(Function {
@@ -289,6 +303,7 @@ impl<'a> Parser<'a> {
         let (name, _) = self.name()?;
         let origins = self.origin_binders()?;
         let bounds = self.origin_bounds()?;
+        self.newlines();
         self.expect(&Kind::LBrace, "'{' before fields")?;
         self.newlines();
         let mut fields = Vec::new();
@@ -328,6 +343,7 @@ impl<'a> Parser<'a> {
         let (name, _) = self.name()?;
         let origins = self.origin_binders()?;
         let bounds = self.origin_bounds()?;
+        self.newlines();
         self.expect(&Kind::LBrace, "'{' before variants")?;
         self.newlines();
         let mut variants = Vec::new();
@@ -1040,13 +1056,14 @@ mod tests {
 
     #[test]
     fn aliases_preserve_public_names_target_types_and_declaration_spans() {
-        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=&'static I64\nfn main()->I64{0}";
+        let text = "pub type Buffer=List[Bytes]\ntype StaticRef=&'static I64\ntype Ref['a,'b]=&'a I64 where 'a:'b\nfn main()->I64{0}";
         let module = parse(text, 3).unwrap();
         let Decl::Alias {
             name,
             public,
             ty,
             span,
+            ..
         } = &module.declarations[0]
         else {
             panic!()
@@ -1070,6 +1087,34 @@ mod tests {
         assert!(!public);
         assert!(
             matches!(&ty.kind,TypeExprKind::Reference{origin:Some(origin),exclusive:false,..} if origin.name=="static")
+        );
+        let Decl::Alias {
+            origins,
+            bounds,
+            span,
+            ..
+        } = &module.declarations[2]
+        else {
+            panic!()
+        };
+        assert_eq!(
+            origins
+                .iter()
+                .map(|origin| origin.name.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(bounds.len(), 1);
+        assert_eq!(
+            (
+                bounds[0].longer.name.as_str(),
+                bounds[0].shorter.name.as_str()
+            ),
+            ("a", "b")
+        );
+        assert_eq!(
+            &text[span.start..span.end],
+            "type Ref['a,'b]=&'a I64 where 'a:'b"
         );
         for invalid in [
             "type",

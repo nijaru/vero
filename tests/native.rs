@@ -748,6 +748,88 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
+    let directory = Directory::new();
+    directory.write(
+        "library.kero",
+        r#"
+        import "main.kero" as app
+        pub struct Packet['a]{pub tag:View['a],pub owned:Bytes,pub values:List[Bytes]}
+        pub enum Reply['a]{Full(View['a]),None}
+        pub type Family['a]=Packet['a]
+        pub type Choice['a]=Reply['a]
+        pub type Outcome['a]=Result[Family['a],IoError]
+        pub type Gate['a]=I64 where 'a:'static
+        pub type Relay['b]=Gate['b]
+        pub type Ref['a]=&'a I64
+        pub type Exclusive['a]=&'a mut I64
+        pub fn make['a](tag:View['a])->Outcome['a]{
+            var owned=bytes()
+            owned.push(88)
+            var values:List[Bytes]=list()
+            values.push(bytes())
+            Ok(Family{tag:tag,owned:move owned,values:move values})
+        }
+        pub fn identity['a](p:Ref['a])->Ref['a]{p}
+        pub fn mutate['a](move p:Exclusive['a])->Unit{*p=7}
+        pub fn strict['a](tag:View['a],token:Relay['a])->I64{tag.len()+token+app.tick()}
+    "#,
+    );
+    let source = directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as lib
+        pub fn tick()->I64{3}
+        fn main()->Result[I64,IoError]{
+            var data=bytes()
+            data.push(65)
+            let packet=lib.make(data.view())?
+            let lib.Family{tag,owned,values}=move packet
+            print_view(tag)?
+            print_view(owned.view())?
+            print_i64(values.len())?
+            let choice:lib.Choice['_]=lib.Choice.Full(data.view())
+            match choice{lib.Choice.Full(piece)=>{print_view(piece)?;()},lib.Choice.None=>{()}}
+            var number=1
+            let exclusive=&mut number
+            lib.mutate(move exclusive)
+            let shared:lib.Ref['_]=lib.identity(&number)
+            print_i64(*shared)?
+            print_i64(lib.strict("Q",4))?
+            Ok(0)
+        }
+    "#,
+    );
+    expect(
+        &cli().arg("check").arg(&source).output().unwrap(),
+        0,
+        b"checked 2 source file(s)\n",
+        b"",
+    );
+    let binary = directory.build(&source, "origin-aliases");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"AX1\nA7\n8\n",
+        b"",
+    );
+    directory.write(
+        "main.kero",
+        r#"
+        import "library.kero" as lib
+        pub fn tick()->I64{3}
+        fn main()->I64{let data=bytes();lib.strict(data.view(),4)}
+    "#,
+    );
+    let output = cli().arg("check").arg(&source).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("B003"),
+        "{output:?}"
+    );
+}
+
+#[test]
 fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     let directory = Directory::new();
     directory.write(
