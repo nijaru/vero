@@ -284,7 +284,18 @@ match result {
 }
 ```
 
-Matching an affine value consumes it; borrowed payload matching is unsupported.
+Plain `match` preserves the scrutinee. A proved-Copy payload is copied; an affine
+payload binds a shared reference. Reference scrutinees are dereferenced for
+inspection. Payload references may escape an arm only when their owner outlives
+the result; references to copied pattern bindings cannot escape their arm.
+
+`match move value` acquires an owned scrutinee and transfers its selected
+payload, including embedded loans. Fresh owned values are accepted; reference
+descriptors and borrowed affine storage cannot be consumed. `match mut place`
+requires writable nominal storage and binds an exclusive payload reference,
+even for Copy payloads. Use `match mut *reference` to select a referent explicitly.
+Neither reading nor mutable matching clones or clears the owner.
+
 Branch value types must agree, except for nonreturning paths. A return inside a
 mandatory operand ends that path before the enclosing resolved operation runs;
 earlier operands have already evaluated. Nonreturning conditions never select a

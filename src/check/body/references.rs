@@ -7,6 +7,34 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn borrow_place(
+        &mut self,
+        place: &Place,
+        access: Access,
+        span: Span,
+    ) -> crate::ir::borrowing::Borrowing {
+        let (parents, positions) = match &place.root {
+            PlaceRoot::Through {
+                loans, positions, ..
+            } => (loans.clone(), positions.iter().cloned().collect()),
+            _ => (vec![], std::collections::BTreeSet::new()),
+        };
+        let physical = self.physical(place);
+        let id = self.loans.issue(
+            crate::ir::loans::Site::Borrow(span),
+            access,
+            Some(Target::Storage(place.clone())),
+            parents,
+        );
+        let position = crate::ir::capabilities::Position::Expression(span, vec![]);
+        self.capabilities
+            .borrow(position.clone(), access, physical, &positions);
+        let mut borrowing = crate::ir::borrowing::Borrowing::default();
+        borrowing.insert(vec![], [id]);
+        borrowing.locate(&[], [position]);
+        borrowing
+    }
+
     pub(super) fn retain_origin_evidence(
         &mut self,
         ty: &Ty,
@@ -56,7 +84,9 @@ impl FunctionChecker<'_> {
                 .iter()
                 .all(|target| match target {
                     Target::Static => true,
-                    Target::Temporary => false,
+                    Target::Lifetime(supplied) => self.program.signatures[self.function]
+                        .bounds
+                        .outlives(self.inference.resolve(*supplied), required),
                     Target::Incoming(incoming) => self.incoming_origin(incoming, required),
                     Target::Storage(place) => {
                         self.loans
@@ -267,7 +297,7 @@ impl FunctionChecker<'_> {
         }
         let ty = *referent.clone();
         let mut reference = self.expression(ty, ExprKind::Deref(Box::new(value)), span);
-        reference.borrowing = self.contents(&place, &reference.ty);
+        reference.borrowing = self.contents(&place, &reference.ty, span);
         reference.place = Some(place);
         Ok(reference)
     }

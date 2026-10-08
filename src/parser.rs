@@ -704,6 +704,13 @@ impl<'a> Parser<'a> {
 
     fn match_expr(&mut self, multiline: bool) -> Result<Expr> {
         let start = self.bump().span;
+        let mode = if self.eat(&Kind::Move).is_some() {
+            crate::ast::MatchMode::Move
+        } else if self.eat(&Kind::Mut).is_some() {
+            crate::ast::MatchMode::Mut
+        } else {
+            crate::ast::MatchMode::Read
+        };
         let value = self.expr(0, false, multiline)?;
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before match arms")?;
@@ -750,6 +757,7 @@ impl<'a> Parser<'a> {
         Ok(Expr {
             span: start.join(end),
             kind: ExprKind::Match {
+                mode,
                 value: Box::new(value),
                 arms,
             },
@@ -1024,7 +1032,7 @@ pub fn handle(mut
             function.body.statements[1].kind,
             StmtKind::Assign { .. }
         ));
-        let ExprKind::Match { value, arms } = &function.body.tail.as_ref().unwrap().kind else {
+        let ExprKind::Match { value, arms, .. } = &function.body.tail.as_ref().unwrap().kind else {
             panic!()
         };
         let ExprKind::Try(call) = &value.kind else {

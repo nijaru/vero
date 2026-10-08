@@ -195,7 +195,7 @@ fn main() -> Result[I64, IoError] {
     input.set(0, 65)
     let data = owned(move input)
     print_i64(taken(data.view()))?
-    match forward(move data) {
+    match move forward(move data) {
         Ok(output) => { print_view(output.view())?
 print_view("\n")? },
         Err(error) => { return Err(error) }
@@ -992,9 +992,9 @@ fn main() -> I64 {
     sum = sum + units.len()
     var effects = 0
     let result = partial(effects)
-    sum = sum + match result {
+    sum = sum + match move result {
         Ok(value) => { value.data.len() },
-        Err(error) => { match error {
+        Err(error) => { match move error {
             Failure.Input(data) => { data.len() },
             Failure.Other => { 99 }
         } }
@@ -1227,6 +1227,69 @@ Ok(0)
         &Command::new(&binary).output().unwrap(),
         0,
         b"A\nerror\nshort\npropagated\n7\naffine\nstored\nnested\n2\n",
+        b"",
+    );
+}
+
+#[test]
+fn matching_modes_execute_payload_authority_and_cleanup() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "matching.kero",
+        r#"
+enum Packet{Data(Bytes)}
+struct Owned['a]{label:View['a],data:Bytes}
+enum Envelope['a]{Data(Owned['a])}
+enum Choice['a]{Left(View['a]),Right(View['a])}
+fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
+fn edit(move packet:&mut Packet)->&mut Bytes{match mut *packet{Packet.Data(data)=>{data}}}
+fn inspect(data:&Bytes)->I64{data.len()}
+fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
+fn envelope['a](label:View['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
+fn failed()->Result[I64,Unit]{
+match factory(){Packet.Data(data)=>{let result:Result[I64,Unit]=Err(());let value=result?;Ok(value)}}
+}
+fn main()->Result[I64,IoError]{
+var b=bytes()
+b.push(65)
+var packet=Packet.Data(move b)
+print_i64(match packet{Packet.Data(data)=>{data.len()}})?
+print_i64(read(&packet).len())?
+let child=edit(&mut packet)
+child.push(66)
+print_i64(child.len())?
+let owned=match move packet{Packet.Data(data)=>{move data}}
+print_view(owned.view())?
+print_view("\n")?
+print_i64(inspect(match factory(){Packet.Data(data)=>{data}}))?
+var n:Result[I64,Unit]=Ok(7)
+match mut n{Ok(value)=>{*value=9},Err(unit)=>{()}}
+print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?
+let copied=match envelope(owned.view()){Envelope.Data(payload)=>{payload.label}}
+print_view(copied)?
+print_view("\n")?
+var released=bytes()
+released.push(88)
+var choice=Choice.Left(released.view())
+match mut choice{Choice.Left(view)=>{*view="fixed"},Choice.Right(view)=>{*view="fixed"}}
+released.push(89)
+print_i64(released.len())?
+var i=0
+while i<3{
+let second=match move factory(){Packet.Data(data)=>{move data}}
+print_i64(second.len())?
+match failed(){Ok(value)=>{print_i64(value)?},Err(unit)=>{()}}
+i=i+1
+}
+Ok(0)
+}
+"#,
+    );
+    let binary = directory.build(&source, "matching");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"1\n1\n2\nAB\n1\n9\nAB\n2\n1\n1\n1\n",
         b"",
     );
 }

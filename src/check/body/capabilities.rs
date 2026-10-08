@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Value {
+    // Lifetime-only schema evidence cannot supply DATA or exported authority.
+    pub supplied: bool,
     pub access: Access,
     pub places: BTreeSet<Place>,
     pub derived: Proof,
@@ -34,9 +36,13 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) if *owner == span))
+            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
             .cloned()
             .collect::<BTreeSet<_>>();
+        self.forget(&removed);
+    }
+
+    pub fn forget(&mut self, removed: &BTreeSet<Position>) {
         self.values
             .retain(|position, _| !removed.contains(position));
         self.permissions
@@ -63,18 +69,23 @@ impl Frame {
     }
 
     fn disjoint(left: &Value, right: &Value) -> bool {
-        !left
-            .places
-            .iter()
-            .any(|place| right.places.iter().any(|other| place.overlaps(other)))
+        left.supplied
+            && right.supplied
+            && !left
+                .places
+                .iter()
+                .any(|place| right.places.iter().any(|other| place.overlaps(other)))
     }
 
     fn replace(
         &mut self,
         position: Position,
-        value: Value,
+        mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
     ) {
+        if !value.supplied {
+            value.derived = Proof::no();
+        }
         self.permissions
             .retain(|(held, exercised), _| *held != position && *exercised != position);
         for (other, (forward, reverse)) in permissions {
@@ -119,6 +130,7 @@ impl Frame {
             .value(sources.first().expect("descriptor source"))
             .access;
         let mut value = Value {
+            supplied: false,
             access,
             places: BTreeSet::new(),
             derived: Proof::yes(),
@@ -126,16 +138,30 @@ impl Frame {
         for source in sources {
             let incoming = self.value(source);
             assert_eq!(incoming.access, access, "descriptor access class");
-            value.places.extend(incoming.places.iter().cloned());
-            value.derived = value.derived.and(&incoming.derived);
+            if incoming.supplied {
+                value.supplied = true;
+                value.places.extend(incoming.places.iter().cloned());
+                value.derived = value.derived.and(&incoming.derived);
+            }
+        }
+        if !value.supplied {
+            value.derived = Proof::no();
         }
         let permissions = self
             .values
             .keys()
             .map(|other| {
-                let mut forward = Proof::yes();
-                let mut reverse = Proof::yes();
-                for source in sources {
+                let mut forward = if value.supplied || value.access == Access::Shared {
+                    Proof::yes()
+                } else {
+                    Proof::no()
+                };
+                let mut reverse = if value.supplied || self.value(other).access == Access::Shared {
+                    Proof::yes()
+                } else {
+                    Proof::no()
+                };
+                for source in sources.iter().filter(|source| self.value(source).supplied) {
                     forward = forward.and(&self.permission(other, source));
                     reverse = reverse.and(&self.permission(source, other));
                 }
@@ -160,10 +186,13 @@ impl Frame {
         for parent in parents {
             derived = derived.and(&self.value(parent).derived);
         }
+        let supplied =
+            parents.is_empty() || parents.iter().any(|parent| self.value(parent).supplied);
         let value = Value {
+            supplied,
             access,
             places,
-            derived,
+            derived: if supplied { derived } else { Proof::no() },
         };
         let permissions = self
             .values
@@ -216,8 +245,15 @@ impl Frame {
                         current.value.access, output.value.access,
                         "destination descriptor class"
                     );
-                    current.value.places.extend(output.value.places);
-                    current.value.derived = current.value.derived.and(&output.value.derived);
+                    if output.value.supplied {
+                        current.value.derived = if current.value.supplied {
+                            current.value.derived.and(&output.value.derived)
+                        } else {
+                            output.value.derived
+                        };
+                        current.value.supplied = true;
+                        current.value.places.extend(output.value.places);
+                    }
                     current.sources.extend(output.sources);
                     if current.port != output.port {
                         current.port = None;
@@ -238,13 +274,18 @@ impl Frame {
                 if fresh.contains(old) {
                     continue;
                 }
-                let mut forward = if output.sources.is_empty() {
+                let supplied_sources = output
+                    .sources
+                    .iter()
+                    .filter(|source| self.value(source).supplied)
+                    .collect::<Vec<_>>();
+                let mut forward = if supplied_sources.is_empty() {
                     Proof::no()
                 } else {
                     Proof::yes()
                 };
                 let mut reverse = forward.clone();
-                for source in &output.sources {
+                for source in supplied_sources {
                     forward = forward.and(&self.permission(old, source));
                     reverse = reverse
                         .and(&self.permission(source, old))
@@ -281,7 +322,10 @@ impl Frame {
                 } else {
                     Proof::no()
                 };
-                if let (Some(held), Some(exercised)) = (&left.port, &right.port) {
+                if left.value.supplied
+                    && right.value.supplied
+                    && let (Some(held), Some(exercised)) = (&left.port, &right.port)
+                {
                     permission = permission.or(&Proof::fact(Fact::Permission(
                         function,
                         held.clone(),
@@ -306,8 +350,15 @@ impl Frame {
             for (position, value) in &path.values {
                 if let Some(joined) = result.values.get_mut(position) {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
-                    joined.places.extend(value.places.iter().cloned());
-                    joined.derived = joined.derived.and(&value.derived);
+                    if value.supplied {
+                        joined.derived = if joined.supplied {
+                            joined.derived.and(&value.derived)
+                        } else {
+                            value.derived.clone()
+                        };
+                        joined.supplied = true;
+                        joined.places.extend(value.places.iter().cloned());
+                    }
                 } else {
                     result.values.insert(position.clone(), value.clone());
                 }
@@ -321,7 +372,11 @@ impl Frame {
                 let together = paths
                     .iter()
                     .filter(|path| {
-                        path.values.contains_key(held) && path.values.contains_key(exercised)
+                        path.values.get(held).is_some_and(|value| value.supplied)
+                            && path
+                                .values
+                                .get(exercised)
+                                .is_some_and(|value| value.supplied)
                     })
                     .collect::<Vec<_>>();
                 let permission = if together.is_empty() {
@@ -436,6 +491,7 @@ impl super::FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 Value {
+                    supplied: true,
                     access: Access::Shared,
                     places: self.loans.places(roots).into_iter().collect(),
                     derived: Proof::no(),
@@ -494,6 +550,7 @@ mod tests {
     }
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
+            supplied: true,
             access: Access::Exclusive,
             places,
             derived: Proof::yes(),

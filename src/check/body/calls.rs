@@ -242,6 +242,7 @@ impl FunctionChecker<'_> {
                 self.capabilities.seed(
                     position.clone(),
                     super::capabilities::Value {
+                        supplied: true,
                         access: Access::Exclusive,
                         places: self.physical(place),
                         derived: crate::check::authority::proof::Proof::no(),
@@ -256,6 +257,7 @@ impl FunctionChecker<'_> {
                     self.capabilities.seed(
                         position.clone(),
                         super::capabilities::Value {
+                            supplied: true,
                             access: Access::Shared,
                             places: self.physical(place),
                             derived: crate::check::authority::proof::Proof::no(),
@@ -448,18 +450,22 @@ impl FunctionChecker<'_> {
                 && matches!(expression.ty, Ty::View(_))
             {
                 let owner = &args[0];
+                let owner_place = if matches!(owner.ty, Ty::View(_)) {
+                    None
+                } else {
+                    Some(
+                        owner
+                            .place
+                            .clone()
+                            .unwrap_or_else(|| self.temporary_place(owner.span, &owner.borrowing)),
+                    )
+                };
                 let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
                     (None, owner.borrowing.roots().to_vec())
                 } else {
                     (
-                        Some(
-                            owner
-                                .place
-                                .clone()
-                                .map_or(Target::Temporary, Target::Storage),
-                        ),
-                        owner
-                            .place
+                        owner_place.clone().map(Target::Storage),
+                        owner_place
                             .as_ref()
                             .map_or(vec![], |place| match &place.root {
                                 PlaceRoot::Through { loans, .. } => loans.clone(),
@@ -483,7 +489,7 @@ impl FunctionChecker<'_> {
                         .collect();
                     (physical, sources)
                 } else {
-                    let parents = owner.place.as_ref().map_or_else(
+                    let parents = owner_place.as_ref().map_or_else(
                         std::collections::BTreeSet::new,
                         |place| match &place.root {
                             PlaceRoot::Through { positions, .. } => {
@@ -492,12 +498,8 @@ impl FunctionChecker<'_> {
                             _ => std::collections::BTreeSet::new(),
                         },
                     );
-                    let physical = owner
-                        .place
-                        .as_ref()
-                        .map_or_else(std::collections::BTreeSet::new, |place| {
-                            self.physical(place)
-                        });
+                    let physical =
+                        self.physical(owner_place.as_ref().expect("owned buffer storage"));
                     (physical, parents)
                 };
                 self.capabilities
@@ -506,9 +508,10 @@ impl FunctionChecker<'_> {
                 expression.borrowing.locate(&[], [position]);
             }
             if matches!(builtin, Builtin::ListAt) {
-                expression.borrowing = args[0]
+                let contents = args[0]
                     .borrowing
                     .project(crate::ir::borrowing::Component::Element);
+                expression.borrowing = self.complete_projection(&expression.ty, contents, span);
                 expression.place = args[0].place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(crate::ir::borrowing::Component::Element);

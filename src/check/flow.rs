@@ -136,7 +136,7 @@ impl Flow {
                 });
                 self.expression(condition, continuation)
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { value, arms, .. } => {
                 let mut continuation = Live::new();
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
@@ -246,7 +246,7 @@ impl Resolver {
                     self.block(body)?;
                 }
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { value, arms, .. } => {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());

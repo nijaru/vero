@@ -49,7 +49,7 @@ View loans are distinct from copied descriptor slots.
 The checker emits Copy acquisition only after proving Copy. Whole affine
 extraction checks ownership, availability, and conflicts. Existing affine owners
 require explicit `move` in bindings, take arguments, and constructors; consuming
-return/block results, matches, and `?` acquire their values directly. Fields and
+return/block results, `match move`, and `?` acquire their values directly. Fields and
 list elements denote storage until a checked acquisition copies them. Partial
 moves and mutable list-element access are unsupported.
 
@@ -166,6 +166,13 @@ mutually equivalent header origins. Borrow-free subtrees may conservatively
 retain an enclosing address; memoized reachability avoids expanding shared
 schema DAGs.
 
+Sparse variants and empty collections retain lifetime-only evidence for typed
+projections without a current supplier. This evidence preserves the raw declared
+origin through copies, descriptor opening, nested loads, and opaque calls; it
+neither infers phantom arguments nor supplies DATA or outgoing peer guarantees.
+Actual static descriptors remain supplied values even without an owned address.
+An empty candidate set alone never proves static data.
+
 Writable explicit references receive signature-permitted weak referent stores.
 All candidate sets are computed before effects are installed. A referent store
 excludes new borrows from that same formal reference's own referent, which no
@@ -210,6 +217,13 @@ flags control cleanup, not transfer authority. Installing a prepared value
 requires an owned source. Consuming a variant acquires its selected payload and
 retires the parent; calculating a field or payload address cannot transfer it.
 Copy acquisition leaves its source and backing aggregate initialized.
+
+Match arms carry frozen payload acquisition kinds: Copy, shared reference,
+exclusive reference, or ownership transfer. Read and mutable matches preserve
+the scrutinee. Borrowed payloads address its variant storage, not an arm-local
+descriptor slot. A fresh scrutinee stays in the surrounding expression region;
+its payload may be borrowed through invocation, but cannot be stored beyond
+that full expression. Pattern-owned or copied slots end at the arm boundary.
 
 Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
 Origin coercions preserve representation, and layout erases origins only after

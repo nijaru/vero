@@ -17,6 +17,39 @@ pub(super) struct Snapshot {
 }
 
 impl FunctionChecker<'_> {
+    pub(super) fn temporary_place(&mut self, span: Span, contents: &Borrowing) -> Place {
+        self.temporary_depths.insert(span, self.depth);
+        let root = PlaceRoot::Temporary(span);
+        let contents = self.locate_storage(&root, &[], contents, false);
+        self.temporary_contents
+            .entry(span)
+            .or_default()
+            .merge(&contents);
+        Place {
+            root,
+            fields: vec![],
+        }
+    }
+
+    pub(super) fn temporary_escapes(&self, contents: &Borrowing) -> bool {
+        let roots = self.retained_loans(contents.loans());
+        let owners = self
+            .loans
+            .places(roots)
+            .into_iter()
+            .filter_map(|place| {
+                if let PlaceRoot::Temporary(owner) = place.root {
+                    Some(owner)
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeSet<_>>();
+        owners
+            .iter()
+            .any(|owner| self.temporary_depths[owner] >= self.depth)
+    }
+
     pub(super) fn snapshot(&self) -> Snapshot {
         Snapshot {
             locals: self.states.clone(),
@@ -55,6 +88,7 @@ impl FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 super::capabilities::Value {
+                    supplied: true,
                     access: leaf.borrow().expect("stored descriptor").1,
                     places: self.loans.places([root]).into_iter().collect(),
                     derived: crate::check::authority::proof::Proof::no(),
@@ -66,12 +100,51 @@ impl FunctionChecker<'_> {
         self.incoming_contents.insert(incoming.clone(), contents);
     }
 
-    pub(super) fn contents(&mut self, place: &Place, ty: &Ty) -> Borrowing {
+    pub(super) fn complete_projection(
+        &mut self,
+        ty: &Ty,
+        mut contents: Borrowing,
+        span: Span,
+    ) -> Borrowing {
+        for (path, leaf) in self.program.borrow_components(ty) {
+            if !contents.at(&path).is_empty() {
+                continue;
+            }
+            let (origin, access) = leaf.borrow().expect("descriptor schema");
+            assert_eq!(
+                access,
+                crate::ir::loans::Access::Shared,
+                "stored exclusive descriptors remain unsupported"
+            );
+            let root = self.loans.issue(
+                Site::Lifetime(span, path.clone(), origin),
+                access,
+                Some(Target::Lifetime(origin)),
+                [],
+            );
+            let position = crate::ir::capabilities::Position::Lifetime(span, path.clone(), origin);
+            self.capabilities.seed(
+                position.clone(),
+                super::capabilities::Value {
+                    supplied: false,
+                    access,
+                    places: BTreeSet::new(),
+                    derived: crate::check::authority::proof::Proof::no(),
+                },
+            );
+            contents.insert(path.clone(), [root]);
+            contents.locate(&path, [position]);
+        }
+        contents
+    }
+
+    pub(super) fn contents(&mut self, place: &Place, ty: &Ty, span: Span) -> Borrowing {
         if !self.program.contains_borrow(ty) {
             return Borrowing::default();
         }
         let mut contents = Borrowing::default();
-        for target in self.loans.resolve(place) {
+        let targets = self.loans.resolve(place);
+        for target in &targets {
             let stored = match &target.root {
                 PlaceRoot::Local(local) => &self.states[local].borrowing,
                 PlaceRoot::Incoming(incoming) => {
@@ -83,7 +156,13 @@ impl FunctionChecker<'_> {
             };
             contents.merge(&stored.subtree(&target.fields));
         }
-        contents
+        if targets.is_empty() || ty.borrow().is_some() {
+            // Explicit lifetime-only descriptors have no canonical address;
+            // sparse standalone loads likewise preserve their declared origin.
+            self.complete_projection(ty, contents, span)
+        } else {
+            contents
+        }
     }
 
     // Reachability retains dependencies, not authority lineage. Loading an
@@ -113,6 +192,49 @@ impl FunctionChecker<'_> {
         retained
     }
 
+    pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {
+        let targets = self.loans.resolve(place);
+        if targets.len() != 1 {
+            return;
+        }
+        let target = &targets[0];
+        if target.fields.contains(&Component::Element) {
+            return;
+        }
+        let stored = match &target.root {
+            PlaceRoot::Local(local) => {
+                &mut self
+                    .states
+                    .get_mut(local)
+                    .expect("available owner")
+                    .borrowing
+            }
+            PlaceRoot::Incoming(incoming) => {
+                self.seed_incoming(incoming);
+                self.incoming_contents
+                    .get_mut(incoming)
+                    .expect("seeded owner")
+            }
+            PlaceRoot::Temporary(owner) => self
+                .temporary_contents
+                .get_mut(owner)
+                .expect("temporary owner"),
+            PlaceRoot::Through { .. } => unreachable!("canonical variant storage"),
+        };
+        let contents = stored.subtree(&target.fields);
+        let removed = contents
+            .components()
+            .filter(|(path, _)| path.first() != Some(&variant))
+            .flat_map(|(path, _)| contents.positions_at(path).cloned())
+            .collect();
+        let mut selected = Borrowing::default();
+        selected.embed(variant.clone(), &contents.project(variant));
+        stored.replace(&target.fields, &selected);
+        // Inactive descriptors are absent, not alternative current values at a join.
+        // Earlier relocated descriptors and their children have separate positions.
+        self.capabilities.forget(&removed);
+    }
+
     pub(super) fn store_contents(
         &mut self,
         destination: &Place,
@@ -128,10 +250,8 @@ impl FunctionChecker<'_> {
         for target in targets {
             let mut prefix = target.fields;
             prefix.extend_from_slice(path);
-            let strong = !uncertain
-                && !prefix
-                    .iter()
-                    .any(|part| matches!(part, Component::Element | Component::Variant(_)));
+            let strong =
+                !uncertain && !prefix.iter().any(|part| matches!(part, Component::Element));
             let value = self.locate_storage(&target.root, &prefix, value, !strong);
             let stored = match target.root {
                 PlaceRoot::Local(local) => {
@@ -151,7 +271,10 @@ impl FunctionChecker<'_> {
                         .get_mut(&incoming)
                         .expect("seeded storage")
                 }
-                PlaceRoot::Temporary(_) => unreachable!("temporary storage is not writable"),
+                PlaceRoot::Temporary(owner) => self
+                    .temporary_contents
+                    .get_mut(&owner)
+                    .expect("seeded temporary storage"),
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
             if strong {

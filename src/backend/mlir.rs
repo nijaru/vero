@@ -739,11 +739,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.mark(&join);
                 output.unwrap()
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match {
+                value,
+                consuming,
+                arms,
+            } => {
                 let value = self.expr(value)?;
                 let tag = self.load_raw(&value.ptr, "i64");
-                assert!(value.owned(), "consuming match requires an acquired value");
-                // Payload ownership moves into exactly one arm, including `_`.
+                assert!(
+                    !consuming || value.owned(),
+                    "consuming match requires an acquired value"
+                );
                 let output = if expr.ty != Ty::Never {
                     Some(self.slot(&expr.ty, true))
                 } else {
@@ -760,15 +766,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.mark(&selected);
                     self.push_region();
                     if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
-                        let payload = self.consume_payload(&value, &ty);
-                        let binding = if let Some(local) = arm.binding {
-                            self.locals[local].clone()
-                        } else {
-                            self.slot(&ty, false)
-                        };
+                        let binding =
+                            self.locals[arm.binding.expect("checked payload binding")].clone();
                         self.regions.last_mut().unwrap().push(binding.clone());
+                        let payload = match arm.passing {
+                            Passing::Take => self.consume_payload(&value, &ty),
+                            Passing::ReadCopy => {
+                                let address = self.payload(&value, &ty);
+                                self.copy_value(&address)
+                            }
+                            Passing::Shared | Passing::Exclusive => {
+                                let address = self.payload(&value, &ty);
+                                self.materialize(&binding.ty, &address.ptr)
+                            }
+                        };
                         self.transfer(&binding, &payload);
-                    } else {
+                    } else if *consuming {
                         self.initialized(&value, false);
                     }
                     let result = self.block(&arm.body);

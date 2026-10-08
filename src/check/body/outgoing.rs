@@ -14,7 +14,6 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn observe_outgoing(&mut self, value: Option<&Borrowing>) {
-        use crate::check::authority::{Outcome, proof::Proof};
         use ir::capabilities::Port;
         let mut frame = BTreeMap::new();
         if let Some(value) = value {
@@ -55,28 +54,7 @@ impl FunctionChecker<'_> {
                 }
             }
         }
-        let mut outcome = Outcome::default();
-        for (port, positions) in &frame {
-            assert!(!positions.is_empty(), "active outgoing value");
-            let derived = positions.iter().fold(Proof::yes(), |proof, position| {
-                proof.and(&self.capabilities.value(position).derived)
-            });
-            outcome.derived.insert(port.clone(), derived);
-            for (other, exercised) in &frame {
-                if port == other {
-                    continue;
-                }
-                let mut permission = Proof::yes();
-                for held in positions {
-                    for accessed in exercised {
-                        permission = permission.and(&self.capabilities.permission(held, accessed));
-                    }
-                }
-                outcome
-                    .permissions
-                    .insert((port.clone(), other.clone()), permission);
-            }
-        }
+        let outcome = freeze(&self.capabilities, frame);
         self.proofs.outgoing.push(outcome);
     }
 
@@ -91,5 +69,114 @@ impl FunctionChecker<'_> {
             error.locate(&result_path, projected.positions_at(path).cloned());
         }
         self.observe_outgoing(Some(&error));
+    }
+}
+
+fn freeze(
+    capabilities: &super::capabilities::Frame,
+    mut ports: BTreeMap<
+        ir::capabilities::Port,
+        std::collections::BTreeSet<ir::capabilities::Position>,
+    >,
+) -> crate::check::authority::Outcome {
+    use crate::check::authority::{Outcome, proof::Proof};
+    for positions in ports.values_mut() {
+        positions.retain(|position| capabilities.value(position).supplied);
+    }
+    ports.retain(|_, positions| !positions.is_empty());
+    let mut outcome = Outcome::default();
+    for (port, positions) in &ports {
+        let derived = positions.iter().fold(Proof::yes(), |proof, position| {
+            proof.and(&capabilities.value(position).derived)
+        });
+        outcome.derived.insert(port.clone(), derived);
+        for (other, exercised) in &ports {
+            if port == other {
+                continue;
+            }
+            let mut permission = Proof::yes();
+            for held in positions {
+                for accessed in exercised {
+                    permission = permission.and(&capabilities.permission(held, accessed));
+                }
+            }
+            outcome
+                .permissions
+                .insert((port.clone(), other.clone()), permission);
+        }
+    }
+    outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        check::{
+            authority::proof::Proof,
+            body::capabilities::{Frame, Value},
+        },
+        ir::{
+            Place, PlaceRoot,
+            capabilities::{Port, Position},
+            loans::Access,
+        },
+    };
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn lifetime_only_values_do_not_publish_authority_or_taint_supplied_alternatives() {
+        let parent = Position::Local(0, vec![]);
+        let result = Position::Local(1, vec![]);
+        let slot = Port::Slot(Incoming::new(0, vec![]));
+        let returned = Port::Result(vec![]);
+        let ports = BTreeMap::from([
+            (slot.clone(), BTreeSet::from([parent.clone()])),
+            (returned.clone(), BTreeSet::from([result.clone()])),
+        ]);
+        let mut absent = Frame::default();
+        absent.seed(
+            parent.clone(),
+            Value {
+                supplied: true,
+                access: Access::Exclusive,
+                places: BTreeSet::from([Place {
+                    root: PlaceRoot::Local(10),
+                    fields: vec![],
+                }]),
+                derived: Proof::yes(),
+            },
+        );
+        absent.seed(
+            result.clone(),
+            Value {
+                supplied: false,
+                access: Access::Shared,
+                places: BTreeSet::new(),
+                derived: Proof::no(),
+            },
+        );
+        let outcome = freeze(&absent, ports.clone());
+        assert!(!outcome.derived.contains_key(&returned));
+        assert!(
+            !outcome
+                .permissions
+                .contains_key(&(returned.clone(), slot.clone()))
+        );
+        let mut supplied = absent.clone();
+        // Actual static data has an empty physical region too.
+        supplied.seed(
+            result.clone(),
+            Value {
+                supplied: true,
+                access: Access::Shared,
+                places: BTreeSet::new(),
+                derived: Proof::no(),
+            },
+        );
+        let joined = Frame::join(&[absent, supplied]);
+        assert!(joined.value(&result).supplied);
+        let outcome = freeze(&joined, ports);
+        assert_eq!(outcome.permissions[&(returned, slot)], Proof::yes());
     }
 }

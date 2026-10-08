@@ -61,7 +61,7 @@ impl FunctionChecker<'_> {
     pub(super) fn resolve_applications(&self) -> Result<()> {
         for &(span, origin) in &self.inferred_applications {
             if matches!(self.inference.resolve(origin), Origin::Inferred { .. })
-                && !self.inference.has_suppliers(origin)
+                && !self.inference.has_suppliers(origin, &self.loans)
             {
                 return Err(Diagnostic::new(
                     span,

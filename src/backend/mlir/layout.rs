@@ -128,7 +128,7 @@ impl Types {
                     self.block(program, block)?;
                 }
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { value, arms, .. } => {
                 self.expr(program, value)?;
                 for arm in arms {
                     self.block(program, &arm.body)?;

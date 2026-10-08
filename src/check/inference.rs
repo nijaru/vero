@@ -109,11 +109,11 @@ impl Inference {
         self.revision += usize::from(suppliers.len() != before);
     }
 
-    pub fn has_suppliers(&self, origin: Origin) -> bool {
+    pub fn has_suppliers(&self, origin: Origin, loans: &crate::ir::loans::Loans) -> bool {
         let origin = self.resolve(origin);
-        self.suppliers
-            .iter()
-            .any(|(&key, roots)| !roots.is_empty() && self.resolve(key) == origin)
+        self.suppliers.iter().any(|(&key, roots)| {
+            loans.has_data(roots.iter().copied()) && self.resolve(key) == origin
+        })
     }
 
     pub fn require(&mut self, longer: Origin, shorter: Origin) {
@@ -275,7 +275,7 @@ impl Inference {
                     self.block(block);
                 }
             }
-            ir::ExprKind::Match { value, arms } => {
+            ir::ExprKind::Match { value, arms, .. } => {
                 self.expression(value);
                 for arm in arms {
                     self.block(&mut arm.body);

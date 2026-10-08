@@ -28,17 +28,25 @@ impl FunctionChecker<'_> {
         &mut self,
         parameter: usize,
         passing: Passing,
-        ty: &Ty,
+        formal: &Ty,
         borrowing: &Borrowing,
+        actual: &Ty,
+        span: Span,
     ) -> Vec<Input> {
         let mut inputs = vec![];
         let mut pending = vec![(
             Incoming::new(parameter, vec![]),
-            ty.clone(),
+            formal.clone(),
+            actual.clone(),
             borrowing.clone(),
             passing,
         )];
-        while let Some((base, ty, borrowing, passing)) = pending.pop() {
+        while let Some((base, ty, actual, borrowing, passing)) = pending.pop() {
+            let actual_leaves = self
+                .program
+                .borrow_components(&actual)
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>();
             for (path, leaf) in self.program.borrow_components(&ty) {
                 let mut source = base.clone();
                 source
@@ -60,7 +68,14 @@ impl FunctionChecker<'_> {
                         },
                         fields: vec![],
                     };
-                    let contents = self.contents(&place, referent);
+                    let Ty::Reference {
+                        referent: actual_referent,
+                        ..
+                    } = &actual_leaves[&path]
+                    else {
+                        unreachable!("checked actual reference shape")
+                    };
+                    let contents = self.contents(&place, actual_referent, span);
                     let nested_passing = if *access == Access::Shared || passing == Passing::Shared
                     {
                         Passing::Shared
@@ -70,6 +85,7 @@ impl FunctionChecker<'_> {
                     pending.push((
                         source.contents(&[]),
                         *referent.clone(),
+                        *actual_referent.clone(),
                         contents,
                         nested_passing,
                     ));

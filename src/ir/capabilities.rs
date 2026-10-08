@@ -17,6 +17,7 @@ pub enum Position {
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
     Expression(Span, Vec<Component>),
+    Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(Span, Vec<Component>),
     Argument(Span),
 }

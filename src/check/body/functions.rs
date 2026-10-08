@@ -105,6 +105,8 @@ impl FunctionChecker<'_> {
                 parameter.passing,
                 &parameter.ty,
                 &value.borrowing,
+                &value.ty,
+                value.span,
             ) {
                 self.inference.supply(
                     incoming(input.ty.borrow().expect("incoming descriptor").0),
@@ -140,6 +142,8 @@ impl FunctionChecker<'_> {
                 parameter.passing,
                 &parameter.ty,
                 &value.borrowing,
+                &value.ty,
+                value.span,
             ));
         }
 
@@ -152,6 +156,7 @@ impl FunctionChecker<'_> {
             index: usize,
             path: Vec<crate::ir::borrowing::Component>,
             access: Access,
+            origin: Origin,
             port: Option<Port>,
             candidates: super::inputs::Candidates,
         }
@@ -188,6 +193,7 @@ impl FunctionChecker<'_> {
                     ))),
                     path,
                     access,
+                    origin: substitute(leaf.borrow().expect("caller-slot descriptor").0),
                     candidates,
                 });
             }
@@ -237,6 +243,7 @@ impl FunctionChecker<'_> {
                     index: offset + index,
                     path,
                     access: leaf.borrow().expect("referent descriptor").1,
+                    origin: substitute(leaf.borrow().expect("referent descriptor").0),
                     port: None,
                     candidates,
                 });
@@ -255,6 +262,7 @@ impl FunctionChecker<'_> {
             output.push((
                 path,
                 leaf.borrow().expect("result descriptor").1,
+                substitute(leaf.borrow().expect("result descriptor").0),
                 candidates,
             ));
         }
@@ -287,7 +295,12 @@ impl FunctionChecker<'_> {
         let mut outgoing = vec![];
         let mut writes = vec![];
         for store in stored {
-            let target = store.candidates.roots.is_empty().then_some(Target::Static);
+            let constant = store.access == Access::Shared && store.origin == Origin::Static;
+            let target = store.candidates.roots.is_empty().then_some(if constant {
+                Target::Static
+            } else {
+                Target::Lifetime(store.origin)
+            });
             let site = Site::Stored(span, store.parameter, store.index);
             let root = if let Some(port) = &store.port {
                 self.loans.issue_output(
@@ -329,13 +342,20 @@ impl FunctionChecker<'_> {
                 let mut derived = port.as_ref().map_or_else(Proof::no, |port| {
                     Proof::fact(Fact::Derived(id, port.clone()))
                 });
-                for source in &sources {
+                for source in sources
+                    .iter()
+                    .filter(|source| self.capabilities.value(source).supplied)
+                {
                     derived = derived.and(&self.capabilities.value(source).derived);
                 }
                 outgoing.push(Outgoing {
                     position: position.clone(),
                     port,
                     value: Value {
+                        supplied: (constant && store.candidates.positions.is_empty())
+                            || sources
+                                .iter()
+                                .any(|source| self.capabilities.value(source).supplied),
                         access: store.access,
                         places,
                         derived,
@@ -354,12 +374,17 @@ impl FunctionChecker<'_> {
             }
         }
         let mut result = crate::ir::borrowing::Borrowing::default();
-        for (index, (path, access, candidates)) in output.into_iter().enumerate() {
+        for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
+            let constant = access == Access::Shared && origin == Origin::Static;
             let root = self.loans.issue_output(
                 Site::Output(span, index),
                 access,
-                candidates.roots.is_empty().then_some(Target::Static),
+                candidates.roots.is_empty().then_some(if constant {
+                    Target::Static
+                } else {
+                    Target::Lifetime(origin)
+                }),
                 candidates.roots,
                 (id, port.clone()),
             );
@@ -368,13 +393,22 @@ impl FunctionChecker<'_> {
             }
             let position = Position::Expression(span, path.clone());
             let mut derived = Proof::fact(Fact::Derived(id, port.clone()));
-            for source in &candidates.positions {
+            for source in candidates
+                .positions
+                .iter()
+                .filter(|source| self.capabilities.value(source).supplied)
+            {
                 derived = derived.and(&self.capabilities.value(source).derived);
             }
             outgoing.push(Outgoing {
                 position: position.clone(),
                 port: Some(port),
                 value: Value {
+                    supplied: (constant && candidates.positions.is_empty())
+                        || candidates
+                            .positions
+                            .iter()
+                            .any(|source| self.capabilities.value(source).supplied),
                     access,
                     places: candidates.places,
                     derived,

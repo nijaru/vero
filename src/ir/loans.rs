@@ -1,7 +1,7 @@
 mod outputs;
 
 use super::{CheckedProgram, Place, PlaceRoot, borrowing::Component, incoming::Incoming};
-use crate::source::Span;
+use crate::{ir::origins::Origin, source::Span};
 use outputs::Output;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,7 +18,7 @@ pub(crate) enum Target {
     Storage(Place),
     Incoming(Incoming),
     Static,
-    Temporary,
+    Lifetime(Origin),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -26,6 +26,7 @@ pub(crate) enum Site {
     Incoming(Incoming),
     Literal(Span),
     Descriptor(Span),
+    Lifetime(Span, Vec<Component>, Origin),
     Borrow(Span),
     Output(Span, usize),
     Lend(Span, usize, Incoming, Vec<Component>),
@@ -184,16 +185,30 @@ impl Loans {
                         fields: suffix.to_vec(),
                     });
                 }
-                Target::Static | Target::Temporary => {}
+                Target::Static | Target::Lifetime(_) => {}
             }
         }
         visiting.remove(&id);
     }
 
+    pub fn has_data(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
+        self.targets(roots).iter().any(|target| match target {
+            Target::Static | Target::Incoming(_) => true,
+            Target::Storage(place) => !self.resolve(place).is_empty(),
+            Target::Lifetime(_) => false,
+        })
+    }
+
     pub fn temporary(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
-        self.targets(roots)
-            .iter()
-            .any(|target| matches!(target, Target::Temporary))
+        self.targets(roots).iter().any(|target| {
+            matches!(
+                target,
+                Target::Storage(Place {
+                    root: PlaceRoot::Temporary(_),
+                    ..
+                })
+            )
+        })
     }
 
     pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
@@ -219,7 +234,7 @@ impl Loans {
                     Target::Incoming(incoming) => {
                         program.incoming_type(function, incoming);
                     }
-                    Target::Static | Target::Temporary => {}
+                    Target::Static | Target::Lifetime(_) => {}
                 }
             }
         }

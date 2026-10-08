@@ -471,6 +471,7 @@ pub(crate) enum ExprKind {
     },
     Match {
         value: Box<Expr>,
+        consuming: bool,
         arms: Vec<Arm>,
     },
     Block(Block),
@@ -520,6 +521,7 @@ impl Tag {
 pub(crate) struct Arm {
     pub tag: Tag,
     pub binding: Option<usize>,
+    pub passing: Passing,
     pub body: Block,
 }
 

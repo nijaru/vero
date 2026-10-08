@@ -5,6 +5,7 @@ mod fields;
 mod functions;
 mod inputs;
 mod joins;
+mod matching;
 mod memory;
 mod outgoing;
 mod references;
@@ -44,6 +45,7 @@ pub(super) struct FunctionChecker<'a> {
     states: BTreeMap<usize, State>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, Borrowing>,
+    temporary_depths: BTreeMap<Span, usize>,
     live: BTreeSet<usize>,
     loans: Loans,
     capabilities: capabilities::Frame,
@@ -72,6 +74,7 @@ impl<'a> FunctionChecker<'a> {
             states: BTreeMap::new(),
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
+            temporary_depths: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
@@ -111,6 +114,7 @@ impl<'a> FunctionChecker<'a> {
                 checker.capabilities.seed(
                     position.clone(),
                     capabilities::Value {
+                        supplied: true,
                         access: leaf.borrow().expect("input descriptor").1,
                         places: checker.loans.places([loan]).into_iter().collect(),
                         derived: if leaf.borrow().expect("input descriptor").1 == Access::Exclusive
@@ -664,9 +668,7 @@ impl<'a> FunctionChecker<'a> {
             let value = self.expr(tail, expected)?;
             let value = self.extract(value)?;
             if !value.borrowing.is_empty()
-                && (self
-                    .loans
-                    .temporary(self.retained_loans(value.borrowing.loans()))
+                && (self.temporary_escapes(&value.borrowing)
                     || self
                         .loans
                         .places(self.retained_loans(value.borrowing.loans()))
@@ -867,54 +869,18 @@ impl<'a> FunctionChecker<'a> {
                 } else {
                     Access::Shared
                 };
-                let parents = value
+                let place = value
                     .place
-                    .as_ref()
-                    .map_or(vec![], |place| match &place.root {
-                        PlaceRoot::Through { loans, .. } => loans.clone(),
-                        _ => vec![],
-                    });
-                let temporary = value.place.is_none();
-                let place = value.place.clone().unwrap_or_else(|| {
-                    let borrowing = self.locate_storage(
-                        &PlaceRoot::Temporary(span),
-                        &[],
-                        &value.borrowing,
-                        false,
-                    );
-                    self.temporary_contents
-                        .entry(span)
-                        .or_default()
-                        .merge(&borrowing);
-                    Place {
-                        root: PlaceRoot::Temporary(span),
-                        fields: vec![],
-                    }
-                });
-                let positions = match &place.root {
-                    PlaceRoot::Through { positions, .. } => positions.iter().cloned().collect(),
-                    _ => BTreeSet::new(),
-                };
-                let physical = self.physical(&place);
-                let target = Target::Storage(place);
-                let id = self
-                    .loans
-                    .issue(Site::Borrow(span), access, Some(target), parents);
-                if temporary {
-                    self.loans
-                        .issue(Site::Borrow(span), access, Some(Target::Temporary), []);
-                }
+                    .clone()
+                    .unwrap_or_else(|| self.temporary_place(span, &value.borrowing));
+                let borrowing = self.borrow_place(&place, access, span);
                 let ty = Ty::Reference {
                     origin: Origin::inferred(self.function, span, 0),
                     access,
                     referent: Box::new(value.ty.clone()),
                 };
                 let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
-                let position = ir::capabilities::Position::Expression(span, vec![]);
-                self.capabilities
-                    .borrow(position.clone(), access, physical, &positions);
-                borrowed.borrowing.insert(vec![], [id]);
-                borrowed.borrowing.locate(&[], [position]);
+                borrowed.borrowing = borrowing;
                 borrowed
             }
             ast::ExprKind::Deref(inner) => {
@@ -1190,85 +1156,8 @@ impl<'a> FunctionChecker<'a> {
                 expression.borrowing = borrowing;
                 expression
             }
-            ast::ExprKind::Match { value, arms } => {
-                let value = self.expr(value, None)?;
-                let value = self.extract(value)?;
-                let tags = self.tags(&value.ty, span)?;
-                let before = self.snapshot();
-                let mut paths = Vec::new();
-                let mut checked_arms = Vec::new();
-                let mut seen = Vec::new();
-                let mut ty = Ty::Never;
-                for arm in arms {
-                    self.restore(before.clone());
-                    let (tag, owner, payload) = self
-                        .constructor(&arm.pattern.path, arm.pattern.span, Some(&value.ty))?
-                        .ok_or_else(|| {
-                            Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
-                        })?;
-                    if owner != value.ty {
-                        return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
-                    }
-                    if seen.contains(&tag) {
-                        return Err(Diagnostic::new(
-                            arm.pattern.span,
-                            "T004",
-                            "duplicate match arm",
-                        ));
-                    }
-                    seen.push(tag);
-                    self.depth += 1;
-                    let binding = match (payload, &arm.pattern.binding) {
-                        (Some(ty), Some(name)) => Some(self.bind(
-                            self.flow.bindings[&arm.pattern.span],
-                            name,
-                            ty,
-                            false,
-                            None,
-                            value.borrowing.project(tag.component()),
-                        )),
-                        (None, None) => None,
-                        _ => {
-                            return Err(Diagnostic::new(
-                                arm.pattern.span,
-                                "T001",
-                                "pattern payload does not match the variant",
-                            ));
-                        }
-                    };
-                    let inferred = if ty == Ty::Never { None } else { Some(&ty) };
-                    let body = self.block(&arm.body, expected.or(inferred))?;
-                    ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
-                        .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
-                    if body.ty != Ty::Never {
-                        paths.push(self.snapshot());
-                    }
-                    self.depth -= 1;
-                    checked_arms.push(ir::Arm { tag, binding, body });
-                }
-                if seen.len() != tags.len() || tags.iter().any(|tag| !seen.contains(tag)) {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T004",
-                        "match must handle every variant",
-                    ));
-                }
-                let values = checked_arms
-                    .iter()
-                    .filter(|arm| arm.body.ty != Ty::Never)
-                    .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
-                    .collect::<Vec<_>>();
-                let borrowing = self.join(&before, &paths, span, &values);
-                let mut expression = self.expression(
-                    ty,
-                    ExprKind::Match {
-                        value: Box::new(value),
-                        arms: checked_arms,
-                    },
-                    span,
-                );
-                expression.borrowing = borrowing;
-                expression
+            ast::ExprKind::Match { mode, value, arms } => {
+                self.matching(*mode, value, arms, expected, span)?
             }
             ast::ExprKind::Block(body) => {
                 let body = self.block(body, expected)?;
@@ -1291,6 +1180,11 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
         span: Span,
     ) -> Result<Expr> {
+        if matches!(checked.kind, ExprKind::Construct { .. }) {
+            // Inactive payloads still have declared lifetimes. Preserve them
+            // before alternative values merge, not only after projection.
+            checked.borrowing = self.complete_projection(&checked.ty, checked.borrowing, span);
+        }
         self.locate_constants(&mut checked.borrowing, span);
         self.live = self.flow.after[&span].clone();
         if reading
