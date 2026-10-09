@@ -109,19 +109,19 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     );
     let oversize = directory.write("oversize", vec![b'x'; 1048577]);
     let output = Command::new(&binary).arg(oversize).output().unwrap();
-    expect(&output, 1, b"", b"TooLarge\n");
+    expect(&output, 1, b"", b"IoError.TooLarge\n");
     let output = Command::new(&binary)
         .arg(directory.0.join("absent"))
         .output()
         .unwrap();
-    expect(&output, 1, b"", b"Open\n");
+    expect(&output, 1, b"", b"IoError.Open\n");
     let output = Command::new(&binary).arg(&directory.0).output().unwrap();
-    expect(&output, 1, b"", b"Read\n");
+    expect(&output, 1, b"", b"IoError.Read\n");
     expect(
         &Command::new(&binary).output().unwrap(),
         1,
         b"",
-        b"Argument\n",
+        b"IoError.Argument\n",
     );
     let valid = directory.write("cli-input", b"one=1\n");
     let output = Command::new(&binary)
@@ -129,7 +129,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
         .stdout(fs::File::open(&valid).unwrap())
         .output()
         .unwrap();
-    expect(&output, 1, b"", b"Write\n");
+    expect(&output, 1, b"", b"IoError.Write\n");
     // A socket with no reader produces SIGPIPE unless native main establishes
     // the runtime policy; it must remain a typed Write failure, not a signal.
     let (reader, writer) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -139,7 +139,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
         .stdout(std::os::fd::OwnedFd::from(writer))
         .output()
         .unwrap();
-    expect(&output, 1, b"", b"Write\n");
+    expect(&output, 1, b"", b"IoError.Write\n");
     for (path, status, stdout) in [
         (valid, 0, b"1\none\n".as_slice()),
         (

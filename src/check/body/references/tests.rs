@@ -58,7 +58,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             result: Ty::Integer(crate::ir::IntegerType::I64),
         }],
         functions: vec![],
-        entry: 0,
+        entry: None,
     };
     let names = Names {
         inputs: &[],

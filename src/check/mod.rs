@@ -2,6 +2,7 @@ mod aliases;
 mod authority;
 mod body;
 mod drop;
+mod entry;
 mod flow;
 mod inference;
 mod methods;
@@ -20,6 +21,7 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 pub(crate) struct Input {
+    pub name: String,
     pub syntax: ast::Module,
     pub imports: BTreeMap<String, usize>,
 }
@@ -53,7 +55,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         enums: vec![],
         signatures: vec![],
         functions: vec![],
-        entry: 0,
+        entry: None,
     };
     let mut functions = Vec::new();
     let mut record_defs = Vec::new();
@@ -362,22 +364,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             ));
         }
     };
-    let signature = &program.signatures[entry];
-    if !signature.params.is_empty()
-        || (signature.result != Ty::Integer(crate::ir::IntegerType::I64)
-            && signature.result
-                != result(
-                    Ty::Integer(crate::ir::IntegerType::I64),
-                    Ty::BuiltinEnum(ir::BuiltinEnum::IoError),
-                ))
-    {
-        return Err(Diagnostic::new(
-            functions[entry].syntax.span,
-            "T001",
-            "main must take no parameters and return I64 or Result[I64, IoError]",
-        ));
-    }
-    program.entry = entry;
+    program.entry = Some(entry::check(
+        &program,
+        inputs,
+        entry,
+        functions[entry].syntax.span,
+    )?);
     let mut drafts = Vec::with_capacity(functions.len());
     for (id, definition) in functions.iter().enumerate() {
         let function = definition.syntax;

@@ -199,6 +199,7 @@ mod tests {
             );
             let syntax = crate::parser::parse(&source, 0).unwrap();
             let program = crate::check::check(&[crate::check::Input {
+                name: "main".into(),
                 syntax,
                 imports: BTreeMap::new(),
             }])
@@ -242,6 +243,7 @@ mod tests {
         )
         .unwrap();
         let program = crate::check::check(&[crate::check::Input {
+            name: "main".into(),
             syntax,
             imports: BTreeMap::new(),
         }])

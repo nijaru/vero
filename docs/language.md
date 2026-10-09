@@ -254,7 +254,8 @@ remain type arguments: `Gate['static].new(...)`; arguments after the member name
 specialize the function. The current grammar accepts one explicit application in
 such a path; the other vector must infer. Taking a method as a value requires an explicit
 closure, which is not implemented. Type-parameterized implementations, user type
-generics, and trait implementations remain unsupported.
+generics, and general trait implementations remain unsupported; the compiler-known
+Drop hook is described below.
 
 ### References and function origins
 
@@ -680,9 +681,22 @@ implicit cleanup-use checking is implemented. Generated field-only cleanup does
 not dereference plain borrow descriptors. General traits and user type parameters
 are still unsupported.
 
-`main()` has no parameters and returns `I64` or `Result[I64, IoError]`.
-Valid exit status is 0–255. An entry error reports its variant and exits 1;
-defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
+`main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or
+`Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
+E may be any supported closed, sized value other than a reference or view;
+embedded borrows must be static, including inside inactive enum payloads. An
+origin argument cannot remain a function parameter even when it is phantom.
+Scalar, record, enum, and owned-container errors need not be IoError.
+
+An entry error exits 1 after reporting its canonical type name and, for an enum,
+its outer variant to stderr. It does not print payloads or invoke user formatting.
+For example, an imported `errors/fault.kero` enum reports
+`errors::fault.Failure.Read`, regardless of the import alias; transparent type
+aliases use the canonical type name. Builtins report names such as `IoError.Open`
+and `NumericError.Inexact`. Reporting uses static labels and allocates no message.
+The returned error is destroyed after reporting, with the normal Drop/field order
+and hosted argument context. Reporting failure does not change status 1; a trap
+in Drop still exits 70. Defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
 and process termination have no cleanup guarantee.
 
 Recursive data types, including recursion through `List`, are unsupported.

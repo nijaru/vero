@@ -1,0 +1,206 @@
+mod support;
+use std::process::Command;
+use support::{Directory, expect};
+
+#[test]
+fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
+    for source in [
+        "fn main()->Unit{}",
+        "fn main['a]()->I64{0}",
+        "fn main()->Result[Unit,IoError]{Ok(())}",
+        "fn main()->Result[I64,NumericError]{(1).try_add(2)}",
+        "fn main()->Result[Unit,Bool]{Err(true)}",
+        "fn main()->Result[Unit,F32]{Err(F32.NAN)}",
+        "fn main()->Result[Unit,Bytes]{Err(bytes())}",
+        "fn main()->Result[Unit,List[&'static I64]]{Err(list())}",
+        "struct Fault['a]{v:View['a]}\ntype Exit=Result[Unit,Fault['static]]\nfn main()->Exit{Err(Fault{v:\"static\"})}",
+        "struct Phantom['a]{}\nfn main()->Result[I64,Phantom['static]]{Err(Phantom{})}",
+        "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
+        "fn main()->Result[Unit,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
+    ] {
+        kero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+    for (source, code) in [
+        ("fn main(n:I64)->I64{n}", "T001"),
+        (
+            "struct Phantom['a]{}\nfn main['a]()->Result[I64,Phantom['a]]{Err(Phantom{})}",
+            "T001",
+        ),
+        ("fn main()->Bool{true}", "T001"),
+        ("fn main()->U8{0}", "T001"),
+        ("fn main()->Result[U8,IoError]{Ok(0)}", "T001"),
+        ("fn main()->Result[Unit,View['static]]{Err(\"x\")}", "T001"),
+        ("fn main()->Result[Unit,&'static I64]{loop{}}", "T001"),
+        (
+            "struct Fault['a]{v:View['a]}\nfn main()->Result[Unit,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
+            "B003",
+        ),
+        (
+            "struct Fault['a]{v:View['a]}\nfn main['a]()->Result[Unit,Fault['a]]{loop{}}",
+            "T001",
+        ),
+        (
+            "fn main()->Result[Unit,NumericError]{print_view(\"x\")?;Ok(())}",
+            "T001",
+        ),
+    ] {
+        let error = kero::check_source(source).err().expect(source);
+        assert_eq!(error.code, code, "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn native_entry_reports_only_closed_types_and_outer_variants() {
+    let directory = Directory::new();
+    for (name, source, status, stderr) in [
+        ("unit", "fn main()->Unit{}", 0, ""),
+        (
+            "unit_result",
+            "fn main()->Result[Unit,IoError]{Ok(())}",
+            0,
+            "",
+        ),
+        (
+            "numeric_ok",
+            "fn main()->Result[I64,NumericError]{Ok(255)}",
+            255,
+            "",
+        ),
+        (
+            "numeric_error",
+            "fn main()->Result[I64,NumericError]{Err(NumericError.Inexact)}",
+            1,
+            "NumericError.Inexact\n",
+        ),
+        (
+            "scalar_error",
+            "fn main()->Result[Unit,F32]{Err(F32.NAN)}",
+            1,
+            "F32\n",
+        ),
+        (
+            "owned_error",
+            "fn main()->Result[Unit,Bytes]{Err(bytes())}",
+            1,
+            "Bytes\n",
+        ),
+        (
+            "list_error",
+            "fn main()->Result[Unit,List[I8]]{Err(list())}",
+            1,
+            "List[I8]\n",
+        ),
+        (
+            "nested_error",
+            "enum Fault{Payload(Bytes)}\nfn main()->Result[Unit,Result[I64,Fault]]{Err(Err(Fault.Payload(bytes())))}",
+            1,
+            "Result[I64, nested_error.Fault].Err\n",
+        ),
+        (
+            "static_error",
+            "struct Fault['a]{v:View['a],b:Bytes}\nfn main()->Result[Unit,Fault['static]]{Err(Fault{v:\"payload is not reported\",b:bytes()})}",
+            1,
+            "static_error.Fault\n",
+        ),
+        (
+            "empty_error",
+            "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
+            0,
+            "",
+        ),
+        (
+            "status_trap",
+            "fn main()->Result[I64,NumericError]{Ok(256)}",
+            70,
+            "kero trap: exit status outside 0..255\n",
+        ),
+    ] {
+        let binary = directory.build(source, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            status,
+            b"",
+            stderr.as_bytes(),
+        );
+    }
+}
+
+#[test]
+fn returned_errors_report_before_drop_with_the_hosted_context() {
+    let directory = Directory::new();
+    directory.write(
+        "errors/failure-file.kero",
+        r#"
+        pub struct Resource{n:I64}
+        impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
+        impl Drop for Resource{
+            fn drop(mut self:Resource)->Unit{
+                let _=print_i64(self.n);
+                if self.n==1{
+                    match move argument(1){
+                        Ok(b)=>{let _=print_view(b.view())},Err(e)=>{()}
+                    }
+                }
+            }
+        }
+        pub enum Failure{Bare,Full(Resource)}
+        impl Drop for Failure{fn drop(mut self:Failure)->Unit{let _=print_view("D")}}
+        pub type Fault=Failure
+        pub fn fail(flag:Bool)->Fault{
+            if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}
+        }
+    "#,
+    );
+    let binary = directory.build(
+        r#"
+        import "errors/failure-file.kero" as application
+        import "errors/failure-file.kero" as same
+        fn main()->Result[Unit,application.Fault]{
+            let local=application.Resource.new(0);
+            let count=match move argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
+            if count==0{Ok(())}else{Err(same.fail(count==2))}
+        }
+    "#,
+        "cleanup",
+    );
+    expect(&Command::new(&binary).output().unwrap(), 0, b"0\n", b"");
+    expect(
+        &Command::new(&binary).arg("A").output().unwrap(),
+        1,
+        b"0\nD",
+        b"errors::failure-file.Failure.Bare\n",
+    );
+    expect(
+        &Command::new(&binary).arg("AB").output().unwrap(),
+        1,
+        b"0\nD1\nAB",
+        b"errors::failure-file.Failure.Full\n",
+    );
+
+    #[cfg(unix)]
+    {
+        use std::{os::fd::OwnedFd, os::unix::net::UnixStream, process::Stdio};
+        let (reader, writer) = UnixStream::pair().unwrap();
+        drop(reader);
+        let output = Command::new(&binary)
+            .arg("AB")
+            .stderr(Stdio::from(OwnedFd::from(writer)))
+            .output()
+            .unwrap();
+        expect(&output, 1, b"0\nD1\nAB", b"");
+    }
+    let trapping = directory.build(
+        r#"
+        struct Fault{}
+        impl Drop for Fault{fn drop(mut self:Fault)->Unit{var zero=0;let _=1/zero}}
+        fn main()->Result[Unit,Fault]{Err(Fault{})}
+    "#,
+        "trapping",
+    );
+    expect(
+        &Command::new(trapping).output().unwrap(),
+        70,
+        b"",
+        b"trapping.Fault\nkero trap: integer arithmetic overflow or zero divisor\n",
+    );
+}

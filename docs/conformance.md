@@ -70,6 +70,18 @@ rebinding, separate method origins, enum methods, and typed-error cleanup.
 Privacy and defining-module checks precede argument evaluation. These checks ran
 on macOS arm64; they do not qualify type parameters, traits, or custom Drop.
 
+`tests/entry.rs` checks Unit/I64 success and closed application error contracts,
+including phantom origins, static embedded descriptors, canonical aliases, and
+explicit error conversion. A checker-only omission of the closed-origin check
+wrongly accepts a phantom function-origin error; the restored check rejects it.
+Actual CLI builds cover numeric/scalar/container errors, outer-only nested enum
+reports, empty error enums, and exit-status traps. A nested two-import module
+case observes lexical cleanup before transferred error cleanup, hook-before-payload
+order, and argument access from the returned error's destructor. A broken stderr
+still exits 1 and destroys the error; a trapping destructor reports the error
+before its trap on the same stream. These checks ran on macOS arm64 only and do
+not qualify borrowed custom Drop or refreshed other-platform behavior.
+
 `tests/drop.rs` qualifies custom Drop on borrow-free records and enums. Header
 checks cover exact origin coverage/bounds, signature modes, affinity propagation,
 explicit-call and consuming-destructure rejection, and the borrowing boundary.

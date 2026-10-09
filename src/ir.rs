@@ -116,6 +116,31 @@ pub(crate) struct Implementation {
     pub ty: Ty,
 }
 
+pub(crate) struct Entry {
+    pub function: usize,
+    pub output: EntryOutput,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum EntrySuccess {
+    Unit,
+    Integer,
+}
+
+pub(crate) enum EntryOutput {
+    Success(EntrySuccess),
+    Result {
+        success: EntrySuccess,
+        error: EntryError,
+    },
+}
+
+pub(crate) struct EntryError {
+    pub name: String,
+    // None for non-enums; an empty enum has Some([]), not a scalar report.
+    pub variants: Option<Vec<String>>,
+}
+
 pub struct CheckedProgram {
     pub(crate) implementations: Vec<Implementation>,
     pub(crate) alias_origins: Vec<Vec<String>>,
@@ -123,7 +148,7 @@ pub struct CheckedProgram {
     pub(crate) enums: Vec<Enum>,
     pub(crate) signatures: Vec<Signature>,
     pub(crate) functions: Vec<Function>,
-    pub(crate) entry: usize,
+    pub(crate) entry: Option<Entry>,
 }
 
 impl CheckedProgram {

@@ -41,6 +41,7 @@ pub fn check_source(text: &str) -> source::Result<CheckedProgram> {
         ));
     }
     check::check(&[check::Input {
+        name: "main".into(),
         syntax,
         imports: BTreeMap::new(),
     }])
@@ -143,7 +144,20 @@ impl Loader {
                 );
             }
         }
-        self.inputs[id] = Some(check::Input { syntax, imports });
+        // Diagnostic qualification follows canonical files, not the alias used
+        // by a particular importer. Preserve nested folders in that identity.
+        let base = self.sources[0].path.parent().expect("entry file parent");
+        let name = path
+            .strip_prefix(base)
+            .unwrap_or(&path)
+            .with_extension("")
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "::");
+        self.inputs[id] = Some(check::Input {
+            name,
+            syntax,
+            imports,
+        });
         Ok(id)
     }
 }

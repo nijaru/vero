@@ -66,21 +66,22 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
     std::process::exit(70)
 }
 
-/// Report an IoError variant (not its status) and return the entry failure code.
+/// Report a checked, static entry-error label best-effort without formatting
+/// payloads or allocating a message. Reporting failure does not select status.
+///
+/// # Safety
+/// data/len lend a live readable byte slice through this call. Generated code
+/// supplies a constant qualified type/variant label, not a runtime object.
 #[unsafe(no_mangle)]
-pub extern "C" fn k_rt_entry_error(variant: i64) -> i64 {
-    let name = match variant {
-        0 => "Argument",
-        1 => "Open",
-        2 => "Read",
-        3 => "TooLarge",
-        4 => "Write",
-        _ => k_rt_trap(6),
-    };
+pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: i64) {
+    // SAFETY: the generated caller lends its static label through this call.
+    let name = unsafe { view(data, len) };
     if ignore_sigpipe().is_ok() {
-        let _ = writeln!(std::io::stderr().lock(), "{name}");
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr
+            .write_all(name)
+            .and_then(|()| stderr.write_all(b"\n"));
     }
-    1
 }
 
 fn length(len: usize) -> i64 {
@@ -928,7 +929,10 @@ mod tests {
                     list.push(ptr::null());
                 }
                 "entry_trap" => k_rt_trap(5),
-                "entry_error" => std::process::exit(k_rt_entry_error(3) as i32),
+                "entry_error" => {
+                    k_rt_entry_error(b"IoError.TooLarge".as_ptr().cast(), 16);
+                    std::process::exit(1);
+                }
                 "print" => {
                     assert_eq!(k_rt_print_view(b"raw\0\xff".as_ptr().cast(), 5), 0);
                     assert_eq!(k_rt_print_i64(i64::MIN), 0);
@@ -955,7 +959,7 @@ mod tests {
                 }
                 "stderr_broken_pipe_entry" => {
                     break_pipe(2);
-                    assert_eq!(k_rt_entry_error(4), 1);
+                    k_rt_entry_error(b"IoError.Write".as_ptr().cast(), 13);
                 }
                 _ => panic!("unknown probe"),
             }
@@ -1006,6 +1010,6 @@ mod tests {
         );
         let entry = probe("entry_error");
         assert_eq!(entry.status.code(), Some(1));
-        assert_eq!(entry.stderr, b"TooLarge\n");
+        assert_eq!(entry.stderr, b"IoError.TooLarge\n");
     }
 }

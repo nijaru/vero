@@ -133,8 +133,13 @@ cleanup guarantee. Allocation failure is not a typed Kero error.
 File reads detect a byte beyond their bound. Arguments and paths preserve Unix
 bytes. Output uses a temporary owned duplicate of stdout, preserving typed
 write and flush failures even when stdout is invalid. Flushing is not disk
-synchronization, and destruction is not successful finalization. Entry errors
-report their variant best-effort to stderr and return status 1.
+synchronization, and destruction is not successful finalization. Hosted entry
+accepts Unit/I64 success and closed application errors. The checked entry policy
+selects status; reporting lends a static qualified type/outer-variant byte label
+to the runtime rather than passing an IoError ordinal. It allocates no message
+and ignores reporting failures. After reporting, generated code destroys the
+returned error using the live entry context and returns 1. A destructor trap
+still terminates with 70; Unit success returns zero.
 
 Current qualification is macOS arm64. Earlier backend qualification covered
 Debian 13 Linux arm64 in an OrbStack container; newer semantic changes have not

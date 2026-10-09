@@ -405,6 +405,23 @@ Borrow-containing custom Drop targets still diagnose rather than relying on
 explicit-use liveness for destructor reads. Structural cleanup alone does not
 read plain borrow descriptors, so it does not add blanket lexical loan retention.
 
+## Hosted entry
+
+Checking resolves the entry function, Unit/I64 success policy, and canonical
+error report labels into the checked program. Error types must be closed, sized,
+non-reference/non-view values with static embedded borrows. Phantom origin
+arguments are checked independently of actual borrowed components. Ordinary
+return checking still proves every supplying borrow; a static annotation cannot
+hide a local owner. Error conversion remains explicit.
+
+Labels follow canonical files relative to the entry folder (absolute paths for
+files outside it), retaining nested folders with `::`, not an import alias. Reporting uses only the
+outer enum tag and checked static names. It neither formats payloads nor invokes
+methods. The returned Result remains an initialized owner through reporting, then
+uses the same cleanup machinery as other owners. Uninhabited errors have no
+continuing error branch. Reporting failure preserves status 1; a destructor trap
+does not unwind.
+
 ## Lowering boundary
 
 Native storage distinguishes owned slots from borrowed addresses. Initialization

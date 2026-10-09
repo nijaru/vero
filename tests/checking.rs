@@ -94,10 +94,6 @@ fn fallible_integer_operations_preserve_typed_errors_and_result_obligations() {
             "fn main()->Result[I64,IoError]{Ok((1).try_add(2)?)}",
             "T001",
         ),
-        (
-            "fn main()->Result[I64,NumericError]{(1).try_add(2)}",
-            "T001",
-        ),
         ("fn main()->I64{(1).try_add(2);0}", "T003"),
         ("fn main()->I64{let _=(1).try_add(true);0}", "T001"),
         (

@@ -19,6 +19,7 @@ impl Directory {
     }
     pub fn write(&self, name: &str, source: &str) -> PathBuf {
         let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, source).unwrap();
         path
     }

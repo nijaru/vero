@@ -190,7 +190,7 @@ mod tests {
                 result: Ty::Unit,
             }],
             functions: vec![],
-            entry: 0,
+            entry: None,
         };
         let storage = Incoming::new(0, vec![]);
         let piece = storage.contents(&[Component::Field(0)]);

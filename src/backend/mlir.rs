@@ -5,6 +5,7 @@
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
 mod conversions;
+mod entry;
 mod float_conversions;
 mod layout;
 mod numerics;
@@ -1557,64 +1558,6 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.line("llvm.unreachable");
         self.mark(&done);
     }
-    fn main(module: &'m mut Module<'p>) -> String {
-        let id = module.program.entry;
-        let result_ty = module.program.signatures[id].result.clone();
-        let mut this = Self::new(module, Ty::Integer(crate::ir::IntegerType::I64));
-        this.rt("k_rt_init", &[], None);
-        let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
-        this.context = ctx.clone();
-        let argc = this.op("arith.extsi %argc : i32 to i64");
-        this.store_raw(&ctx, &argc, "i64");
-        let argv_ptr = this.offset(&ctx, 8);
-        this.store_raw(&argv_ptr, "%argv", PTR);
-        let llvm = this.module.llvm(&result_ty);
-        let returned = this
-            .rt(&format!("k_fn_{id}"), &[(&ctx, PTR)], Some(&llvm))
-            .unwrap();
-        let status = if result_ty == Ty::Integer(crate::ir::IntegerType::I64) {
-            returned
-        } else {
-            let value = this.materialize(&result_ty, &returned);
-            let tag = this.load_raw(&value.ptr, "i64");
-            let zero = this.constant(0);
-            let one = this.constant(1);
-            let ok = this.label();
-            let check_error = this.label();
-            let error = this.label();
-            let invalid = this.label();
-            let test = this.cmp("eq", &tag, &zero);
-            this.cond(&test, &ok, &check_error);
-            this.mark(&check_error);
-            let test = this.cmp("eq", &tag, &one);
-            this.cond(&test, &error, &invalid);
-            this.mark(&invalid);
-            this.line("llvm.unreachable");
-            this.mark(&error);
-            let payload = this.offset(&value.ptr, 8);
-            let variant = this.load_raw(&payload, "i64");
-            let exit = this
-                .rt("k_rt_entry_error", &[(&variant, "i64")], Some("i64"))
-                .unwrap();
-            let exit = this.op(format!("arith.trunci {exit} : i64 to i32"));
-            this.line(format!("llvm.return {exit} : i32"));
-            this.mark(&ok);
-            let payload = this.offset(&value.ptr, 8);
-            this.load_raw(&payload, "i64")
-        };
-        let zero = this.constant(0);
-        let max = this.constant(255);
-        let negative = this.cmp("slt", &status, &zero);
-        let oversized = this.cmp("sgt", &status, &max);
-        let invalid = this.op(format!("arith.ori {negative}, {oversized} : i1"));
-        this.trap_if(&invalid, 5);
-        let status = this.op(format!("arith.trunci {status} : i64 to i32"));
-        this.line(format!("llvm.return {status} : i32"));
-        format!(
-            "  llvm.func @main(%argc: i32, %argv: {PTR}) -> i32 {{\n{}{}  }}\n",
-            this.entry, this.code
-        )
-    }
 }
 
 const RUNTIME: &str = "  llvm.func @k_rt_init()
@@ -1622,7 +1565,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_print_i64(i64) -> i64
-  llvm.func @k_rt_entry_error(i64) -> i64
+  llvm.func @k_rt_entry_error(!llvm.ptr, i64)
   llvm.func @k_rt_trap(i64)
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_drop(!llvm.ptr)

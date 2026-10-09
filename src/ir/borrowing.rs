@@ -228,7 +228,7 @@ mod tests {
                 result: Ty::Unit,
             }],
             functions: vec![],
-            entry: 0,
+            entry: None,
         };
         let ty = Ty::Record(0, vec![function_origin]);
         let choice = program.field_type(&ty, 0);

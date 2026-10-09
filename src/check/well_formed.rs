@@ -203,7 +203,7 @@ mod tests {
             }],
             signatures: vec![],
             functions: vec![],
-            entry: 0,
+            entry: None,
         };
         nominal_bounds(&mut program);
         assert!(program.enums[0].bounds.outlives(x, y));
