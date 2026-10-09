@@ -279,7 +279,7 @@ impl FunctionChecker<'_> {
             let condition_continues = condition
                 .as_ref()
                 .is_none_or(|value| self.program.inhabited(&value.ty));
-            self.end_expression_region(id, condition_continues)?;
+            self.end_cleanup_region(id, condition_continues)?;
             let index = self.controls.len() - 1;
             let mut exits = vec![];
             if syntax_condition.is_some() && condition_continues {

@@ -610,6 +610,41 @@ impl super::FunctionChecker<'_> {
             borrowing.locate(&path, [position]);
         }
     }
+    pub(super) fn held_positions(&self) -> BTreeSet<Position> {
+        let mut retained = self.retained_positions(
+            self.active_values.iter().cloned().chain(
+                self.incoming_contents
+                    .values()
+                    .flat_map(crate::ir::borrowing::Borrowing::positions)
+                    .cloned(),
+            ),
+        );
+        for (&local, state) in &self.states {
+            if state.moved || !state.alive {
+                continue;
+            }
+            let cleanup;
+            let contents = if self.live.contains(&local)
+                || self.locals[local]
+                    .parameter
+                    .is_some_and(crate::ir::Passing::borrowed)
+            {
+                &state.borrowing
+            } else {
+                cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);
+                &cleanup
+            };
+            retained.extend(self.retained_positions(contents.positions().cloned()));
+        }
+        for temporary in self.temporary_contents.values() {
+            // A completed scalar call may leave its owning receiver pending
+            // cleanup, without any further use of its plain borrow descriptors.
+            let contents = self.cleanup_borrowing(&temporary.ty, &temporary.borrowing);
+            retained.extend(self.retained_positions(contents.positions().cloned()));
+        }
+        retained
+    }
+
     pub(super) fn retained_positions(
         &self,
         positions: impl IntoIterator<Item = Position>,

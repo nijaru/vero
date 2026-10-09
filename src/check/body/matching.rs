@@ -210,16 +210,16 @@ impl FunctionChecker<'_> {
             if reachable && body.ty != Ty::Never {
                 self.transfer_block_result(&body, span, output_region, output_depth);
             }
-            for owner in self.cleanup_regions.pop().into_iter().rev() {
-                match owner {
-                    super::cleanup::Owner::Local(local) => {
-                        self.states.get_mut(&local).expect("pattern state").alive = false;
-                    }
-                    super::cleanup::Owner::Temporary(owner) => {
-                        self.temporary_contents.remove(&owner);
-                    }
-                }
+            let values = self.active_values.len();
+            if reachable
+                && body.ty != Ty::Never
+                && let Some(tail) = &body.tail
+            {
+                self.active_values
+                    .extend(tail.borrowing.positions().cloned());
             }
+            self.end_cleanup_region(arm.pattern.span, reachable && body.ty != Ty::Never)?;
+            self.active_values.truncate(values);
             if reachable && body.ty != Ty::Never {
                 paths.push(self.snapshot());
             }

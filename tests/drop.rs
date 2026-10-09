@@ -71,6 +71,64 @@ fn main()->Result[I64,IoError]{{
 }
 
 #[test]
+fn normal_results_survive_lexical_and_pattern_cleanup() {
+    let directory = Directory::new();
+    let source = format!(
+        r#"
+{LOG}
+struct Token['a,'b] where 'a:'b {{n:I64}}
+impl['x,'y] Drop for Token['y,'x] {{
+    fn drop(mut self:Token['y,'x])->Unit{{let _=print_i64(self.n)}}
+}}
+enum Envelope['a,'b] where 'a:'b {{Full(Token['a,'b]),Empty}}
+fn inspect['a,'b](move envelope:Envelope['a,'b])->I64 where 'a:'b {{
+    match move envelope {{
+        Envelope.Full(item)=>{{let guard=Log{{n:2}};42}},
+        Envelope.Empty=>{{0}}
+    }}
+}}
+fn copied['a](mut slot:&'a I64)->&'a I64 {{
+    let guard=Log{{n:3}}
+    slot
+}}
+struct Pair['a] {{first:&'a mut I64,second:&'a mut I64}}
+fn relocated['a](move pair:Pair['a])->Pair['a] {{
+    let guard=Log{{n:4}}
+    move pair
+}}
+struct Pending['a] {{guard:Log,reference:&'a Bytes}}
+impl['a] Pending['a] {{
+    fn value(self:Pending['a])->I64{{self.reference.len()}}
+}}
+fn add(a:I64,b:I64)->I64{{a+b}}
+fn main()->Result[I64,IoError] {{
+    print_i64(inspect(Envelope['static,'static].Full(Token['static,'static]{{n:1}})))?
+    var a=10
+    var b=20
+    var slot=&a
+    let result=copied(slot)
+    print_i64(*result)?
+    let pair=relocated(Pair{{first:&mut a,second:&mut b}})
+    *pair.first=11
+    *pair.second=22
+    print_i64(a+b)?
+    var owner=bytes()
+    owner.push(65)
+    print_i64(add(Pending{{guard:Log{{n:5}},reference:&owner}}.value(),{{let taken=move owner;0}}))?
+    Ok(0)
+}}
+"#
+    );
+    let binary = directory.build(&source, "normal-result-cleanup");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n1\n42\n3\n10\n4\n33\n1\n5\n",
+        b"",
+    );
+}
+
+#[test]
 fn abandoned_calls_release_only_the_crossed_address_reservations() {
     let directory = Directory::new();
     let source = format!(

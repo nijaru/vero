@@ -1,4 +1,5 @@
 mod edges;
+mod lifetimes;
 mod uses;
 
 use super::FunctionChecker;
@@ -148,22 +149,5 @@ impl FunctionChecker<'_> {
             retained.locate(&path, contents.positions_at(&path).cloned());
         }
         retained
-    }
-
-    pub(super) fn end_expression_region(
-        &mut self,
-        exit: Span,
-        continuing: bool,
-    ) -> crate::source::Result<()> {
-        for owner in self.cleanup_regions.pop().into_iter().rev() {
-            let Owner::Temporary(span) = owner else {
-                unreachable!("lexical owners cannot belong to full-expression regions");
-            };
-            if continuing {
-                self.cleanup_owner(&owner, exit)?;
-            }
-            self.temporary_contents.remove(&span);
-        }
-        Ok(())
     }
 }

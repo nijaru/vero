@@ -458,32 +458,7 @@ impl<'a> FunctionChecker<'a> {
         {
             return Ok(());
         }
-        let mut retained = self.retained_positions(
-            self.active_values.iter().cloned().chain(
-                self.incoming_contents
-                    .values()
-                    .flat_map(Borrowing::positions)
-                    .cloned(),
-            ),
-        );
-        for (&local, state) in &self.states {
-            let caller_slot = self.locals[local].parameter.is_some_and(Passing::borrowed);
-            if state.moved || !state.alive {
-                continue;
-            }
-            let cleanup;
-            let contents = if self.live.contains(&local) || caller_slot {
-                &state.borrowing
-            } else {
-                cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);
-                &cleanup
-            };
-            retained.extend(self.retained_positions(contents.positions().cloned()));
-        }
-        for temporary in self.temporary_contents.values() {
-            let contents = self.cleanup_borrowing(&temporary.ty, &temporary.borrowing);
-            retained.extend(self.retained_positions(contents.positions().cloned()));
-        }
+        let retained = self.held_positions();
         for position in retained {
             // Traverse the complete retention closure first. Only the direct
             // current descriptor holder is waived, never its stored contents,
@@ -741,7 +716,7 @@ impl<'a> FunctionChecker<'a> {
                 ir::Stmt::Expr(value) => !self.program.inhabited(&value.ty),
                 _ => false,
             };
-            self.end_expression_region(statement.span, !terminated)?;
+            self.end_cleanup_region(statement.span, !terminated)?;
             statements.push(checked);
         }
         self.cleanup_regions.push();
@@ -750,7 +725,7 @@ impl<'a> FunctionChecker<'a> {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
             let value = self.expr_context(tail, expected, true, required)?;
-            let value = self.extract(value)?;
+            let mut value = self.extract(value)?;
             if !value.borrowing.is_empty()
                 && (self.temporary_escapes(&value.borrowing)
                     || self
@@ -768,6 +743,11 @@ impl<'a> FunctionChecker<'a> {
                     "borrowed value escapes its owner scope",
                 ));
             }
+            // Tail bits survive independently of slots which hooks may write,
+            // including Copy descriptors and mixed aggregate results.
+            if self.program.inhabited(&value.ty) {
+                value.borrowing = self.freeze_exit(&value.borrowing, syntax.span);
+            }
             // The block's output belongs to the surrounding region. Transfer
             // before either the tail expression or lexical owners are cleaned.
             self.transfer_temporary(&value, syntax.span, lexical_region - 1, self.depth - 1);
@@ -775,13 +755,17 @@ impl<'a> FunctionChecker<'a> {
         } else {
             None
         };
-        self.end_expression_region(
-            syntax.span,
-            !terminated
-                && tail
-                    .as_ref()
-                    .is_none_or(|value| self.program.inhabited(&value.ty)),
-        )?;
+        let continuing = !terminated
+            && tail
+                .as_ref()
+                .is_none_or(|value| self.program.inhabited(&value.ty));
+        let values = self.active_values.len();
+        if continuing && let Some(tail) = &tail {
+            self.active_values
+                .extend(tail.borrowing.positions().cloned());
+        }
+        self.live = self.flow.after[&syntax.span].clone();
+        self.end_cleanup_region(syntax.span, continuing)?;
         let ty = if terminated
             || tail
                 .as_ref()
@@ -801,48 +785,8 @@ impl<'a> FunctionChecker<'a> {
         {
             return Err(self.mismatch(syntax.span, &ty, expected));
         }
-        let owners = self.cleanup_regions.pop();
-        let ended = owners
-            .iter()
-            .filter_map(|owner| match owner {
-                cleanup::Owner::Local(id) => Some(*id),
-                cleanup::Owner::Temporary(_) => None,
-            })
-            .collect::<BTreeSet<_>>();
-        if ty != Ty::Never {
-            for &holder in &self.flow.after[&syntax.span] {
-                if let Some(state) = self.states.get(&holder)
-                    && !state.moved
-                    && state.alive
-                    && self
-                        .loans
-                        .places(self.retained_loans(state.borrowing.loans()))
-                        .iter()
-                        .any(|place| place.local().is_some_and(|id| ended.contains(&id)))
-                {
-                    return Err(Diagnostic::new(
-                        syntax.span,
-                        "B003",
-                        "live borrow would outlive its owner at scope exit",
-                    ));
-                }
-            }
-        }
-        for owner in owners.into_iter().rev() {
-            if ty != Ty::Never {
-                self.cleanup_owner(&owner, syntax.span)?;
-            }
-            match owner {
-                cleanup::Owner::Local(id) => {
-                    if let Some(state) = self.states.get_mut(&id) {
-                        state.alive = false;
-                    }
-                }
-                cleanup::Owner::Temporary(span) => {
-                    self.temporary_contents.remove(&span);
-                }
-            }
-        }
+        self.end_cleanup_region(syntax.span, ty != Ty::Never)?;
+        self.active_values.truncate(values);
         self.depth -= 1;
         Ok(ir::Block {
             span: syntax.span,

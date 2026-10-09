@@ -1,5 +1,5 @@
 //! Check a cleanup edge without executing it on the other continuing paths.
-use super::{FunctionChecker, Owner};
+use super::FunctionChecker;
 use crate::{
     ir::borrowing::Borrowing,
     source::{Result, Span},
@@ -32,57 +32,8 @@ impl FunctionChecker<'_> {
                 .reverse_from(boundary)
                 .cloned()
                 .collect::<Vec<_>>();
-            for owner in owners {
-                self.cleanup_owner(&owner, span)?;
-                match owner {
-                    Owner::Local(id) => {
-                        self.states
-                            .get_mut(&id)
-                            .expect("registered local owner")
-                            .alive = false;
-                    }
-                    Owner::Temporary(source) => {
-                        self.temporary_contents.remove(&source);
-                    }
-                }
-            }
-            let positions = self.retained_positions(
-                self.active_values
-                    .iter()
-                    .chain(&self.active_arguments)
-                    .cloned()
-                    .chain(
-                        self.incoming_contents
-                            .values()
-                            .flat_map(Borrowing::positions)
-                            .cloned(),
-                    )
-                    .chain(
-                        self.temporary_contents
-                            .values()
-                            .flat_map(|value| value.borrowing.positions().cloned()),
-                    )
-                    .chain(
-                        self.states
-                            .iter()
-                            .filter(|(id, state)| {
-                                state.alive
-                                    && !state.moved
-                                    && (live.contains(id)
-                                        || self.locals[**id]
-                                            .parameter
-                                            .is_some_and(crate::ir::Passing::borrowed))
-                            })
-                            .flat_map(|(_, state)| state.borrowing.positions().cloned()),
-                    ),
-            );
-            // Cleanup may have written a surviving caller slot. Validate its
-            // current contents, not only the sources observed before cleanup.
-            for position in positions {
-                for place in &self.capabilities.value(&position).places {
-                    self.available(place, span)?;
-                }
-            }
+            self.cleanup_owners(owners, span, true)?;
+            self.validate_cleanup_retention(span)?;
             if boundary == 0 {
                 // Leaving the function itself: publish only after all ordinary
                 // cleanup effects on the original caller destinations.
