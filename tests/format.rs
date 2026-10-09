@@ -144,7 +144,7 @@ let first=Resource.new(1);let second=Resource.new(2);
 var n=0;let inner=&n;let r=&inner;print_i64(**r)?;
 let minimum:I8=-128;print_i64(I64.from(minimum))?;
 let f:F32=1.0000000596046448;print_i64(if f>1{1}else{0})?;
-print_view("é#\0")?;print_i64(*forward(&3))?;
+print_view(b"é#\0")?;print_i64(*forward(&3))?;
 let bits=if marked(5)&marked(1)==1{7}else{9};print_i64(bits)?;
 let tail={40+2
 };print_i64(tail)?;unit();

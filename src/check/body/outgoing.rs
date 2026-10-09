@@ -241,9 +241,9 @@ mod tests {
     fn referenced_slot_observations_survive_taken_pointer_rebinding() {
         let syntax = crate::parser::parse(
             r#"
-            struct Row['data] { v: View['data] }
+            struct Row['data] { v: ByteView['data] }
             fn rebind['row,'data](move mut old: &'row mut Row['data],
-                move replacement: &'row mut Row['data]) -> &'row mut View['data]
+                move replacement: &'row mut Row['data]) -> &'row mut ByteView['data]
             where 'data:'row {
                 old = move replacement
                 &mut old.v

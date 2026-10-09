@@ -9,6 +9,7 @@ pub(crate) enum Kind<'a> {
     Int(&'a str),
     Float(&'a str),
     Bytes(Vec<u8>),
+    Text(Vec<u8>),
     Fn,
     Impl,
     For,
@@ -120,6 +121,9 @@ fn scan<'a>(
         let kind = if must_use {
             lexer.offset += MUST_USE_ATTRIBUTE.len();
             Kind::MustUse
+        } else if byte == b'b' && text.as_bytes().get(lexer.offset + 1) == Some(&b'"') {
+            lexer.offset += 1;
+            Kind::Bytes(lexer.string()?)
         } else if byte.is_ascii_alphabetic() || byte == b'_' {
             lexer.offset += 1;
             while lexer.offset < text.len()
@@ -180,7 +184,15 @@ fn scan<'a>(
         } else if byte.is_ascii_digit() {
             lexer.number()?
         } else if byte == b'"' {
-            Kind::Bytes(lexer.string()?)
+            let bytes = lexer.string()?;
+            if std::str::from_utf8(&bytes).is_err() {
+                return Err(lexer.error(
+                    start,
+                    lexer.offset,
+                    "text literal must contain valid UTF-8; use a byte literal for arbitrary bytes",
+                ));
+            }
+            Kind::Text(bytes)
         } else {
             lexer.offset += 1;
             match byte {
@@ -431,6 +443,25 @@ impl<'a> Lexer<'a> {
                         'r' => b'\r',
                         't' => b'\t',
                         '0' => 0,
+                        'x' => {
+                            let digit = |offset| {
+                                self.text
+                                    .as_bytes()
+                                    .get(offset)
+                                    .and_then(|byte| char::from(*byte).to_digit(16))
+                            };
+                            let (Some(high), Some(low)) =
+                                (digit(self.offset), digit(self.offset + 1))
+                            else {
+                                return Err(self.error(
+                                    at,
+                                    self.offset,
+                                    "hex escape requires two hexadecimal digits",
+                                ));
+                            };
+                            self.offset += 2;
+                            (high * 16 + low) as u8
+                        }
                         '\\' => b'\\',
                         '"' => b'"',
                         _ => return Err(self.error(at, self.offset, "unsupported string escape")),
@@ -459,10 +490,7 @@ mod tests {
                 end: 6
             }
         );
-        assert_eq!(
-            tokens[1].kind,
-            Kind::Bytes(b"\xc3\xa9\n\r\t\0\\\"".to_vec())
-        );
+        assert_eq!(tokens[1].kind, Kind::Text(b"\xc3\xa9\n\r\t\0\\\"".to_vec()));
         assert_eq!(&text[tokens[1].span.start..tokens[1].span.end], &text[6..]);
         assert_eq!(tokens[2].span.start, text.len());
     }

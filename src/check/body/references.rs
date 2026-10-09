@@ -204,7 +204,7 @@ impl FunctionChecker<'_> {
             ) => {
                 return self.inference.numeric_compatible(actual, expected);
             }
-            (Ty::View(_), Ty::View(_)) => true,
+            (Ty::ByteView(_), Ty::ByteView(_)) | (Ty::TextView(_), Ty::TextView(_)) => true,
             (
                 Ty::Reference {
                     access: a,

@@ -96,7 +96,7 @@ impl Origins {
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             match ty {
-                Ty::View(origin) => {
+                Ty::ByteView(origin) | Ty::TextView(origin) => {
                     self.incoming.insert(*origin);
                 }
                 Ty::Reference {
@@ -232,19 +232,26 @@ impl Names<'_> {
                     }
                 };
                 match path.as_slice() {
-                    [name] if name == "View" && args.len() <= 1 => {
+                    [name]
+                        if matches!(name.as_str(), "ByteView" | "TextView") && args.len() <= 1 =>
+                    {
                         let origin = match args.first() {
                             Some(TypeArg::Origin(origin)) => Some(origin),
                             Some(TypeArg::Type(ty)) => {
                                 return Err(Diagnostic::new(
                                     ty.span,
                                     "T001",
-                                    "View requires an origin argument",
+                                    format!("{name} requires an origin argument"),
                                 ));
                             }
                             None => None,
                         };
-                        Ty::View(origins.resolve(origin, syntax.span, position)?)
+                        let origin = origins.resolve(origin, syntax.span, position)?;
+                        if name == "TextView" {
+                            Ty::TextView(origin)
+                        } else {
+                            Ty::ByteView(origin)
+                        }
                     }
                     [name] if name == "List" && args.len() == 1 => {
                         Ty::List(Box::new(type_arg(0, origins)?))
@@ -422,7 +429,7 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
 
 pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {
     match ty {
-        Ty::View(origin) => vec![*origin],
+        Ty::ByteView(origin) | Ty::TextView(origin) => vec![*origin],
         Ty::Reference {
             origin, referent, ..
         } => {

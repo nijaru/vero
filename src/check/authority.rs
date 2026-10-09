@@ -130,25 +130,25 @@ mod tests {
 fn step(first:Bool)->Result[I64,IoError]{
     if first {Err(IoError.Open)}else{Ok(0)}
 }
-fn propagated['a](mut saved:View['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
+fn propagated['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
     saved=parent.view()
     step(first)?
-    saved="fixed"
+    saved=b"fixed"
     Ok(0)
 }
-fn returned['a](mut saved:View['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
+fn returned['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
     saved=parent.view()
     if first {return Err(IoError.Open)}
-    saved="fixed"
+    saved=b"fixed"
     Ok(0)
 }
-fn cleared['a](mut saved:View['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
+fn cleared['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
     saved=parent.view()
-    saved="fixed"
+    saved=b"fixed"
     step(first)?
     Ok(0)
 }
-fn fallthrough['a](mut saved:View['a],mut parent:&'a mut Bytes)->Unit{
+fn fallthrough['a](mut saved:ByteView['a],mut parent:&'a mut Bytes)->Unit{
     saved=parent.view()
 }
 fn main()->I64{0}

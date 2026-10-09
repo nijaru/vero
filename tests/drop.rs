@@ -267,7 +267,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
             "T001",
         ),
         (
-            "struct R['a]{v:View['a]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+            "struct R['a]{v:ByteView['a]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
             "T010",
         ),
     ] {
@@ -371,7 +371,7 @@ impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(mut self:Resource)->Unit{let _=print_i64(self.n)}}
 pub struct Context{n:I64}
 impl Context{pub fn new()->Context{Context{n:0}}}
-impl Drop for Context{fn drop(mut self:Context)->Unit{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view("missing")}}}}
+impl Drop for Context{fn drop(mut self:Context)->Unit{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view(b"missing")}}}}
 "#);
     let binary = directory.build(
         r#"
@@ -381,7 +381,7 @@ fn prepare(move a:r.Resource,b:I64)->Unit{}
 fn early()->Result[I64,IoError]{prepare(r.Resource.new(2),fail()?);Ok(0)}
 fn returned()->r.Resource{let a=r.Resource.new(3);return move a}
 fn main()->I64{
-    match early(){Ok(_)=>{},Err(_)=>{let _=print_view("E")}}
+    match early(){Ok(_)=>{},Err(_)=>{let _=print_view(b"E")}}
     {let a=returned()}
     var count=0
     loop{let l=r.Resource.new(4);count=count+1;if count==1{continue};break}

@@ -140,7 +140,9 @@ impl Inference {
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
             ) => actual == expected,
-            (Ty::View(a), Ty::View(b)) => !invariant || self.equate(*a, *b, bounds),
+            (Ty::ByteView(a), Ty::ByteView(b)) | (Ty::TextView(a), Ty::TextView(b)) => {
+                !invariant || self.equate(*a, *b, bounds)
+            }
             (
                 Ty::Reference {
                     origin: a,
@@ -445,7 +447,12 @@ mod tests {
             false,
             &bounds
         ));
-        assert!(inference.applications(&Ty::View(b), &Ty::View(Origin::Static), false, &bounds));
+        assert!(inference.applications(
+            &Ty::ByteView(b),
+            &Ty::ByteView(Origin::Static),
+            false,
+            &bounds
+        ));
         assert_eq!(
             inference.resolve(b),
             rigid,

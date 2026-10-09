@@ -21,6 +21,8 @@ impl BuiltinHeader {
         Ok(match name {
             "mul_add" => Builtin::MulAdd,
             "len" => Builtin::Len,
+            "as_bytes" => Builtin::AsBytes,
+            "count_scalars" => Builtin::CountScalars,
             "at" if matches!(receiver, Ty::List(_)) => Builtin::ListAt,
             "at" => Builtin::ByteAt,
             "slice" => Builtin::Slice,
@@ -126,13 +128,19 @@ impl BuiltinHeader {
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
                 vec![
-                    (Mode::Read, Ty::View(Origin::inferred(function, span, 0))),
+                    (
+                        Mode::Read,
+                        Ty::ByteView(Origin::inferred(function, span, 0)),
+                    ),
                     (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
                 ],
             ),
             Builtin::PrintView => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(Mode::Read, Ty::View(Origin::inferred(function, span, 0)))],
+                vec![(
+                    Mode::Read,
+                    Ty::ByteView(Origin::inferred(function, span, 0)),
+                )],
             ),
             Builtin::PrintI64 => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
@@ -140,7 +148,10 @@ impl BuiltinHeader {
             ),
             _ => {
                 let receiver = receiver.expect("method receiver");
-                let collection = matches!(*receiver, Ty::Bytes | Ty::View(_) | Ty::List(_));
+                let collection = matches!(
+                    *receiver,
+                    Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_) | Ty::List(_)
+                );
                 match builtin {
                     Builtin::MulAdd
                         if !program.inhabited(receiver) || numbers.floating(receiver) =>
@@ -188,7 +199,16 @@ impl BuiltinHeader {
                     Builtin::Len if collection => {
                         (Ty::Integer(crate::ir::IntegerType::U64), vec![])
                     }
-                    Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::View(_)) => (
+                    Builtin::AsBytes if matches!(receiver, Ty::TextView(_)) => {
+                        let Ty::TextView(origin) = receiver else {
+                            unreachable!("text receiver")
+                        };
+                        (Ty::ByteView(*origin), vec![])
+                    }
+                    Builtin::CountScalars if matches!(receiver, Ty::TextView(_)) => {
+                        (Ty::Integer(crate::ir::IntegerType::U64), vec![])
+                    }
+                    Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
                         Ty::Integer(crate::ir::IntegerType::U8),
                         vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                     ),
@@ -201,15 +221,15 @@ impl BuiltinHeader {
                             vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                         )
                     }
-                    Builtin::Slice if matches!(*receiver, Ty::Bytes | Ty::View(_)) => (
-                        Ty::View(Origin::inferred(function, span, 0)),
+                    Builtin::Slice if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
+                        Ty::ByteView(Origin::inferred(function, span, 0)),
                         vec![
                             (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
                             (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
                         ],
                     ),
                     Builtin::View if *receiver == Ty::Bytes => {
-                        (Ty::View(Origin::inferred(function, span, 0)), vec![])
+                        (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,

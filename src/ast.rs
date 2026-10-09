@@ -274,6 +274,7 @@ pub enum ExprKind {
     Number(NumberLiteral),
     Bool(bool),
     Bytes(Vec<u8>),
+    Text(Vec<u8>),
     Unit,
     Name(String),
     Move(Box<Expr>),

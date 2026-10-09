@@ -30,7 +30,7 @@ preserves permission bits, and detects changed contents before installation; it
 is not a concurrent editor lock.
 
 ```kero
-fn write(input: View) -> Result[Unit, IoError] {
+fn write(input: ByteView) -> Result[Unit, IoError] {
     print_view(input)
 }
 
@@ -116,14 +116,15 @@ shadow these names in value expressions.
 ## Types and access
 
 Types include `Unit`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
-`F32`, `F64`, `Bool`, `Bytes`, `View['a]`, `&'a T`,
+`F32`, `F64`, `Bool`, `Bytes`, `ByteView['a]`, `TextView['a]`, `&'a T`,
 `&'a mut T`, `IoError`, `NumericError`, `List[T]`, `Result[T, E]`, records, enums,
 and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
 it must have no continuing return path.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
 aggregates containing either are affine. Scalars and all-copy aggregates are
-copyable. A `View` is a copyable read-only byte descriptor, not an owner.
+copyable. `ByteView` and `TextView` are copyable read-only descriptors, not
+owners. Only TextView promises valid UTF-8.
 Shared references are Copy; exclusive references are affine. Neither owns or
 destroys its referent.
 
@@ -143,8 +144,8 @@ An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
 `mut` borrows writable storage exclusively. `move` takes ownership of an affine
 argument into an immutable binding; `move mut` takes it into writable storage.
 Copyable arguments still copy in either taking form. Use canonical `move mut`,
-not `mut move`. All View arguments borrow their referent storage regardless of
-how their descriptors are passed. A `move mut` View descriptor may be replaced
+not `mut move`. All ByteView arguments borrow their referent storage regardless of
+how their descriptors are passed. A `move mut` ByteView descriptor may be replaced
 without modifying its read-only referent or invalidating copied descriptors.
 Mutably borrowed descriptor slots may be replaced under their declared origin
 contract; this does not grant mutation of a shared descriptor's referent.
@@ -242,10 +243,10 @@ impl Counter {
 Implementations may bind origins and declare outlives bounds:
 
 ```kero
-struct Row['data] { view: View['data] }
+struct Row['data] { view: ByteView['data] }
 impl['data] Row['data] {
-    fn new(view: View['data]) -> Row['data] { Row { view: view } }
-    fn read(self: Row['data]) -> View['data] { self.view }
+    fn new(view: ByteView['data]) -> Row['data] { Row { view: view } }
+    fn read(self: Row['data]) -> ByteView['data] { self.view }
 }
 ```
 
@@ -295,7 +296,7 @@ receiver acquisition still obeys the declared adjustment above.
 struct Row { payload: Bytes }
 fn field(row: &Row) -> &Bytes { &row.payload }
 fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
-fn prefix(input: View, end: U64) -> View { input.slice(0, end) }
+fn prefix(input: ByteView, end: U64) -> ByteView { input.slice(0, end) }
 ```
 
 Taking an exclusive descriptor permits referent mutation even through an
@@ -318,7 +319,7 @@ fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
 where 'a: 'out, 'b: 'out {
     if first { a } else { b }
 }
-fn save['a](mut target: View['a], source: View['a]) -> Unit { target = source }
+fn save['a](mut target: ByteView['a], source: ByteView['a]) -> Unit { target = source }
 ```
 
 Calls may explicitly supply the function's full origin vector, for example
@@ -360,24 +361,24 @@ and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.
 
 ```kero
-fn wrap['a](input: View['a]) -> Result[View['a], Unit] { Ok(input) }
-fn save['a](mut target: Result[View['a], Unit], input: View['a]) -> Unit {
+fn wrap['a](input: ByteView['a]) -> Result[ByteView['a], Unit] { Ok(input) }
+fn save['a](mut target: Result[ByteView['a], Unit], input: ByteView['a]) -> Unit {
     target = Ok(input)
 }
 ```
 
 A list owns its allocation and stored descriptors, not their referents. `push`
 retains the inserted value's loans; moving a list retains its obligations.
-Copying a stored View or shared reference with `at` does not borrow the list's
+Copying a stored ByteView or shared reference with `at` does not borrow the list's
 descriptor slot. Borrowing owned element data, however, prevents conflicting
 list growth or movement. Direct insertion and signature-permitted callee stores
 cannot retain temporary owners; bind the owner first.
 
 ```kero
-fn append['a](mut saved: List[View['a]], value: View['a]) -> Unit {
+fn append['a](mut saved: List[ByteView['a]], value: ByteView['a]) -> Unit {
     saved.push(value)
 }
-fn first['a](saved: List[View['a]]) -> View['a] { saved.at(0) }
+fn first['a](saved: List[ByteView['a]]) -> ByteView['a] { saved.at(0) }
 ```
 
 Nominal declarations name every field or payload origin. Their bounds include
@@ -387,10 +388,10 @@ without inventing caller requirements from the body.
 
 ```kero
 struct Link['a, 'b] where 'a: 'b {
-    first: View['a]
-    second: View['b]
+    first: ByteView['a]
+    second: ByteView['b]
 }
-fn first['a, 'b](value: Link['a, 'b]) -> View['b] { value.first }
+fn first['a, 'b](value: Link['a, 'b]) -> ByteView['b] { value.first }
 ```
 
 Local annotations may use `Link['_, '_]` or omit its arguments. Constructors
@@ -412,8 +413,8 @@ For `&'slot Link['a, 'b]`, input well-formedness supplies `'a: 'slot` and
 `'b: 'slot`, not their converses.
 
 ```kero
-fn copy['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> View['a] { row.first }
-fn slot['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> &'slot View['a] {
+fn copy['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> ByteView['a] { row.first }
+fn slot['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> &'slot ByteView['a] {
     &row.first
 }
 ```
@@ -442,9 +443,9 @@ its new value; that child suspends conflicting access through the updated parent
 Rebinding an outer pointer preserves obligations in its original caller storage.
 Exclusive descriptors beneath variant payloads or collection elements remain
 unsupported, including through references. Recursive referent schemas remain
-unsupported. Ordinary type generics are not implemented. `View` remains a
-byte-only descriptor; generic slices and separate byte/text views are specified
-in the core design but not implemented. Lexing always treats `&&` as logical-and,
+unsupported. Ordinary type generics and generic slices are not implemented.
+ByteView and TextView use dedicated descriptor types rather than ordinary
+generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
 
 ## Expressions, control flow, and errors
@@ -639,17 +640,24 @@ All conversions take one ordinary read-copy argument and evaluate it once.
 
 ## Bytes and builtins
 
-A quoted literal is a static `View` of its UTF-8 bytes, not an owned string or a
-validated text type. Supported escapes are `\n`, `\r`, `\t`, `\0`, `\\`, and
-`\"`. For example, `"é".len()` is 2. Arbitrary byte buffers do not imply text
-validity; text decoding and validation APIs are not implemented.
+A quoted literal is a static UTF-8 `TextView`; a byte-prefixed literal such as
+`b"é"` is a static `ByteView`. Neither allocates. Supported escapes are `\n`,
+`\r`, `\t`, `\0`, `\\`, `\"`, and two-digit hexadecimal `\xNN`. Decoded text
+literals must be valid UTF-8: `b"\xff"` is legal but `"\xff"` diagnoses.
+No normalization or replacement decoding occurs.
+
+Both descriptors have U64 byte lengths: `"é".len()` is 2, while
+`"é".count_scalars()` explicitly scans and returns 1. Use `.as_bytes()` for
+constant-time byte access or byte I/O, such as `print_view("é".as_bytes())`.
+Byte buffers and ByteView imply no text validity. Runtime text validation,
+owning Text, text slicing, and fallible slicing APIs are not implemented yet.
 
 | Operation | Result/contract |
 |---|---|
 | `bytes()` | Empty owned `Bytes` |
 | `list()` | Empty owned `List[T]`, requiring a contextual element type |
 | `argument(index)` | `Result[Bytes, IoError]`; native executable is argument 0 |
-| `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only View path and nonnegative I64 byte limit |
+| `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only ByteView path and nonnegative I64 byte limit |
 | `print_view(view)` | `Result[Unit, IoError]`; exact bytes, flushed |
 | `print_i64(value)` | `Result[Unit, IoError]`; decimal plus LF, flushed |
 
@@ -660,11 +668,13 @@ preserve bytes.
 
 | Method | Receivers | Contract |
 |---|---|---|
-| `.len()` | Bytes, View, List | U64 length |
-| `.at(index)` | Bytes, View | Byte as U8 |
+| `.len()` | Bytes, ByteView, TextView, List | U64 byte/element length |
+| `.as_bytes()` | TextView | ByteView with the same origin, no allocation or validation scan |
+| `.count_scalars()` | TextView | U64 Unicode scalar count, explicit scan |
+| `.at(index)` | Bytes, ByteView | Byte as U8 |
 | `.at(index)` | List | Copyable item by value; affine item lent read-only for projections/read calls |
-| `.view()` | Bytes | Read-only View of the owner |
-| `.slice(start, end)` | Bytes, View | Checked View, end exclusive |
+| `.view()` | Bytes | Read-only ByteView of the owner |
+| `.slice(start, end)` | Bytes, ByteView | Checked ByteView, end exclusive |
 | `.push(value)` | Mutable Bytes, List | U8 byte or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Bounds-checked replacement with a U8 byte |
 

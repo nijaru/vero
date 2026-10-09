@@ -155,7 +155,11 @@ impl Plan {
             ExprKind::Number(_) => {
                 self.prefixes(expression.span.start, expression.span.end, tokens)
             }
-            ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit | ExprKind::Name(_) => {}
+            ExprKind::Bool(_)
+            | ExprKind::Bytes(_)
+            | ExprKind::Text(_)
+            | ExprKind::Unit
+            | ExprKind::Name(_) => {}
             ExprKind::Borrow { place, .. } => {
                 self.prefixes(expression.span.start, place.span.start, tokens);
                 self.expr(place, tokens);

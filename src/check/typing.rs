@@ -273,7 +273,7 @@ impl Elaborator<'_> {
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
             ) => self.numbers.equate(actual, expected),
-            (Ty::View(_), Ty::View(_)) => true,
+            (Ty::ByteView(_), Ty::ByteView(_)) | (Ty::TextView(_), Ty::TextView(_)) => true,
             (
                 Ty::Reference {
                     access: a,
@@ -321,7 +321,8 @@ impl Elaborator<'_> {
     fn open_descriptor(&self, ty: &Ty, span: Span) -> Ty {
         let origin = Origin::inferred(self.values.function, span, 0);
         match ty {
-            Ty::View(_) => Ty::View(origin),
+            Ty::ByteView(_) => Ty::ByteView(origin),
+            Ty::TextView(_) => Ty::TextView(origin),
             Ty::Reference {
                 access, referent, ..
             } => Ty::Reference {
@@ -601,7 +602,8 @@ impl Elaborator<'_> {
             }
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,
-            ast::ExprKind::Bytes(_) => Ty::View(Origin::Static),
+            ast::ExprKind::Bytes(_) => Ty::ByteView(Origin::Static),
+            ast::ExprKind::Text(_) => Ty::TextView(Origin::Static),
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))

@@ -148,6 +148,15 @@ Validated literal facts become cached bit patterns before Draft canonicalization
 source strings and numeric variables do not reach native lowering. Finite literal
 overflow diagnoses; underflow preserves the written sign of zero.
 
+Text and byte literals have separate lexer/AST forms and checked descriptor
+types. UTF-8 validation applies to decoded text literals, including hexadecimal
+escapes; arbitrary bytes remain legal in byte literals. No coercion crosses the
+TextView/ByteView boundary. Explicit `.as_bytes()` preserves the source origin,
+loan retention, and readonly access while changing the checked descriptor type.
+TextView parameters, aliases, fields, and Results use the same origin contracts
+as other shared descriptors. Runtime validation and text slicing remain outside
+the implemented subset.
+
 Primitive methods retain resolved operations and policies. Conversion calls
 freeze their numeric destination and conversion policy while typing the source
 independently within that policy's family. They preserve type-prefix privacy and
@@ -186,7 +195,7 @@ Read parameters copy Copy values and borrow affine values. Mutable parameters
 borrow writable storage exclusively. Taken parameters receive owned values;
 `move mut` separately grants binding writability. Copied and taken parameter
 slots are local to the callee; borrowed slots remain caller storage. Caller-backed
-View loans are distinct from copied descriptor slots.
+ByteView loans are distinct from copied descriptor slots.
 
 The checker emits Copy acquisition only after proving Copy. Whole affine
 extraction checks ownership, availability, and conflicts. Existing affine owners
@@ -226,7 +235,7 @@ IDs remain retention summaries, not value identity. `body/memory.rs` reads and u
 incoming, and temporary storage. References carry capability roots, not cached
 referent contents. Typed incoming source routes in `src/ir/incoming.rs`
 distinguish loading a descriptor from entering its referent; copying a stored
-View and borrowing its slot therefore retain different roots and origins.
+ByteView and borrowing its slot therefore retain different roots and origins.
 
 A precise write to known local or incoming storage replaces only its component
 subtree. Wildcard, uncertain, and opaque shared effects merge possible contents.
@@ -283,7 +292,7 @@ a static demand needs static provenance. Unresolved phantom arguments diagnose.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
-own origin. `&'slot Row['data]` does not make a stored `View['data]` depend on the
+own origin. `&'slot Row['data]` does not make a stored `ByteView['data]` depend on the
 slot's lifetime, nor permit a reference to that slot to escape for `'data`.
 
 Returns and stores retain all signature-compatible candidates, not a selection

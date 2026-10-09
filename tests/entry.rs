@@ -13,7 +13,7 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
         "fn main()->Result[Unit,F32]{Err(F32.NAN)}",
         "fn main()->Result[Unit,Bytes]{Err(bytes())}",
         "fn main()->Result[Unit,List[&'static I64]]{Err(list())}",
-        "struct Fault['a]{v:View['a]}\ntype Exit=Result[Unit,Fault['static]]\nfn main()->Exit{Err(Fault{v:\"static\"})}",
+        "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[Unit,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
         "struct Phantom['a]{}\nfn main()->Result[I64,Phantom['static]]{Err(Phantom{})}",
         "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
         "fn main()->Result[Unit,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
@@ -29,18 +29,21 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
         ("fn main()->Bool{true}", "T001"),
         ("fn main()->U8{0}", "T001"),
         ("fn main()->Result[U8,IoError]{Ok(0)}", "T001"),
-        ("fn main()->Result[Unit,View['static]]{Err(\"x\")}", "T001"),
+        (
+            "fn main()->Result[Unit,ByteView['static]]{Err(b\"x\")}",
+            "T001",
+        ),
         ("fn main()->Result[Unit,&'static I64]{loop{}}", "T001"),
         (
-            "struct Fault['a]{v:View['a]}\nfn main()->Result[Unit,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
+            "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[Unit,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
             "B003",
         ),
         (
-            "struct Fault['a]{v:View['a]}\nfn main['a]()->Result[Unit,Fault['a]]{loop{}}",
+            "struct Fault['a]{v:ByteView['a]}\nfn main['a]()->Result[Unit,Fault['a]]{loop{}}",
             "T001",
         ),
         (
-            "fn main()->Result[Unit,NumericError]{print_view(\"x\")?;Ok(())}",
+            "fn main()->Result[Unit,NumericError]{print_view(b\"x\")?;Ok(())}",
             "T001",
         ),
     ] {
@@ -98,7 +101,7 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "static_error",
-            "struct Fault['a]{v:View['a],b:Bytes}\nfn main()->Result[Unit,Fault['static]]{Err(Fault{v:\"payload is not reported\",b:bytes()})}",
+            "struct Fault['a]{v:ByteView['a],b:Bytes}\nfn main()->Result[Unit,Fault['static]]{Err(Fault{v:b\"payload is not reported\",b:bytes()})}",
             1,
             "static_error.Fault\n",
         ),
@@ -144,7 +147,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
             }
         }
         pub enum Failure{Bare,Full(Resource)}
-        impl Drop for Failure{fn drop(mut self:Failure)->Unit{let _=print_view("D")}}
+        impl Drop for Failure{fn drop(mut self:Failure)->Unit{let _=print_view(b"D")}}
         pub type Fault=Failure
         pub fn fail(flag:Bool)->Fault{
             if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}

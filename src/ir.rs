@@ -26,7 +26,8 @@ pub(crate) enum Ty {
     NumericVariable(Span),
     Bool,
     Bytes,
-    View(Origin),
+    ByteView(Origin),
+    TextView(Origin),
     Reference {
         origin: Origin,
         access: Access,
@@ -192,7 +193,7 @@ impl CheckedProgram {
 
     pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::View(_) | Ty::Reference { .. } => true,
+            Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
             Ty::Record(id, _) => self.records[*id].contains_borrow,
@@ -231,7 +232,8 @@ impl CheckedProgram {
             Ty::NumericVariable(_) => "number".into(),
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
-            Ty::View(origin) => format!("View[{}]", self.origin_name(*origin)),
+            Ty::ByteView(origin) => format!("ByteView[{}]", self.origin_name(*origin)),
+            Ty::TextView(origin) => format!("TextView[{}]", self.origin_name(*origin)),
             Ty::Reference {
                 origin,
                 access,
@@ -365,7 +367,7 @@ impl Ty {
 
     pub fn borrow(&self) -> Option<(Origin, Access)> {
         match self {
-            Self::View(origin) => Some((*origin, Access::Shared)),
+            Self::ByteView(origin) | Self::TextView(origin) => Some((*origin, Access::Shared)),
             Self::Reference { origin, access, .. } => Some((*origin, *access)),
             _ => None,
         }
@@ -373,7 +375,8 @@ impl Ty {
 
     pub fn substitute(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
         match self {
-            Self::View(origin) => Self::View(origins(*origin)),
+            Self::ByteView(origin) => Self::ByteView(origins(*origin)),
+            Self::TextView(origin) => Self::TextView(origins(*origin)),
             Self::Reference {
                 origin,
                 access,
@@ -532,6 +535,8 @@ impl Expr {
                     | Builtin::PrintI64
                     | Builtin::Len
                     | Builtin::ByteAt
+                    | Builtin::AsBytes
+                    | Builtin::CountScalars
                     | Builtin::Slice
                     | Builtin::View
                     | Builtin::Push
@@ -635,6 +640,8 @@ pub(crate) enum Builtin {
     PrintI64,
     Len,
     ByteAt,
+    AsBytes,
+    CountScalars,
     ListAt,
     Slice,
     View,

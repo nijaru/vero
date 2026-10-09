@@ -153,13 +153,11 @@ impl FunctionChecker<'_> {
             {
                 continue;
             }
-            let wanted = match output {
-                Ty::View(_) => &Ty::Bytes,
-                Ty::Reference { referent, .. } => referent.as_ref(),
-                _ => unreachable!("outgoing descriptor shape"),
-            };
             match &input.ty {
-                Ty::View(_) if matches!(output, Ty::View(_)) => {
+                Ty::ByteView(_) | Ty::TextView(_)
+                    if matches!(output, Ty::ByteView(_))
+                        || matches!((&input.ty, output), (Ty::TextView(_), Ty::TextView(_))) =>
+                {
                     parents.roots.extend_from_slice(&input.roots);
                     parents.positions.extend(input.positions.iter().cloned());
                     for position in &input.positions {
@@ -168,7 +166,15 @@ impl FunctionChecker<'_> {
                             .extend(self.capabilities.value(position).places.iter().cloned());
                     }
                 }
-                Ty::Reference { referent, .. } => {
+                // TextView can currently only lend an already validated text
+                // descriptor. Referenced embedded TextViews are enumerated as
+                // separate inputs; a raw Bytes owner is not a text supplier.
+                Ty::Reference { referent, .. } if !matches!(output, Ty::TextView(_)) => {
+                    let wanted = match output {
+                        Ty::ByteView(_) => &Ty::Bytes,
+                        Ty::Reference { referent, .. } => referent.as_ref(),
+                        _ => unreachable!("outgoing storage descriptor"),
+                    };
                     for path in self.lending_paths(referent, wanted, bounds) {
                         let place = Place {
                             root: PlaceRoot::Through {

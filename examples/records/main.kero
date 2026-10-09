@@ -10,7 +10,7 @@ fn main() -> Result[I64, IoError] {
             while row < index.rows.len() {
                 let info = index.rows.at(row)
                 print_view(index.bytes.slice(info.start, info.end))?
-                print_view("\n")?
+                print_view(b"\n")?
                 row = row + 1
             }
             Ok(0)
@@ -18,15 +18,15 @@ fn main() -> Result[I64, IoError] {
         Err(error) => {
             match error {
                 rows.ParseError.InvalidByte(offset) => {
-                    print_view("invalid byte at ")?
+                    print_view(b"invalid byte at ")?
                     print_i64(I64.from(offset))?
                 },
                 rows.ParseError.MissingEquals(offset) => {
-                    print_view("missing equals at ")?
+                    print_view(b"missing equals at ")?
                     print_i64(I64.from(offset))?
                 },
                 rows.ParseError.MissingNewline(offset) => {
-                    print_view("missing newline at ")?
+                    print_view(b"missing newline at ")?
                     print_i64(I64.from(offset))?
                 }
             }

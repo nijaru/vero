@@ -198,11 +198,11 @@ impl<'a> Parser<'a> {
         self.separators();
         while !self.at(&Kind::Eof) {
             if let Some(start) = self.eat(&Kind::Import) {
-                if !matches!(self.peek().kind, Kind::Bytes(_)) {
+                if !matches!(self.peek().kind, Kind::Text(_)) {
                     return Err(self.error("expected a quoted import path"));
                 }
                 let token = self.bump();
-                let Kind::Bytes(bytes) = token.kind else {
+                let Kind::Text(bytes) = token.kind else {
                     unreachable!()
                 };
                 let path = String::from_utf8(bytes).map_err(|_| {
@@ -891,13 +891,15 @@ impl<'a> Parser<'a> {
                 };
                 return Ok(number(digits, false, floating, token.span));
             }
-            Kind::Bytes(_) => {
+            Kind::Bytes(_) | Kind::Text(_) => {
                 let token = self.bump();
-                let Kind::Bytes(bytes) = token.kind else {
-                    unreachable!()
+                let kind = match token.kind {
+                    Kind::Bytes(bytes) => ExprKind::Bytes(bytes),
+                    Kind::Text(bytes) => ExprKind::Text(bytes),
+                    _ => unreachable!(),
                 };
                 return Ok(Expr {
-                    kind: ExprKind::Bytes(bytes),
+                    kind,
                     span: token.span,
                 });
             }
@@ -1217,7 +1219,7 @@ mod tests {
 
     #[test]
     fn implementation_origins_and_bounds_scope_over_member_headers() {
-        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:Row['data])->View['data]{self.data} }";
+        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:Row['data])->ByteView['data]{self.data} }";
         let module = parse(source, 0).unwrap();
         let Decl::Implementation {
             origins,
@@ -1764,7 +1766,7 @@ pub fn handle(mut
 
     #[test]
     fn nested_references_and_heterogeneous_type_arguments_preserve_spans() {
-        let text = "fn f['a](x: &'a mut & &mut rows.Item, y: Slice['a, List[Result[&Item, E]]]) -> View['_] {}";
+        let text = "fn f['a](x: &'a mut & &mut rows.Item, y: Slice['a, List[Result[&Item, E]]]) -> ByteView['_] {}";
         let module = parse(text, 5).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -1821,7 +1823,7 @@ pub fn handle(mut
 
     #[test]
     fn function_origin_headers_treat_newlines_as_whitespace_until_body() {
-        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nmove\nmut\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: View\n[\n'b\n],\n)\n->\nView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
+        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nmove\nmut\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
         let module = parse(text, 8).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -1846,7 +1848,7 @@ pub fn handle(mut
         );
         assert_eq!(function.params[0].mode, Mode::Take);
         assert!(function.params[0].mutable);
-        assert_eq!(named(&function.result).0, ["View"]);
+        assert_eq!(named(&function.result).0, ["ByteView"]);
         assert_eq!(&text[function.span.start..function.span.end], text);
         let ExprKind::Borrow {
             exclusive: true,
@@ -1857,7 +1859,7 @@ pub fn handle(mut
         };
         assert!(matches!(place.kind, ExprKind::Deref(_)));
 
-        let compact = "fn choose['a,'b,'out](left: View['a], right: View['b]) -> View['out] where 'a:'out, 'b:'out { left }";
+        let compact = "fn choose['a,'b,'out](left: ByteView['a], right: ByteView['b]) -> ByteView['out] where 'a:'out, 'b:'out { left }";
         assert!(parse(compact, 0).is_ok());
     }
 
@@ -1901,8 +1903,8 @@ pub fn handle(mut
     #[test]
     fn nominal_origin_headers_preserve_names_bounds_and_spans() {
         for text in [
-            "pub struct Entry['a,'b] where 'a:'b { field:View['a]\nother:View['b] }\nenum Choice['a] where 'a:'static { Good(View['a]), Empty }",
-            "pub\nstruct\nEntry\n[\n'a,\n'b,\n]\nwhere\n'a\n:\n'b,\n{ field:View['a]\nother:View['b] }\nenum\nChoice\n[\n'a,\n]\nwhere\n'a\n:\n'static,\n{ Good(View['a]), Empty }",
+            "pub struct Entry['a,'b] where 'a:'b { field:ByteView['a]\nother:ByteView['b] }\nenum Choice['a] where 'a:'static { Good(ByteView['a]), Empty }",
+            "pub\nstruct\nEntry\n[\n'a,\n'b,\n]\nwhere\n'a\n:\n'b,\n{ field:ByteView['a]\nother:ByteView['b] }\nenum\nChoice\n[\n'a,\n]\nwhere\n'a\n:\n'static,\n{ Good(ByteView['a]), Empty }",
         ] {
             let module = parse(text, 6).unwrap();
             assert_eq!(module.declarations.len(), 2);
@@ -1937,7 +1939,7 @@ pub fn handle(mut
             assert_eq!(fields.len(), 2);
             for (field, origin_name) in fields.iter().zip(["a", "b"]) {
                 let (path, args) = named(&field.ty);
-                assert_eq!(path, ["View"]);
+                assert_eq!(path, ["ByteView"]);
                 assert_eq!(args.len(), 1);
                 let TypeArg::Origin(origin) = &args[0] else {
                     panic!()
@@ -1945,7 +1947,7 @@ pub fn handle(mut
                 check_origin(origin, origin_name);
                 assert_eq!(
                     &text[field.span.start..field.span.end],
-                    format!("{}:View['{origin_name}]", field.name)
+                    format!("{}:ByteView['{origin_name}]", field.name)
                 );
             }
             assert_eq!(fields[0].name, "field");
@@ -1976,7 +1978,7 @@ pub fn handle(mut
             assert_eq!(variants.len(), 2);
             assert_eq!(variants[0].name, "Good");
             let payload = variants[0].payload.as_ref().unwrap();
-            assert_eq!(&text[payload.span.start..payload.span.end], "View['a]");
+            assert_eq!(&text[payload.span.start..payload.span.end], "ByteView['a]");
             assert!(matches!(&named(payload).1[0], TypeArg::Origin(o) if o.name == "a"));
             assert_eq!(variants[1].name, "Empty");
             assert!(variants[1].payload.is_none());
@@ -2006,8 +2008,8 @@ pub fn handle(mut
             "enum Choice['a] where 'a:'b 'b:'static {}",
             "struct Entry['a]; {}",
             "enum Choice['a] where 'a:'static",
-            "struct Entry['a] { field\n:View['a] }",
-            "enum Choice['a] { Good\n(View['a]) }",
+            "struct Entry['a] { field\n:ByteView['a] }",
+            "enum Choice['a] { Good\n(ByteView['a]) }",
         ] {
             let error = parse(text, 7).unwrap_err();
             assert_eq!(error.code, "parse", "{text}");
@@ -2202,7 +2204,7 @@ pub fn handle(mut
             "fn f() -> Unit where 'a:'b 'c:'d {}",
             "fn f(x: &&Item) -> Unit {}",
             "fn f(x: &mut 'a Item) -> Unit {}",
-            "fn f(x: View[]) -> Unit {}",
+            "fn f(x: ByteView[]) -> Unit {}",
             "fn f(mut move x: Item) -> Unit {}",
             "fn f() -> Unit { g['a][ 'b ]() }",
             "fn f() -> Unit { g[]() }",
@@ -2213,7 +2215,7 @@ pub fn handle(mut
         // The parser preserves nominal origin applications; their support and
         // origin relationships are deliberately decided by the checker.
         assert!(parse("fn f(x: Custom['a]) -> Custom['static] {}", 0).is_ok());
-        let text = "fn f['a](x: &mut List[&'a Item]) -> View['a] where 'a:'a { &mut *x }";
+        let text = "fn f['a](x: &mut List[&'a Item]) -> ByteView['a] where 'a:'a { &mut *x }";
         for (end, _) in text.char_indices() {
             if let Err(error) = parse(&text[..end], 0) {
                 assert!(error.span.end <= end);
@@ -2262,7 +2264,7 @@ pub fn handle(mut
         let tail = function.body.tail.as_ref().unwrap();
         assert_eq!(tail.span.source, 9);
         assert_eq!(&text[tail.span.start..tail.span.end], "(\"é\\n\")");
-        assert!(matches!(&tail.kind, ExprKind::Bytes(bytes) if bytes == b"\xc3\xa9\n"));
+        assert!(matches!(&tail.kind, ExprKind::Text(bytes) if bytes == b"\xc3\xa9\n"));
         assert_eq!(function.span.start, 5);
         assert_eq!(function.span.end, text.len());
     }

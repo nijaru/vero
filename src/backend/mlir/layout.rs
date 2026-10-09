@@ -203,7 +203,9 @@ impl Types {
                 self.indirect.push(*referent.clone());
                 ("!llvm.ptr".into(), 8, 8, None)
             }
-            Ty::View(_) => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
+            Ty::ByteView(_) | Ty::TextView(_) => {
+                ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
+            }
             Ty::Record(id, _) => {
                 let mut size = 0;
                 let mut align = 1;
@@ -314,7 +316,7 @@ mod tests {
             (Ty::Bytes, 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError), 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::NumericError), 8, 8),
-            (Ty::View(crate::ir::origins::Origin::Static), 16, 8),
+            (Ty::ByteView(crate::ir::origins::Origin::Static), 16, 8),
             (Ty::List(Box::new(Ty::Unit)), 8, 8),
             (Ty::Record(0, vec![]), 0, 1),
             (Ty::Record(1, vec![]), 32, 8),

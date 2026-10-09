@@ -743,7 +743,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let name = self.module.literal(bytes);
                 let data = self.op(format!("llvm.mlir.addressof @{name} : {PTR}"));
                 let length = self.constant(bytes.len() as i64);
-                self.view(&data, &length)
+                self.view(&data, &length, &expr.ty)
             }
             ExprKind::Unit => self.unit(),
             ExprKind::Local(id) => self.locals[*id].clone(),
@@ -1186,8 +1186,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
         }
     }
-    fn view(&mut self, data: &str, len: &str) -> Value {
-        let value = self.slot(&Ty::View(crate::ir::origins::Origin::Static), true);
+    fn view(&mut self, data: &str, len: &str, ty: &Ty) -> Value {
+        assert!(
+            matches!(ty, Ty::ByteView(_) | Ty::TextView(_)),
+            "checked view type"
+        );
+        let value = self.slot(ty, true);
         self.store_raw(&value.ptr, data, PTR);
         let length = self.offset(&value.ptr, 8);
         self.store_raw(&length, len, "i64");
@@ -1213,7 +1217,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 (data, length)
             }
-            Ty::View(_) => {
+            Ty::ByteView(_) | Ty::TextView(_) => {
                 let data = self.load_raw(&value.ptr, PTR);
                 let length_ptr = self.offset(&value.ptr, 8);
                 let length = self.load_raw(&length_ptr, "i64");
@@ -1363,7 +1367,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.runtime_result(&status, None, ty)
             }
             Builtin::Len => {
-                let length = if matches!(args[0].ty, Ty::View(_)) {
+                let length = if matches!(args[0].ty, Ty::ByteView(_) | Ty::TextView(_)) {
                     self.descriptor(&args[0]).1
                 } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
                     length.clone()
@@ -1406,9 +1410,20 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let byte = self.load_raw(&address, "i8");
                 self.materialize(ty, &byte)
             }
-            Builtin::View => {
+            Builtin::View | Builtin::AsBytes => {
                 let (data, len) = self.descriptor(&args[0]);
-                self.view(&data, &len)
+                self.view(&data, &len, ty)
+            }
+            Builtin::CountScalars => {
+                let (data, len) = self.descriptor(&args[0]);
+                let count = self
+                    .rt(
+                        "k_rt_text_count_scalars",
+                        &[(&data, PTR), (&len, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.materialize(ty, &count)
             }
             Builtin::Slice => {
                 let (data, len) = self.descriptor(&args[0]);
@@ -1423,7 +1438,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     "llvm.getelementptr {data}[{start}] : ({PTR}, i64) -> {PTR}, i8"
                 ));
                 let len = self.op(format!("arith.subi {end}, {start} : i64"));
-                self.view(&data, &len)
+                self.view(&data, &len, ty)
             }
             Builtin::Push => {
                 let handle = self.load(&args[0]);
@@ -1561,6 +1576,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_text_count_scalars(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_bytes_push(!llvm.ptr, i8)
   llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8)

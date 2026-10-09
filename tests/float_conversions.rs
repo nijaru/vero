@@ -265,7 +265,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             }
         }
     }
-    source.push_str("let _=exact(F64.NAN);let _=exact(1.5);print_i64(match I8.try_from_trunc(effect()){Ok(n)=>{I64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->F64{let _=print_view(\"E\");128.0}\nfn exact(x:F64)->Result[F32,NumericError]{var owner=bytes();owner.push(65);let y=F32.try_from(x)?;Ok(y)}");
+    source.push_str("let _=exact(F64.NAN);let _=exact(1.5);print_i64(match I8.try_from_trunc(effect()){Ok(n)=>{I64.from(n)},Err(e)=>{99}})?;Ok(0)}\nfn effect()->F64{let _=print_view(b\"E\");128.0}\nfn exact(x:F64)->Result[F32,NumericError]{var owner=bytes();owner.push(65);let y=F32.try_from(x)?;Ok(y)}");
     let binary = directory.build(&source, "float-formats");
     expect(
         &Command::new(binary).arg("A").output().unwrap(),
@@ -279,7 +279,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
     );
     let error = kero::compile(&hidden).err().expect("private numeric alias");
     assert!(error.contains("N003"), "{error}");
-    let binary=directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(\"A\")?;let _=I8.from_trunc(effect(mode));print_view(\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
+    let binary=directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(b\"A\")?;let _=I8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(b\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
     for argument in ["A", "AA", "AAA"] {
         expect(
             &Command::new(&binary).arg(argument).output().unwrap(),

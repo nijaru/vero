@@ -56,6 +56,13 @@ Tests use source checking, native execution, and independent expected results.
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
+`tests/static_views.rs` checks distinct text/byte literal types, explicit borrowed
+byte conversion, rejected malformed/invalid UTF-8 escapes, and byte-preserving
+native output. Scalar counts include multibyte code points, combining marks,
+NUL, and empty text; lengths remain byte counts. Calls and nominal fields retain
+text origins without admitting raw bytes as text. These macOS arm64 cases do not
+qualify runtime validation, owning Text, generic slices, or text slicing.
+
 `tests/assignment.rs` checks RHS-first access with moved-descriptor and parent
 repair, contextual Results and phantom methods, whole-function numeric
 constraints, and retained RHS DATA during late target evaluation. Native cases

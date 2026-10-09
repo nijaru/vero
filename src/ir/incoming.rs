@@ -161,7 +161,7 @@ mod tests {
                     ty: Ty::Reference {
                         origin: origin(Owner::Record(0), 0),
                         access: Access::Shared,
-                        referent: Box::new(Ty::View(origin(Owner::Record(0), 1))),
+                        referent: Box::new(Ty::ByteView(origin(Owner::Record(0), 1))),
                     },
                 }],
                 destructor: None,
@@ -202,7 +202,7 @@ mod tests {
                 expected
             );
         }
-        assert_eq!(program.incoming_type(0, &view), Ty::View(inner));
+        assert_eq!(program.incoming_type(0, &view), Ty::ByteView(inner));
         assert!(program.signatures[0].bounds.outlives(inner, outer));
         assert!(!program.signatures[0].bounds.outlives(outer, inner));
         assert_ne!(storage, piece);

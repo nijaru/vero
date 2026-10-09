@@ -143,6 +143,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Int(_)
         | Kind::Float(_)
         | Kind::Bytes(_)
+        | Kind::Text(_)
         | Kind::True
         | Kind::False => Class::Word,
         Kind::LParen => Class::Open('('),

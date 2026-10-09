@@ -70,6 +70,13 @@ variants Argument, Open, Read, TooLarge, and Write. A stack context carries
 borrowed native argument pointers through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 
+ByteView and TextView share the internal pointer/U64-length descriptor layout,
+but remain distinct checked types. Text literals are UTF-8-checked during lexing;
+byte literals admit arbitrary hexadecimal byte escapes. Both lower to static
+global data without allocation. `.as_bytes()` constructs a borrowed descriptor;
+`.count_scalars()` scans a valid TextView through the scalar runtime ABI without
+revalidating it. No raw-byte operation can construct TextView.
+
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
 for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks
 receive the hosted entry context and element address; opaque lists retain that

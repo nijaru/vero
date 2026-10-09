@@ -33,7 +33,7 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
             "T001",
         ),
         (
-            "var a=bytes();a.push(65);let v=a.view();var slot:View=\"A\";*{a.push(66);&mut slot}=v;0",
+            "var a=bytes();a.push(65);let v=a.view();var slot:ByteView=b\"A\";*{a.push(66);&mut slot}=v;0",
             "B002",
         ),
     ] {

@@ -19,7 +19,10 @@ pub(super) fn check(
     };
     let output = match &signature.result {
         Ty::Result(ok, error) if success(ok).is_some() => {
-            if matches!(error.as_ref(), Ty::Reference { .. } | Ty::View(_)) {
+            if matches!(
+                error.as_ref(),
+                Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_)
+            ) {
                 return Err(Diagnostic::new(
                     span,
                     "T001",

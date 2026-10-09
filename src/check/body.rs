@@ -761,7 +761,7 @@ impl<'a> FunctionChecker<'a> {
         let checked = match &syntax.kind {
             ast::ExprKind::Number(_) => self.numeric_literal(span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
-            ast::ExprKind::Bytes(value) => {
+            ast::ExprKind::Bytes(value) | ast::ExprKind::Text(value) => {
                 let loan = self.loans.issue(
                     Site::Literal(span),
                     Access::Shared,
@@ -769,7 +769,7 @@ impl<'a> FunctionChecker<'a> {
                     [],
                 );
                 let mut value = self.expression(
-                    Ty::View(Origin::Static),
+                    self.typing.ty(span).clone(),
                     ExprKind::Bytes(value.clone()),
                     span,
                 );

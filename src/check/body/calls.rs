@@ -358,18 +358,18 @@ impl FunctionChecker<'_> {
                     value.span,
                 )?;
             }
-            if matches!(builtin, Builtin::View | Builtin::Slice)
-                && matches!(expression.ty, Ty::View(_))
+            if matches!(builtin, Builtin::View | Builtin::Slice | Builtin::AsBytes)
+                && matches!(expression.ty, Ty::ByteView(_))
             {
                 let owner = &args[0];
-                let owner_place = if matches!(owner.ty, Ty::View(_)) {
+                let owner_place = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
                     None
                 } else {
                     Some(owner.place.clone().unwrap_or_else(|| {
                         self.temporary_place(owner.span, &owner.ty, &owner.borrowing)
                     }))
                 };
-                let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
+                let (target, parents) = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
                     (None, owner.borrowing.roots().to_vec())
                 } else {
                     (
@@ -386,7 +386,7 @@ impl FunctionChecker<'_> {
                     self.loans
                         .issue(Site::Descriptor(span), Access::Shared, target, parents);
                 let position = crate::ir::capabilities::Position::Expression(span, vec![]);
-                let (physical, parents) = if matches!(owner.ty, Ty::View(_)) {
+                let (physical, parents) = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
                     let sources = owner
                         .borrowing
                         .positions_at(&[])

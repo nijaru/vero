@@ -210,7 +210,7 @@ fn integer_conversions_check_mathematical_ranges_across_signedness_and_width() {
 #[test]
 fn integer_failures_trap_after_evaluation_without_backend_poison() {
     let directory = Directory::new();
-    let binary = directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(\"A\")?;if mode==1{let n:I8=I8.from(127+mode-1);let _=n+1};if mode==2{let n:U8=U8.from(mode-2);let _=n-1};if mode==3{let n:I16=I16.from(-32768+mode-3);let _=-n};if mode==4{let n:I8=1;let count:I16=I16.from(mode+4);let _=n<<count};if mode==5{let n:U32=1;let count:I8=I8.from(4-mode);let _=n>>count};if mode==6{let n:U64=1;let divisor:U64=U64.from(mode-6);let _=n/divisor};if mode==7{let _=U8.from(249+mode)};if mode==8{let n:I8=1;let count:I16=I16.from(7-mode);let _=n.rotate_left(count)};Ok(0)}", "traps");
+    let binary = directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(b\"A\")?;if mode==1{let n:I8=I8.from(127+mode-1);let _=n+1};if mode==2{let n:U8=U8.from(mode-2);let _=n-1};if mode==3{let n:I16=I16.from(-32768+mode-3);let _=-n};if mode==4{let n:I8=1;let count:I16=I16.from(mode+4);let _=n<<count};if mode==5{let n:U32=1;let count:I8=I8.from(4-mode);let _=n>>count};if mode==6{let n:U64=1;let divisor:U64=U64.from(mode-6);let _=n/divisor};if mode==7{let _=U8.from(249+mode)};if mode==8{let n:I8=1;let count:I16=I16.from(7-mode);let _=n.rotate_left(count)};Ok(0)}", "traps");
     for mode in 1..=8 {
         let output = Command::new(&binary)
             .arg("x".repeat(mode))

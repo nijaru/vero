@@ -7,7 +7,7 @@ fn exchanges_require_initialized_storage_and_preserve_descriptor_lineage() {
     let declarations = r#"
 struct Pair { a:Bytes, b:Bytes }
 struct Holder['a] { p:&'a mut I64 }
-struct Row['a] { piece:View['a] }
+struct Row['a] { piece:ByteView['a] }
 fn choose['r,'a](move x:&'r mut Row['a],move y:&'r mut Row['a])->&'r mut Row['a] { move x }
 fn stop()->Never { loop{} }
 fn refs['a](mut a:&'a mut I64,mut b:&'a mut I64)->Unit { swap[&'a mut I64](a,b) }
@@ -25,7 +25,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(h.p,&mut y);*old=3;*h.p=4;x+y",
         "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(x,3);let _=old};x",
-        "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});I64.from(old.piece.len())",
+        "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:b\"N\"});I64.from(old.piece.len())",
         "var x=1;replace(x,stop())",
         "replace(stop(),{var b=bytes();move b})",
     ] {
@@ -50,7 +50,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         ),
         ("var x=1;let _=replace(x,x);x", "B002"),
         (
-            "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});b.push(65);I64.from(old.piece.len())",
+            "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:b\"N\"});b.push(65);I64.from(old.piece.len())",
             "B002",
         ),
         (
@@ -106,7 +106,7 @@ fn native_exchange_relocates_owned_fields_and_leaves_slots_intact_on_early_exit(
     directory.write("cells.kero",r#"
 pub enum Optional { Some(Bytes), None }
 pub struct Cell { pub value:Optional, pub other:Bytes }
-pub struct Row['a] { pub piece:View['a] }
+pub struct Row['a] { pub piece:ByteView['a] }
 pub fn choose['r,'a](move x:&'r mut Row['a],move y:&'r mut Row['a])->&'r mut Row['a]{move x}
 pub type Buffer=Bytes
 type Hidden=Bytes
@@ -114,9 +114,9 @@ pub fn new()->Cell{var a=bytes();a.push(65);var b=bytes();b.push(66);Cell{value:
 pub fn extract(mut c:Cell)->Bytes{match move replace(c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
 pub fn references['a](mut a:&'a mut I64,mut b:&'a mut I64)->Unit{swap(a,b)}
 pub fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64{replace[&'a mut I64](a,move b)}
-pub fn destination['a](move c:&'a mut Cell)->&'a mut Cell{let _=print_view("L");move c}
-pub fn fresh()->Bytes{let _=print_view("R");var b=bytes();b.push(67);move b}
-pub fn fail()->Result[Bytes,IoError]{let _=print_view("F");Err(IoError.Read)}
+pub fn destination['a](move c:&'a mut Cell)->&'a mut Cell{let _=print_view(b"L");move c}
+pub fn fresh()->Bytes{let _=print_view(b"R");var b=bytes();b.push(67);move b}
+pub fn fail()->Result[Bytes,IoError]{let _=print_view(b"F");Err(IoError.Read)}
 pub fn attempt(mut b:Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(I64.from(old.len()))}
 "#);
     let binary=directory.build(r#"
@@ -154,11 +154,11 @@ fn main()->Result[I64,IoError]{
     var d=bytes();d.push(68)
     var spare=c.Optional.Some(move d)
     swap(cell.value,spare)
-    match move spare{c.Optional.None=>{print_view("N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
+    match move spare{c.Optional.None=>{print_view(b"N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
     var data_a=bytes();data_a.push(81);var data_b=bytes();data_b.push(82)
     var row=c.Row{piece:data_a.view()};var other=c.Row{piece:data_b.view()}
     let destination=c.choose(&mut row,&mut other)
-    let displaced=replace(*destination,c.Row{piece:"S"})
+    let displaced=replace(*destination,c.Row{piece:b"S"})
     print_view(displaced.piece)?
     Ok(0)
 }

@@ -128,7 +128,7 @@ impl Code {
     let binary = directory.build(
         r#"
 import "counter.kero" as c
-fn effect()->I64 { let _=print_view("E");2 }
+fn effect()->I64 { let _=print_view(b"E");2 }
 fn main()->Result[I64,IoError] {
     var a=c.Count.new(1)
     a.add(effect())

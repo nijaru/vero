@@ -24,7 +24,7 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
             "T010",
         ),
         (
-            "enum R['a]{End(View['a]),Next(List[R['a]])}\nfn main()->I64{0}",
+            "enum R['a]{End(ByteView['a]),Next(List[R['a]])}\nfn main()->I64{0}",
             "T010",
         ),
         ("struct R['a]{next:&'a R['a]}\nfn main()->I64{0}", "T010"),

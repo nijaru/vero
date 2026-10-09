@@ -284,6 +284,18 @@ pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
 }
 
 /// # Safety
+/// data/len describe a live, readable, valid UTF-8 TextView throughout this call.
+/// A zero-length view may have a null data pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_count_scalars(data: *const c_void, len: u64) -> u64 {
+    // SAFETY: the caller lends the byte allocation and its TextView invariant.
+    // Only checked text literals and validity-preserving operations produce it;
+    // counting must not revalidate an already validated descriptor.
+    let text = unsafe { std::str::from_utf8_unchecked(view(data, len)) };
+    length(text.chars().count())
+}
+
+/// # Safety
 /// handle is a live Bytes handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> u64 {

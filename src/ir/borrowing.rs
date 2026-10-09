@@ -230,7 +230,7 @@ mod tests {
                 origins: vec!["choice".into()],
                 bounds: Bounds::default(),
                 variants: vec![
-                    ("Some".into(), Some(Ty::View(enum_origin))),
+                    ("Some".into(), Some(Ty::ByteView(enum_origin))),
                     ("None".into(), None),
                 ],
                 destructor: None,
@@ -257,14 +257,14 @@ mod tests {
         assert_eq!(choice, Ty::Enum(0, vec![function_origin]));
         assert_eq!(
             program.variant_type(&choice, 0),
-            Some(Ty::View(function_origin))
+            Some(Ty::ByteView(function_origin))
         );
         assert_eq!(program.variant_type(&choice, 1), None);
         assert_eq!(
             program.borrow_components(&ty),
             vec![(
                 vec![Component::Field(0), Component::Variant(0)],
-                Ty::View(function_origin),
+                Ty::ByteView(function_origin),
             )]
         );
         assert_eq!(
@@ -272,8 +272,12 @@ mod tests {
             [(function_origin, Origin::Static)]
         );
         assert_eq!(
-            program.instantiate(&Ty::View(enum_origin), Owner::Record(0), &[Origin::Static]),
-            Ty::View(enum_origin)
+            program.instantiate(
+                &Ty::ByteView(enum_origin),
+                Owner::Record(0),
+                &[Origin::Static]
+            ),
+            Ty::ByteView(enum_origin)
         );
         assert_eq!(ty.physical(), Ty::Record(0, vec![Origin::Static]));
         assert_eq!(program.type_name(&ty), "Entry['input]");

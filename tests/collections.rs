@@ -8,8 +8,8 @@ fn collection_counts_offsets_and_byte_elements_require_unsigned_types() {
     for source in [
         "fn length(b:Bytes)->U64{b.len()}\nfn main()->I64{I64.from(length(bytes()))}",
         "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs.at(i);i=i+1;let length:U64=xs.len();I64.from(length+i)+I64.from(value)}",
-        "fn slice['a](v:View['a],start:U64,end:U64)->View['a]{v.slice(start,end)}\nfn main()->I64{let length:U64=slice(\"AB\",0,2).len();I64.from(length)}",
-        "fn first(v:View)->U8{v.at(0)}\nfn append(mut b:Bytes,byte:U8)->Unit{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(b,byte);byte=255;append(b,byte);I64.from(first(b.view()))}",
+        "fn slice['a](v:ByteView['a],start:U64,end:U64)->ByteView['a]{v.slice(start,end)}\nfn main()->I64{let length:U64=slice(b\"AB\",0,2).len();I64.from(length)}",
+        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(mut b:Bytes,byte:U8)->Unit{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(b,byte);byte=255;append(b,byte);I64.from(first(b.view()))}",
         "fn main()->I64{var b=bytes();b.push(U8.wrapping_from(256));b.set(0,U8.saturating_from(-1));I64.from(b.at(0))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
@@ -17,13 +17,13 @@ fn collection_counts_offsets_and_byte_elements_require_unsigned_types() {
     // No implicit signed conversion, magnitude-based fitting, or negative
     // literal reinterpretation can repair these mismatched source contracts.
     for body in [
-        "let length:I64=\"A\".len();0",
-        "let offset:I64=0;let _=\"A\".at(offset);0",
-        "let _=\"A\".at(-1);0",
-        "let _=\"A\".slice(0,-1);0",
+        "let length:I64=b\"A\".len();0",
+        "let offset:I64=0;let _=b\"A\".at(offset);0",
+        "let _=b\"A\".at(-1);0",
+        "let _=b\"A\".slice(0,-1);0",
         "var b=bytes();b.push(65);b.set(-1,66);0",
         "var xs:List[I64]=list();xs.push(7);let _=xs.at(-1);0",
-        "let byte:I64=\"A\".at(0);byte",
+        "let byte:I64=b\"A\".at(0);byte",
         "var b=bytes();let byte:I64=65;b.push(byte);0",
         "var b=bytes();b.push(65);let byte:I64=66;b.set(0,byte);0",
         "var b=bytes();b.push(256);0",
@@ -89,7 +89,7 @@ type Octet=U8
 struct Sample{low:Octet,high:U8}
 fn marked(value:U8,tag:I64)->U8{let _=print_i64(tag);value}
 fn index()->U64{let _=print_i64(2);0}
-fn returned(view:View)->Result[Octet,IoError]{Ok(view.at(0))}
+fn returned(view:ByteView)->Result[Octet,IoError]{Ok(view.at(0))}
 fn main()->Result[I64,IoError]{
     var b=bytes()
     b.push(marked(255,1))

@@ -81,7 +81,7 @@ fn properties(program: &CheckedProgram, ty: &Ty, facts: &[Properties]) -> Proper
             result.copyable = false;
             result.needs_drop = true;
         }
-        Ty::View(_) => result.contains_borrow = true,
+        Ty::ByteView(_) | Ty::TextView(_) => result.contains_borrow = true,
         Ty::Reference { access, .. } => {
             result.copyable = *access == Access::Shared;
             result.contains_borrow = true;
