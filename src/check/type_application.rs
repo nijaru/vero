@@ -23,6 +23,13 @@ pub(super) struct Obligations {
 }
 
 impl Obligations {
+    pub fn extend(&mut self, other: Self) {
+        for (longer, shorter) in other.requirements.iter() {
+            self.requirements.require(longer, shorter);
+        }
+        self.applications.extend(other.applications);
+    }
+
     pub fn for_type(program: &CheckedProgram, ty: &Ty, span: Span) -> Result<Self> {
         super::types::supported(program, ty, span)?;
         let mut obligations = Self::default();

@@ -1,5 +1,5 @@
 use super::FunctionChecker;
-use crate::check::type_application::{Obligations, TypeApplication};
+use crate::check::{type_application::Obligations, value_types::TypeUse};
 use crate::ir::{
     Ty,
     origins::{Origin, Owner},
@@ -8,10 +8,11 @@ use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
     pub(super) fn local_type(&mut self, syntax: &crate::ast::TypeExpr) -> Result<Ty> {
-        let application =
-            TypeApplication::local(self.program, self.names, self.module, self.function, syntax)?;
-        self.admit_type_obligations(application.obligations, syntax.span);
-        Ok(application.ty)
+        let application = self.value_types().local(syntax)?;
+        self.admit_type_use(&application)?;
+        // Keep raw annotation variables for path-local supplier evidence,
+        // including when a loop replay already has equality links.
+        Ok(application.application.ty)
     }
 
     pub(super) fn nominal_type(
@@ -21,30 +22,11 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Ty> {
-        let ty =
-            TypeApplication::nominal(self.program, self.function, owner, explicit, expected, span)?;
-        if explicit.is_none() && expected == Some(&ty) {
-            return Ok(ty);
-        }
-        if let Some(expected) = expected
-            && ty.physical() == expected.physical()
-            && !self.inference.applications(
-                &ty,
-                expected,
-                true,
-                &self.program.signatures[self.function].bounds,
-            )
-        {
-            return Err(Diagnostic::new(
-                span,
-                "B003",
-                "nominal application does not match the surrounding origin arguments",
-            ));
-        }
-        if explicit.is_some() {
-            self.require_type(&ty, span)?;
-        }
-        Ok(self.inference.ty(&ty))
+        let application = self
+            .value_types()
+            .nominal(owner, explicit, expected, span)?;
+        self.admit_type_use(&application)?;
+        Ok(self.inference.ty(&application.application.ty))
     }
 
     pub(super) fn alias_value_type(
@@ -54,45 +36,49 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Ty> {
-        let application =
-            TypeApplication::alias(self.program, self.names, self.function, id, explicit, span)?;
-        if let Some(expected) = expected
-            && application.ty.physical() == expected.physical()
+        let application = self.value_types().alias(id, explicit, expected, span)?;
+        self.admit_type_use(&application)?;
+        Ok(self.inference.ty(&application.application.ty))
+    }
+
+    pub(super) fn admit_type_use(&mut self, facts: &TypeUse) -> Result<()> {
+        let TypeUse {
+            application,
+            context,
+            span,
+        } = facts;
+        // Contextual equality is a conditional obligation, not a global
+        // assumption established by the pure header resolver.
+        if let Some(context) = context
+            && application.ty.physical() == context.expected.physical()
             && !self.inference.applications(
                 &application.ty,
-                expected,
+                &context.expected,
                 true,
                 &self.program.signatures[self.function].bounds,
             )
         {
-            return Err(Diagnostic::new(
-                span,
-                "B003",
-                "alias does not match the surrounding origin arguments",
-            ));
+            return Err(Diagnostic::new(*span, "B003", context.message));
         }
-        self.admit_type_obligations(application.obligations, span);
-        if explicit.is_some() {
-            self.require_type(&application.ty, span)?;
-        }
-        Ok(self.inference.ty(&application.ty))
+        self.admit_type_obligations(&application.obligations, *span);
+        Ok(())
     }
 
     pub(super) fn require_type(&mut self, ty: &Ty, span: Span) -> Result<()> {
         let obligations = Obligations::for_type(self.program, ty, span)?;
-        self.admit_type_obligations(obligations, span);
+        self.admit_type_obligations(&obligations, span);
         Ok(())
     }
 
-    fn admit_type_obligations(&mut self, obligations: Obligations, span: Span) {
+    fn admit_type_obligations(&mut self, obligations: &Obligations, span: Span) {
         for (longer, shorter) in obligations.requirements.iter() {
             self.inference.require(longer, shorter);
         }
         self.inferred_applications.extend(
             obligations
                 .applications
-                .into_iter()
-                .map(|origin| (span, origin)),
+                .iter()
+                .map(|&origin| (span, origin)),
         );
     }
 

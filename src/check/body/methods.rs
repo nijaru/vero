@@ -1,94 +1,9 @@
-use super::{FunctionChecker, Symbol};
-use crate::ast;
-use crate::check::methods::{Member, owner};
-use crate::ir::{Expr, ExprKind, Passing, Ty, loans::Access, origins::Owner};
+use super::FunctionChecker;
+use crate::check::methods::owner;
+use crate::ir::{Expr, ExprKind, Passing, Ty, loans::Access};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
-    pub(super) fn associated_member(
-        &mut self,
-        path: &ast::ValuePath<'_>,
-        callee: &ast::Expr,
-        span: Span,
-    ) -> Result<Option<(Member, Ty)>> {
-        let Some((name, prefix)) = path.names.split_last() else {
-            return Ok(None);
-        };
-        let nominal = match self.type_symbol(prefix) {
-            Some(Symbol::Record(id)) => Some(Owner::Record(id)),
-            Some(Symbol::Enum(id)) => Some(Owner::Enum(id)),
-            Some(Symbol::Alias(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                owner(&self.names.alias_template(self.program, id, span)?.ty)
-            }
-            _ => None,
-        };
-        let Some(nominal) = nominal else {
-            return Ok(None);
-        };
-        let Some(member) = self.names.member(nominal, name, self.module, span)? else {
-            return Ok(None);
-        };
-        self.names.symbol(self.module, prefix, span)?;
-        let application = path.application.as_ref();
-        if application.is_some_and(|application| {
-            application.prefix != prefix.len() && application.prefix != path.names.len()
-        }) {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "origin arguments must follow the declaration name",
-            ));
-        }
-        let type_arguments = application
-            .filter(|application| application.prefix == prefix.len())
-            .map(|application| application.arguments);
-        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
-            base.as_ref()
-        } else {
-            callee
-        };
-        let ast::ExprKind::Field(base, _) = &field.kind else {
-            unreachable!("associated member path")
-        };
-        // Type-prefix and function application have distinct inference sites.
-        let ty = if let Some(Symbol::Alias(id)) = self.type_symbol(prefix) {
-            self.alias_value_type(id, type_arguments, None, base.span)?
-        } else {
-            self.nominal_type(nominal, type_arguments, None, base.span)?
-        };
-        self.require_type(&ty, base.span)?;
-        if member.receiver {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "method requires a value receiver",
-            ));
-        }
-        Ok(Some((member, ty)))
-    }
-
-    pub(super) fn value_member(&self, ty: &Ty, name: &str, span: Span) -> Result<Option<Member>> {
-        let mut ty = ty;
-        while let Ty::Reference { referent, .. } = ty {
-            ty = referent;
-        }
-        let Some(nominal) = owner(ty) else {
-            return Ok(None);
-        };
-        let Some(member) = self.names.member(nominal, name, self.module, span)? else {
-            return Ok(None);
-        };
-        if !member.receiver {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "associated function requires a type prefix",
-            ));
-        }
-        Ok(Some(member))
-    }
-
     pub(super) fn adjust_receiver(
         &mut self,
         mut value: Expr,

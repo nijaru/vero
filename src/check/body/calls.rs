@@ -2,8 +2,7 @@ use super::{FunctionChecker, Symbol};
 use crate::ast;
 use crate::check::builtin_header::BuiltinHeader;
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::origins::Owner;
-use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
+use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -41,222 +40,13 @@ impl FunctionChecker<'_> {
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Option<(Tag, Ty, Option<Ty>)>> {
-        let path = value_path.names.as_slice();
-        if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
-            if value_path.application.is_some() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "Ok/Err takes no origin arguments",
-                ));
-            }
-            let Some(ty @ Ty::Result(ok, error)) = expected else {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "Ok/Err needs a Result type from the surrounding context",
-                ));
-            };
-            let (tag, payload) = if path[0] == "Ok" {
-                (Tag::Ok, *ok.clone())
-            } else {
-                (Tag::Err, *error.clone())
-            };
-            return Ok(Some((tag, ty.clone(), Some(payload))));
-        }
-        if path.len() == 2
-            && let Some(kind) = ir::BuiltinEnum::named(&path[0])
-        {
-            if value_path.arguments(1, span)?.is_some() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "builtin enum takes no origin arguments",
-                ));
-            }
-            return self.builtin_constructor(kind, &path[1], span).map(Some);
-        }
-        if path.len() < 2 {
-            return Ok(None);
-        }
-        // Constructor lookup only applies when the prefix names an enum;
-        // ordinary values/methods remain in the value namespace.
-        let prefix = &path[..path.len() - 1];
-        let ty = match self.type_symbol(prefix) {
-            Some(Symbol::Enum(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                self.nominal_type(
-                    Owner::Enum(id),
-                    value_path.arguments(prefix.len(), span)?,
-                    expected,
-                    span,
-                )?
-            }
-            Some(Symbol::Alias(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                self.alias_value_type(
-                    id,
-                    value_path.arguments(prefix.len(), span)?,
-                    expected,
-                    span,
-                )?
-            }
-            _ => return Ok(None),
-        };
-        if let Ty::BuiltinEnum(kind) = ty {
-            return self
-                .builtin_constructor(kind, path.last().expect("nonempty"), span)
-                .map(Some);
-        }
-        if let Ty::Result(ok, error) = &ty {
-            let (tag, payload) = match path.last().expect("nonempty").as_str() {
-                "Ok" => (Tag::Ok, *ok.clone()),
-                "Err" => (Tag::Err, *error.clone()),
-                _ => return Err(Diagnostic::new(span, "N002", "unknown Result variant")),
-            };
-            return Ok(Some((tag, ty, Some(payload))));
-        }
-        let Ty::Enum(id, _) = &ty else {
+        let Some(header) = self.value_types().constructor(value_path, span, expected)? else {
             return Ok(None);
         };
-        let id = *id;
-        let variant = self.program.enums[id]
-            .variants
-            .iter()
-            .position(|(name, _)| name == path.last().expect("nonempty"))
-            .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
-        let payload = self.program.variant_type(&ty, variant);
-        Ok(Some((Tag::Variant { id, variant }, ty, payload)))
-    }
-
-    pub(super) fn type_symbol(&self, prefix: &[String]) -> Option<Symbol> {
-        let owner = if prefix.len() == 1 {
-            self.names.symbols[self.module].get(&prefix[0]).copied()
-        } else if prefix.len() == 2 {
-            self.names.inputs[self.module]
-                .imports
-                .get(&prefix[0])
-                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
-                .copied()
-        } else {
-            None
-        };
-        owner.map(|declaration| declaration.symbol)
-    }
-
-    fn numeric_conversion(
-        &mut self,
-        value_path: &ast::ValuePath<'_>,
-        span: Span,
-    ) -> Result<Option<Builtin>> {
-        let path = value_path.names.as_slice();
-        let Some((name, prefix)) = path.split_last() else {
-            return Ok(None);
-        };
-        let Some(policy) = ir::ConversionPolicy::named(name) else {
-            return Ok(None);
-        };
-        let Some(ty) = self.numeric_prefix(value_path, prefix, span)? else {
-            return Ok(None);
-        };
-        let destination = match ty {
-            Ty::Integer(kind) if policy != ir::ConversionPolicy::Round => {
-                ir::NumericType::Integer(kind)
-            }
-            Ty::Float(kind)
-                if matches!(
-                    policy,
-                    ir::ConversionPolicy::Round | ir::ConversionPolicy::Try
-                ) =>
-            {
-                ir::NumericType::Float(kind)
-            }
-            _ => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "conversion policy is not supported for this destination",
-                ));
-            }
-        };
-        Ok(Some(Builtin::NumericConversion {
-            destination,
-            policy,
-        }))
-    }
-
-    fn numeric_prefix(
-        &mut self,
-        path: &ast::ValuePath<'_>,
-        prefix: &[String],
-        span: Span,
-    ) -> Result<Option<Ty>> {
-        let primitive = if let [name] = prefix {
-            ir::IntegerType::named(name)
-                .map(Ty::Integer)
-                .or_else(|| ir::FloatType::named(name).map(Ty::Float))
-        } else {
-            None
-        };
-        if let Some(ty) = primitive {
-            if path.arguments(prefix.len(), span)?.is_some() {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    format!("{} takes no origin arguments", self.program.type_name(&ty)),
-                ));
-            }
-            return Ok(Some(ty));
-        }
-        let Some(Symbol::Alias(id)) = self.type_symbol(prefix) else {
-            return Ok(None);
-        };
-        self.names.symbol(self.module, prefix, span)?;
-        let ty = self.names.alias_template(self.program, id, span)?.ty;
-        if !matches!(ty, Ty::Integer(_) | Ty::Float(_)) {
-            return Ok(None);
-        }
-        self.alias_value_type(id, path.arguments(prefix.len(), span)?, Some(&ty), span)?;
-        Ok(Some(ty))
-    }
-
-    pub(super) fn float_constant(
-        &mut self,
-        path: &ast::ValuePath<'_>,
-        span: Span,
-    ) -> Result<Option<Expr>> {
-        let Some((name, prefix)) = path.names.split_last() else {
-            return Ok(None);
-        };
-        if !matches!(name.as_str(), "INFINITY" | "NAN") {
-            return Ok(None);
-        }
-        let Some(Ty::Float(kind)) = self.numeric_prefix(path, prefix, span)? else {
-            return Ok(None);
-        };
-        let bits = match (kind, name.as_str()) {
-            (ir::FloatType::F32, "INFINITY") => u64::from(f32::INFINITY.to_bits()),
-            (ir::FloatType::F32, _) => u64::from(f32::NAN.to_bits()),
-            (ir::FloatType::F64, "INFINITY") => f64::INFINITY.to_bits(),
-            (ir::FloatType::F64, _) => f64::NAN.to_bits(),
-        };
-        Ok(Some(self.expression(
-            Ty::Float(kind),
-            ExprKind::Float(bits),
-            span,
-        )))
-    }
-
-    fn builtin_constructor(
-        &self,
-        kind: ir::BuiltinEnum,
-        name: &str,
-        span: Span,
-    ) -> Result<(Tag, Ty, Option<Ty>)> {
-        let variant = kind.variant(name).ok_or_else(|| {
-            Diagnostic::new(span, "N002", format!("unknown {} variant", kind.name()))
-        })?;
-        Ok((Tag::Builtin(variant), Ty::BuiltinEnum(kind), None))
+        self.admit_type_use(&header.owner)?;
+        let ty = self.inference.ty(&header.owner.application.ty);
+        let payload = header.payload.map(|ty| self.inference.ty(&ty));
+        Ok(Some((header.tag, ty, payload)))
     }
 
     pub(super) fn call(
@@ -279,10 +69,16 @@ impl FunctionChecker<'_> {
                     return self.exchange(primitive, path.arguments(1, span)?, args, span);
                 }
             }
-            if let Some(conversion) = self.numeric_conversion(&path, span)? {
+            if let Some((conversion, application)) = self.value_types().conversion(&path, span)? {
+                if let Some(application) = application {
+                    self.admit_type_use(&application)?;
+                }
                 return self.builtin(conversion, None, args, span, expected);
             }
-            if let Some((member, prefix)) = self.associated_member(&path, callee, span)? {
+            if let Some(header) = self.value_types().associated(&path, callee, span)? {
+                self.admit_type_use(&header.prefix)?;
+                let prefix = self.inference.ty(&header.prefix.application.ty);
+                let member = header.member;
                 let explicit = path
                     .application
                     .as_ref()
@@ -376,7 +172,7 @@ impl FunctionChecker<'_> {
             };
         if let ast::ExprKind::Field(receiver, method) = &method_callee.kind {
             let mut receiver = self.expr_access(receiver, None, false)?;
-            if let Some(member) = self.value_member(&receiver.ty, method, span)? {
+            if let Some(member) = self.value_types().member(&receiver.ty, method, span)? {
                 // The adjustment is a distinct expression site from the call
                 // and the source receiver (which may itself create a loan).
                 return self.function_call(

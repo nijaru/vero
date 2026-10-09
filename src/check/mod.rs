@@ -11,6 +11,7 @@ mod inference;
 mod methods;
 mod type_application;
 mod types;
+mod value_types;
 mod well_formed;
 use body::FunctionChecker;
 use types::{Origins, Position};

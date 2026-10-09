@@ -61,7 +61,7 @@ impl FunctionChecker<'_> {
             ));
         }
         for field in 0..self.program.records[record].fields.len() {
-            self.field_access(record, field, span)?;
+            self.value_types().field_access(record, field, span)?;
         }
         let mut seen = BTreeSet::new();
         let mut selected = vec![];

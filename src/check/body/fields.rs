@@ -1,22 +1,9 @@
 use super::FunctionChecker;
 use crate::ast;
 use crate::ir::{Expr, ExprKind, Ty, borrowing::Component};
-use crate::source::{Diagnostic, Result, Span};
+use crate::source::{Diagnostic, Result};
 
 impl FunctionChecker<'_> {
-    pub(super) fn field_access(&self, record: usize, field: usize, span: Span) -> Result<()> {
-        let record = &self.program.records[record];
-        let field = &record.fields[field];
-        if record.module != self.module && !field.public {
-            return Err(Diagnostic::new(
-                span,
-                "N003",
-                format!("field {}.{} is private", record.name, field.name),
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) fn field(
         &mut self,
         syntax: &ast::Expr,
@@ -29,8 +16,13 @@ impl FunctionChecker<'_> {
         if let Some(path) = syntax.path()
             && self.flow.local(syntax).is_none()
         {
-            if let Some(value) = self.float_constant(&path, span)? {
-                return Ok(value);
+            if let Some((kind, bits, application)) =
+                self.value_types().float_constant(&path, span)?
+            {
+                if let Some(application) = application {
+                    self.admit_type_use(&application)?;
+                }
+                return Ok(self.expression(Ty::Float(kind), ExprKind::Float(bits), span));
             }
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
                 if payload.is_some() {
@@ -40,7 +32,7 @@ impl FunctionChecker<'_> {
             }
         }
         let mut base = self.expr_access(base, None, false)?;
-        if self.value_member(&base.ty, name, span)?.is_some() {
+        if self.value_types().member(&base.ty, name, span)?.is_some() {
             return Err(Diagnostic::new(
                 span,
                 "T010",
@@ -65,7 +57,7 @@ impl FunctionChecker<'_> {
             .iter()
             .position(|field| field.name == name)
             .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown field {name}")))?;
-        self.field_access(*id, field, span)?;
+        self.value_types().field_access(*id, field, span)?;
         if !self.program.inhabited(&base.ty) {
             return Ok(base);
         }

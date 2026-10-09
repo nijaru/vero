@@ -213,6 +213,15 @@ impl<'a> FunctionChecker<'a> {
         id
     }
 
+    fn value_types(&self) -> super::value_types::ValueTypes<'_> {
+        super::value_types::ValueTypes {
+            program: self.program,
+            names: self.names,
+            module: self.module,
+            function: self.function,
+        }
+    }
+
     fn expression(&self, ty: Ty, kind: ExprKind, span: Span) -> Expr {
         Expr {
             ty: self.inference.ty(&ty),
@@ -955,7 +964,7 @@ impl<'a> FunctionChecker<'a> {
                 };
                 let id = *id;
                 for field in 0..self.program.records[id].fields.len() {
-                    self.field_access(id, field, span)?;
+                    self.value_types().field_access(id, field, span)?;
                 }
                 let base = self.active_values.len();
                 let mut seen = BTreeSet::new();

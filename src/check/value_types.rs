@@ -1,0 +1,482 @@
+//! Source value headers use declaration types, never storage or loan DATA.
+//!
+//! Keep the raw origin terms and scoped application obligations together. The
+//! execution-ordered walk admits them at the actual source use; resolving a
+//! constructor or member here does not establish its lifetime or permission.
+use super::{
+    Names, Symbol,
+    methods::{Member, owner},
+    type_application::{Obligations, TypeApplication},
+};
+use crate::{
+    ast,
+    ir::{self, Builtin, CheckedProgram, FloatType, Tag, Ty, origins::Owner},
+    source::{Diagnostic, Result, Span},
+};
+
+pub(super) struct Context {
+    pub expected: Ty,
+    pub message: &'static str,
+}
+
+pub(super) struct TypeUse {
+    pub application: TypeApplication,
+    pub context: Option<Context>,
+    pub span: Span,
+}
+
+impl TypeUse {
+    fn plain(ty: Ty, span: Span) -> Self {
+        Self {
+            application: TypeApplication {
+                ty,
+                obligations: Obligations::default(),
+            },
+            context: None,
+            span,
+        }
+    }
+}
+
+pub(super) struct Constructor {
+    pub tag: Tag,
+    pub owner: TypeUse,
+    pub payload: Option<Ty>,
+}
+
+pub(super) struct Associated {
+    pub member: Member,
+    pub prefix: TypeUse,
+}
+
+pub(super) struct NumericPrefix {
+    pub ty: Ty,
+    pub application: Option<TypeUse>,
+}
+
+pub(super) struct ValueTypes<'a> {
+    pub program: &'a CheckedProgram,
+    pub names: &'a Names<'a>,
+    pub module: usize,
+    pub function: usize,
+}
+
+impl ValueTypes<'_> {
+    pub fn local(&self, syntax: &ast::TypeExpr) -> Result<TypeUse> {
+        Ok(TypeUse {
+            application: TypeApplication::local(
+                self.program,
+                self.names,
+                self.module,
+                self.function,
+                syntax,
+            )?,
+            context: None,
+            span: syntax.span,
+        })
+    }
+
+    pub fn nominal(
+        &self,
+        owner: Owner,
+        explicit: Option<&[ast::TypeArg]>,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<TypeUse> {
+        let ty =
+            TypeApplication::nominal(self.program, self.function, owner, explicit, expected, span)?;
+        if explicit.is_none() && expected == Some(&ty) {
+            return Ok(TypeUse::plain(ty, span));
+        }
+        let obligations = if explicit.is_some() {
+            Obligations::for_type(self.program, &ty, span)?
+        } else {
+            Obligations::default()
+        };
+        Ok(TypeUse {
+            application: TypeApplication { ty, obligations },
+            context: expected.map(|expected| Context {
+                expected: expected.clone(),
+                message: "nominal application does not match the surrounding origin arguments",
+            }),
+            span,
+        })
+    }
+
+    pub fn alias(
+        &self,
+        id: usize,
+        explicit: Option<&[ast::TypeArg]>,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<TypeUse> {
+        let mut application =
+            TypeApplication::alias(self.program, self.names, self.function, id, explicit, span)?;
+        if explicit.is_some() {
+            application.obligations.extend(Obligations::for_type(
+                self.program,
+                &application.ty,
+                span,
+            )?);
+        }
+        Ok(TypeUse {
+            application,
+            context: expected.map(|expected| Context {
+                expected: expected.clone(),
+                message: "alias does not match the surrounding origin arguments",
+            }),
+            span,
+        })
+    }
+
+    pub fn symbol(&self, prefix: &[String]) -> Option<Symbol> {
+        let declaration = if prefix.len() == 1 {
+            self.names.symbols[self.module].get(&prefix[0]).copied()
+        } else if prefix.len() == 2 {
+            self.names.inputs[self.module]
+                .imports
+                .get(&prefix[0])
+                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
+                .copied()
+        } else {
+            None
+        };
+        declaration.map(|declaration| declaration.symbol)
+    }
+
+    pub fn constructor(
+        &self,
+        value_path: &ast::ValuePath<'_>,
+        span: Span,
+        expected: Option<&Ty>,
+    ) -> Result<Option<Constructor>> {
+        let path = value_path.names.as_slice();
+        if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
+            if value_path.application.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "Ok/Err takes no origin arguments",
+                ));
+            }
+            let Some(ty @ Ty::Result(ok, error)) = expected else {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "Ok/Err needs a Result type from the surrounding context",
+                ));
+            };
+            let (tag, payload) = if path[0] == "Ok" {
+                (Tag::Ok, *ok.clone())
+            } else {
+                (Tag::Err, *error.clone())
+            };
+            return Ok(Some(Constructor {
+                tag,
+                owner: TypeUse::plain(ty.clone(), span),
+                payload: Some(payload),
+            }));
+        }
+        if path.len() == 2
+            && let Some(kind) = ir::BuiltinEnum::named(&path[0])
+        {
+            if value_path.arguments(1, span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "builtin enum takes no origin arguments",
+                ));
+            }
+            return self.builtin_constructor(kind, &path[1], span).map(Some);
+        }
+        if path.len() < 2 {
+            return Ok(None);
+        }
+        // Lookup only recognizes a type prefix here. Ordinary value receivers
+        // remain in the value namespace and are resolved by member().
+        let prefix = &path[..path.len() - 1];
+        let application = match self.symbol(prefix) {
+            Some(Symbol::Enum(id)) => {
+                self.names.symbol(self.module, prefix, span)?;
+                self.nominal(
+                    Owner::Enum(id),
+                    value_path.arguments(prefix.len(), span)?,
+                    expected,
+                    span,
+                )?
+            }
+            Some(Symbol::Alias(id)) => {
+                self.names.symbol(self.module, prefix, span)?;
+                self.alias(
+                    id,
+                    value_path.arguments(prefix.len(), span)?,
+                    expected,
+                    span,
+                )?
+            }
+            _ => return Ok(None),
+        };
+        let ty = &application.application.ty;
+        if let Ty::BuiltinEnum(kind) = ty {
+            let mut constructor =
+                self.builtin_constructor(*kind, path.last().expect("nonempty"), span)?;
+            constructor.owner = application;
+            return Ok(Some(constructor));
+        }
+        if let Ty::Result(ok, error) = ty {
+            let (tag, payload) = match path.last().expect("nonempty").as_str() {
+                "Ok" => (Tag::Ok, *ok.clone()),
+                "Err" => (Tag::Err, *error.clone()),
+                _ => return Err(Diagnostic::new(span, "N002", "unknown Result variant")),
+            };
+            return Ok(Some(Constructor {
+                tag,
+                owner: application,
+                payload: Some(payload),
+            }));
+        }
+        let Ty::Enum(id, _) = ty else {
+            return Ok(None);
+        };
+        let id = *id;
+        let variant = self.program.enums[id]
+            .variants
+            .iter()
+            .position(|(name, _)| name == path.last().expect("nonempty"))
+            .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
+        let payload = self.program.variant_type(ty, variant);
+        Ok(Some(Constructor {
+            tag: Tag::Variant { id, variant },
+            owner: application,
+            payload,
+        }))
+    }
+
+    fn builtin_constructor(
+        &self,
+        kind: ir::BuiltinEnum,
+        name: &str,
+        span: Span,
+    ) -> Result<Constructor> {
+        let variant = kind.variant(name).ok_or_else(|| {
+            Diagnostic::new(span, "N002", format!("unknown {} variant", kind.name()))
+        })?;
+        Ok(Constructor {
+            tag: Tag::Builtin(variant),
+            owner: TypeUse::plain(Ty::BuiltinEnum(kind), span),
+            payload: None,
+        })
+    }
+
+    fn numeric_prefix(
+        &self,
+        path: &ast::ValuePath<'_>,
+        prefix: &[String],
+        span: Span,
+    ) -> Result<Option<NumericPrefix>> {
+        let primitive = if let [name] = prefix {
+            ir::IntegerType::named(name)
+                .map(Ty::Integer)
+                .or_else(|| ir::FloatType::named(name).map(Ty::Float))
+        } else {
+            None
+        };
+        if let Some(ty) = primitive {
+            if path.arguments(prefix.len(), span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    format!("{} takes no origin arguments", self.program.type_name(&ty)),
+                ));
+            }
+            return Ok(Some(NumericPrefix {
+                ty,
+                application: None,
+            }));
+        }
+        let Some(Symbol::Alias(id)) = self.symbol(prefix) else {
+            return Ok(None);
+        };
+        self.names.symbol(self.module, prefix, span)?;
+        let ty = self.names.alias_template(self.program, id, span)?.ty;
+        if !matches!(ty, Ty::Integer(_) | Ty::Float(_)) {
+            return Ok(None);
+        }
+        let application = self.alias(id, path.arguments(prefix.len(), span)?, Some(&ty), span)?;
+        Ok(Some(NumericPrefix {
+            ty,
+            application: Some(application),
+        }))
+    }
+
+    pub fn conversion(
+        &self,
+        value_path: &ast::ValuePath<'_>,
+        span: Span,
+    ) -> Result<Option<(Builtin, Option<TypeUse>)>> {
+        let path = value_path.names.as_slice();
+        let Some((name, prefix)) = path.split_last() else {
+            return Ok(None);
+        };
+        let Some(policy) = ir::ConversionPolicy::named(name) else {
+            return Ok(None);
+        };
+        let Some(prefix) = self.numeric_prefix(value_path, prefix, span)? else {
+            return Ok(None);
+        };
+        let destination = match prefix.ty {
+            Ty::Integer(kind) if policy != ir::ConversionPolicy::Round => {
+                ir::NumericType::Integer(kind)
+            }
+            Ty::Float(kind)
+                if matches!(
+                    policy,
+                    ir::ConversionPolicy::Round | ir::ConversionPolicy::Try
+                ) =>
+            {
+                ir::NumericType::Float(kind)
+            }
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "conversion policy is not supported for this destination",
+                ));
+            }
+        };
+        Ok(Some((
+            Builtin::NumericConversion {
+                destination,
+                policy,
+            },
+            prefix.application,
+        )))
+    }
+
+    pub fn float_constant(
+        &self,
+        path: &ast::ValuePath<'_>,
+        span: Span,
+    ) -> Result<Option<(FloatType, u64, Option<TypeUse>)>> {
+        let Some((name, prefix)) = path.names.split_last() else {
+            return Ok(None);
+        };
+        if !matches!(name.as_str(), "INFINITY" | "NAN") {
+            return Ok(None);
+        }
+        let Some(prefix) = self.numeric_prefix(path, prefix, span)? else {
+            return Ok(None);
+        };
+        let Ty::Float(kind) = prefix.ty else {
+            return Ok(None);
+        };
+        let bits = match (kind, name.as_str()) {
+            (FloatType::F32, "INFINITY") => u64::from(f32::INFINITY.to_bits()),
+            (FloatType::F32, _) => u64::from(f32::NAN.to_bits()),
+            (FloatType::F64, "INFINITY") => f64::INFINITY.to_bits(),
+            (FloatType::F64, _) => f64::NAN.to_bits(),
+        };
+        Ok(Some((kind, bits, prefix.application)))
+    }
+
+    pub fn associated(
+        &self,
+        path: &ast::ValuePath<'_>,
+        callee: &ast::Expr,
+        span: Span,
+    ) -> Result<Option<Associated>> {
+        let Some((name, prefix)) = path.names.split_last() else {
+            return Ok(None);
+        };
+        let nominal = match self.symbol(prefix) {
+            Some(Symbol::Record(id)) => Some(Owner::Record(id)),
+            Some(Symbol::Enum(id)) => Some(Owner::Enum(id)),
+            Some(Symbol::Alias(id)) => {
+                self.names.symbol(self.module, prefix, span)?;
+                owner(&self.names.alias_template(self.program, id, span)?.ty)
+            }
+            _ => None,
+        };
+        let Some(nominal) = nominal else {
+            return Ok(None);
+        };
+        let Some(member) = self.names.member(nominal, name, self.module, span)? else {
+            return Ok(None);
+        };
+        self.names.symbol(self.module, prefix, span)?;
+        let application = path.application.as_ref();
+        if application.is_some_and(|application| {
+            application.prefix != prefix.len() && application.prefix != path.names.len()
+        }) {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "origin arguments must follow the declaration name",
+            ));
+        }
+        let type_arguments = application
+            .filter(|application| application.prefix == prefix.len())
+            .map(|application| application.arguments);
+        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
+            base.as_ref()
+        } else {
+            callee
+        };
+        let ast::ExprKind::Field(base, _) = &field.kind else {
+            unreachable!("associated member path")
+        };
+        // Prefix and function binders have distinct, real source sites.
+        let mut ty = if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
+            self.alias(id, type_arguments, None, base.span)?
+        } else {
+            self.nominal(nominal, type_arguments, None, base.span)?
+        };
+        ty.application.obligations.extend(Obligations::for_type(
+            self.program,
+            &ty.application.ty,
+            base.span,
+        )?);
+        if member.receiver {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "method requires a value receiver",
+            ));
+        }
+        Ok(Some(Associated { member, prefix: ty }))
+    }
+
+    pub fn member(&self, ty: &Ty, name: &str, span: Span) -> Result<Option<Member>> {
+        let mut ty = ty;
+        while let Ty::Reference { referent, .. } = ty {
+            ty = referent;
+        }
+        let Some(nominal) = owner(ty) else {
+            return Ok(None);
+        };
+        let Some(member) = self.names.member(nominal, name, self.module, span)? else {
+            return Ok(None);
+        };
+        if !member.receiver {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "associated function requires a type prefix",
+            ));
+        }
+        Ok(Some(member))
+    }
+
+    pub fn field_access(&self, record: usize, field: usize, span: Span) -> Result<()> {
+        let record = &self.program.records[record];
+        let field = &record.fields[field];
+        if record.module != self.module && !field.public {
+            return Err(Diagnostic::new(
+                span,
+                "N003",
+                format!("field {}.{} is private", record.name, field.name),
+            ));
+        }
+        Ok(())
+    }
+}
