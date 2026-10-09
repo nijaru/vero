@@ -100,6 +100,7 @@ pub(crate) struct Param {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Signature {
+    pub implementation: Option<usize>,
     pub name: String,
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
@@ -107,7 +108,14 @@ pub(crate) struct Signature {
     pub result: Ty,
 }
 
+pub(crate) struct Implementation {
+    pub origins: Vec<String>,
+    pub bounds: origins::Bounds,
+    pub ty: Ty,
+}
+
 pub struct CheckedProgram {
+    pub(crate) implementations: Vec<Implementation>,
     pub(crate) alias_origins: Vec<Vec<String>>,
     pub(crate) records: Vec<Record>,
     pub(crate) enums: Vec<Enum>,
@@ -117,6 +125,13 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
+    pub(crate) fn implementation_target(&self, function: usize) -> Option<Ty> {
+        let id = self.signatures[function].implementation?;
+        Some(self.implementations[id].ty.substitute(&|origin| {
+            origin.reparent(Owner::Implementation(id), Owner::Function(function))
+        }))
+    }
+
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
@@ -208,6 +223,7 @@ impl CheckedProgram {
     pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
         match owner {
             Owner::Alias(id) => &self.alias_origins[id],
+            Owner::Implementation(id) => &self.implementations[id].origins,
             Owner::Function(id) => &self.signatures[id].origins,
             Owner::Record(id) => &self.records[id].origins,
             Owner::Enum(id) => &self.enums[id].origins,

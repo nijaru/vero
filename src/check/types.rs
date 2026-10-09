@@ -35,8 +35,23 @@ impl Origins {
             requirements: Bounds::default(),
             alias_arguments: BTreeSet::new(),
         };
+        origins.extend(declared)?;
+        Ok(origins)
+    }
+
+    pub fn function(
+        function: usize,
+        inherited: &[String],
+        declared: &[ast::OriginExpr],
+    ) -> Result<Self> {
+        let mut origins = Self::body(function, inherited);
+        origins.extend(declared)?;
+        Ok(origins)
+    }
+
+    fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {
         for name in declared {
-            if name.name == "_" || name.name == "static" || origins.named.contains_key(&name.name) {
+            if name.name == "_" || name.name == "static" || self.named.contains_key(&name.name) {
                 return Err(Diagnostic::new(
                     name.span,
                     "N001",
@@ -44,13 +59,13 @@ impl Origins {
                 ));
             }
             let origin = Origin::Parameter {
-                owner,
-                index: origins.labels.len(),
+                owner: self.owner,
+                index: self.labels.len(),
             };
-            origins.labels.push(name.name.clone());
-            origins.named.insert(name.name.clone(), origin);
+            self.labels.push(name.name.clone());
+            self.named.insert(name.name.clone(), origin);
         }
-        Ok(origins)
+        Ok(())
     }
 
     pub fn body(function: usize, labels: &[String]) -> Self {
@@ -344,7 +359,7 @@ impl Names<'_> {
                         match owner {
                             Owner::Record(id) => Ty::Record(id, arguments),
                             Owner::Enum(id) => Ty::Enum(id, arguments),
-                            Owner::Alias(_) | Owner::Function(_) => {
+                            Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
                                 unreachable!("resolved nominal declaration")
                             }
                         }

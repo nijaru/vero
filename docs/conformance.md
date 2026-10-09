@@ -55,9 +55,20 @@ aliases, record and enum methods, returned field references, original-slot
 rebinding, evaluation-time Copy snapshots, typed Result propagation, and owned
 record cleanup. A checker-only regression accepts a nonstatic function argument
 through a statically bounded phantom alias prefix; reusing the call's inference
-site for that prefix wrongly rejects it. No generic/trait method or custom Drop
+site for that prefix wrongly rejects it. No type-generic/trait method or custom Drop
 qualification is implied. Current method checks ran on macOS arm64;
 other-platform method checks have not been refreshed.
+
+`tests/origin_methods.rs` checks origin-parameterized implementation scopes,
+inherited bounds, full receiver-vector matching, alias targets, explicit method
+vectors, and unused bodies checked against rigid origins. Associated prefixes
+constrain implementations even for scalar-returning functions. A checker-only
+omission of that constraint accepted an unproven static requirement through a
+rigid prefix; restoring it rejects the program. The two-module native case
+exercises owning borrowed records, method lending, original descriptor-slot
+rebinding, separate method origins, enum methods, and typed-error cleanup.
+Privacy and defining-module checks precede argument evaluation. These checks ran
+on macOS arm64; they do not qualify type parameters, traits, or custom Drop.
 
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation

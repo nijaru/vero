@@ -148,6 +148,7 @@ mod tests {
         bounds.require(inner, middle);
         bounds.require(middle, outer);
         let program = CheckedProgram {
+            implementations: vec![],
             alias_origins: vec![],
             records: vec![Record {
                 module: 0,
@@ -171,6 +172,7 @@ mod tests {
             }],
             enums: vec![],
             signatures: vec![Signature {
+                implementation: None,
                 name: "f".into(),
                 origins: vec!["outer".into(), "middle".into(), "inner".into()],
                 bounds,

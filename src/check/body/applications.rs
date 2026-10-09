@@ -88,7 +88,9 @@ impl FunctionChecker<'_> {
         let ty = match owner {
             Owner::Record(id) => Ty::Record(id, arguments),
             Owner::Enum(id) => Ty::Enum(id, arguments),
-            Owner::Alias(_) | Owner::Function(_) => unreachable!("nominal construction"),
+            Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
+                unreachable!("nominal construction")
+            }
         };
         if let Some(expected) = expected
             && ty.physical() == expected.physical()

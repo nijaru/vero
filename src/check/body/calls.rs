@@ -282,13 +282,20 @@ impl FunctionChecker<'_> {
             if let Some(conversion) = self.numeric_conversion(&path, span)? {
                 return self.builtin(conversion, None, args, span, expected);
             }
-            if let Some(member) = self.associated_member(&path, callee, span)? {
+            if let Some((member, prefix)) = self.associated_member(&path, callee, span)? {
                 let explicit = path
                     .application
                     .as_ref()
                     .filter(|application| application.prefix == path.names.len())
                     .map(|application| application.arguments);
-                return self.function_call(member.function, explicit, None, args, span);
+                return self.function_call(
+                    member.function,
+                    explicit,
+                    Some(prefix),
+                    None,
+                    args,
+                    span,
+                );
             }
             if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
                 let payload = match (payload, args) {
@@ -345,6 +352,7 @@ impl FunctionChecker<'_> {
                     id,
                     path.arguments(path.names.len(), span)?,
                     None,
+                    None,
                     args,
                     span,
                 );
@@ -374,6 +382,7 @@ impl FunctionChecker<'_> {
                 return self.function_call(
                     member.function,
                     explicit,
+                    None,
                     Some((receiver, method_callee.span)),
                     args,
                     span,

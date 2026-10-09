@@ -246,7 +246,10 @@ impl<'a> Parser<'a> {
 
     fn implementation(&mut self, start: Span) -> Result<Decl> {
         self.bump(); // impl
+        let origins = self.origin_binders()?;
         let ty = self.ty(false)?;
+        self.newlines();
+        let bounds = self.origin_bounds()?;
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before implementation functions")?;
         self.separators();
@@ -263,6 +266,8 @@ impl<'a> Parser<'a> {
         }
         let end = self.expect(&Kind::RBrace, "'}' after implementation")?;
         Ok(Decl::Implementation {
+            origins,
+            bounds,
             ty,
             functions,
             span: start.join(end),
@@ -1171,6 +1176,7 @@ mod tests {
             ty,
             functions,
             span,
+            ..
         } = &module.declarations[0]
         else {
             panic!()
@@ -1192,6 +1198,42 @@ mod tests {
             "impl Counter {struct C{}}",
             "impl Counter {#[must_use] fn new()->Counter{loop{}}}",
         ] {
+            assert!(parse(source, 0).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn implementation_origins_and_bounds_scope_over_member_headers() {
+        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:Row['data])->View['data]{self.data} }";
+        let module = parse(source, 0).unwrap();
+        let Decl::Implementation {
+            origins,
+            bounds,
+            ty,
+            functions,
+            span,
+        } = &module.declarations[0]
+        else {
+            panic!()
+        };
+        assert_eq!(
+            origins
+                .iter()
+                .map(|origin| origin.name.as_str())
+                .collect::<Vec<_>>(),
+            ["data", "short"]
+        );
+        assert_eq!(
+            (&bounds[0].longer.name[..], &bounds[0].shorter.name[..]),
+            ("data", "short")
+        );
+        assert!(
+            matches!(&ty.kind, TypeExprKind::Named { args, .. } if matches!(&args[0], TypeArg::Origin(origin) if origin.name == "data"))
+        );
+        assert_eq!(functions[0].origins[0].name, "out");
+        assert!(functions[0].public);
+        assert_eq!((span.start, span.end), (0, source.len()));
+        for source in ["impl[T] Row[T] {}", "impl[] Row {}"] {
             assert!(parse(source, 0).is_err(), "{source}");
         }
     }

@@ -100,6 +100,8 @@ pub enum Decl {
     },
     Function(Function),
     Implementation {
+        origins: Vec<OriginExpr>,
+        bounds: Vec<OriginBound>,
         ty: TypeExpr,
         functions: Vec<Function>,
         span: Span,

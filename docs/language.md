@@ -194,7 +194,7 @@ binding in another iteration does not revive an earlier borrow.
 
 ### Inherent methods
 
-Origin-free records and enums can define ordinary functions in `impl` blocks
+Records and enums can define ordinary functions in `impl` blocks
 in their defining module. Transparent aliases preserve that nominal identity.
 Member names must be unique across all implementation blocks and cannot collide
 with fields or variant constructors. Members are private unless individually
@@ -211,6 +211,22 @@ impl Counter {
     fn peek['a](self: &'a Counter) -> &'a I64 { &self.value }
 }
 ```
+
+Implementations may bind origins and declare outlives bounds:
+
+```kero
+struct Row['data] { view: View['data] }
+impl['data] Row['data] {
+    fn new(view: View['data]) -> Row['data] { Row { view: view } }
+    fn read(self: Row['data]) -> View['data] { self.view }
+}
+```
+
+Implementation bounds must establish the target's well-formedness and remain
+obligations at calls. The receiver must match the complete implementing type,
+including its origin vector. A type prefix constrains those origins even when
+an associated function returns an unrelated type. Bodies are checked against
+rigid declaration origins, not rechecked for particular callers.
 
 An associated function has no `self` parameter and uses `Counter.new(1)`.
 A method's first parameter is explicitly named and typed `self`, and uses
@@ -232,12 +248,13 @@ Returned references retain the adjusted referent's loans, not an implicit
 parameter-slot loan. Shared descriptor routes remain read-only. Ordinary
 function/associated-function arguments do not get receiver adjustment.
 Methods can declare origins and accept explicit full function-origin vectors,
-such as `counter.peek['_]()`. Alias arguments on an associated-function prefix
+such as `counter.peek['_]()`. The vector contains implementation binders first,
+then method binders, then distinct elided input origins, each in declaration order. Alias arguments on an associated-function prefix
 remain type arguments: `Gate['static].new(...)`; arguments after the member name
 specialize the function. The current grammar accepts one explicit application in
 such a path; the other vector must infer. Taking a method as a value requires an explicit
-closure, which is not implemented. Parameterized implementations, type generics,
-and trait implementations remain unsupported.
+closure, which is not implemented. Type-parameterized implementations, user type
+generics, and trait implementations remain unsupported.
 
 ### References and function origins
 

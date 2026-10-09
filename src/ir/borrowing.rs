@@ -184,6 +184,7 @@ mod tests {
         let mut bounds = Bounds::default();
         bounds.require(record_origin, Origin::Static);
         let program = CheckedProgram {
+            implementations: vec![],
             alias_origins: vec![],
             records: vec![Record {
                 module: 0,
@@ -217,6 +218,7 @@ mod tests {
                 must_use: false,
             }],
             signatures: vec![Signature {
+                implementation: None,
                 name: "f".into(),
                 origins: vec!["input".into()],
                 bounds: Bounds::default(),

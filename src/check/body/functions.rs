@@ -12,6 +12,7 @@ impl FunctionChecker<'_> {
         &mut self,
         id: usize,
         explicit: Option<&[ast::TypeArg]>,
+        prefix: Option<Ty>,
         mut receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
@@ -77,6 +78,26 @@ impl FunctionChecker<'_> {
         };
         for (longer, shorter) in signature.bounds.iter() {
             self.inference.require(incoming(longer), incoming(shorter));
+        }
+        if let Some(prefix) = prefix {
+            let target = self
+                .program
+                .implementation_target(id)
+                .expect("associated implementation")
+                .substitute(&incoming);
+            if !self.inference.applications(
+                &prefix,
+                &target,
+                true,
+                &self.program.signatures[self.function].bounds,
+            ) {
+                return Err(Diagnostic::new(
+                    span,
+                    "B003",
+                    "type prefix does not match the implementation origins",
+                ));
+            }
+            self.validate_inference(span)?;
         }
         let base = self.active_arguments.len();
         let mut values = Vec::new();

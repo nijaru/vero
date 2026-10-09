@@ -10,7 +10,7 @@ impl FunctionChecker<'_> {
         path: &ast::ValuePath<'_>,
         callee: &ast::Expr,
         span: Span,
-    ) -> Result<Option<Member>> {
+    ) -> Result<Option<(Member, Ty)>> {
         let Some((name, prefix)) = path.names.split_last() else {
             return Ok(None);
         };
@@ -43,25 +43,21 @@ impl FunctionChecker<'_> {
         let type_arguments = application
             .filter(|application| application.prefix == prefix.len())
             .map(|application| application.arguments);
-        if let Some(Symbol::Alias(id)) = self.type_symbol(prefix) {
-            let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
-                base.as_ref()
-            } else {
-                callee
-            };
-            let ast::ExprKind::Field(base, _) = &field.kind else {
-                unreachable!("associated member path")
-            };
-            // Type-prefix application and function application are different
-            // inference sites, even when they occur in one source call.
-            self.alias_value_type(id, type_arguments, None, base.span)?;
-        } else if type_arguments.is_some() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "origin-free nominal takes no origin arguments",
-            ));
-        }
+        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
+            base.as_ref()
+        } else {
+            callee
+        };
+        let ast::ExprKind::Field(base, _) = &field.kind else {
+            unreachable!("associated member path")
+        };
+        // Type-prefix and function application have distinct inference sites.
+        let ty = if let Some(Symbol::Alias(id)) = self.type_symbol(prefix) {
+            self.alias_value_type(id, type_arguments, None, base.span)?
+        } else {
+            self.nominal_type(nominal, type_arguments, None, base.span)?
+        };
+        self.require_type(&ty, base.span)?;
         if member.receiver {
             return Err(Diagnostic::new(
                 span,
@@ -69,7 +65,7 @@ impl FunctionChecker<'_> {
                 "method requires a value receiver",
             ));
         }
-        Ok(Some(member))
+        Ok(Some((member, ty)))
     }
 
     pub(super) fn value_member(&self, ty: &Ty, name: &str, span: Span) -> Result<Option<Member>> {

@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Owner {
     Alias(usize),
+    Implementation(usize),
     Function(usize),
     Record(usize),
     Enum(usize),
@@ -26,6 +27,15 @@ pub(crate) enum Origin {
 }
 
 impl Origin {
+    pub fn reparent(self, from: Owner, to: Owner) -> Self {
+        match self {
+            Self::Parameter { owner, index } if owner == from => {
+                Self::Parameter { owner: to, index }
+            }
+            other => other,
+        }
+    }
+
     pub fn inferred(function: usize, site: Span, index: usize) -> Self {
         Self::Inferred {
             function,

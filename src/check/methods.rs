@@ -1,5 +1,5 @@
 use super::{
-    Input, Names,
+    FunctionDefinition, Input, Names,
     types::{Origins, Position},
 };
 use crate::ast;
@@ -25,12 +25,14 @@ pub(super) fn owner(ty: &Ty) -> Option<Owner> {
 impl<'a> Names<'a> {
     pub(super) fn register_methods(
         &mut self,
-        program: &CheckedProgram,
-        functions: &mut Vec<(usize, &'a ast::Function)>,
+        program: &mut CheckedProgram,
+        functions: &mut Vec<FunctionDefinition<'a>>,
     ) -> Result<()> {
         for (module, Input { syntax, .. }) in self.inputs.iter().enumerate() {
             for declaration in &syntax.declarations {
                 let ast::Decl::Implementation {
+                    origins: binders,
+                    bounds: declared_bounds,
                     ty,
                     functions: members,
                     span,
@@ -52,10 +54,9 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     ));
                 }
-                let scope = match self.symbol(module, path, ty.span)? {
-                    super::Symbol::Record(id) => Owner::Record(id),
-                    super::Symbol::Enum(id) => Owner::Enum(id),
-                    super::Symbol::Alias(id) => Owner::Alias(id),
+                match self.symbol(module, path, ty.span)? {
+                    super::Symbol::Record(_) | super::Symbol::Enum(_) | super::Symbol::Alias(_) => {
+                    }
                     super::Symbol::Function(_) => {
                         return Err(Diagnostic::new(
                             *span,
@@ -64,7 +65,10 @@ impl<'a> Names<'a> {
                         ));
                     }
                 };
-                let mut origins = Origins::declaration(scope, &[])?;
+                let implementation = program.implementations.len();
+                let mut origins =
+                    Origins::declaration(Owner::Implementation(implementation), binders)?;
+                let mut bounds = origins.bounds(declared_bounds)?;
                 let ty = self.type_in(program, module, ty, &mut origins, Position::Declaration)?;
                 let owner = owner(&ty).ok_or_else(|| {
                     Diagnostic::new(
@@ -73,12 +77,9 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     )
                 })?;
-                let (defining_module, parameters) = match owner {
-                    Owner::Record(id) => (
-                        program.records[id].module,
-                        program.records[id].origins.len(),
-                    ),
-                    Owner::Enum(id) => (program.enums[id].module, program.enums[id].origins.len()),
+                let defining_module = match owner {
+                    Owner::Record(id) => program.records[id].module,
+                    Owner::Enum(id) => program.enums[id].module,
                     _ => unreachable!("nominal owner"),
                 };
                 if defining_module != module {
@@ -88,19 +89,13 @@ impl<'a> Names<'a> {
                         "inherent implementation must be in the type's defining module",
                     ));
                 }
-                if parameters != 0 {
-                    return Err(Diagnostic::new(
-                        *span,
-                        "T010",
-                        "parameterized implementations are not supported yet",
-                    ));
-                }
-                super::well_formed::check_bounds(
-                    &origins.requirements,
-                    &mut crate::ir::origins::Bounds::default(),
-                    false,
-                    *span,
-                )?;
+                super::well_formed::check_bounds(&origins.requirements, &mut bounds, false, *span)?;
+                super::well_formed::check(program, &ty, &mut bounds, false, *span)?;
+                program.implementations.push(crate::ir::Implementation {
+                    origins: origins.labels,
+                    bounds,
+                    ty,
+                });
                 for function in members {
                     let collision = match owner {
                         Owner::Record(id) => program.records[id]
@@ -150,7 +145,11 @@ impl<'a> Names<'a> {
                             "duplicate, reserved, or colliding member name",
                         ));
                     }
-                    functions.push((module, function));
+                    functions.push(FunctionDefinition {
+                        module,
+                        syntax: function,
+                        implementation: Some(implementation),
+                    });
                 }
             }
         }
@@ -160,18 +159,21 @@ impl<'a> Names<'a> {
     pub(super) fn check_receivers(
         &self,
         program: &CheckedProgram,
-        functions: &[(usize, &ast::Function)],
+        functions: &[FunctionDefinition<'_>],
     ) -> Result<()> {
-        for (nominal, members) in &self.methods {
+        for members in self.methods.values() {
             for member in members.values().filter(|member| member.receiver) {
                 let ty = &program.signatures[member.function].params[0].ty;
                 let ty = match ty {
                     Ty::Reference { referent, .. } => referent.as_ref(),
                     _ => ty,
                 };
-                if owner(ty) != Some(*nominal) {
+                let expected = program
+                    .implementation_target(member.function)
+                    .expect("registered method implementation");
+                if *ty != expected {
                     return Err(Diagnostic::new(
-                        functions[member.function].1.params[0].span,
+                        functions[member.function].syntax.params[0].span,
                         "T001",
                         "self type must be the implementing nominal or a reference to it",
                     ));

@@ -29,12 +29,16 @@ pub(super) fn nominal_bounds(program: &mut CheckedProgram) {
                         }
                     }
                 }
-                Owner::Alias(_) | Owner::Function(_) => unreachable!("nominal declaration owner"),
+                Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
+                    unreachable!("nominal declaration owner")
+                }
             }
             let bounds = match owner {
                 Owner::Record(id) => &mut program.records[id].bounds,
                 Owner::Enum(id) => &mut program.enums[id].bounds,
-                Owner::Alias(_) | Owner::Function(_) => unreachable!("nominal declaration owner"),
+                Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
+                    unreachable!("nominal declaration owner")
+                }
             };
             for (longer, shorter) in derived.iter() {
                 if !bounds.outlives(longer, shorter) {
@@ -130,6 +134,7 @@ mod tests {
         let mut token_bounds = Bounds::default();
         token_bounds.require(a, b);
         let mut program = CheckedProgram {
+            implementations: vec![],
             alias_origins: vec![],
             records: vec![
                 Record {

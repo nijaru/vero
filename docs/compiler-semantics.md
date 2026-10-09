@@ -61,16 +61,23 @@ Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
 DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
 
-Inherent members of origin-free nominal types register before function headers
-and bodies. Their defining module owns a single member namespace; aliases retain
+Inherent members register before function headers and bodies. Each implementation
+owns its origin template and bounds in the checked program; it does not borrow a
+nominal or function namespace. Targets must prove well-formedness from declared
+implementation bounds. Method signatures reparent implementation origins into
+leading function parameters, followed by method binders and elided inputs.
+Receiver checks compare the complete instantiated nominal target, not only its ID. Their defining module owns a single member namespace; aliases retain
 the canonical owner. Header checks reject foreign implementations, collisions,
 misplaced self parameters, and incompatible receiver types. Members share the
 ordinary function signature/body pipeline and resolved function IDs; private
 member lookup precedes explicit argument evaluation. Candidate alias lookup
 reads its template without creating an application or new inference variables.
 
-Associated-function alias arguments and function arguments use distinct source
-sites. A bound on a phantom alias parameter cannot anchor an unrelated function
+Associated-function type prefixes constrain the implementation target before
+argument preparation, independently of the function's result type. These
+constraints and inherited bounds enter the ordinary origin solver, not DATA or
+incoming grants. Associated-function alias arguments and function arguments use
+distinct source sites. A bound on a phantom alias parameter cannot anchor an unrelated function
 origin merely because both applications occur in one call.
 
 Receiver adjustment uses the declared type and frozen Passing, not the member

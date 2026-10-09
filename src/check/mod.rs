@@ -37,9 +37,16 @@ struct Declaration {
     public: bool,
 }
 
+struct FunctionDefinition<'a> {
+    module: usize,
+    syntax: &'a ast::Function,
+    implementation: Option<usize>,
+}
+
 pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
+        implementations: vec![],
         alias_origins: vec![],
         records: vec![],
         enums: vec![],
@@ -131,7 +138,11 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Implementation { .. } => continue,
                 ast::Decl::Function(function) => {
                     let id = functions.len();
-                    functions.push((module, function));
+                    functions.push(FunctionDefinition {
+                        module,
+                        syntax: function,
+                        implementation: None,
+                    });
                     (
                         &function.name,
                         function.span,
@@ -274,10 +285,28 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             .collect();
         types::supported(&program, &Ty::Enum(id, arguments), *span)?;
     }
-    names.register_methods(&program, &mut functions)?;
-    for (function_id, (module, function)) in functions.iter().enumerate() {
-        let mut origins = Origins::declaration(Owner::Function(function_id), &function.origins)?;
+    names.register_methods(&mut program, &mut functions)?;
+    for (function_id, definition) in functions.iter().enumerate() {
+        let FunctionDefinition {
+            module,
+            syntax: function,
+            implementation,
+        } = definition;
+        let inherited = implementation.map(|id| &program.implementations[id]);
+        let mut origins = Origins::function(
+            function_id,
+            inherited.map_or(&[], |header| &header.origins),
+            &function.origins,
+        )?;
         let mut bounds = origins.bounds(&function.bounds)?;
+        if let Some(id) = implementation {
+            for (longer, shorter) in program.implementations[*id].bounds.iter() {
+                let reparent = |origin: Origin| {
+                    origin.reparent(Owner::Implementation(*id), Owner::Function(function_id))
+                };
+                bounds.require(reparent(longer), reparent(shorter));
+            }
+        }
         let mut params = Vec::new();
         let mut seen = BTreeSet::new();
         for parameter in &function.params {
@@ -328,6 +357,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         )?;
         well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
         program.signatures.push(ir::Signature {
+            implementation: *implementation,
             name: function.name.clone(),
             origins: origins.labels,
             bounds,
@@ -345,7 +375,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 start: 0,
                 end: 0,
             },
-            |(_, f)| f.span,
+            |definition| definition.syntax.span,
         ),
     )? {
         Symbol::Function(id) => id,
@@ -371,15 +401,16 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ))
     {
         return Err(Diagnostic::new(
-            functions[entry].1.span,
+            functions[entry].syntax.span,
             "T001",
             "main must take no parameters and return I64 or Result[I64, IoError]",
         ));
     }
     program.entry = entry;
     let mut drafts = Vec::with_capacity(functions.len());
-    for (id, (module, function)) in functions.iter().enumerate() {
-        let mut checker = FunctionChecker::new(&program, &names, *module, id, function)?;
+    for (id, definition) in functions.iter().enumerate() {
+        let function = definition.syntax;
+        let mut checker = FunctionChecker::new(&program, &names, definition.module, id, function)?;
         let body = checker.block(&function.body, Some(&program.signatures[id].result))?;
         drafts.push(checker.finish(body, function.span)?);
     }
