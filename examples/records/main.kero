@@ -5,7 +5,7 @@ fn main() -> Result[I64, IoError] {
     let input = read_file(path.view(), 1048576)?
     match rows.parse(move input) {
         Ok(index) => {
-            print_i64(index.rows.len())?
+            print_i64(I64.from(index.rows.len()))?
             var row = 0
             while row < index.rows.len() {
                 let info = index.rows.at(row)
@@ -19,15 +19,15 @@ fn main() -> Result[I64, IoError] {
             match error {
                 rows.ParseError.InvalidByte(offset) => {
                     print_view("invalid byte at ")?
-                    print_i64(offset)?
+                    print_i64(I64.from(offset))?
                 },
                 rows.ParseError.MissingEquals(offset) => {
                     print_view("missing equals at ")?
-                    print_i64(offset)?
+                    print_i64(I64.from(offset))?
                 },
                 rows.ParseError.MissingNewline(offset) => {
                     print_view("missing newline at ")?
-                    print_i64(offset)?
+                    print_i64(I64.from(offset))?
                 }
             }
             Ok(2)

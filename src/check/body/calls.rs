@@ -745,11 +745,11 @@ impl FunctionChecker<'_> {
                         (output, parameters)
                     }
                     Builtin::Len if collection => {
-                        (Ty::Integer(crate::ir::IntegerType::I64), vec![])
+                        (Ty::Integer(crate::ir::IntegerType::U64), vec![])
                     }
                     Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
                         Ty::Integer(crate::ir::IntegerType::I64),
-                        vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                        vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                     ),
                     Builtin::ListAt => {
                         let Ty::List(item) = &receiver.ty else {
@@ -757,14 +757,14 @@ impl FunctionChecker<'_> {
                         };
                         (
                             *item.clone(),
-                            vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                            vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                         )
                     }
                     Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
                         Ty::View(Origin::inferred(self.function, span, 0)),
                         vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
                         ],
                     ),
                     Builtin::View if receiver.ty == Ty::Bytes => {
@@ -783,7 +783,7 @@ impl FunctionChecker<'_> {
                     Builtin::Set if receiver.ty == Ty::Bytes => (
                         Ty::Unit,
                         vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
                             (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
                         ],
                     ),

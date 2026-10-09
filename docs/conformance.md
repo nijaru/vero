@@ -168,6 +168,14 @@ access, owner transfers, and parent-before-field/ascending-element Drop order
 on normal and typed-error exits. Recursive borrowed schemas, type-generic
 recursion, deep-stack limits, and allocator tracing are not qualified.
 
+`tests/collections.rs` checks U64 collection lengths and offsets, whole-function
+index inference, explicit signed conversions, and rejection of negative or
+signed offsets. Native cases exercise byte/list access, empty endpoint slices,
+scalar last-use lending, once-only operand effects, unsigned high-bit bounds,
+and cleanup versus non-unwinding traps. Standalone runtime tests exercise
+zero-sized logical counts across 2^63 without a large allocation or push loop;
+they do not qualify physically enormous collections.
+
 The two-module record parser exercises retained input, record indexing, borrowed
 keys, and early typed-error exits. Native cases cover valid and empty input,
 malformed/truncated records, invalid bytes, exact and oversized bounded reads,

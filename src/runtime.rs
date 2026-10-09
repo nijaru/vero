@@ -1,7 +1,9 @@
 //! Standalone, internal hosted-64 CPU runtime. Embedded as source by the compiler;
 //! this file is not a compiler-crate module and has no source-language entry point.
 //!
-//! LLVM sees only opaque pointers and i64 integers. Context is stack-owned by
+//! LLVM sees only opaque pointers and signless 64-bit integers. Collection
+//! counts/offsets are unsigned; status, layout, I/O limits and argument indexes
+//! retain their signed ABI contracts. Context is stack-owned by
 //! native main; argv and its C strings remain borrowed until main returns. Main
 //! calls k_rt_init before source execution to establish the process signal policy. Bytes
 //! handles own Box<Vec<u8>>; list handles own Box<RawList>. Neither representation
@@ -73,7 +75,7 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
 /// data/len lend a live readable byte slice through this call. Generated code
 /// supplies a constant qualified type/variant label, not a runtime object.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: i64) {
+pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: u64) {
     // SAFETY: the generated caller lends its static label through this call.
     let name = unsafe { view(data, len) };
     if ignore_sigpipe().is_ok() {
@@ -84,11 +86,12 @@ pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: i64) {
     }
 }
 
-fn length(len: usize) -> i64 {
-    i64::try_from(len).unwrap_or_else(|_| k_rt_trap(1))
+fn length(len: usize) -> u64 {
+    // The standalone runtime only supports hosted-64 targets.
+    len as u64
 }
 
-fn index(len: usize, value: i64) -> usize {
+fn index(len: usize, value: u64) -> usize {
     let index = usize::try_from(value).unwrap_or_else(|_| k_rt_trap(2));
     if index >= len {
         k_rt_trap(2);
@@ -103,8 +106,11 @@ fn byte(value: i64) -> u8 {
 /// # Safety
 /// For nonzero len, data points to that many readable bytes in one allocation,
 /// alive and not mutated for the returned borrow. Zero-length views may be null.
-unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
+unsafe fn view<'a>(data: *const c_void, len: u64) -> &'a [u8] {
     let len = usize::try_from(len).unwrap_or_else(|_| k_rt_trap(6));
+    if len > isize::MAX as usize {
+        k_rt_trap(6);
+    }
     if len == 0 {
         return &[];
     }
@@ -112,7 +118,7 @@ unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
         k_rt_trap(6);
     }
     // SAFETY: the caller lends a live, readable allocation for this borrow;
-    // non-nullness is checked above and i64 lengths fit isize on hosted-64.
+    // non-nullness and the addressable slice length are checked above.
     unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) }
 }
 
@@ -222,7 +228,7 @@ pub unsafe extern "C" fn k_rt_argument(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_read_file(
     data: *const c_void,
-    len: i64,
+    len: u64,
     limit: i64,
     out: *mut *mut c_void,
 ) -> i64 {
@@ -247,7 +253,7 @@ pub unsafe extern "C" fn k_rt_read_file(
 /// data/len describe a live read-only byte view, borrowed through this call.
 /// Null is permitted only for len 0.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: i64) -> i64 {
+pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: u64) -> i64 {
     // SAFETY: the caller lends the readable view through the write and flush.
     let bytes = unsafe { view(data, len) };
     let result = (|| {
@@ -285,7 +291,7 @@ pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
 /// # Safety
 /// handle is a live Bytes handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> i64 {
+pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> u64 {
     // SAFETY: the caller lends a live, initialized Box<Vec<u8>>.
     let bytes = unsafe { &*handle.cast::<Vec<u8>>() };
     length(bytes.len())
@@ -320,7 +326,7 @@ pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: i64) {
 /// handle is a live Bytes handle, exclusively borrowed through this call.
 /// No view or other loan into its storage may overlap the mutation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: i64, value: i64) {
+pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: i64) {
     let value = byte(value);
     // SAFETY: the caller lends the live Vec exclusively for this mutation.
     let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
@@ -329,11 +335,8 @@ pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: i64, value: i64
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn k_rt_check_slice(len: i64, start: i64, end: i64) {
-    if len < 0 {
-        k_rt_trap(6);
-    }
-    if start < 0 || end < start || end > len {
+pub extern "C" fn k_rt_check_slice(len: u64, start: u64, end: u64) {
+    if end < start || end > len {
         k_rt_trap(3);
     }
 }
@@ -385,7 +388,7 @@ impl RawList {
     }
 
     fn reserve_one(&mut self) {
-        if self.len == i64::MAX as usize {
+        if self.len == usize::MAX {
             k_rt_trap(1);
         }
         let size = self.element.size();
@@ -505,7 +508,7 @@ pub unsafe extern "C" fn k_rt_list_push(handle: *mut c_void, value: *const c_voi
 /// read-only and borrowed from that owner; it may not outlive it or remain live
 /// across push/drop. Affine elements may not be moved out of this address.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: i64) -> *const c_void {
+pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: u64) -> *const c_void {
     // SAFETY: the caller lends a live, initialized list without mutation.
     let list = unsafe { &*handle.cast::<RawList>() };
     list.slot(index(list.len, at)).cast()
@@ -514,7 +517,7 @@ pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: i64) -> *const 
 /// # Safety
 /// handle is a live list handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> i64 {
+pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> u64 {
     // SAFETY: the caller lends a live, initialized list without mutation.
     let list = unsafe { &*handle.cast::<RawList>() };
     length(list.len)
@@ -595,7 +598,7 @@ mod tests {
                 let slot = k_rt_list_at(list, ordinal);
                 assert_eq!(slot.addr() % align_of::<Item>(), 0);
                 let item = &*slot.cast::<Item>();
-                assert_eq!(item.ordinal, ordinal);
+                assert_eq!(item.ordinal, ordinal as i64);
                 assert_eq!(
                     view(k_rt_bytes_data(item.bytes), k_rt_bytes_len(item.bytes)),
                     &[ordinal as u8]
@@ -641,7 +644,9 @@ mod tests {
                 k_rt_list_push(inner, ptr::from_ref(&item).cast());
                 std::mem::forget(item);
                 k_rt_list_push(outer, ptr::from_ref(&inner).cast());
-                let stored_inner = k_rt_list_at(outer, ordinal).cast::<*mut c_void>().read();
+                let stored_inner = k_rt_list_at(outer, ordinal as u64)
+                    .cast::<*mut c_void>()
+                    .read();
                 assert_eq!(stored_inner, inner);
                 let stored_item = &*k_rt_list_at(stored_inner, 0).cast::<Item>();
                 assert_eq!(stored_item.bytes, bytes);
@@ -670,7 +675,7 @@ mod tests {
             }
             assert_eq!(k_rt_list_len(list), 18);
             for at in 0..18 {
-                assert_eq!(k_rt_list_at(list, at).cast::<i64>().read(), at - 9);
+                assert_eq!(k_rt_list_at(list, at).cast::<i64>().read(), at as i64 - 9);
             }
             k_rt_list_drop(list);
         }
@@ -708,6 +713,22 @@ mod tests {
             k_rt_list_drop(k_rt_list_new(ptr::null_mut(), 0, 1, None));
         }
         assert_eq!(DROPS.load(Ordering::Relaxed), 65);
+
+        // Unit has no bytes or destructor. Populate a valid logical count
+        // directly to exercise the unsigned boundary without 2^63 pushes.
+        // SAFETY: every zero-byte Unit slot is initialized, alignment is 128,
+        // and no loans or callback effects exist across this final push/drop.
+        unsafe {
+            let list = k_rt_list_new(ptr::null_mut(), 0, 128, None);
+            let high = 1_u64 << 63;
+            (*list.cast::<RawList>()).len = high as usize;
+            assert_eq!(k_rt_list_len(list), high);
+            assert_eq!(k_rt_list_at(list, high - 1).addr() % 128, 0);
+            k_rt_list_push(list, ptr::null());
+            assert_eq!(k_rt_list_len(list), high + 1);
+            assert_eq!(k_rt_list_at(list, high).addr() % 128, 0);
+            k_rt_list_drop(list);
+        }
     }
 
     #[test]
@@ -907,13 +928,13 @@ mod tests {
         unsafe {
             match mode.as_str() {
                 "index" => {
-                    k_rt_bytes_set(k_rt_bytes_new(), -1, 0);
+                    k_rt_bytes_set(k_rt_bytes_new(), u64::MAX, 0);
                 }
                 "list_index" => {
                     k_rt_list_at(k_rt_list_new(ptr::null_mut(), 8, 8, None), 0);
                 }
                 "slice" => k_rt_check_slice(3, 2, 1),
-                "slice_negative" => k_rt_check_slice(3, -1, 0),
+                "slice_high" => k_rt_check_slice(3, u64::MAX, u64::MAX),
                 "slice_end" => k_rt_check_slice(3, 0, 4),
                 "byte" => k_rt_bytes_push(k_rt_bytes_new(), 256),
                 "set_byte" => k_rt_bytes_set(k_rt_bytes_new(), 0, -1),
@@ -925,7 +946,7 @@ mod tests {
                 }
                 "overflow" => {
                     let mut list = RawList::new(ptr::null_mut(), 0, 1, None);
-                    list.len = i64::MAX as usize;
+                    list.len = usize::MAX;
                     list.push(ptr::null());
                 }
                 "entry_trap" => k_rt_trap(5),
@@ -973,7 +994,7 @@ mod tests {
             ("index", "index out of bounds"),
             ("list_index", "index out of bounds"),
             ("slice", "slice bounds invalid"),
-            ("slice_negative", "slice bounds invalid"),
+            ("slice_high", "slice bounds invalid"),
             ("slice_end", "slice bounds invalid"),
             ("byte", "byte value outside 0..255"),
             ("set_byte", "byte value outside 0..255"),

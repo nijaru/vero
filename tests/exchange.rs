@@ -16,7 +16,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
     for body in [
         "var x=1;var y=2;swap(x,y);let old=replace[U8](x,255);I64.from(old)+I64.from(x)",
         "var x=1;var y=2;var p=&mut x;swap(*p,*{p=&mut y;move p});x+y",
-        "var p=Pair{a:bytes(),b:bytes()};let old=replace(p.a,bytes());swap(p.a,p.b);old.len()+p.a.len()",
+        "var p=Pair{a:bytes(),b:bytes()};let old=replace(p.a,bytes());swap(p.a,p.b);I64.from(old.len()+p.a.len())",
         "var x=1;var y=2;var r=&mut x;let old=replace(r,&mut y);*old=3;*r=4;x+y",
         "var x=1;var y=2;var z=3;var r=&mut x;let child=&mut *r;let old=replace(r,&mut y);*child=4;*old=5;*r=6;x+y+z",
         "var x=1;var r=&mut x;let child=&mut *r;let old=replace(r,move child);*r=2;*old=3;x",
@@ -25,7 +25,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(h.p,&mut y);*old=3;*h.p=4;x+y",
         "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(x,3);let _=old};x",
-        "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});old.piece.len()",
+        "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});I64.from(old.piece.len())",
         "var x=1;replace(x,stop())",
         "replace(stop(),{var b=bytes();move b})",
     ] {
@@ -35,11 +35,11 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
     for (body, code) in [
         ("let x=1;let _=replace(x,2);0", "B004"),
         (
-            "var b=bytes();let other=move b;let _=replace(b,bytes());other.len()",
+            "var b=bytes();let other=move b;let _=replace(b,bytes());I64.from(other.len())",
             "B001",
         ),
         (
-            "var p=Pair{a:bytes(),b:bytes()};let q=move p;let _=replace(p.a,bytes());q.a.len()",
+            "var p=Pair{a:bytes(),b:bytes()};let q=move p;let _=replace(p.a,bytes());I64.from(q.a.len())",
             "B001",
         ),
         ("var a=bytes();var b=bytes();let _=replace(a,b);0", "B001"),
@@ -50,11 +50,11 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         ),
         ("var x=1;let _=replace(x,x);x", "B002"),
         (
-            "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});b.push(65);old.piece.len()",
+            "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(*p,Row{piece:\"N\"});b.push(65);I64.from(old.piece.len())",
             "B002",
         ),
         (
-            "var owner=bytes();var other=bytes();var slot=&owner;let old=replace(slot,{let moved=move owner;owner=bytes();&other});old.len()",
+            "var owner=bytes();var other=bytes();var slot=&owner;let old=replace(slot,{let moved=move owner;owner=bytes();&other});I64.from(old.len())",
             "B002",
         ),
         ("var x=1;let _=replace(x,{x=3;2});x", "B002"),
@@ -117,7 +117,7 @@ pub fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64{replace[&
 pub fn destination['a](move c:&'a mut Cell)->&'a mut Cell{let _=print_view("L");move c}
 pub fn fresh()->Bytes{let _=print_view("R");var b=bytes();b.push(67);move b}
 pub fn fail()->Result[Bytes,IoError]{let _=print_view("F");Err(IoError.Read)}
-pub fn attempt(mut b:Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(old.len())}
+pub fn attempt(mut b:Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(I64.from(old.len()))}
 "#);
     let binary=directory.build(r#"
 import "cells.kero" as c

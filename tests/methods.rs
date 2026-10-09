@@ -113,9 +113,9 @@ impl Counter {
 pub struct Bag { data:Bytes }
 impl Bag {
     pub fn new()->Bag { var b=bytes();b.push(65);Bag{data:move b} }
-    pub fn len(self:Bag)->I64 { self.data.len() }
-    pub fn try_len(self:Bag)->Result[I64,IoError] { Ok(self.data.len()) }
-    pub fn consume(move self:Bag)->I64 { self.data.len() }
+    pub fn len(self:Bag)->I64 { I64.from(self.data.len()) }
+    pub fn try_len(self:Bag)->Result[I64,IoError] { Ok(I64.from(self.data.len())) }
+    pub fn consume(move self:Bag)->I64 { I64.from(self.data.len()) }
     pub fn append(move mut self:Bag)->Bag { self.data.push(66);move self }
 }
 impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }

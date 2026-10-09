@@ -1,6 +1,6 @@
 pub struct Row {
-    pub start: I64
-    pub end: I64
+    pub start: U64
+    pub end: U64
 }
 
 pub struct Index {
@@ -9,9 +9,9 @@ pub struct Index {
 }
 
 pub enum ParseError {
-    InvalidByte(I64)
-    MissingEquals(I64)
-    MissingNewline(I64)
+    InvalidByte(U64)
+    MissingEquals(U64)
+    MissingNewline(U64)
 }
 
 fn key_byte(byte: I64) -> Bool {
@@ -23,23 +23,25 @@ pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
     var rows: List[Row] = list()
     var start = 0
     var cursor = 0
-    var equals = -1
+    var equals = 0
+    var has_equals = false
     while cursor < input.len() {
         let byte = input.at(cursor)
         if byte == 10 {
-            if equals < 0 {
+            if !has_equals {
                 return Err(ParseError.MissingEquals(start))
             }
             rows.push(Row { start: start, end: equals })
             start = cursor + 1
-            equals = -1
+            has_equals = false
         } else {
-            if equals < 0 {
+            if !has_equals {
                 if byte == 61 {
                     if cursor == start {
                         return Err(ParseError.InvalidByte(cursor))
                     }
                     equals = cursor
+                    has_equals = true
                 } else {
                     if !key_byte(byte) {
                         return Err(ParseError.InvalidByte(cursor))

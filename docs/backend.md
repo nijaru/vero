@@ -59,7 +59,11 @@ reference pointees. Recursive owned trees therefore share finite layouts and
 destructor callbacks; no incomplete layout or per-element boxing is introduced.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
-for owned results. Status zero means success; statuses 1–5 map to `IoError`
+for owned results. The LLVM i64 ABI carries unsigned collection lengths and
+offsets without narrowing or signed reinterpretation. I/O limits, argument
+indexes, status codes, and layout parameters retain their signed contracts.
+Nonzero list allocations are bounded by addressable size; zero-sized lists
+preserve full unsigned logical counts without allocating payload storage. Status zero means success; statuses 1–5 map to `IoError`
 variants Argument, Open, Read, TooLarge, and Write. A stack context carries
 borrowed native argument pointers through source calls; there is no mutable
 global argument store. Only requested arguments are copied.

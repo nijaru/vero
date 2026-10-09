@@ -130,9 +130,9 @@ destroys its referent.
 Parameter access is explicit at the declaration:
 
 ```kero
-fn size(input: Bytes) -> I64 { input.len() }
+fn size(input: Bytes) -> U64 { input.len() }
 fn append(mut input: Bytes, byte: I64) -> Unit { input.push(byte) }
-fn consume(move input: Bytes) -> I64 { input.len() }
+fn consume(move input: Bytes) -> U64 { input.len() }
 fn extend(move mut input: Bytes) -> Bytes {
     input.push(65)
     input
@@ -291,7 +291,7 @@ receiver acquisition still obeys the declared adjustment above.
 struct Row { payload: Bytes }
 fn field(row: &Row) -> &Bytes { &row.payload }
 fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
-fn prefix(input: View, end: I64) -> View { input.slice(0, end) }
+fn prefix(input: View, end: U64) -> View { input.slice(0, end) }
 ```
 
 Taking an exclusive descriptor permits referent mutation even through an
@@ -655,13 +655,21 @@ preserve bytes.
 
 | Method | Receivers | Contract |
 |---|---|---|
-| `.len()` | Bytes, View, List | I64 length |
+| `.len()` | Bytes, View, List | U64 length |
 | `.at(index)` | Bytes, View | Byte as I64 in 0–255 |
 | `.at(index)` | List | Copyable item by value; affine item lent read-only for projections/read calls |
 | `.view()` | Bytes | Read-only View of the owner |
 | `.slice(start, end)` | Bytes, View | Checked View, end exclusive |
 | `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
+
+Collection indexes and slice endpoints are U64, including `.set`'s index.
+Integer literals infer that type from the operation; signed values need an
+explicit checked conversion. Bounds checks use the complete unsigned value
+before computing an address. Use `I64.from(length)` when passing a count to
+`print_i64`; there is no implicit signed conversion. Nonzero element storage
+must fit the target's addressable allocation limit. Zero-sized list counts
+retain their full U64 range and trap rather than wrap at the maximum.
 
 Mutable list-element access is not implemented. Shared descriptors in nominal
 values and containers retain their referent loans. Owning collections use the

@@ -98,7 +98,7 @@ fn relocated['a](move pair:Pair['a])->Pair['a] {{
 }}
 struct Pending['a] {{guard:Log,reference:&'a Bytes}}
 impl['a] Pending['a] {{
-    fn value(self:Pending['a])->I64{{self.reference.len()}}
+    fn value(self:Pending['a])->I64{{I64.from(self.reference.len())}}
 }}
 fn add(a:I64,b:I64)->I64{{a+b}}
 fn main()->Result[I64,IoError] {{

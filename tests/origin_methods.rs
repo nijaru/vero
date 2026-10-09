@@ -24,8 +24,8 @@ impl['bound] Token['bound] where 'bound:'static {
 #[test]
 fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() {
     for body in [
-        "var b=bytes();b.push(65);let row=Row.new(b.view());row.read().len()",
-        "var b=bytes();let row=Alias['_].new(b.view());row.independent['_,'static](\"S\").len()",
+        "var b=bytes();b.push(65);let row=Row.new(b.view());I64.from(row.read().len())",
+        "var b=bytes();let row=Alias['_].new(b.view());I64.from(row.independent['_,'static](\"S\").len())",
         "let row=Row['static].new(\"S\");row.size['_,'_]()",
         "var row=Row.new(\"S\");row.bump();let p=row.borrow();*p",
         "Token['static].count()+Token.count()",
@@ -118,7 +118,7 @@ impl['bound] Token['bound] where 'bound:'static { pub fn count()->I64{7} }
 pub enum Signal['a] { Data(View['a]), Empty }
 impl['data] Signal['data] {
     pub fn new(data:View['data])->Signal['data]{Signal.Data(data)}
-    pub fn length(self:Signal['data])->I64{match self{Signal.Data(v)=>{v.len()},Signal.Empty=>{0}}}
+    pub fn length(self:Signal['data])->I64{match self{Signal.Data(v)=>{I64.from(v.len())},Signal.Empty=>{0}}}
 }
 "#);
     let binary = directory.build(

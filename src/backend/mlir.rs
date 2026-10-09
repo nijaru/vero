@@ -1397,7 +1397,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::ByteAt => {
                 let index = self.load(&args[1]);
                 let (data, length) = self.descriptor(&args[0]);
-                // Unsigned comparison also rejects negative indices.
+                // Check the complete U64 index before computing any address.
                 let invalid = self.cmp("uge", &index, &length);
                 self.trap_if(&invalid, 2);
                 let address = self.op(format!(
