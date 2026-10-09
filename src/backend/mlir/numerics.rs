@@ -386,7 +386,7 @@ impl Emitter<'_, '_> {
         failed: &str,
         error: &str,
     ) -> Value {
-        let error_ty = Ty::BuiltinEnum(BuiltinEnum::NumericError);
+        let error_ty = Ty::BuiltinEnum(BuiltinEnum::Numeric);
         let ty = Ty::Result(Box::new(value_ty.clone()), Box::new(error_ty.clone()));
         let output = self.slot(&ty, true);
         let err = self.label();

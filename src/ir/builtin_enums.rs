@@ -1,19 +1,21 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BuiltinEnum {
-    IoError,
-    NumericError,
+    Io,
+    Numeric,
+    Utf8,
 }
 
 impl BuiltinEnum {
     pub fn name(self) -> &'static str {
         match self {
-            Self::IoError => "IoError",
-            Self::NumericError => "NumericError",
+            Self::Io => "IoError",
+            Self::Numeric => "NumericError",
+            Self::Utf8 => "Utf8Error",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        [Self::IoError, Self::NumericError]
+        [Self::Io, Self::Numeric, Self::Utf8]
             .into_iter()
             .find(|kind| kind.name() == name)
     }
@@ -22,8 +24,9 @@ impl BuiltinEnum {
         use BuiltinVariant::*;
         match self {
             // These ordinals preserve the internal runtime's I/O ABI.
-            Self::IoError => &[Argument, Open, Read, TooLarge, Write],
-            Self::NumericError => &[Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexact],
+            Self::Io => &[Argument, Open, Read, TooLarge, Write],
+            Self::Numeric => &[Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexact],
+            Self::Utf8 => &[InvalidSequence],
         }
     }
 
@@ -47,19 +50,21 @@ pub(crate) enum BuiltinVariant {
     OutOfRange,
     InvalidShift,
     Inexact,
+    InvalidSequence,
 }
 
 impl BuiltinVariant {
     pub fn owner(self) -> BuiltinEnum {
         match self {
             Self::Argument | Self::Open | Self::Read | Self::TooLarge | Self::Write => {
-                BuiltinEnum::IoError
+                BuiltinEnum::Io
             }
             Self::Overflow
             | Self::ZeroDivisor
             | Self::OutOfRange
             | Self::InvalidShift
-            | Self::Inexact => BuiltinEnum::NumericError,
+            | Self::Inexact => BuiltinEnum::Numeric,
+            Self::InvalidSequence => BuiltinEnum::Utf8,
         }
     }
 
@@ -75,6 +80,14 @@ impl BuiltinVariant {
             Self::OutOfRange => "OutOfRange",
             Self::InvalidShift => "InvalidShift",
             Self::Inexact => "Inexact",
+            Self::InvalidSequence => "InvalidSequence",
+        }
+    }
+
+    pub fn payload(self) -> Option<super::Ty> {
+        match self {
+            Self::InvalidSequence => Some(super::Ty::Integer(super::IntegerType::U64)),
+            _ => None,
         }
     }
 

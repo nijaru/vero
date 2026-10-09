@@ -9,6 +9,7 @@ mod entry;
 mod float_conversions;
 mod layout;
 mod numerics;
+mod text;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
@@ -90,7 +91,9 @@ impl Module<'_> {
             (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
             (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
             (Ty::Enum(..), Tag::Variant { variant, .. }) => self.program.variant_type(ty, variant),
-            (Ty::BuiltinEnum(kind), Tag::Builtin(variant)) if *kind == variant.owner() => None,
+            (Ty::BuiltinEnum(kind), Tag::Builtin(variant)) if *kind == variant.owner() => {
+                variant.payload()
+            }
             _ => unreachable!("checked variant belongs to scrutinee"),
         }
     }
@@ -499,7 +502,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
         output
     }
     fn construct(&mut self, ty: &Ty, tag: Tag, payload: Option<&Value>) -> Value {
-        if matches!(ty, Ty::BuiltinEnum(_)) {
+        if matches!(ty, Ty::BuiltinEnum(kind) if kind.variants().iter().all(|variant| variant.payload().is_none()))
+        {
             let tag = self.constant(tag_number(tag) as i64);
             return self.materialize(ty, &tag);
         }
@@ -1414,6 +1418,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
+            Builtin::ValidateText => self.validate_text(&args[0], ty),
             Builtin::CountScalars => {
                 let (data, len) = self.descriptor(&args[0]);
                 let count = self
@@ -1576,6 +1581,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_text_count_scalars(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_bytes_push(!llvm.ptr, i8)

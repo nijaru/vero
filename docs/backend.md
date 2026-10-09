@@ -75,7 +75,14 @@ but remain distinct checked types. Text literals are UTF-8-checked during lexing
 byte literals admit arbitrary hexadecimal byte escapes. Both lower to static
 global data without allocation. `.as_bytes()` constructs a borrowed descriptor;
 `.count_scalars()` scans a valid TextView through the scalar runtime ABI without
-revalidating it. No raw-byte operation can construct TextView.
+revalidating it. `TextView.validate` scans a ByteView through
+`k_rt_text_validate(data, len) -> U64`: the runtime returns len for valid input,
+or the first invalid sequence's start offset (strictly below len). Native
+lowering constructs a same-storage TextView only on success; failure constructs
+`Utf8Error.InvalidSequence(offset)`. Utf8Error uses a tag and U64 payload;
+payload-free I/O and numeric error enums retain their scalar-tag layouts.
+The checker retains the source loan through the successful Result component.
+No allocation, byte copying, or redundant success-path validation is introduced.
 
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
 for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks

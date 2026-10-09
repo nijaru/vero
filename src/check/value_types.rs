@@ -267,8 +267,41 @@ impl ValueTypes<'_> {
         Ok(Constructor {
             tag: Tag::Builtin(variant),
             owner: TypeUse::plain(Ty::BuiltinEnum(kind), span),
-            payload: None,
+            payload: variant.payload(),
         })
+    }
+
+    fn text_validation(
+        &self,
+        path: &ast::ValuePath<'_>,
+        span: Span,
+    ) -> Result<Option<(Builtin, Option<TypeUse>)>> {
+        let Some((name, prefix)) = path.names.split_last() else {
+            return Ok(None);
+        };
+        if name != "validate" {
+            return Ok(None);
+        }
+        let application = if prefix == ["TextView"] {
+            if path.arguments(prefix.len(), span)?.is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "TextView.validate infers its origin from the input",
+                ));
+            }
+            None
+        } else if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
+            let template = self.names.alias_template(self.program, id, span)?.ty;
+            if !matches!(template, Ty::TextView(_)) {
+                return Ok(None);
+            }
+            self.names.symbol(self.module, prefix, span)?;
+            Some(self.alias(id, path.arguments(prefix.len(), span)?, None, span)?)
+        } else {
+            return Ok(None);
+        };
+        Ok(Some((Builtin::ValidateText, application)))
     }
 
     fn numeric_prefix(
@@ -312,11 +345,14 @@ impl ValueTypes<'_> {
         }))
     }
 
-    pub fn conversion(
+    pub fn associated_builtin(
         &self,
         value_path: &ast::ValuePath<'_>,
         span: Span,
     ) -> Result<Option<(Builtin, Option<TypeUse>)>> {
+        if let Some(validation) = self.text_validation(value_path, span)? {
+            return Ok(Some(validation));
+        }
         let path = value_path.names.as_slice();
         let Some((name, prefix)) = path.split_last() else {
             return Ok(None);

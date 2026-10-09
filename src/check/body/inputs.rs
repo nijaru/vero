@@ -155,8 +155,7 @@ impl FunctionChecker<'_> {
             }
             match &input.ty {
                 Ty::ByteView(_) | Ty::TextView(_)
-                    if matches!(output, Ty::ByteView(_))
-                        || matches!((&input.ty, output), (Ty::TextView(_), Ty::TextView(_))) =>
+                    if matches!(output, Ty::ByteView(_) | Ty::TextView(_)) =>
                 {
                     parents.roots.extend_from_slice(&input.roots);
                     parents.positions.extend(input.positions.iter().cloned());
@@ -166,12 +165,12 @@ impl FunctionChecker<'_> {
                             .extend(self.capabilities.value(position).places.iter().cloned());
                     }
                 }
-                // TextView can currently only lend an already validated text
-                // descriptor. Referenced embedded TextViews are enumerated as
-                // separate inputs; a raw Bytes owner is not a text supplier.
-                Ty::Reference { referent, .. } if !matches!(output, Ty::TextView(_)) => {
+                // Validation can lend text from arbitrary byte storage. Source
+                // candidates follow headers, not a callee's validation/selection
+                // body; byte and text views retain the same underlying owners.
+                Ty::Reference { referent, .. } => {
                     let wanted = match output {
-                        Ty::ByteView(_) => &Ty::Bytes,
+                        Ty::ByteView(_) | Ty::TextView(_) => &Ty::Bytes,
                         Ty::Reference { referent, .. } => referent.as_ref(),
                         _ => unreachable!("outgoing storage descriptor"),
                     };

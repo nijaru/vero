@@ -60,8 +60,19 @@ Tests use source checking, native execution, and independent expected results.
 byte conversion, rejected malformed/invalid UTF-8 escapes, and byte-preserving
 native output. Scalar counts include multibyte code points, combining marks,
 NUL, and empty text; lengths remain byte counts. Calls and nominal fields retain
-text origins without admitting raw bytes as text. These macOS arm64 cases do not
-qualify runtime validation, owning Text, generic slices, or text slicing.
+text origins without admitting implicit raw-byte conversion to text.
+
+`tests/text_validation.rs` checks same-origin validation, alias prefix origins
+(including bounded phantoms), Result/record/list retention, error-only loan
+release, temporary-owner escape, mutation conflicts, exclusive-parent suspension,
+and header-only raw-byte lending. Native cases exercise valid UTF-8 boundaries,
+empty/NUL/combining text, invalid starts/continuations, overlongs, surrogates,
+out-of-range scalars, truncated sequences, and first-sequence offsets relative
+to sliced input. Owned source storage survives through returned text uses;
+explicit U64 error payloads, aliases, matching, early `?` cleanup, and hosted
+error reporting use the same checked/native route. These cases ran on macOS
+arm64; they do not qualify owning Text, generic slices, text slicing, or other
+hosts.
 
 `tests/assignment.rs` checks RHS-first access with moved-descriptor and parent
 repair, contextual Results and phantom methods, whole-function numeric

@@ -68,11 +68,26 @@ impl Elaborator<'_> {
                 );
                 return Ok(output);
             }
-            if let Some((builtin, application)) = self.values.conversion(&path, span)? {
-                if let Some(application) = application {
+            if let Some((builtin, application)) =
+                self.values.associated_builtin(&path, callee.span)?
+            {
+                let output = self.builtin(builtin, None, args, span, expected, admitted)?;
+                if let Some(mut application) = application {
+                    if matches!(builtin, Builtin::ValidateText) {
+                        let Call::Builtin { header, .. } = self.facts.call(span) else {
+                            unreachable!("associated builtin contract")
+                        };
+                        let Ty::Result(text, _) = &header.output else {
+                            unreachable!("validation result")
+                        };
+                        application.context = Some(crate::check::value_types::Context {
+                            expected: *text.clone(),
+                            message: "text alias origin does not match the validation input",
+                        });
+                    }
                     self.facts.uses.insert(span, application);
                 }
-                return self.builtin(builtin, None, args, span, expected, admitted);
+                return Ok(output);
             }
             if let Some(associated) = self.values.associated(&path, callee, span)? {
                 let prefix = associated.prefix.application.ty.clone();

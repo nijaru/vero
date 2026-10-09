@@ -9,7 +9,7 @@ fn literals_keep_validated_text_distinct_from_arbitrary_bytes() {
 fn forward['a](text:TextView['a])->TextView['a]{text}
 fn main()->I64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
         r#"fn main()->I64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
-        r#"fn choose['a](text:TextView['a],raw:&'a Bytes)->TextView['a]{text}
+        r#"fn choose['a,'b](text:TextView['a],raw:&'b Bytes)->TextView['a]{text}
 fn main()->I64{var raw=bytes();let text=choose("é",&raw);raw.push(255);I64.from(text.count_scalars())}"#,
     ] {
         kero::check_source(source).unwrap();
@@ -76,7 +76,7 @@ fn native_static_text_views_preserve_bytes_scalars_and_explicit_lending() {
         r#"
 struct Row['a]{text:TextView['a]}
 fn mark()->TextView['static]{let _=print_i64(1);"Aé🌍\0é"}
-fn choose['a](text:TextView['a],raw:&'a Bytes)->TextView['a]{let _=raw; text}
+fn choose['a,'b](text:TextView['a],raw:&'b Bytes)->TextView['a]{let _=raw; text}
 fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
 fn main()->Result[I64,IoError]{
     let row=Row{text:mark()}

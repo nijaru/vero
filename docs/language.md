@@ -117,8 +117,8 @@ shadow these names in value expressions.
 
 Types include `Unit`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
 `F32`, `F64`, `Bool`, `Bytes`, `ByteView['a]`, `TextView['a]`, `&'a T`,
-`&'a mut T`, `IoError`, `NumericError`, `List[T]`, `Result[T, E]`, records, enums,
-and `Never`.
+`&'a mut T`, `IoError`, `NumericError`, `Utf8Error`, `List[T]`, `Result[T, E]`,
+records, enums, and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
 it must have no continuing return path.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
@@ -649,8 +649,28 @@ No normalization or replacement decoding occurs.
 Both descriptors have U64 byte lengths: `"é".len()` is 2, while
 `"é".count_scalars()` explicitly scans and returns 1. Use `.as_bytes()` for
 constant-time byte access or byte I/O, such as `print_view("é".as_bytes())`.
-Byte buffers and ByteView imply no text validity. Runtime text validation,
-owning Text, text slicing, and fallible slicing APIs are not implemented yet.
+Byte buffers and ByteView imply no text validity.
+
+`TextView.validate(raw)` takes a ByteView and returns
+`Result[TextView['a], Utf8Error]` with the input's origin. It scans once, allocates
+nothing, and does not copy the input. `Utf8Error.InvalidSequence(offset)` carries
+a U64 offset to the first invalid sequence's starting byte, relative to the
+supplied view. This includes truncated final sequences; overlong encodings,
+surrogates, and values beyond U+10FFFF are rejected. The error retains no bytes.
+Successful views prevent conflicting source mutation or destruction while live.
+Use `.as_bytes()` explicitly when revalidating existing text; ordinary text
+operations do not silently validate again.
+
+Transparent TextView aliases can name validation; their origin applications
+must agree with the returned view. Omitted alias origins infer from the input,
+while independent phantom origins retain their own bounds. A statically fixed
+text alias cannot validate nonstatic storage into a static view.
+
+TextView results conservatively retain compatible ByteView, TextView, and
+explicit referenced byte-owner inputs under the declared origin relationships.
+Calls do not inspect the callee's choice or validation body. Give unrelated
+inputs independent origins when they must not be candidates for a returned view.
+Owning Text, text slicing, and fallible slicing APIs are not implemented yet.
 
 | Operation | Result/contract |
 |---|---|

@@ -104,11 +104,18 @@ impl BuiltinHeader {
                     policy,
                     ir::ConversionPolicy::Try | ir::ConversionPolicy::TryTruncate
                 ) {
-                    result(output, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                    result(output, Ty::BuiltinEnum(ir::BuiltinEnum::Numeric))
                 } else {
                     output
                 };
                 (output, vec![(Mode::Read, source)])
+            }
+            Builtin::ValidateText => {
+                let origin = Origin::inferred(function, span, 0);
+                (
+                    result(Ty::TextView(origin), Ty::BuiltinEnum(ir::BuiltinEnum::Utf8)),
+                    vec![(Mode::Read, Ty::ByteView(origin))],
+                )
             }
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
@@ -122,11 +129,11 @@ impl BuiltinHeader {
                 }
             },
             Builtin::Argument => (
-                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
             ),
             Builtin::ReadFile => (
-                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![
                     (
                         Mode::Read,
@@ -136,14 +143,14 @@ impl BuiltinHeader {
                 ],
             ),
             Builtin::PrintView => (
-                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![(
                     Mode::Read,
                     Ty::ByteView(Origin::inferred(function, span, 0)),
                 )],
             ),
             Builtin::PrintI64 => (
-                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
+                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
             ),
             _ => {
@@ -190,7 +197,7 @@ impl BuiltinHeader {
                             vec![(Mode::Read, parameter)]
                         };
                         let output = if policy == ir::ArithmeticPolicy::Try {
-                            result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
+                            result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::Numeric))
                         } else {
                             ty
                         };

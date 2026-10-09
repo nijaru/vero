@@ -192,7 +192,28 @@ impl Types {
                 let size = u64::from(kind.width() / 8);
                 (format!("f{}", kind.width()), size, size, None)
             }
-            Ty::BuiltinEnum(_) => ("i64".into(), 8, 8, None),
+            Ty::BuiltinEnum(kind) => {
+                let payloads = kind
+                    .variants()
+                    .iter()
+                    .filter_map(|variant| variant.payload());
+                let mut size = 0;
+                for payload in payloads {
+                    let id = self.inline(program, &payload)?;
+                    size = size.max(self.entries[id].size);
+                }
+                if size == 0 {
+                    ("i64".into(), 8, 8, None)
+                } else {
+                    let words = size.div_ceil(8);
+                    (
+                        String::new(),
+                        8 + words * 8,
+                        8,
+                        Some(format!("i64, !llvm.array<{words} x i64>")),
+                    )
+                }
+            }
             Ty::NumericVariable(_) => unreachable!("unresolved numeric type in checked program"),
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
@@ -314,8 +335,9 @@ mod tests {
             (Ty::Bool, 1, 1),
             (Ty::Integer(crate::ir::IntegerType::I64), 8, 8),
             (Ty::Bytes, 8, 8),
-            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError), 8, 8),
-            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::NumericError), 8, 8),
+            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::Io), 8, 8),
+            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::Numeric), 8, 8),
+            (Ty::BuiltinEnum(crate::ir::BuiltinEnum::Utf8), 16, 8),
             (Ty::ByteView(crate::ir::origins::Origin::Static), 16, 8),
             (Ty::List(Box::new(Ty::Unit)), 8, 8),
             (Ty::Record(0, vec![]), 0, 1),
@@ -325,7 +347,7 @@ mod tests {
             (
                 Ty::Result(
                     Box::new(Ty::Unit),
-                    Box::new(Ty::BuiltinEnum(crate::ir::BuiltinEnum::IoError)),
+                    Box::new(Ty::BuiltinEnum(crate::ir::BuiltinEnum::Io)),
                 ),
                 16,
                 8,
