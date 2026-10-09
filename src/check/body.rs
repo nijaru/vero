@@ -3,6 +3,7 @@ mod calls;
 mod capabilities;
 mod control;
 mod destructuring;
+mod exchange;
 mod fields;
 mod functions;
 mod inputs;
@@ -21,7 +22,6 @@ use super::{
     flow::Flow,
     inference::Inference,
     result,
-    types::{Origins, Position},
 };
 use crate::ast;
 use crate::ir::borrowing::{Borrowing, Component};
@@ -563,29 +563,7 @@ impl<'a> FunctionChecker<'a> {
                 } => {
                     let annotation = annotation
                         .as_ref()
-                        .map(|ty| {
-                            let mut origins = Origins::body(
-                                self.function,
-                                &self.program.signatures[self.function].origins,
-                            );
-                            let resolved = self.names.type_in(
-                                self.program,
-                                self.module,
-                                ty,
-                                &mut origins,
-                                Position::Local,
-                            )?;
-                            for (longer, shorter) in origins.requirements.iter() {
-                                self.inference.require(longer, shorter);
-                            }
-                            self.inferred_applications.extend(
-                                origins
-                                    .alias_arguments
-                                    .into_iter()
-                                    .map(|origin| (ty.span, origin)),
-                            );
-                            Ok::<_, Diagnostic>(resolved)
-                        })
+                        .map(|ty| self.local_type(ty))
                         .transpose()?;
                     if let Some(ty) = &annotation {
                         self.require_type(ty, statement.span)?;
@@ -917,7 +895,7 @@ impl<'a> FunctionChecker<'a> {
                 return Err(Diagnostic::new(
                     span,
                     "T010",
-                    "origin application needs a call or constructor",
+                    "application needs a call or constructor",
                 ));
             }
             ast::ExprKind::Record { path, fields } => {

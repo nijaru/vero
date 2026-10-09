@@ -1247,11 +1247,11 @@ fn main()->I64 { probe(3) }
 
 #[test]
 fn exclusive_slot_replacement_preserves_outgoing_lineage() {
-    let replace = "fn replace['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{parent=move replacement;&mut *parent}\n";
-    check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=replace(parent,&mut b);*child=3;*parent=4;*parent}}")).unwrap();
+    let replace = "fn rebind['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{parent=move replacement;&mut *parent}\n";
+    check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=rebind(parent,&mut b);*child=3;*parent=4;*parent}}")).unwrap();
     rejects(
         &format!(
-            "{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=replace(parent,&mut b);*parent=4;*child}}"
+            "{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=rebind(parent,&mut b);*parent=4;*child}}"
         ),
         "B002",
     );
@@ -2317,10 +2317,10 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "T010",
     );
     check_source(&format!("{handle}{ghost}fn mix(move p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}")).unwrap();
-    let replace = "fn replace['a](move h:&mut Handle['a],move p:&'a mut I64)->&'a mut I64{h.p=move p;&mut *h.p}\n";
+    let replace = "fn rebind['a](move h:&mut Handle['a],move p:&'a mut I64)->&'a mut I64{h.p=move p;&mut *h.p}\n";
     rejects(
         &format!(
-            "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=replace(&mut h,&mut y);*h.p=3;*child}}"
+            "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=rebind(&mut h,&mut y);*h.p=3;*child}}"
         ),
         "B002",
     );

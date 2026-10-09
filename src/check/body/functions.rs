@@ -11,7 +11,7 @@ impl FunctionChecker<'_> {
     pub(super) fn function_call(
         &mut self,
         id: usize,
-        explicit: Option<&[ast::OriginExpr]>,
+        explicit: Option<&[ast::TypeArg]>,
         mut receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
@@ -57,6 +57,7 @@ impl FunctionChecker<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, argument)| {
+                    let argument = argument.origin()?;
                     if argument.name == "_" {
                         Ok(inferred(index))
                     } else {

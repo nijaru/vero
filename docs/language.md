@@ -137,6 +137,27 @@ A moved owner cannot be read or transferred until its whole writable storage
 still requires an initialized record, including after evaluation of the RHS.
 The RHS evaluates before replacement; a nonreturning RHS performs no replacement. After branching, an
 owner must be initialized on every continuing path.
+`replace[T](target, value)` exchanges an initialized writable place with an
+owned value and returns the displaced owner without destroying it. `swap[T](left,
+right)` exchanges two nonoverlapping initialized writable places and returns Unit.
+Omit `[T]` to infer it from the places. Embedded origins must agree invariantly;
+these operations do not convert values, clone owners, or allocate heap storage.
+
+```kero
+var payload = bytes()
+let old = replace[Bytes](payload, bytes())
+let _ = move old
+```
+
+Targets and values prepare left-to-right, with exclusive storage reservations
+active during later preparation. No exchange occurs if preparation returns,
+propagates an error, or diverges. A moved target cannot be repaired by replace;
+use whole assignment to reinitialize it first. Existing affine replacement values
+require `move`; fresh owners transfer directly. Borrow-containing values retain
+both their dependencies and suspension through exchange. Moving a suspended
+exclusive descriptor does not grant access to its referent. These checked
+primitives do not make user type-generic declarations available.
+
 Whole-record bindings acquire every field:
 
 ```kero
@@ -261,7 +282,8 @@ have static provenance. Arguments follow declaration order, including distinct
 origins introduced by elided inputs. Caller-bound names and `'static` fix an
 argument; `'_` retains ordinary call inference. Supplied origins still require
 all signature bounds and actual borrow suppliers to hold; they grant no DATA
-or access authority. Explicit type arguments are not implemented.
+or access authority. Type arguments in value applications are currently supported
+only by the checked `replace`/`swap` primitives. User type generics remain unsupported.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded

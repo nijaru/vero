@@ -360,6 +360,11 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(self.expression(*referent.clone(), ExprKind::Deref(Box::new(value)), span));
         }
+        if let Some(storage) = &value.place {
+            // Loading descriptor bits is a storage read even when subsequent
+            // referent access is checked independently or only resolved.
+            self.conflict(storage, false, span)?;
+        }
         self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span)?;
         let holder = self.descriptor_holder(&value, &[]);
         let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {

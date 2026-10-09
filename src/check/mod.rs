@@ -407,6 +407,8 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "Err"
                 | "bytes"
                 | "list"
+                | "replace"
+                | "swap"
                 | "argument"
                 | "read_file"
                 | "print_view"

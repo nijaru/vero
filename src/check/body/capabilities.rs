@@ -524,6 +524,24 @@ impl super::FunctionChecker<'_> {
         located
     }
 
+    pub(super) fn freeze_address(&mut self, value: &mut crate::ir::Expr) {
+        if let Some(crate::ir::Place {
+            root:
+                crate::ir::PlaceRoot::Through {
+                    positions, holder, ..
+                },
+            ..
+        }) = &mut value.place
+        {
+            let prepared = Position::Prepared(value.span, vec![]);
+            self.capabilities
+                .copy(prepared.clone(), &positions.iter().cloned().collect());
+            *positions = vec![prepared];
+            // A frozen address does not prove an exact current descriptor holder.
+            *holder = None;
+        }
+    }
+
     pub(super) fn freeze_value(
         &mut self,
         borrowing: &crate::ir::borrowing::Borrowing,

@@ -914,7 +914,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         pub fn forward['a](v:View['a])->View['a]{echo['a](v)}
         pub fn cleanup['a](move owner:Bytes,v:View['a])->Result[View['a],IoError]{Ok(echo['a](v))}
         pub fn bump['a](move p:&'a mut I64)->&'a mut I64{*p=*p+1;p}
-        pub fn replace['a](mut slot:&'a I64,next:&'a I64)->&'a I64{slot=next;slot}
+        pub fn rebind['a](mut slot:&'a I64,next:&'a I64)->&'a I64{slot=next;slot}
         fn hidden['a](v:View['a])->View['a]{v}
     "#,
     );
@@ -936,7 +936,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             let left=12
             let right=13
             var slot:&I64=&left
-            let result=lib.replace['_](slot,&right)
+            let result=lib.rebind['_](slot,&right)
             print_i64(*result)?
             print_i64(*slot)?
             Ok(0)
@@ -1589,7 +1589,7 @@ fn main()->Result[I64,IoError]{
             "replacement",
             r#"
 struct Handle['a] { p: &'a mut I64 }
-fn replace['a](move h:&mut Handle['a], move n:&'a mut I64)->&'a mut I64 {
+fn rebind_field['a](move h:&mut Handle['a], move n:&'a mut I64)->&'a mut I64 {
  h.p = move n
  &mut *h.p
 }
@@ -1607,7 +1607,7 @@ fn main()->Result[I64,IoError] {
  h.p=&mut b
  *h.p=21
  print_i64(*old)?
- let child=replace(&mut h,&mut c)
+ let child=rebind_field(&mut h,&mut c)
  *child=31
  print_i64(*child)?
  *h.p=32
@@ -2599,7 +2599,7 @@ let previous=&*parent
 parent=move next
 previous
 }
-fn replace['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
+fn rebind['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
 parent=move replacement
 &mut *parent
 }
@@ -2643,7 +2643,7 @@ fn main()->Result[I64,IoError]{
 var a=1
 var b=2
 var parent=&mut a
-let child=replace(parent,&mut b)
+let child=rebind(parent,&mut b)
 *child=12
 print_i64(*child)?
 *parent=13
@@ -2915,7 +2915,7 @@ enum Maybe['a] {
     Found(Envelope['a])
 }
 fn forward['a,'b](link:Link['a,'b])->View['b]{link.first}
-fn replace['a,'b](mut link:Link['a,'b],piece:View['a])->Unit{link.first=piece}
+fn rebind['a,'b](mut link:Link['a,'b],piece:View['a])->Unit{link.first=piece}
 fn take['a](move value:Maybe['a])->Result[I64,IoError] {
     match value {
         Maybe.Empty=>{Ok(0)},
@@ -2928,7 +2928,7 @@ fn main()->Result[I64,IoError] {
     var link=Link{first:"alpha",second:"beta"}
     print_view(forward(link))?
     print_view(link.second)?
-    replace(link,"gamma")
+    rebind(link,"gamma")
     print_view(link.first)?
     var left=bytes()
     left.push(65)

@@ -49,7 +49,8 @@ Nested expansion carries extra bounds even when a parameter disappears from
 the canonical type. Field declarations inherit them, input headers assume them,
 output headers prove them, and local uses feed the existing inference obligations.
 Constructors and patterns infer arguments or accept explicit origin vectors
-without changing fixed origins. One AST application form serves calls, record
+without changing fixed origins. One AST application form, using the same type/origin
+argument nodes as type expressions, serves calls, record
 literals, variant paths, complete record bindings, and enum patterns. Its path
 records which declaration prefix owns the arguments; a variant or module cannot
 consume another declaration's vector. Explicit nominal/alias uses enforce the
@@ -80,6 +81,19 @@ and inferred-origin identities cannot collide with either. The adjusted receiver
 is the first prepared argument in the ordinary call path; outgoing authority,
 all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
 No executable method wrapper or hidden bound-method environment is introduced.
+
+Checked replace/swap operations use initialized-place contracts, not ordinary
+callee referent access. Preparation reserves storage and freezes its address and
+embedded DATA, retaining dependencies through later operands without granting new
+referent authority. Descriptor loads check storage reads independently of referent
+access. Invariant type/origin checking precedes relocation. Snapshotting both sides
+before stores preserves old loan roots and current-value permissions across exact
+or weak storage updates. Noncontinuing preparation uses the existing Sequence and
+hypothetical suffix path and never publishes an exchange. Native lowering performs
+raw loads/stores and initialization-flag transfers without destruction or allocation
+between displacement and installation; ordinary assignment still destroys its
+old value. Primitive identity and concrete operand types are checked facts, not
+native spelling dispatch or a generic-body specialization.
 
 Numeric syntax retains digits, radix, sign, and integer/floating literal class
 in the AST without machine-range clipping. The function's Inference owns finite

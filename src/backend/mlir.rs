@@ -1260,6 +1260,21 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
         match builtin {
+            Builtin::Replace => {
+                // Raw relocation is atomic: no destructor or fallible operation
+                // occurs between displacing the old value and installing the new.
+                let old = self.copy_value(&args[0]);
+                self.transfer(&args[0], &args[1]);
+                old
+            }
+            Builtin::Swap => {
+                let old = self.copy_value(&args[0]);
+                let right = self.load(&args[1]);
+                let llvm = self.module.llvm(&args[0].ty);
+                self.store_raw(&args[0].ptr, &right, &llvm);
+                self.transfer(&args[1], &old);
+                self.unit()
+            }
             Builtin::Integer { operation, policy } => self.integer_method(operation, policy, args),
             Builtin::MulAdd => {
                 let llvm = self.module.llvm(ty);

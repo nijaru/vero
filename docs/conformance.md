@@ -59,6 +59,19 @@ site for that prefix wrongly rejects it. No generic/trait method or custom Drop
 qualification is implied. Current method checks ran on macOS arm64;
 other-platform method checks have not been refreshed.
 
+`tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
+type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation
+without new peer access. Early and hypothetical operands cannot publish an exchange.
+The native two-module case extracts an owning optional field without a hole,
+exchanges Bytes and enum owners, transports original exclusive slots through calls,
+keeps addresses fixed across later pointer rebinding, preserves narrow integer and
+signed-zero values, and leaves borrowed Bytes unchanged after typed error propagation.
+Weak referent replacement retains every header-compatible old component candidate,
+not a private callee's chosen source. A checker-only omission of prepared DATA
+retention accepted a move/reinitialization of a still-borrowed owner during later
+preparation; the implemented guard rejects it. These checks run on macOS arm64 and
+do not qualify user Drop, allocator tracing, or refreshed other-platform behavior.
+
 `tests/checking.rs` checks accepted source and invalid counterparts. Metadata
 unit tests also verify that incoming routes preserve each descriptor's origin,
 that different variant layouts cannot prove field disjointness, and that a new

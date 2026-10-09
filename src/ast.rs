@@ -44,6 +44,19 @@ pub enum TypeArg {
     Origin(OriginExpr),
 }
 
+impl TypeArg {
+    pub fn origin(&self) -> crate::source::Result<&OriginExpr> {
+        match self {
+            Self::Origin(origin) => Ok(origin),
+            Self::Type(ty) => Err(crate::source::Diagnostic::new(
+                ty.span,
+                "T001",
+                "expected an origin argument",
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub imports: Vec<Import>,
@@ -189,14 +202,14 @@ pub struct Expr {
     pub span: Span,
 }
 
-pub struct OriginApplication<'a> {
+pub struct Application<'a> {
     pub prefix: usize,
-    pub arguments: &'a [OriginExpr],
+    pub arguments: &'a [TypeArg],
 }
 
 pub struct ValuePath<'a> {
     pub names: Vec<String>,
-    pub application: Option<OriginApplication<'a>>,
+    pub application: Option<Application<'a>>,
 }
 
 impl<'a> ValuePath<'a> {
@@ -204,13 +217,13 @@ impl<'a> ValuePath<'a> {
         &self,
         prefix: usize,
         span: Span,
-    ) -> crate::source::Result<Option<&'a [OriginExpr]>> {
+    ) -> crate::source::Result<Option<&'a [TypeArg]>> {
         match &self.application {
             Some(application) if application.prefix == prefix => Ok(Some(application.arguments)),
             Some(_) => Err(crate::source::Diagnostic::new(
                 span,
                 "T001",
-                "origin arguments must follow the declaration name",
+                "application arguments must follow the declaration name",
             )),
             None => Ok(None),
         }
@@ -229,14 +242,14 @@ impl Expr {
                 path.names.push(name.clone());
                 Some(path)
             }
-            ExprKind::Specialize { base, origins } => {
+            ExprKind::Specialize { base, arguments } => {
                 let mut path = base.path()?;
                 if path.application.is_some() {
                     return None;
                 }
-                path.application = Some(OriginApplication {
+                path.application = Some(Application {
                     prefix: path.names.len(),
-                    arguments: origins,
+                    arguments,
                 });
                 Some(path)
             }
@@ -271,7 +284,7 @@ pub enum ExprKind {
     Field(Box<Expr>, String),
     Specialize {
         base: Box<Expr>,
-        origins: Vec<OriginExpr>,
+        arguments: Vec<TypeArg>,
     },
     Call {
         callee: Box<Expr>,

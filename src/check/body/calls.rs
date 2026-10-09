@@ -269,6 +269,16 @@ impl FunctionChecker<'_> {
         if let Some(path) = callee.path()
             && self.flow.local(callee).is_none()
         {
+            if path.names.len() == 1 {
+                let primitive = match path.names[0].as_str() {
+                    "replace" => Some(Builtin::Replace),
+                    "swap" => Some(Builtin::Swap),
+                    _ => None,
+                };
+                if let Some(primitive) = primitive {
+                    return self.exchange(primitive, path.arguments(1, span)?, args, span);
+                }
+            }
             if let Some(conversion) = self.numeric_conversion(&path, span)? {
                 return self.builtin(conversion, None, args, span, expected);
             }
@@ -351,8 +361,8 @@ impl FunctionChecker<'_> {
             }
         }
         let (method_callee, explicit) =
-            if let ast::ExprKind::Specialize { base, origins } = &callee.kind {
-                (base.as_ref(), Some(origins.as_slice()))
+            if let ast::ExprKind::Specialize { base, arguments } = &callee.kind {
+                (base.as_ref(), Some(arguments.as_slice()))
             } else {
                 (callee, None)
             };
@@ -487,23 +497,7 @@ impl FunctionChecker<'_> {
 
         match passing {
             Passing::Take => return self.own(value),
-            Passing::Exclusive => {
-                let place = value.place.as_ref().ok_or_else(|| {
-                    Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
-                })?;
-                self.writable(place, value.span)?;
-                let position = crate::ir::capabilities::Position::Argument(value.span);
-                self.capabilities.seed(
-                    position.clone(),
-                    super::capabilities::Value {
-                        supplied: true,
-                        access: Access::Exclusive,
-                        places: self.physical(place),
-                        derived: crate::check::authority::proof::Proof::no(),
-                    },
-                );
-                self.active_arguments.push(position);
-            }
+            Passing::Exclusive => self.reserve_exclusive(&value)?,
             Passing::Shared => {
                 if let Some(place) = &value.place {
                     self.conflict(place, false, value.span)?;
@@ -523,6 +517,25 @@ impl FunctionChecker<'_> {
             Passing::ReadCopy => {}
         }
         Ok(value)
+    }
+
+    pub(super) fn reserve_exclusive(&mut self, value: &Expr) -> Result<()> {
+        let place = value.place.as_ref().ok_or_else(|| {
+            Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
+        })?;
+        self.writable(place, value.span)?;
+        let position = crate::ir::capabilities::Position::Argument(value.span);
+        self.capabilities.seed(
+            position.clone(),
+            super::capabilities::Value {
+                supplied: true,
+                access: Access::Exclusive,
+                places: self.physical(place),
+                derived: crate::check::authority::proof::Proof::no(),
+            },
+        );
+        self.active_arguments.push(position);
+        Ok(())
     }
 
     pub(super) fn invocation(
@@ -572,6 +585,9 @@ impl FunctionChecker<'_> {
         expected: Option<&Ty>,
     ) -> Result<Expr> {
         let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
+            Builtin::Replace | Builtin::Swap => {
+                unreachable!("exchange has initialized-place contracts")
+            }
             Builtin::NumericConversion {
                 destination,
                 policy,

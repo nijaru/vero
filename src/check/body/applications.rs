@@ -6,10 +6,35 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn local_type(&mut self, syntax: &crate::ast::TypeExpr) -> Result<Ty> {
+        let mut origins = super::super::types::Origins::body(
+            self.function,
+            &self.program.signatures[self.function].origins,
+        );
+        let ty = self.names.type_in(
+            self.program,
+            self.module,
+            syntax,
+            &mut origins,
+            super::super::types::Position::Local,
+        )?;
+        for (longer, shorter) in origins.requirements.iter() {
+            self.inference.require(longer, shorter);
+        }
+        self.inferred_applications.extend(
+            origins
+                .alias_arguments
+                .into_iter()
+                .map(|origin| (syntax.span, origin)),
+        );
+        self.require_type(&ty, syntax.span)?;
+        Ok(ty)
+    }
+
     pub(super) fn value_origins(
         &self,
         owner: Owner,
-        explicit: Option<&[crate::ast::OriginExpr]>,
+        explicit: Option<&[crate::ast::TypeArg]>,
         span: Span,
     ) -> Result<Vec<Origin>> {
         let count = self.program.origin_labels(owner).len();
@@ -28,13 +53,13 @@ impl FunctionChecker<'_> {
         });
         (0..count)
             .map(|index| {
-                if let (Some(arguments), Some(scope)) = (explicit, &scope)
-                    && arguments[index].name != "_"
-                {
-                    scope.named(&arguments[index])
-                } else {
-                    Ok(Origin::inferred(self.function, span, index))
+                if let (Some(arguments), Some(scope)) = (explicit, &scope) {
+                    let argument = arguments[index].origin()?;
+                    if argument.name != "_" {
+                        return scope.named(argument);
+                    }
                 }
+                Ok(Origin::inferred(self.function, span, index))
             })
             .collect()
     }
@@ -42,7 +67,7 @@ impl FunctionChecker<'_> {
     pub(super) fn nominal_type(
         &mut self,
         owner: Owner,
-        explicit: Option<&[crate::ast::OriginExpr]>,
+        explicit: Option<&[crate::ast::TypeArg]>,
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Ty> {
@@ -89,7 +114,7 @@ impl FunctionChecker<'_> {
     pub(super) fn alias_value_type(
         &mut self,
         id: usize,
-        explicit: Option<&[crate::ast::OriginExpr]>,
+        explicit: Option<&[crate::ast::TypeArg]>,
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Ty> {

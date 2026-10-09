@@ -96,6 +96,23 @@ impl<'a> Parser<'a> {
         Ok((origins, end))
     }
 
+    fn application_arguments(&mut self) -> Result<(Vec<TypeArg>, Span)> {
+        self.expect(&Kind::LBracket, "'[' before application arguments")?;
+        self.newlines();
+        let mut arguments = vec![self.type_arg()?];
+        self.newlines();
+        while self.eat(&Kind::Comma).is_some() {
+            self.newlines();
+            if self.at(&Kind::RBracket) {
+                break;
+            }
+            arguments.push(self.type_arg()?);
+            self.newlines();
+        }
+        let end = self.expect(&Kind::RBracket, "']' after application arguments")?;
+        Ok((arguments, end))
+    }
+
     fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
         if !self
             .tokens
@@ -215,9 +232,9 @@ impl<'a> Parser<'a> {
                     Kind::Type => self.alias_decl(start, public)?,
                     Kind::Impl if !public => self.implementation(start)?,
                     _ => {
-                        return Err(
-                            self.error("expected fn, struct, enum, type, or import declaration")
-                        );
+                        return Err(self.error(
+                            "expected fn, struct, enum, type, impl, or import declaration",
+                        ));
                     }
                 };
                 module.declarations.push(declaration);
@@ -452,15 +469,15 @@ impl<'a> Parser<'a> {
                     kind: ExprKind::Field(Box::new(path), name),
                 };
             } else if self.at(&Kind::LBracket) {
-                let (origins, end) = self.origin_arguments()?;
+                let (arguments, end) = self.application_arguments()?;
                 if path.path().is_some_and(|path| path.application.is_some()) {
-                    return Err(self.error("a path takes one origin application"));
+                    return Err(self.error("a path takes one application"));
                 }
                 path = Expr {
                     span: path.span.join(end),
                     kind: ExprKind::Specialize {
                         base: Box::new(path),
-                        origins,
+                        arguments,
                     },
                 };
             } else {
@@ -761,15 +778,15 @@ impl<'a> Parser<'a> {
             // Suffixes bind more tightly than all prefix and binary operators.
             if min_bp <= 21 {
                 if self.at(&Kind::LBracket) {
-                    let (origins, end) = self.origin_arguments()?;
+                    let (arguments, end) = self.application_arguments()?;
                     if left.path().is_some_and(|path| path.application.is_some()) {
-                        return Err(self.error("a path takes one origin application"));
+                        return Err(self.error("a path takes one application"));
                     }
                     left = Expr {
                         span: left.span.join(end),
                         kind: ExprKind::Specialize {
                             base: Box::new(left),
-                            origins,
+                            arguments,
                         },
                     };
                     continue;
@@ -1666,7 +1683,7 @@ pub fn handle(mut
             application
                 .arguments
                 .iter()
-                .map(|argument| argument.name.as_str())
+                .map(|argument| argument.origin().unwrap().name.as_str())
                 .collect::<Vec<_>>(),
             ["a", "static"]
         );
@@ -2053,9 +2070,13 @@ pub fn handle(mut
         let ExprKind::Call { callee, args } = &expression.kind else {
             panic!("specialized call")
         };
-        let ExprKind::Specialize { base, origins } = &callee.kind else {
+        let ExprKind::Specialize { base, arguments } = &callee.kind else {
             panic!("applied function")
         };
+        let origins = arguments
+            .iter()
+            .map(|argument| argument.origin().unwrap())
+            .collect::<Vec<_>>();
         assert!(matches!(base.kind,ExprKind::Field(_,ref name) if name=="forward"));
         assert_eq!(
             origins
@@ -2088,6 +2109,30 @@ pub fn handle(mut
     }
 
     #[test]
+    fn value_type_applications_preserve_nested_types_and_newline_boundaries() {
+        let text = "replace[\nResult[Bytes,IoError],\n](slot,Ok(bytes()))";
+        let source = format!("fn f()->Unit{{{text}}}");
+        let Decl::Function(function) = parse(&source, 0).unwrap().declarations.remove(0) else {
+            panic!("function")
+        };
+        let expression = function.body.tail.unwrap();
+        let ExprKind::Call { callee, .. } = &expression.kind else {
+            panic!("call")
+        };
+        let path = callee.path().unwrap();
+        let [TypeArg::Type(ty)] = path.arguments(1, callee.span).unwrap().unwrap() else {
+            panic!("type argument")
+        };
+        assert!(
+            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Result"] && args.len() == 2)
+        );
+        assert_eq!(&source[ty.span.start..ty.span.end], "Result[Bytes,IoError]");
+        assert!(parse("fn f()->Unit{(replace[I64]\n(x,1))}", 0).is_ok());
+        assert!(parse("fn f()->Unit{replace[] (x,1)}", 0).is_err());
+        assert!(parse("fn f()->Unit{replace[I64][I64](x,1)}", 0).is_err());
+    }
+
+    #[test]
     fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
         for text in [
             "fn f[]() -> Unit {}",
@@ -2104,7 +2149,6 @@ pub fn handle(mut
             "fn f(x: View[]) -> Unit {}",
             "fn f(mut move x: Item) -> Unit {}",
             "fn f() -> Unit { g['a][ 'b ]() }",
-            "fn f() -> Unit { g[I64](x) }",
             "fn f() -> Unit { g[]() }",
             "fn f() -> Unit { &'a x }",
         ] {
@@ -2211,7 +2255,6 @@ pub fn handle(mut
             "fn f() -> Int { match x { Ok(x,y) => { 1 } } }",
             "fn f() -> Int { match x { Ok(x) => 1 } }",
             "fn f() -> Int { match x { _ => { 1 } } }",
-            "fn f() -> Int { f[Int](1) }",
             "fn f[T]() -> Int {}",
             "fn f() -> Int { 1 = 2 }",
             "fn f() -> Int { 1 2 }",

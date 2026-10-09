@@ -456,7 +456,9 @@ impl Expr {
                 Call::Function(_) => true,
                 Call::Builtin(builtin) => match builtin {
                     Builtin::ListAt => false,
-                    Builtin::Bytes
+                    Builtin::Replace
+                    | Builtin::Swap
+                    | Builtin::Bytes
                     | Builtin::List
                     | Builtin::Argument
                     | Builtin::ReadFile
@@ -557,6 +559,8 @@ pub(crate) enum Call {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Builtin {
+    Replace,
+    Swap,
     Bytes,
     List,
     Argument,
