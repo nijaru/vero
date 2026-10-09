@@ -533,7 +533,10 @@ impl super::FunctionChecker<'_> {
             ..
         }) = &mut value.place
         {
-            let prepared = Position::Prepared(value.span, vec![]);
+            let prepared = Position::Prepared(
+                crate::ir::capabilities::CallSite::Source(value.span),
+                vec![],
+            );
             self.capabilities
                 .copy(prepared.clone(), &positions.iter().cloned().collect());
             *positions = vec![prepared];

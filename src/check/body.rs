@@ -156,6 +156,14 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<authority::Draft> {
         if body.ty != Ty::Never {
             let _ = self.consume_block_result(&body);
+            let owners = self
+                .cleanup_regions
+                .reverse_from(0)
+                .cloned()
+                .collect::<Vec<_>>();
+            for owner in owners {
+                self.cleanup_owner(&owner, span)?;
+            }
             self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
         self.inference.finalize_numbers()?;
@@ -731,13 +739,13 @@ impl<'a> FunctionChecker<'a> {
                 } => self.consume_temporary(value),
                 _ => {}
             }
-            self.end_expression_region();
             terminated = match &checked {
                 ir::Stmt::Return(_) | ir::Stmt::Break { .. } | ir::Stmt::Continue { .. } => true,
                 ir::Stmt::While { continuing, .. } => !continuing,
                 ir::Stmt::Expr(value) => !self.program.inhabited(&value.ty),
                 _ => false,
             };
+            self.end_expression_region(statement.span, !terminated)?;
             statements.push(checked);
         }
         self.cleanup_regions.push();
@@ -771,7 +779,13 @@ impl<'a> FunctionChecker<'a> {
         } else {
             None
         };
-        self.end_expression_region();
+        self.end_expression_region(
+            syntax.span,
+            !terminated
+                && tail
+                    .as_ref()
+                    .is_none_or(|value| self.program.inhabited(&value.ty)),
+        )?;
         let ty = if terminated
             || tail
                 .as_ref()
@@ -819,6 +833,9 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         for owner in owners.into_iter().rev() {
+            if ty != Ty::Never {
+                self.cleanup_owner(&owner, syntax.span)?;
+            }
             match owner {
                 cleanup::Owner::Local(id) => {
                     if let Some(state) = self.states.get_mut(&id) {

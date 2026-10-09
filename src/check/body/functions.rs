@@ -226,7 +226,12 @@ impl FunctionChecker<'_> {
             .iter()
             .map(super::inputs::Operand::from)
             .collect::<Vec<_>>();
-        let result = self.function_effects(id, &origins, &operands, span)?;
+        let result = self.function_effects(
+            id,
+            &origins,
+            &operands,
+            &crate::ir::capabilities::CallSite::Source(span),
+        )?;
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(
             Call::Function(id),
@@ -250,8 +255,9 @@ impl FunctionChecker<'_> {
         id: usize,
         origins: &[Origin],
         values: &[super::inputs::Operand<'_>],
-        span: Span,
+        site: &crate::ir::capabilities::CallSite,
     ) -> Result<crate::ir::borrowing::Borrowing> {
+        let span = site.span();
         let signature = self.program.signatures[id].clone();
         assert_eq!(
             values.len(),
@@ -305,7 +311,7 @@ impl FunctionChecker<'_> {
                     &inputs,
                     &signature.bounds,
                     &leaf,
-                    span,
+                    site,
                     stored.len(),
                     None,
                 );
@@ -345,7 +351,7 @@ impl FunctionChecker<'_> {
                     &inputs,
                     &signature.bounds,
                     &leaf,
-                    span,
+                    site,
                     stored.len(),
                     Some(&input.source),
                 );
@@ -365,7 +371,7 @@ impl FunctionChecker<'_> {
                 &inputs,
                 &signature.bounds,
                 &leaf,
-                span,
+                site,
                 stored.len() + output.len(),
                 None,
             );
@@ -408,7 +414,7 @@ impl FunctionChecker<'_> {
             });
             let port = Port::Slot(store.source.clone());
             let root = self.loans.issue_output(
-                Site::Stored(span, store.source),
+                Site::Stored(site.clone(), store.source),
                 store.access,
                 target,
                 store.candidates.roots,
@@ -475,7 +481,7 @@ impl FunctionChecker<'_> {
             let port = Port::Result(path.clone());
             let constant = access == Access::Shared && origin == Origin::Static;
             let root = self.loans.issue_output(
-                Site::Output(span, index),
+                Site::Output(site.clone(), index),
                 access,
                 candidates.roots.is_empty().then_some(if constant {
                     Target::Static

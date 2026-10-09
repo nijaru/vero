@@ -138,7 +138,7 @@ impl FunctionChecker<'_> {
         inputs: &[Input],
         bounds: &Bounds,
         output: &Ty,
-        span: Span,
+        site: &crate::ir::capabilities::CallSite,
         destination: usize,
         referent_destination: Option<&Incoming>,
     ) -> Candidates {
@@ -189,7 +189,7 @@ impl FunctionChecker<'_> {
                         parents.positions.extend(input.positions.iter().cloned());
                         parents.places.extend(self.physical(&place));
                         let root = self.loans.issue(
-                            Site::Lend(span, destination, input.source.clone(), path),
+                            Site::Lend(site.clone(), destination, input.source.clone(), path),
                             access,
                             Some(Target::Storage(place)),
                             input.roots.iter().copied(),

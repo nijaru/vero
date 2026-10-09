@@ -428,7 +428,11 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
-        self.prepare_argument((&value).into(), passing)?;
+        self.prepare_argument(
+            (&value).into(),
+            passing,
+            &crate::ir::capabilities::CallSite::Source(value.span),
+        )?;
         // ReadCopy ABI values are evaluated now, not from the mutable source
         // slot after later operands have run.
         if passing == Passing::ReadCopy {
@@ -445,6 +449,7 @@ impl FunctionChecker<'_> {
         &mut self,
         value: super::inputs::Operand<'_>,
         passing: Passing,
+        site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
         if let Some(place) = value.place {
             self.available(place, value.span)?;
@@ -503,7 +508,7 @@ impl FunctionChecker<'_> {
             let mut positions = std::collections::BTreeSet::new();
             for (input, access) in &leaves {
                 let position = crate::ir::capabilities::Position::Prepared(
-                    value.span,
+                    site.clone(),
                     input.source.route.clone(),
                 );
                 self.capabilities.copy(position.clone(), &input.positions);
@@ -519,11 +524,11 @@ impl FunctionChecker<'_> {
 
         match passing {
             Passing::Take => {}
-            Passing::Exclusive => self.reserve_exclusive_operand(value)?,
+            Passing::Exclusive => self.reserve_exclusive_operand(value, site)?,
             Passing::Shared => {
                 if let Some(place) = value.place {
                     self.conflict(place, false, value.span)?;
-                    let position = crate::ir::capabilities::Position::Argument(value.span);
+                    let position = crate::ir::capabilities::Position::Argument(site.clone());
                     self.capabilities.seed(
                         position.clone(),
                         super::capabilities::Value {
@@ -542,15 +547,27 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn reserve_exclusive(&mut self, value: &Expr) -> Result<()> {
-        self.reserve_exclusive_operand(value.into())
+        self.reserve_exclusive_operand(
+            value.into(),
+            &crate::ir::capabilities::CallSite::Source(value.span),
+        )
     }
 
-    fn reserve_exclusive_operand(&mut self, value: super::inputs::Operand<'_>) -> Result<()> {
+    fn reserve_exclusive_operand(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        site: &crate::ir::capabilities::CallSite,
+    ) -> Result<()> {
         let place = value.place.ok_or_else(|| {
             Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
         })?;
-        self.writable(place, value.span)?;
-        let position = crate::ir::capabilities::Position::Argument(value.span);
+        match site {
+            crate::ir::capabilities::CallSite::Source(_) => self.writable(place, value.span)?,
+            crate::ir::capabilities::CallSite::Cleanup { owner, path, .. } => {
+                self.cleanup_storage(place, owner, path, value.span)?;
+            }
+        }
+        let position = crate::ir::capabilities::Position::Argument(site.clone());
         self.capabilities.seed(
             position.clone(),
             super::capabilities::Value {

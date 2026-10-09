@@ -1,14 +1,12 @@
+mod uses;
+
 use super::FunctionChecker;
 use crate::{
     ir::{Expr, Ty, borrowing::Borrowing},
     source::Span,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Owner {
-    Local(usize),
-    Temporary(Span),
-}
+pub(super) use crate::ir::cleanup::Owner;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Temporary {
@@ -151,12 +149,20 @@ impl FunctionChecker<'_> {
         retained
     }
 
-    pub(super) fn end_expression_region(&mut self) {
+    pub(super) fn end_expression_region(
+        &mut self,
+        exit: Span,
+        continuing: bool,
+    ) -> crate::source::Result<()> {
         for owner in self.cleanup_regions.pop().into_iter().rev() {
             let Owner::Temporary(span) = owner else {
                 unreachable!("lexical owners cannot belong to full-expression regions");
             };
+            if continuing {
+                self.cleanup_owner(&owner, exit)?;
+            }
             self.temporary_contents.remove(&span);
         }
+        Ok(())
     }
 }

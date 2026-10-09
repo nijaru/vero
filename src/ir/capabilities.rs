@@ -9,6 +9,26 @@ pub enum Port {
     Slot(Incoming),
 }
 
+// Source calls and implicit cleanup calls have separate finite identities.
+// Several owners and fields can be destroyed at the same source exit.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CallSite {
+    Source(Span),
+    Cleanup {
+        exit: Span,
+        owner: super::cleanup::Owner,
+        path: Vec<Component>,
+    },
+}
+
+impl CallSite {
+    pub fn span(&self) -> Span {
+        match self {
+            Self::Source(span) | Self::Cleanup { exit: span, .. } => *span,
+        }
+    }
+}
+
 // Finite value positions within one checked function frame. A binding's value
 // can change without changing its issuance site's retention summary.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -18,8 +38,8 @@ pub enum Position {
     Temporary(Span, Vec<Component>),
     Expression(Span, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
-    Prepared(Span, Vec<super::incoming::Step>),
-    Argument(Span),
+    Prepared(CallSite, Vec<super::incoming::Step>),
+    Argument(CallSite),
 }
 
 #[derive(Default)]

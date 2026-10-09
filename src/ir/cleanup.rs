@@ -3,6 +3,12 @@
 //! Checking retains owned dependencies through these regions; lowering associates
 //! their storage with initialization flags. Neither consumer chooses a different
 //! order for normal exits and jumps.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Owner {
+    Local(usize),
+    Temporary(crate::source::Span),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Regions<T> {
     regions: Vec<Vec<T>>,

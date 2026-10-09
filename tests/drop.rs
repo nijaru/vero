@@ -171,6 +171,20 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         assert_eq!(error.code, code, "{declarations}: {}", error.message);
     }
     kero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(mut self:R['x])->Unit{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
+    // Distinct rigid phantom origins must instantiate the Drop function's
+    // permuted binder order, rather than using the nominal argument order.
+    kero::check_source(
+        r#"
+struct R['a,'b] where 'a:'b {n:I64}
+impl['x,'y] Drop for R['y,'x]{fn drop(mut self:R['y,'x])->Unit{}}
+fn check['a,'b](a:&'a I64,b:&'b I64)->I64 where 'a:'b {
+    let r:R['a,'b]=R{n:3}
+    0
+}
+fn main()->I64{0}
+"#,
+    )
+    .unwrap();
 }
 
 #[test]
