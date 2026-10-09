@@ -1,6 +1,7 @@
 mod applications;
 mod calls;
 mod capabilities;
+mod cleanup;
 mod control;
 mod destructuring;
 mod exchange;
@@ -48,9 +49,9 @@ pub(super) struct FunctionChecker<'a> {
     depth: usize,
     flow: Flow,
     states: BTreeMap<usize, State>,
+    cleanup_regions: ir::cleanup::Regions<cleanup::Owner>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
-    temporary_contents: BTreeMap<Span, Borrowing>,
-    temporary_depths: BTreeMap<Span, usize>,
+    temporary_contents: BTreeMap<Span, cleanup::Temporary>,
     live: BTreeSet<usize>,
     loans: Loans,
     capabilities: capabilities::Frame,
@@ -79,9 +80,9 @@ impl<'a> FunctionChecker<'a> {
             depth: 0,
             flow: Flow::resolve(syntax)?,
             states: BTreeMap::new(),
+            cleanup_regions: ir::cleanup::Regions::default(),
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
-            temporary_depths: BTreeMap::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
@@ -108,6 +109,11 @@ impl<'a> FunctionChecker<'a> {
                 Some(parameter.passing),
                 Borrowing::default(),
             );
+            if !parameter.passing.borrowed() {
+                checker
+                    .cleanup_regions
+                    .register_parameter(cleanup::Owner::Local(id));
+            }
             for (component, leaf) in program.borrow_components(&parameter.ty) {
                 let incoming = Incoming::new(id, component.clone());
                 let loan = checker.loans.issue(
@@ -337,7 +343,9 @@ impl<'a> FunctionChecker<'a> {
             .get_mut(&place.local().expect("whole owned place"))
             .expect("binding")
             .moved = true;
-        Ok(self.acquisition(value, ExprKind::Move))
+        let value = self.acquisition(value, ExprKind::Move);
+        self.retain_temporary(&value);
+        Ok(value)
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
@@ -446,10 +454,21 @@ impl<'a> FunctionChecker<'a> {
         );
         for (&local, state) in &self.states {
             let caller_slot = self.locals[local].parameter.is_some_and(Passing::borrowed);
-            if state.moved || !state.alive || (!self.live.contains(&local) && !caller_slot) {
+            if state.moved || !state.alive {
                 continue;
             }
-            retained.extend(self.retained_positions(state.borrowing.positions().cloned()));
+            let cleanup;
+            let contents = if self.live.contains(&local) || caller_slot {
+                &state.borrowing
+            } else {
+                cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);
+                &cleanup
+            };
+            retained.extend(self.retained_positions(contents.positions().cloned()));
+        }
+        for temporary in self.temporary_contents.values() {
+            let contents = self.cleanup_borrowing(&temporary.ty, &temporary.borrowing);
+            retained.extend(self.retained_positions(contents.positions().cloned()));
         }
         for position in retained {
             // Traverse the complete retention closure first. Only the direct
@@ -543,7 +562,8 @@ impl<'a> FunctionChecker<'a> {
         required: bool,
     ) -> Result<ir::Block> {
         self.depth += 1;
-        let first_local = self.locals.len();
+        self.cleanup_regions.push();
+        let lexical_region = self.cleanup_regions.len() - 1;
         let mut statements = Vec::new();
         let mut terminated = false;
         for statement in &syntax.statements {
@@ -554,6 +574,7 @@ impl<'a> FunctionChecker<'a> {
                     "unreachable statement",
                 ));
             }
+            self.cleanup_regions.push();
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
                     name,
@@ -675,6 +696,32 @@ impl<'a> FunctionChecker<'a> {
                     ir::Stmt::Expr(value)
                 }
             };
+            match &statement.kind {
+                ast::StmtKind::Let { .. } => self.cleanup_regions.register_in(
+                    lexical_region,
+                    cleanup::Owner::Local(self.flow.bindings[&statement.span]),
+                ),
+                ast::StmtKind::Destructure { .. } => {
+                    if let ir::Stmt::Destructure { fields, .. } = &checked {
+                        for (_, local) in fields {
+                            self.cleanup_regions
+                                .register_in(lexical_region, cleanup::Owner::Local(*local));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            match &checked {
+                ir::Stmt::Let { value, .. }
+                | ir::Stmt::Destructure { value, .. }
+                | ir::Stmt::Assign { value, .. }
+                | ir::Stmt::Return(value)
+                | ir::Stmt::Break {
+                    value: Some(value), ..
+                } => self.consume_temporary(value),
+                _ => {}
+            }
+            self.end_expression_region();
             terminated = match &checked {
                 ir::Stmt::Return(_) | ir::Stmt::Break { .. } | ir::Stmt::Continue { .. } => true,
                 ir::Stmt::While { continuing, .. } => !continuing,
@@ -683,6 +730,7 @@ impl<'a> FunctionChecker<'a> {
             };
             statements.push(checked);
         }
+        self.cleanup_regions.push();
         let tail = if let Some(tail) = &syntax.tail {
             if terminated {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
@@ -710,6 +758,7 @@ impl<'a> FunctionChecker<'a> {
         } else {
             None
         };
+        self.end_expression_region();
         let ty = if terminated
             || tail
                 .as_ref()
@@ -729,8 +778,13 @@ impl<'a> FunctionChecker<'a> {
         {
             return Err(self.mismatch(syntax.span, &ty, expected));
         }
-        let ended = (first_local..self.locals.len())
-            .filter(|&id| self.locals[id].depth == self.depth)
+        let owners = self.cleanup_regions.pop();
+        let ended = owners
+            .iter()
+            .filter_map(|owner| match owner {
+                cleanup::Owner::Local(id) => Some(*id),
+                cleanup::Owner::Temporary(_) => None,
+            })
             .collect::<BTreeSet<_>>();
         if ty != Ty::Never {
             for &holder in &self.flow.after[&syntax.span] {
@@ -751,9 +805,16 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
         }
-        for id in ended {
-            if let Some(state) = self.states.get_mut(&id) {
-                state.alive = false;
+        for owner in owners.into_iter().rev() {
+            match owner {
+                cleanup::Owner::Local(id) => {
+                    if let Some(state) = self.states.get_mut(&id) {
+                        state.alive = false;
+                    }
+                }
+                cleanup::Owner::Temporary(span) => {
+                    self.temporary_contents.remove(&span);
+                }
             }
         }
         self.depth -= 1;
@@ -880,9 +941,9 @@ impl<'a> FunctionChecker<'a> {
                             "fresh values already transfer ownership",
                         ));
                     }
-                    let mut value = self.extract(inner)?;
-                    value.span = span;
-                    value
+                    let mut inner = inner;
+                    inner.span = span;
+                    self.extract(inner)?
                 }
             }
             ast::ExprKind::Unary(operator, inner) => self.unary(*operator, inner, span)?,
@@ -1195,11 +1256,13 @@ impl<'a> FunctionChecker<'a> {
         self.retain_origin_evidence(&checked.ty, &checked.borrowing, false);
         self.require_type(&checked.ty, span)?;
         self.validate_inference(span)?;
-        if let Some(expected) = expected {
-            self.coerce(checked, expected)
+        let checked = if let Some(expected) = expected {
+            self.coerce(checked, expected)?
         } else {
-            Ok(checked)
-        }
+            checked
+        };
+        self.complete_value(&checked);
+        Ok(checked)
     }
 }
 

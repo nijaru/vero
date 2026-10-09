@@ -609,7 +609,10 @@ impl super::FunctionChecker<'_> {
                     crate::ir::PlaceRoot::Incoming(incoming) => {
                         self.incoming_contents.get(incoming)
                     }
-                    crate::ir::PlaceRoot::Temporary(owner) => self.temporary_contents.get(owner),
+                    crate::ir::PlaceRoot::Temporary(owner) => self
+                        .temporary_contents
+                        .get(owner)
+                        .map(|state| &state.borrowing),
                     crate::ir::PlaceRoot::Through { .. } => {
                         unreachable!("frozen canonical data region")
                     }

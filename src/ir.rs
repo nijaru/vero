@@ -2,6 +2,7 @@ pub(crate) mod borrowing;
 mod builtin_enums;
 pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
+pub(crate) mod cleanup;
 mod floats;
 pub(crate) mod incoming;
 mod inhabitation;

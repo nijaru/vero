@@ -161,7 +161,7 @@ struct Emitter<'m, 'p> {
     entry: String,
     code: String,
     next: usize,
-    regions: Vec<Vec<Value>>,
+    regions: crate::ir::cleanup::Regions<Value>,
     loops: Vec<LoopFrame>,
     frozen_bytes: Vec<(String, (String, String))>,
 }
@@ -178,7 +178,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ),
             code: String::new(),
             next: 0,
-            regions: vec![vec![]],
+            regions: crate::ir::cleanup::Regions::default(),
             loops: vec![],
             frozen_bytes: vec![],
         }
@@ -223,7 +223,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                     if let Some(flag) = slot.cleanup_flag() {
                         writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
-                        this.regions[0].push(slot.clone());
+                        this.regions.register_parameter(slot.clone());
                     }
                     slot
                 };
@@ -367,7 +367,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             storage: Storage::Owned { initialized: flag },
         };
         if temporary && value.cleanup_flag().is_some() {
-            self.regions.last_mut().unwrap().push(value.clone());
+            self.regions.register(value.clone());
         }
         value
     }
@@ -428,10 +428,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
     }
     fn push_region(&mut self) {
-        self.regions.push(vec![]);
+        self.regions.push();
     }
     fn pop_region(&mut self, continuing: bool) {
-        let values = self.regions.pop().unwrap();
+        let values = self.regions.pop();
         if continuing {
             for value in values.iter().rev() {
                 self.drop_value(value);
@@ -442,10 +442,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.cleanup_from(0);
     }
     fn cleanup_from(&mut self, boundary: usize) {
-        let values = self.regions[boundary..]
-            .iter()
-            .rev()
-            .flat_map(|region| region.iter().rev())
+        let values = self
+            .regions
+            .reverse_from(boundary)
             .cloned()
             .collect::<Vec<_>>();
         for value in &values {
@@ -549,17 +548,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn statement(&mut self, statement: &Stmt) -> bool {
         // Lexical bindings belong below, not inside, their initializer region.
         match statement {
-            Stmt::Let { local, .. } => self
-                .regions
-                .last_mut()
-                .unwrap()
-                .push(self.locals[*local].clone()),
+            Stmt::Let { local, .. } => self.regions.register(self.locals[*local].clone()),
             Stmt::Destructure { fields, .. } => {
                 for (_, local) in fields {
-                    self.regions
-                        .last_mut()
-                        .unwrap()
-                        .push(self.locals[*local].clone());
+                    self.regions.register(self.locals[*local].clone());
                 }
             }
             _ => {}
@@ -919,7 +911,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
                         let binding =
                             self.locals[arm.binding.expect("checked payload binding")].clone();
-                        self.regions.last_mut().unwrap().push(binding.clone());
+                        self.regions.register(binding.clone());
                         let payload = match arm.passing {
                             Passing::Take => self.consume_payload(&value, &ty),
                             Passing::ReadCopy => {

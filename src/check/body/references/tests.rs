@@ -91,7 +91,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     assert_eq!(checker.descriptor_holder(&frozen, &[]), None);
 
     let mut temporary = checker.expression(outer.clone(), ExprKind::Local(0), span(3));
-    let place = checker.temporary_place(span(3), &value.borrowing);
+    let place = checker.temporary_place(span(3), &value.ty, &value.borrowing);
     temporary.borrowing = checker.contents(&place, &outer, span(3));
     temporary.place = Some(place);
     assert_eq!(

@@ -41,7 +41,7 @@ impl FunctionChecker<'_> {
         let place = value
             .place
             .clone()
-            .unwrap_or_else(|| self.temporary_place(span, &value.borrowing));
+            .unwrap_or_else(|| self.temporary_place(value.span, &value.ty, &value.borrowing));
         let borrowing = self.borrow_place(&place, access, span);
         let ty = Ty::Reference {
             origin: Origin::inferred(self.function, span, 0),

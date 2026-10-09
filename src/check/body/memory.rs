@@ -11,20 +11,17 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub locals: BTreeMap<usize, State>,
+    pub cleanup_regions: crate::ir::cleanup::Regions<super::cleanup::Owner>,
     pub incoming: BTreeMap<Incoming, Borrowing>,
-    pub temporaries: BTreeMap<Span, Borrowing>,
+    pub temporaries: BTreeMap<Span, super::cleanup::Temporary>,
     pub capabilities: super::capabilities::Frame,
 }
 
 impl FunctionChecker<'_> {
-    pub(super) fn temporary_place(&mut self, span: Span, contents: &Borrowing) -> Place {
-        self.temporary_depths.insert(span, self.depth);
+    pub(super) fn temporary_place(&mut self, span: Span, ty: &Ty, contents: &Borrowing) -> Place {
         let root = PlaceRoot::Temporary(span);
         let contents = self.locate_storage(&root, &[], contents, false);
-        self.temporary_contents
-            .entry(span)
-            .or_default()
-            .merge(&contents);
+        self.register_temporary(span, ty, &contents);
         Place {
             root,
             fields: vec![],
@@ -47,12 +44,13 @@ impl FunctionChecker<'_> {
             .collect::<BTreeSet<_>>();
         owners
             .iter()
-            .any(|owner| self.temporary_depths[owner] >= self.depth)
+            .any(|owner| self.temporary_contents[owner].depth >= self.depth)
     }
 
     pub(super) fn snapshot(&self) -> Snapshot {
         Snapshot {
             locals: self.states.clone(),
+            cleanup_regions: self.cleanup_regions.clone(),
             incoming: self.incoming_contents.clone(),
             temporaries: self.temporary_contents.clone(),
             capabilities: self.capabilities.clone(),
@@ -61,6 +59,7 @@ impl FunctionChecker<'_> {
 
     pub(super) fn restore(&mut self, snapshot: Snapshot) {
         self.states = snapshot.locals;
+        self.cleanup_regions = snapshot.cleanup_regions;
         self.incoming_contents = snapshot.incoming;
         self.temporary_contents = snapshot.temporaries;
         self.capabilities = snapshot.capabilities;
@@ -154,7 +153,7 @@ impl FunctionChecker<'_> {
                     self.seed_incoming(incoming);
                     &self.incoming_contents[incoming]
                 }
-                PlaceRoot::Temporary(owner) => &self.temporary_contents[owner],
+                PlaceRoot::Temporary(owner) => &self.temporary_contents[owner].borrowing,
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
             contents.merge(&stored.subtree(&target.fields));
@@ -184,7 +183,10 @@ impl FunctionChecker<'_> {
                 let contents = match &target.root {
                     PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),
                     PlaceRoot::Incoming(incoming) => self.incoming_contents.get(incoming),
-                    PlaceRoot::Temporary(owner) => self.temporary_contents.get(owner),
+                    PlaceRoot::Temporary(owner) => self
+                        .temporary_contents
+                        .get(owner)
+                        .map(|state| &state.borrowing),
                     PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
                 };
                 if let Some(contents) = contents {
@@ -221,6 +223,7 @@ impl FunctionChecker<'_> {
             PlaceRoot::Temporary(owner) => self
                 .temporary_contents
                 .get_mut(owner)
+                .map(|state| &mut state.borrowing)
                 .expect("temporary owner"),
             PlaceRoot::Through { .. } => unreachable!("canonical variant storage"),
         };
@@ -277,6 +280,7 @@ impl FunctionChecker<'_> {
                 PlaceRoot::Temporary(owner) => self
                     .temporary_contents
                     .get_mut(&owner)
+                    .map(|state| &mut state.borrowing)
                     .expect("seeded temporary storage"),
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };

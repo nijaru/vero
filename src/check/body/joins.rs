@@ -52,6 +52,7 @@ impl FunctionChecker<'_> {
         self.incoming_contents.clear();
         self.temporary_contents.clear();
         for path in paths {
+            self.cleanup_regions.merge(&path.cleanup_regions);
             for (address, contents) in &path.incoming {
                 self.incoming_contents
                     .entry(address.clone())
@@ -61,8 +62,8 @@ impl FunctionChecker<'_> {
             for (owner, contents) in &path.temporaries {
                 self.temporary_contents
                     .entry(*owner)
-                    .or_default()
-                    .merge(contents);
+                    .and_modify(|state| state.borrowing.merge(&contents.borrowing))
+                    .or_insert_with(|| contents.clone());
             }
         }
         self.capabilities = Frame::join(&frames);

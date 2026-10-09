@@ -52,16 +52,14 @@ impl FunctionChecker<'_> {
                 "match mut requires writable nominal storage",
             ));
         }
-        let place = if consuming {
-            None
-        } else {
-            Some(
-                value
-                    .place
-                    .clone()
-                    .unwrap_or_else(|| self.temporary_place(span, &value.borrowing)),
-            )
-        };
+        let place =
+            if consuming {
+                None
+            } else {
+                Some(value.place.clone().unwrap_or_else(|| {
+                    self.temporary_place(value.span, &value.ty, &value.borrowing)
+                }))
+            };
         let before = self.snapshot();
         let mut paths = Vec::new();
         let mut checked_arms = Vec::new();

@@ -121,46 +121,66 @@ impl Borrowing {
 
 impl CheckedProgram {
     pub(crate) fn borrow_components(&self, ty: &Ty) -> Vec<(Vec<Component>, Ty)> {
+        self.components(ty, false)
+    }
+
+    // Only custom cleanup reads descriptors. Automatic cleanup recursively
+    // destroys owned fields, but never follows a plain reference or view.
+    pub(crate) fn cleanup_components(&self, ty: &Ty) -> Vec<(Vec<Component>, Ty)> {
+        self.components(ty, true)
+    }
+
+    fn components(&self, ty: &Ty, cleanup_only: bool) -> Vec<(Vec<Component>, Ty)> {
         fn visit(
             program: &CheckedProgram,
             ty: &Ty,
             path: &mut Vec<Component>,
             leaves: &mut Vec<(Vec<Component>, Ty)>,
+            cleanup_only: bool,
         ) {
             // Memoized nominal facts keep shared borrow-free graphs shared.
             if !program.contains_borrow(ty) {
                 return;
             }
+            let cleanup_only = cleanup_only && program.destructor(ty).is_none();
             if ty.borrow().is_some() {
-                leaves.push((path.clone(), ty.clone()));
+                if !cleanup_only {
+                    leaves.push((path.clone(), ty.clone()));
+                }
             } else if let Ty::List(item) = ty {
                 path.push(Component::Element);
-                visit(program, item, path, leaves);
+                visit(program, item, path, leaves, cleanup_only);
                 path.pop();
             } else if let Ty::Result(ok, error) = ty {
                 for (variant, payload) in [ok, error].into_iter().enumerate() {
                     path.push(Component::Variant(variant));
-                    visit(program, payload, path, leaves);
+                    visit(program, payload, path, leaves, cleanup_only);
                     path.pop();
                 }
             } else if let Ty::Record(id, _) = ty {
                 for field in 0..program.records[*id].fields.len() {
                     path.push(Component::Field(field));
-                    visit(program, &program.field_type(ty, field), path, leaves);
+                    visit(
+                        program,
+                        &program.field_type(ty, field),
+                        path,
+                        leaves,
+                        cleanup_only,
+                    );
                     path.pop();
                 }
             } else if let Ty::Enum(id, _) = ty {
                 for variant in 0..program.enums[*id].variants.len() {
                     if let Some(payload) = program.variant_type(ty, variant) {
                         path.push(Component::Variant(variant));
-                        visit(program, &payload, path, leaves);
+                        visit(program, &payload, path, leaves, cleanup_only);
                         path.pop();
                     }
                 }
             }
         }
         let mut leaves = vec![];
-        visit(self, ty, &mut vec![], &mut leaves);
+        visit(self, ty, &mut vec![], &mut leaves, cleanup_only);
         leaves
     }
 }

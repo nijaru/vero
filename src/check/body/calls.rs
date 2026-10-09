@@ -836,12 +836,9 @@ impl FunctionChecker<'_> {
                 let owner_place = if matches!(owner.ty, Ty::View(_)) {
                     None
                 } else {
-                    Some(
-                        owner
-                            .place
-                            .clone()
-                            .unwrap_or_else(|| self.temporary_place(owner.span, &owner.borrowing)),
-                    )
+                    Some(owner.place.clone().unwrap_or_else(|| {
+                        self.temporary_place(owner.span, &owner.ty, &owner.borrowing)
+                    }))
                 };
                 let (target, parents) = if matches!(owner.ty, Ty::View(_)) {
                     (None, owner.borrowing.roots().to_vec())

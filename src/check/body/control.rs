@@ -164,7 +164,7 @@ impl FunctionChecker<'_> {
                 self.temporary_contents
                     .iter()
                     .filter(|(owner, _)| target.entry.temporaries.contains_key(owner))
-                    .map(|(_, contents)| contents),
+                    .map(|(_, contents)| &contents.borrowing),
             );
         for borrowing in retained {
             if self
@@ -201,6 +201,9 @@ impl FunctionChecker<'_> {
             }
         }
         let mut memory = self.snapshot();
+        memory
+            .cleanup_regions
+            .truncate(target.entry.cleanup_regions.len());
         memory
             .locals
             .retain(|id, _| target.entry.locals.contains_key(id));
@@ -245,9 +248,11 @@ impl FunctionChecker<'_> {
             let revision = (self.loans.revision(), self.inference.revision());
             self.locals.truncate(local_count);
             self.restore(header.clone());
+            self.cleanup_regions.push();
             let condition = syntax_condition
                 .map(|syntax| self.expr(syntax, Some(&Ty::Bool)))
                 .transpose()?;
+            self.end_expression_region();
             let condition_continues = condition
                 .as_ref()
                 .is_none_or(|value| self.program.inhabited(&value.ty));

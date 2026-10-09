@@ -2,6 +2,37 @@ mod support;
 use std::process::Command;
 use support::{Directory, expect};
 
+#[test]
+fn scalar_results_keep_pending_receivers_until_their_actual_cleanup_region() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct R{n:I64}
+impl R{fn value(self:R)->I64{self.n}}
+impl Drop for R{fn drop(mut self:R)->Unit{let _=print_i64(self.n)}}
+fn combine(a:I64,b:I64)->I64{let _=print_i64(30);a+b}
+fn take(move r:R)->I64{r.n}
+fn main()->Result[I64,IoError]{
+    print_i64(combine(R{n:1}.value(),{let r=R{n:2};3}))?
+    print_i64(take(R{n:3}))?
+    var count=0
+    while (R{n:5}.value()==5)&&count<1{count=count+1}
+    print_i64(count)?
+    Ok(0)
+}
+"#,
+        "pending-receivers",
+    );
+    // The full expression includes print_i64: the scalar 4 is printed before
+    // the earlier receiver's Drop. The nested block's local 2 exits first.
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n30\n4\n1\n3\n3\n5\n5\n1\n",
+        b"",
+    );
+}
+
 const LOG: &str = r#"
 struct Log { n:I64 }
 impl Drop for Log {
