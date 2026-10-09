@@ -1,0 +1,125 @@
+use super::Elaborator;
+use crate::{
+    ast::{self, Binary, Unary},
+    ir::Ty,
+    source::{Diagnostic, Result, Span},
+};
+
+impl Elaborator<'_> {
+    fn equality_operand(&self, ty: &Ty, span: Span) -> Result<()> {
+        if self.values.program.inhabited(ty)
+            && !matches!(
+                self.numbers.ty(ty),
+                Ty::Bool | Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
+            )
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "equality requires matching numeric or Bool operands",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn unary(
+        &mut self,
+        operator: Unary,
+        syntax: &ast::Expr,
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        if operator == Unary::Neg
+            && let ast::ExprKind::Number(literal) = &syntax.kind
+        {
+            let ty = self
+                .numbers
+                .literal_source(span, literal, !literal.negative)?;
+            // Mathematical negation is selected as one literal. Its source
+            // child has a type fact, but is not independently range-checked.
+            self.facts.types.insert(syntax.span, ty.clone());
+            return Ok(ty);
+        }
+        let wanted = match operator {
+            Unary::Not => Ty::Bool,
+            Unary::BitNot => self.numbers.integer_variable(span),
+            Unary::Neg => self.numbers.variable(span),
+        };
+        let inner = self.expr(syntax, Some(&wanted), true, admitted)?;
+        if operator == Unary::Neg
+            && self.values.program.inhabited(&inner)
+            && !self.numbers.negatable(&inner)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "unary negation requires a signed integer or float",
+            ));
+        }
+        self.facts
+            .operands
+            .insert(span, (Some(wanted.clone()), None));
+        Ok(if self.values.program.inhabited(&inner) {
+            wanted
+        } else {
+            inner
+        })
+    }
+
+    pub(super) fn binary(
+        &mut self,
+        operator: Binary,
+        left: &ast::Expr,
+        right: &ast::Expr,
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        let short_circuit = matches!(operator, Binary::And | Binary::Or);
+        let equality = matches!(operator, Binary::Eq | Binary::Ne);
+        let wanted = if equality {
+            None
+        } else {
+            Some(if short_circuit {
+                Ty::Bool
+            } else if matches!(
+                operator,
+                Binary::Rem
+                    | Binary::BitAnd
+                    | Binary::BitXor
+                    | Binary::BitOr
+                    | Binary::Shl
+                    | Binary::Shr
+            ) {
+                self.numbers.integer_variable(span)
+            } else {
+                self.numbers.variable(span)
+            })
+        };
+        let left_ty = self.expr(left, wanted.as_ref(), true, admitted)?;
+        if equality {
+            self.equality_operand(&left_ty, left.span)?;
+        }
+        let continuing = self.values.program.inhabited(&left_ty);
+        let right_wanted = if !continuing {
+            wanted.clone()
+        } else if matches!(operator, Binary::Shl | Binary::Shr) {
+            Some(self.numbers.integer_variable(right.span))
+        } else {
+            Some(left_ty.clone())
+        };
+        let right_ty = self.expr(right, right_wanted.as_ref(), true, admitted && continuing)?;
+        if equality {
+            self.equality_operand(&right_ty, right.span)?;
+        }
+        self.facts.operands.insert(span, (wanted, right_wanted));
+        Ok(
+            if !continuing || (!short_circuit && !self.values.program.inhabited(&right_ty)) {
+                Ty::Never
+            } else if operator.is_comparison() || short_circuit {
+                Ty::Bool
+            } else {
+                left_ty
+            },
+        )
+    }
+}

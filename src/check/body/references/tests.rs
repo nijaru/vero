@@ -11,6 +11,25 @@ use crate::{
     },
 };
 
+// Explicit metadata for this isolated Frame fixture, not source declarations.
+fn bind_local(
+    checker: &mut FunctionChecker<'_>,
+    id: usize,
+    name: &str,
+    ty: Ty,
+    borrowing: crate::ir::borrowing::Borrowing,
+) {
+    assert_eq!(id, checker.locals.len(), "fixture binding order");
+    checker.locals.push(crate::ir::Local {
+        name: name.into(),
+        ty,
+        mutable: false,
+        parameter: None,
+        depth: checker.depth,
+    });
+    checker.bind(id, borrowing);
+}
+
 #[test]
 fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let syntax = crate::parser::parse(
@@ -130,7 +149,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             access,
             referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
         };
-        checker.bind(1, "child", ty, false, None, child);
+        bind_local(&mut checker, 1, "child", ty, child);
         checker.live.insert(1);
         assert_eq!(
             checker.conflict(&referent, true, span(8)).unwrap_err().code,
@@ -198,7 +217,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     checker.restore(baseline);
     // Selecting between a suspended parent and its child cannot waive both.
     let parent = checker.borrow_place(&referent, Access::Exclusive, span(20));
-    checker.bind(1, "parent", inner.clone(), false, None, parent);
+    bind_local(&mut checker, 1, "parent", inner.clone(), parent);
     let mut parent = checker.expression(inner.clone(), ExprKind::Local(1), span(21));
     parent.place = Some(Place {
         root: PlaceRoot::Local(1),
@@ -211,7 +230,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         .place
         .unwrap();
     let child = checker.borrow_place(&parent_data, Access::Exclusive, span(22));
-    checker.bind(2, "child", inner.clone(), false, None, child);
+    bind_local(&mut checker, 2, "child", inner.clone(), child);
     checker.live.extend([1, 2]);
     let mut selector = crate::ir::borrowing::Borrowing::default();
     for local in [1, 2] {
@@ -262,12 +281,11 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let element = checker.borrow_place(&child_data, Access::Exclusive, span(29));
     let mut elements = crate::ir::borrowing::Borrowing::default();
     elements.embed(crate::ir::borrowing::Component::Element, &element);
-    checker.bind(
+    bind_local(
+        &mut checker,
         3,
         "elements",
         Ty::List(Box::new(inner.clone())),
-        false,
-        None,
         elements,
     );
     let element_slot = Place {

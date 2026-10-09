@@ -2,34 +2,14 @@ use super::FunctionChecker;
 use crate::{
     ast::{self, Binary, Unary},
     ir::{Expr, ExprKind, Passing, Ty},
-    source::{Diagnostic, Result, Span},
+    source::{Result, Span},
 };
 
 impl FunctionChecker<'_> {
-    pub(super) fn numeric_literal(
-        &mut self,
-        literal: &ast::NumberLiteral,
-        negative: bool,
-        span: Span,
-    ) -> Result<Expr> {
-        let ty = self.inference.numeric_literal(span, literal, negative)?;
-        Ok(self.expression(ty, ExprKind::NumericLiteral, span))
-    }
-
-    fn equality_operand(&self, value: &Expr) -> Result<()> {
-        if self.program.inhabited(&value.ty)
-            && !matches!(
-                self.inference.ty(&value.ty),
-                Ty::Bool | Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
-            )
-        {
-            return Err(Diagnostic::new(
-                value.span,
-                "T001",
-                "equality requires matching numeric or Bool operands",
-            ));
-        }
-        Ok(())
+    pub(super) fn numeric_literal(&self, span: Span) -> Expr {
+        // The lexical graph has already selected and range-checked the bits.
+        // Draft canonicalization publishes them; it never defaults again.
+        self.expression(self.typing.ty(span).clone(), ExprKind::NumericLiteral, span)
     }
 
     pub(super) fn unary(
@@ -38,33 +18,19 @@ impl FunctionChecker<'_> {
         syntax: &ast::Expr,
         span: Span,
     ) -> Result<Expr> {
-        if operator == Unary::Neg
-            && let ast::ExprKind::Number(literal) = &syntax.kind
-        {
-            return self.numeric_literal(literal, !literal.negative, span);
+        if operator == Unary::Neg && matches!(syntax.kind, ast::ExprKind::Number(_)) {
+            return Ok(self.numeric_literal(span));
         }
-        let wanted = if operator == Unary::Not {
-            Ty::Bool
-        } else if operator == Unary::BitNot {
-            self.inference.integer_variable(span)
-        } else {
-            self.inference.numeric_variable(span)
-        };
-        let inner = self.expr(syntax, Some(&wanted))?;
-        if operator == Unary::Neg
-            && self.program.inhabited(&inner.ty)
-            && !self.inference.negatable_number(&inner.ty)
-        {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "unary negation requires a signed integer or float",
-            ));
-        }
+        let (wanted, _) = self.typing.operands(span).clone();
+        let inner = self.expr(syntax, wanted.as_ref())?;
         Ok(if !self.program.inhabited(&inner.ty) {
             inner
         } else {
-            self.expression(wanted, ExprKind::Unary(operator, Box::new(inner)), span)
+            self.expression(
+                self.typing.ty(span).clone(),
+                ExprKind::Unary(operator, Box::new(inner)),
+                span,
+            )
         })
     }
 
@@ -76,48 +42,16 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let short_circuit = matches!(operator, Binary::And | Binary::Or);
-        let equality = matches!(operator, Binary::Eq | Binary::Ne);
-        let wanted = if equality {
-            None
-        } else {
-            Some(if short_circuit {
-                Ty::Bool
-            } else if matches!(
-                operator,
-                Binary::Rem
-                    | Binary::BitAnd
-                    | Binary::BitXor
-                    | Binary::BitOr
-                    | Binary::Shl
-                    | Binary::Shr
-            ) {
-                self.inference.integer_variable(span)
-            } else {
-                self.inference.numeric_variable(span)
-            })
-        };
+        let (wanted, right_wanted) = self.typing.operands(span).clone();
         let left = self.expr(left, wanted.as_ref())?;
-        if equality {
-            self.equality_operand(&left)?;
-        }
         if !self.program.inhabited(&left.ty) {
             let scope = self.hypothetical();
-            let mut right = self.expr(right, wanted.as_ref())?;
-            if equality {
-                self.equality_operand(&right)?;
-            }
+            let mut right = self.expr(right, right_wanted.as_ref())?;
             self.finish_hypothetical_operands(scope, std::iter::once(&mut right), span)?;
             return Ok(left);
         }
         let before = short_circuit.then(|| self.snapshot());
-        let count_ty;
-        let right_ty = if matches!(operator, Binary::Shl | Binary::Shr) {
-            count_ty = self.inference.integer_variable(right.span);
-            &count_ty
-        } else {
-            &left.ty
-        };
-        let mut right = self.expr(right, Some(right_ty))?;
+        let mut right = self.expr(right, right_wanted.as_ref())?;
         if let Some(before) = before {
             right = self.own(right)?;
             let after = self.snapshot();
@@ -127,11 +61,6 @@ impl FunctionChecker<'_> {
             }
             self.join(&before, &paths, span, &[]);
         }
-        let ty = if operator.is_comparison() || short_circuit {
-            Ty::Bool
-        } else {
-            left.ty.clone()
-        };
         Ok(if !self.program.inhabited(&right.ty) && !short_circuit {
             self.expression(
                 Ty::Never,
@@ -144,7 +73,7 @@ impl FunctionChecker<'_> {
             )
         } else {
             self.expression(
-                ty,
+                self.typing.ty(span).clone(),
                 ExprKind::Binary(operator, Box::new(left), Box::new(right)),
                 span,
             )

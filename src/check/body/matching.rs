@@ -1,7 +1,7 @@
 use super::{FunctionChecker, unify};
 use crate::{
     ast::{self, MatchMode},
-    ir::{self, Expr, ExprKind, Passing, Ty, loans::Access, origins::Origin},
+    ir::{self, Expr, ExprKind, Passing, Ty, loans::Access},
     source::{Diagnostic, Result, Span},
 };
 
@@ -27,7 +27,7 @@ impl FunctionChecker<'_> {
                 "match move and match mut require a nominal value; dereference explicitly to access its referent",
             ));
         }
-        let tags = self.tags(&value.ty, span)?;
+        let tags = self.typing.match_tags(span).to_vec();
         let consuming = mode == MatchMode::Move;
         if consuming {
             if self.program.destructor(&value.ty).is_some() {
@@ -66,32 +66,15 @@ impl FunctionChecker<'_> {
         let before = self.snapshot();
         let mut paths = Vec::new();
         let mut checked_arms = Vec::new();
-        let mut seen = Vec::new();
         let mut ty = Ty::Never;
         for arm in arms {
             self.restore(before.clone());
-            let (tag, owner, payload) = self
-                .constructor(
-                    &arm.pattern.path.path().expect("pattern has a parsed path"),
-                    arm.pattern.span,
-                    Some(&value.ty),
-                )?
-                .ok_or_else(|| {
-                    Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
-                })?;
+            let (tag, owner, payload) = self.constructor(arm.pattern.span)?;
             // An explicit pattern may anchor a still-inferred scrutinee argument.
             // Compare their current constraints; Draft canonicalization happens once.
             if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
                 return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
             }
-            if seen.contains(&tag) {
-                return Err(Diagnostic::new(
-                    arm.pattern.span,
-                    "T004",
-                    "duplicate match arm",
-                ));
-            }
-            seen.push(tag);
             let reachable = self.program.inhabited(&value.ty) && tags.contains(&tag);
             let isolated = (!reachable).then(|| self.hypothetical());
             if let Some(place) = &place {
@@ -99,21 +82,15 @@ impl FunctionChecker<'_> {
             }
             self.depth += 1;
             self.cleanup_regions.push();
-            let mut passing = Passing::ReadCopy;
+            let passing = self.typing.pattern_passing(arm.pattern.span);
             let binding = match (payload, &arm.pattern.binding) {
-                (Some(payload), Some(name)) => {
+                (Some(payload), Some(_)) => {
                     let contents = self.complete_projection(
                         &payload,
                         value.borrowing.project(tag.component()),
                         arm.pattern.span,
                     );
-                    passing = match mode {
-                        MatchMode::Move => Passing::Take,
-                        MatchMode::Mut => Passing::Exclusive,
-                        MatchMode::Read if self.program.copyable(&payload) => Passing::ReadCopy,
-                        MatchMode::Read => Passing::Shared,
-                    };
-                    let (binding_ty, borrowing) = if passing.borrowed() {
+                    let borrowing = if passing.borrowed() {
                         let mut payload_place = place.clone().expect("nonconsuming match storage");
                         payload_place.fields.push(tag.component());
                         // Populate only the selected payload. Lifetime-only leaves
@@ -131,26 +108,11 @@ impl FunctionChecker<'_> {
                             Access::Shared
                         };
                         // The binding addresses the payload, not its own descriptor slot.
-                        let borrowing = self.borrow_place(&payload_place, access, arm.pattern.span);
-                        (
-                            Ty::Reference {
-                                origin: Origin::inferred(self.function, arm.pattern.span, 0),
-                                access,
-                                referent: Box::new(payload),
-                            },
-                            borrowing,
-                        )
+                        self.borrow_place(&payload_place, access, arm.pattern.span)
                     } else {
-                        (payload, contents)
+                        contents
                     };
-                    Some(self.bind(
-                        self.flow.bindings[&arm.pattern.span],
-                        name,
-                        binding_ty,
-                        false,
-                        None,
-                        borrowing,
-                    ))
+                    Some(self.bind(self.flow.bindings[&arm.pattern.span], borrowing))
                 }
                 (None, None) => None,
                 _ => {
@@ -234,13 +196,6 @@ impl FunctionChecker<'_> {
                 passing,
                 body,
             });
-        }
-        if tags.iter().any(|tag| !seen.contains(tag)) {
-            return Err(Diagnostic::new(
-                span,
-                "T004",
-                "match must handle every variant",
-            ));
         }
         let values = checked_arms
             .iter()

@@ -7,28 +7,10 @@ impl FunctionChecker<'_> {
     pub(super) fn exchange(
         &mut self,
         builtin: Builtin,
-        explicit: Option<&[ast::TypeArg]>,
+        annotation: Option<Ty>,
         syntax: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
-        if syntax.len() != 2 {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "exchange requires two arguments",
-            ));
-        }
-        let annotation = match explicit {
-            None => None,
-            Some([ast::TypeArg::Type(ty)]) => Some(self.local_type(ty)?),
-            Some(_) => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "exchange requires one type argument",
-                ));
-            }
-        };
         let base = self.active_arguments.len();
         let values = self.active_values.len();
         let mut left = self.expr_access(&syntax[0], None, false)?;
@@ -158,7 +140,7 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return self.coerce(value, expected);
         }
-        if !self.inference.numeric_equations(&value.ty, expected)
+        if !self.inference.numeric_compatible(&value.ty, expected)
             || self.inference.ty(&value.ty).physical() != self.inference.ty(expected).physical()
         {
             return Err(self.mismatch(

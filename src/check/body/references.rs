@@ -262,7 +262,7 @@ impl FunctionChecker<'_> {
         self.retain_origin_evidence(&value.ty, &value.borrowing, false);
         self.require_type(&value.ty, value.span)?;
         self.require_type(expected, value.span)?;
-        if !self.inference.numeric_equations(&value.ty, expected) {
+        if !self.inference.numeric_compatible(&value.ty, expected) {
             return Err(self.mismatch(
                 value.span,
                 &self.inference.ty(&value.ty),

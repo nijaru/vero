@@ -1,4 +1,5 @@
 mod applications;
+mod assignment;
 mod calls;
 mod capabilities;
 mod cleanup;
@@ -18,17 +19,17 @@ mod reachability;
 mod references;
 
 use super::{
-    Names, Symbol,
+    Names,
     authority::{self, Proofs},
     flow::Flow,
     inference::Inference,
-    result,
+    typing::Typing,
 };
 use crate::ast;
 use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::incoming::Incoming;
 use crate::ir::loans::{Access, Loans, Site, Target};
-use crate::ir::origins::{Origin, Owner};
+use crate::ir::origins::Origin;
 use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,12 +43,11 @@ struct State {
 
 pub(super) struct FunctionChecker<'a> {
     program: &'a CheckedProgram,
-    names: &'a Names<'a>,
-    module: usize,
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
     flow: Flow,
+    typing: Typing,
     states: BTreeMap<usize, State>,
     cleanup_regions: ir::cleanup::Regions<cleanup::Owner>,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
@@ -61,6 +61,7 @@ pub(super) struct FunctionChecker<'a> {
     active_values: Vec<ir::capabilities::Position>,
     proofs: Proofs,
     controls: Vec<control::Target>,
+    hypothetical_bindings: Vec<BTreeSet<usize>>,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -71,14 +72,41 @@ impl<'a> FunctionChecker<'a> {
         function: usize,
         syntax: &ast::Function,
     ) -> Result<Self> {
+        let mut flow = Flow::resolve(syntax)?;
+        let (typing, numbers) = Typing::resolve(program, names, module, function, syntax, &flow)?;
+        flow.liveness(&syntax.body, typing.uninhabited_sites(program));
+        // Lexical metadata exists independently of storage activation. A
+        // nonreturning RHS skips its target's declarations, not their IDs.
+        let locals = program.signatures[function]
+            .params
+            .iter()
+            .enumerate()
+            .map(|(id, parameter)| ir::Local {
+                name: parameter.name.clone(),
+                ty: typing.local(id).clone(),
+                mutable: parameter.mutable,
+                parameter: Some(parameter.passing),
+                depth: usize::from(!parameter.passing.borrowed()),
+            })
+            .chain(
+                flow.declarations
+                    .iter()
+                    .map(|(&id, declaration)| ir::Local {
+                        name: declaration.name.clone(),
+                        ty: typing.local(id).clone(),
+                        mutable: declaration.mutable,
+                        parameter: None,
+                        depth: declaration.depth,
+                    }),
+            )
+            .collect();
         let mut checker = Self {
             program,
-            names,
-            module,
             function,
-            locals: vec![],
+            locals,
             depth: 0,
-            flow: Flow::resolve(syntax)?,
+            flow,
+            typing,
             states: BTreeMap::new(),
             cleanup_regions: ir::cleanup::Regions::default(),
             incoming_contents: BTreeMap::new(),
@@ -86,29 +114,16 @@ impl<'a> FunctionChecker<'a> {
             live: BTreeSet::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
-            inference: Inference::default(),
+            inference: Inference::with_numbers(numbers),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
             active_values: vec![],
             proofs: Proofs::default(),
             controls: vec![],
+            hypothetical_bindings: vec![],
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
-            checker.bind(
-                id,
-                &parameter.name,
-                if parameter.mutable
-                    && !parameter.passing.borrowed()
-                    && parameter.ty.borrow().is_some()
-                {
-                    checker.open_descriptor(&parameter.ty, syntax.params[id].span)
-                } else {
-                    parameter.ty.clone()
-                },
-                parameter.mutable,
-                Some(parameter.passing),
-                Borrowing::default(),
-            );
+            checker.bind(id, Borrowing::default());
             if !parameter.passing.borrowed() {
                 checker
                     .cleanup_regions
@@ -162,7 +177,6 @@ impl<'a> FunctionChecker<'a> {
                 .map_or_else(Borrowing::default, |tail| tail.borrowing.clone());
             self.cleanup_edge(0, span, &retained, &Default::default(), (0, 0))?;
         }
-        self.inference.finalize_numbers()?;
         self.validate_inference(span)?;
         self.resolve_applications(None)?;
         self.inference.finish(&mut self.locals, &mut body);
@@ -177,31 +191,17 @@ impl<'a> FunctionChecker<'a> {
         })
     }
 
-    fn bind(
-        &mut self,
-        id: usize,
-        name: &str,
-        ty: Ty,
-        mutable: bool,
-        parameter: Option<Passing>,
-        borrowing: Borrowing,
-    ) -> usize {
-        assert_eq!(id, self.locals.len(), "resolved binding order");
-        // Copied/taken parameter slots are function-local storage. Borrowed
-        // slots denote caller storage; they cannot retain body-local views.
-        let depth = if parameter.is_some_and(|passing| !passing.borrowed()) {
-            1
-        } else {
-            self.depth
-        };
-        self.locals.push(ir::Local {
-            name: name.into(),
-            ty,
-            mutable,
-            parameter,
-            depth,
-        });
+    fn bind(&mut self, id: usize, borrowing: Borrowing) -> usize {
+        if self.locals[id].parameter.is_none() {
+            assert_eq!(
+                self.locals[id].depth, self.depth,
+                "resolved lexical binding depth"
+            );
+        }
         let borrowing = self.locate_storage(&PlaceRoot::Local(id), &[], &borrowing, false);
+        for bindings in &mut self.hypothetical_bindings {
+            bindings.insert(id);
+        }
         self.states.insert(
             id,
             State {
@@ -211,15 +211,6 @@ impl<'a> FunctionChecker<'a> {
             },
         );
         id
-    }
-
-    fn value_types(&self) -> super::value_types::ValueTypes<'_> {
-        super::value_types::ValueTypes {
-            program: self.program,
-            names: self.names,
-            module: self.module,
-            function: self.function,
-        }
     }
 
     fn expression(&self, ty: Ty, kind: ExprKind, span: Span) -> Expr {
@@ -260,43 +251,6 @@ impl<'a> FunctionChecker<'a> {
             return Err(self.mismatch(expression.span, &expression.ty, expected));
         }
         Ok(())
-    }
-
-    fn open_descriptor(&self, ty: &Ty, span: Span) -> Ty {
-        let origin = Origin::inferred(self.function, span, 0);
-        match ty {
-            Ty::View(_) => Ty::View(origin),
-            Ty::Reference {
-                access, referent, ..
-            } => Ty::Reference {
-                origin,
-                access: *access,
-                referent: referent.clone(),
-            },
-            _ => unreachable!("only standalone descriptors open their origin"),
-        }
-    }
-
-    fn propagation_context(&self, ok: &Ty, error: &Ty, span: Span) -> Ty {
-        // Success is extracted before coercion; error escapes independently.
-        // A repeated enclosing origin must not equate the operand's two arms.
-        // Preserve correlations within each nested invariant application.
-        let mut next = 0;
-        let mut infer = |ty: &Ty| {
-            let origins = super::types::embedded_origins(ty)
-                .into_iter()
-                .collect::<BTreeSet<_>>();
-            let substitutions = origins
-                .into_iter()
-                .map(|origin| {
-                    let inferred = Origin::inferred(self.function, span, next);
-                    next += 1;
-                    (origin, inferred)
-                })
-                .collect::<BTreeMap<_, _>>();
-            ty.substitute(&|origin| substitutions[&origin])
-        };
-        result(infer(ok), infer(error))
     }
 
     fn acquisition(&mut self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
@@ -575,10 +529,7 @@ impl<'a> FunctionChecker<'a> {
             self.cleanup_regions.push();
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
-                    name,
-                    mutable,
-                    annotation,
-                    value,
+                    annotation, value, ..
                 } => {
                     let annotation = annotation
                         .as_ref()
@@ -589,7 +540,10 @@ impl<'a> FunctionChecker<'a> {
                     }
                     let value = self.expr(value, annotation.as_ref())?;
                     let value = if annotation.is_none() && value.ty.borrow().is_some() {
-                        let inferred = self.open_descriptor(&value.ty, statement.span);
+                        let inferred = self
+                            .typing
+                            .local(self.flow.bindings[&statement.span])
+                            .clone();
                         self.coerce(value, &inferred)?
                     } else {
                         value
@@ -605,71 +559,21 @@ impl<'a> FunctionChecker<'a> {
                             "a view cannot retain a temporary owner; bind the owner first",
                         ));
                     }
-                    // Reserve the resolved ID even when no initializer returns;
-                    // sibling branches must not renumber their lexical locals.
-                    let local = self.bind(
-                        self.flow.bindings[&statement.span],
-                        name,
-                        value.ty.clone(),
-                        *mutable,
-                        None,
-                        value.borrowing.clone(),
-                    );
                     if !self.program.inhabited(&value.ty) {
                         ir::Stmt::Expr(value)
                     } else {
+                        // Metadata and IDs already exist; only a returning
+                        // initializer activates initialized storage.
+                        let local =
+                            self.bind(self.flow.bindings[&statement.span], value.borrowing.clone());
                         ir::Stmt::Let { local, value }
                     }
                 }
-                ast::StmtKind::Destructure {
-                    path,
-                    fields,
-                    mutable,
-                    value,
-                } => self.destructure(path, fields, *mutable, value, statement.span)?,
+                ast::StmtKind::Destructure { fields, value, .. } => {
+                    self.destructure(fields, value, statement.span)?
+                }
                 ast::StmtKind::Assign { target, value } => {
-                    let target = self.expr_access(target, None, false)?;
-                    let place = target.place.as_ref().ok_or_else(|| {
-                        Diagnostic::new(target.span, "B004", "assignment needs a storage place")
-                    })?;
-                    self.writable_storage(place, target.span)?;
-                    let value = self.expr(value, Some(&target.ty))?;
-                    let value = self.own(value)?;
-                    if !self.program.inhabited(&value.ty) {
-                        // No replacement occurs after a nonreturning RHS.
-                        ir::Stmt::Expr(value)
-                    } else {
-                        if place.local().is_none() || !place.fields.is_empty() {
-                            self.available(place, target.span)?;
-                        }
-                        self.conflict(place, true, target.span)?;
-                        if self
-                            .loans
-                            .temporary(self.retained_loans(value.borrowing.loans()))
-                        {
-                            return Err(Diagnostic::new(
-                                value.span,
-                                "B003",
-                                "view would outlive its owner",
-                            ));
-                        }
-                        let held = self.active_values.len();
-                        self.active_values
-                            .extend(value.borrowing.positions().cloned());
-                        self.replacement_uses(place, &target.ty, statement.span)?;
-                        self.store_contents(place, &[], &value.borrowing, false, value.span)?;
-                        self.active_values.truncate(held);
-                        if place.local().is_some() && place.fields.is_empty() {
-                            self.states
-                                .get_mut(&place.local().expect("whole local destination"))
-                                .expect("binding")
-                                .moved = false;
-                        }
-                        ir::Stmt::Assign {
-                            target: Box::new(target),
-                            value,
-                        }
-                    }
+                    self.assignment(target, value, statement.span)?
                 }
                 ast::StmtKind::Return(value) => {
                     let value =
@@ -699,17 +603,14 @@ impl<'a> FunctionChecker<'a> {
                     ir::Stmt::Expr(value)
                 }
             };
-            match &statement.kind {
-                ast::StmtKind::Let { .. } => self.cleanup_regions.register_in(
-                    lexical_region,
-                    cleanup::Owner::Local(self.flow.bindings[&statement.span]),
-                ),
-                ast::StmtKind::Destructure { .. } => {
-                    if let ir::Stmt::Destructure { fields, .. } = &checked {
-                        for (_, local) in fields {
-                            self.cleanup_regions
-                                .register_in(lexical_region, cleanup::Owner::Local(*local));
-                        }
+            match &checked {
+                ir::Stmt::Let { local, .. } => self
+                    .cleanup_regions
+                    .register_in(lexical_region, cleanup::Owner::Local(*local)),
+                ir::Stmt::Destructure { fields, .. } => {
+                    for (_, local) in fields {
+                        self.cleanup_regions
+                            .register_in(lexical_region, cleanup::Owner::Local(*local));
                     }
                 }
                 _ => {}
@@ -836,8 +737,8 @@ impl<'a> FunctionChecker<'a> {
         self.live = self.flow.after[&syntax.span].clone();
         // Keep field-chain recursion outside the large expression dispatcher's
         // debug stack frame, which would otherwise grow with every suffix.
-        if let ast::ExprKind::Field(base, name) = &syntax.kind {
-            let checked = self.field(syntax, base, name, expected, reading)?;
+        if let ast::ExprKind::Field(base, _) = &syntax.kind {
+            let checked = self.field(syntax, base, reading)?;
             return self.finish_expression(
                 checked,
                 expected.filter(|_| required),
@@ -858,9 +759,7 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<Expr> {
         let span = syntax.span;
         let checked = match &syntax.kind {
-            ast::ExprKind::Number(literal) => {
-                self.numeric_literal(literal, literal.negative, span)?
-            }
+            ast::ExprKind::Number(_) => self.numeric_literal(span),
             ast::ExprKind::Bool(value) => self.expression(Ty::Bool, ExprKind::Bool(*value), span),
             ast::ExprKind::Bytes(value) => {
                 let loan = self.loans.issue(
@@ -936,7 +835,7 @@ impl<'a> FunctionChecker<'a> {
                 self.binary(*operator, left, right, span)?
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
-            ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected)?,
+            ast::ExprKind::Call { callee, args } => self.call(callee, args, span)?,
             ast::ExprKind::Specialize { .. } => {
                 return Err(Diagnostic::new(
                     span,
@@ -944,53 +843,16 @@ impl<'a> FunctionChecker<'a> {
                     "application needs a call or constructor",
                 ));
             }
-            ast::ExprKind::Record { path, fields } => {
-                let path = path.path().expect("record initializer has a parsed path");
-                let explicit = path.arguments(path.names.len(), span)?;
-                let ty = match self.names.symbol(self.module, &path.names, span)? {
-                    Symbol::Record(id) => {
-                        self.nominal_type(Owner::Record(id), explicit, expected, span)?
-                    }
-                    Symbol::Alias(id) => self.alias_value_type(id, explicit, expected, span)?,
-                    _ => {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "record construction needs a record type",
-                        ));
-                    }
-                };
-                let Ty::Record(id, _) = &ty else {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "record construction needs a record type",
-                    ));
-                };
-                let id = *id;
-                for field in 0..self.program.records[id].fields.len() {
-                    self.value_types().field_access(id, field, span)?;
-                }
+            ast::ExprKind::Record { fields, .. } => {
+                let facts = self.typing.type_use(span).clone();
+                self.admit_type_use(&facts)?;
+                let ty = self.inference.ty(&facts.application.ty);
+                let selected = self.typing.record_fields(span).to_vec();
                 let base = self.active_values.len();
-                let mut seen = BTreeSet::new();
                 let mut values = Vec::new();
                 let mut stopped = false;
                 let mut isolated = None;
-                for (name, syntax) in fields {
-                    let field = self.program.records[id]
-                        .fields
-                        .iter()
-                        .position(|field| &field.name == name)
-                        .ok_or_else(|| {
-                            Diagnostic::new(syntax.span, "N002", format!("unknown field {name}"))
-                        })?;
-                    if !seen.insert(field) {
-                        return Err(Diagnostic::new(
-                            syntax.span,
-                            "N001",
-                            "duplicate field initializer",
-                        ));
-                    }
+                for ((_, syntax), field) in fields.iter().zip(selected) {
                     if stopped && isolated.is_none() {
                         isolated = Some((self.hypothetical(), values.len()));
                     }
@@ -1001,13 +863,6 @@ impl<'a> FunctionChecker<'a> {
                     self.active_values
                         .extend(value.borrowing.positions().cloned());
                     values.push((field, value));
-                }
-                if seen.len() != self.program.records[id].fields.len() {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "record initializer is missing fields",
-                    ));
                 }
                 if let Some((scope, start)) = isolated {
                     self.finish_hypothetical_operands(
@@ -1044,12 +899,7 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
             ast::ExprKind::Try(inner) => {
-                let expected_inner =
-                    expected.map(|ok| match &self.program.signatures[self.function].result {
-                        Ty::Result(_, error) => self.propagation_context(ok, error, span),
-                        _ => Ty::Unit,
-                    });
-                let inner = self.expr_context(inner, expected_inner.as_ref(), true, false)?;
+                let inner = self.expr_context(inner, None, true, false)?;
                 if !self.program.inhabited(&inner.ty) {
                     return Ok(inner);
                 }

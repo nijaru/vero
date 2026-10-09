@@ -14,11 +14,13 @@ use crate::{
     source::{Diagnostic, Result, Span},
 };
 
+#[derive(Clone)]
 pub(super) struct Context {
     pub expected: Ty,
     pub message: &'static str,
 }
 
+#[derive(Clone)]
 pub(super) struct TypeUse {
     pub application: TypeApplication,
     pub context: Option<Context>,
@@ -38,6 +40,7 @@ impl TypeUse {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Constructor {
     pub tag: Tag,
     pub owner: TypeUse,

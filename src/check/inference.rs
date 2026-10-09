@@ -45,54 +45,37 @@ impl Inference {
         self.revision + self.numbers.revision
     }
 
-    pub fn numeric_variable(&mut self, span: crate::source::Span) -> Ty {
-        self.numbers.variable(span)
+    pub fn with_numbers(numbers: Numbers) -> Self {
+        assert!(
+            numbers.finalized,
+            "lexical numeric selection precedes access checking"
+        );
+        Self {
+            numbers,
+            ..Self::default()
+        }
     }
 
-    pub fn integer_variable(&mut self, span: crate::source::Span) -> Ty {
-        self.numbers.integer_variable(span)
-    }
-
-    pub fn numeric_literal(
-        &mut self,
-        span: crate::source::Span,
-        literal: &crate::ast::NumberLiteral,
-        negative: bool,
-    ) -> crate::source::Result<Ty> {
-        self.numbers
-            .literal(span, literals::Literal::new(literal, negative))
-    }
-
-    pub fn numeric_equations(&mut self, left: &Ty, right: &Ty) -> bool {
-        match (left, right) {
+    pub fn numeric_compatible(&self, left: &Ty, right: &Ty) -> bool {
+        let left = self.numbers.ty(left);
+        let right = self.numbers.ty(right);
+        match (&left, &right) {
             (
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-            ) => self.numbers.equate(left, right),
+            ) => left == right,
             (
                 Ty::Reference { referent: left, .. },
                 Ty::Reference {
                     referent: right, ..
                 },
             )
-            | (Ty::List(left), Ty::List(right)) => self.numeric_equations(left, right),
+            | (Ty::List(left), Ty::List(right)) => self.numeric_compatible(left, right),
             (Ty::Result(a, b), Ty::Result(c, d)) => {
-                self.numeric_equations(a, c) && self.numeric_equations(b, d)
+                self.numeric_compatible(a, c) && self.numeric_compatible(b, d)
             }
             _ => true,
         }
-    }
-
-    pub fn numeric_compatible(&self, left: &Ty, right: &Ty) -> bool {
-        self.numbers.compatible(left, right)
-    }
-
-    pub fn negatable_number(&mut self, ty: &Ty) -> bool {
-        self.numbers.negatable(ty)
-    }
-
-    pub fn finalize_numbers(&mut self) -> crate::source::Result<()> {
-        self.numbers.finalize()
     }
 
     pub fn origin_checkpoint(&self) -> OriginCheckpoint {
@@ -156,7 +139,7 @@ impl Inference {
             (
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
                 Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-            ) => self.numbers.equate(&actual, &expected),
+            ) => actual == expected,
             (Ty::View(a), Ty::View(b)) => !invariant || self.equate(*a, *b, bounds),
             (
                 Ty::Reference {

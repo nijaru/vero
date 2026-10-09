@@ -97,7 +97,7 @@ impl FunctionChecker<'_> {
         if !hypothetical {
             if self.controls[index].ty.is_none() {
                 let ty = if value.ty.borrow().is_some() && expected.is_none() {
-                    self.open_descriptor(&value.ty, id)
+                    self.typing.ty(id).clone()
                 } else {
                     value.ty.clone()
                 };

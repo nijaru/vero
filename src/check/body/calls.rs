@@ -1,52 +1,17 @@
-use super::{FunctionChecker, Symbol};
+use super::FunctionChecker;
 use crate::ast;
-use crate::check::builtin_header::BuiltinHeader;
+use crate::check::typing;
 use crate::ir::loans::{Access, Site, Target};
 use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
-    pub(super) fn tags(&self, ty: &Ty, span: Span) -> Result<Vec<Tag>> {
-        match ty {
-            Ty::Result(ok, error) => Ok([(Tag::Ok, ok), (Tag::Err, error)]
-                .into_iter()
-                .filter(|(_, ty)| self.program.inhabited(ty))
-                .map(|(tag, _)| tag)
-                .collect()),
-            Ty::Enum(id, _) => Ok((0..self.program.enums[*id].variants.len())
-                .filter(|&variant| {
-                    self.program
-                        .variant_type(ty, variant)
-                        .as_ref()
-                        .is_none_or(|payload| self.program.inhabited(payload))
-                })
-                .map(|variant| Tag::Variant { id: *id, variant })
-                .collect()),
-            Ty::BuiltinEnum(kind) => {
-                Ok(kind.variants().iter().copied().map(Tag::Builtin).collect())
-            }
-            _ if !self.program.inhabited(ty) => Ok(vec![]),
-            _ => Err(Diagnostic::new(
-                span,
-                "T001",
-                "match requires a Result or enum",
-            )),
-        }
-    }
-
-    pub(super) fn constructor(
-        &mut self,
-        value_path: &ast::ValuePath<'_>,
-        span: Span,
-        expected: Option<&Ty>,
-    ) -> Result<Option<(Tag, Ty, Option<Ty>)>> {
-        let Some(header) = self.value_types().constructor(value_path, span, expected)? else {
-            return Ok(None);
-        };
+    pub(super) fn constructor(&mut self, span: Span) -> Result<(Tag, Ty, Option<Ty>)> {
+        let header = self.typing.constructor(span).clone();
         self.admit_type_use(&header.owner)?;
         let ty = self.inference.ty(&header.owner.application.ty);
         let payload = header.payload.map(|ty| self.inference.ty(&ty));
-        Ok(Some((header.tag, ty, payload)))
+        Ok((header.tag, ty, payload))
     }
 
     pub(super) fn call(
@@ -54,63 +19,55 @@ impl FunctionChecker<'_> {
         callee: &ast::Expr,
         args: &[ast::Expr],
         span: Span,
-        expected: Option<&Ty>,
     ) -> Result<Expr> {
-        if let Some(path) = callee.path()
-            && self.flow.local(callee).is_none()
-        {
-            if path.names.len() == 1 {
-                let primitive = match path.names[0].as_str() {
-                    "replace" => Some(Builtin::Replace),
-                    "swap" => Some(Builtin::Swap),
-                    _ => None,
+        let facts = self.typing.call(span).clone();
+        if let Some(application) = self.typing.optional_use(span).cloned() {
+            self.admit_type_use(&application)?;
+        }
+        match facts {
+            typing::Call::Exchange {
+                builtin,
+                annotation,
+            } => self.exchange(builtin, annotation, args, span),
+            typing::Call::Function {
+                function,
+                origins,
+                prefix,
+                receiver,
+            } => {
+                let receiver = receiver
+                    .map(|site| self.call_receiver(callee).map(|value| (value, site)))
+                    .transpose()?;
+                self.function_call(function, origins, prefix, receiver, args, span)
+            }
+            typing::Call::Builtin {
+                builtin,
+                header,
+                receiver,
+            } => {
+                let receiver = if receiver {
+                    let mut value = self.call_receiver(callee)?;
+                    while matches!(value.ty, Ty::Reference { .. }) {
+                        value = self.dereference(value, span, false)?;
+                    }
+                    Some(value)
+                } else {
+                    None
                 };
-                if let Some(primitive) = primitive {
-                    return self.exchange(primitive, path.arguments(1, span)?, args, span);
-                }
+                self.builtin(builtin, header, receiver, args, span)
             }
-            if let Some((conversion, application)) = self.value_types().conversion(&path, span)? {
-                if let Some(application) = application {
-                    self.admit_type_use(&application)?;
-                }
-                return self.builtin(conversion, None, args, span, expected);
-            }
-            if let Some(header) = self.value_types().associated(&path, callee, span)? {
-                self.admit_type_use(&header.prefix)?;
-                let prefix = self.inference.ty(&header.prefix.application.ty);
-                let member = header.member;
-                let explicit = path
-                    .application
-                    .as_ref()
-                    .filter(|application| application.prefix == path.names.len())
-                    .map(|application| application.arguments);
-                return self.function_call(
-                    member.function,
-                    explicit,
-                    Some(prefix),
-                    None,
-                    args,
-                    span,
-                );
-            }
-            if let Some((tag, ty, payload)) = self.constructor(&path, span, expected)? {
-                let payload = match (payload, args) {
-                    (Some(ty), [syntax]) => {
-                        let value = self.expr(syntax, Some(&ty))?;
+            typing::Call::Constructor => {
+                let (tag, ty, payload) = self.constructor(span)?;
+                let payload = match payload {
+                    Some(ty) => {
+                        let value = self.expr(&args[0], Some(&ty))?;
                         let value = self.own(value)?;
                         if !self.program.inhabited(&value.ty) {
                             return Ok(value);
                         }
                         Some(Box::new(value))
                     }
-                    (None, []) => None,
-                    _ => {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "wrong number of variant arguments",
-                        ));
-                    }
+                    None => None,
                 };
                 let ty = match (tag, ty, &payload) {
                     (Tag::Ok, Ty::Result(_, error), Some(payload)) => {
@@ -127,85 +84,20 @@ impl FunctionChecker<'_> {
                 }
                 let mut value = self.expression(ty, ExprKind::Construct { tag, payload }, span);
                 value.borrowing = borrowing;
-                return Ok(value);
-            }
-            if path.names.len() == 1
-                && path.application.is_none()
-                && let Some(builtin) = match path.names[0].as_str() {
-                    "bytes" => Some(Builtin::Bytes),
-                    "list" => Some(Builtin::List),
-                    "argument" => Some(Builtin::Argument),
-                    "read_file" => Some(Builtin::ReadFile),
-                    "print_view" => Some(Builtin::PrintView),
-                    "print_i64" => Some(Builtin::PrintI64),
-                    _ => None,
-                }
-            {
-                return self.builtin(builtin, None, args, span, expected);
-            }
-            if let Ok(Symbol::Function(id)) = self.names.symbol(self.module, &path.names, span) {
-                return self.function_call(
-                    id,
-                    path.arguments(path.names.len(), span)?,
-                    None,
-                    None,
-                    args,
-                    span,
-                );
-            }
-            // Resolve again to preserve a meaningful unknown/private error.
-            if path.names.len() <= 2
-                && (path.names.len() == 1
-                    || self.names.inputs[self.module]
-                        .imports
-                        .contains_key(&path.names[0]))
-            {
-                self.names.symbol(self.module, &path.names, span)?;
-                return Err(Diagnostic::new(span, "T001", "declaration is not callable"));
+                Ok(value)
             }
         }
-        let (method_callee, explicit) =
-            if let ast::ExprKind::Specialize { base, arguments } = &callee.kind {
-                (base.as_ref(), Some(arguments.as_slice()))
-            } else {
-                (callee, None)
-            };
-        if let ast::ExprKind::Field(receiver, method) = &method_callee.kind {
-            let mut receiver = self.expr_access(receiver, None, false)?;
-            if let Some(member) = self.value_types().member(&receiver.ty, method, span)? {
-                // The adjustment is a distinct expression site from the call
-                // and the source receiver (which may itself create a loan).
-                return self.function_call(
-                    member.function,
-                    explicit,
-                    None,
-                    Some((receiver, method_callee.span)),
-                    args,
-                    span,
-                );
-            }
-            if explicit.is_none() {
-                while matches!(receiver.ty, Ty::Reference { .. }) {
-                    receiver = self.dereference(receiver, span, false)?;
-                }
-                let builtin = BuiltinHeader::method(&receiver.ty, method, span)?;
-                return self.builtin(builtin, Some(receiver), args, span, expected);
-            }
-        }
-        if callee.path().is_some_and(|path| path.application.is_some())
-            || matches!(callee.kind, ast::ExprKind::Specialize { .. })
-        {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "explicit origin arguments require a resolved function or type",
-            ));
-        }
-        Err(Diagnostic::new(
-            span,
-            "T010",
-            "only resolved functions and methods are callable",
-        ))
+    }
+
+    fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
+        let callee = match &callee.kind {
+            ast::ExprKind::Specialize { base, .. } => base.as_ref(),
+            _ => callee,
+        };
+        let ast::ExprKind::Field(receiver, _) = &callee.kind else {
+            unreachable!("elaborated receiver site")
+        };
+        self.expr_access(receiver, None, false)
     }
 
     pub(super) fn argument(&mut self, mut value: Expr, passing: Passing) -> Result<Expr> {
@@ -407,27 +299,11 @@ impl FunctionChecker<'_> {
     fn builtin(
         &mut self,
         builtin: Builtin,
+        header: crate::check::builtin_header::BuiltinHeader,
         receiver: Option<Expr>,
         syntax_args: &[ast::Expr],
         span: Span,
-        expected: Option<&Ty>,
     ) -> Result<Expr> {
-        let header = BuiltinHeader::new(
-            self.program,
-            &mut self.inference.numbers,
-            self.function,
-            builtin,
-            receiver.as_ref().map(|value| &value.ty),
-            expected,
-            span,
-        )?;
-        if header.parameters.len() != syntax_args.len() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "wrong number of builtin arguments",
-            ));
-        }
         let base = self.active_arguments.len();
         let mut args = Vec::new();
         let mut passes = Vec::new();

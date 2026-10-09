@@ -158,8 +158,12 @@ affine owners transfer ownership.
 A moved owner cannot be read or transferred until its whole writable storage
 (`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
 still requires an initialized record, including after evaluation of the RHS.
-The RHS evaluates before replacement; a nonreturning RHS performs no replacement. After branching, an
-owner must be initialized on every continuing path.
+The RHS receives type context without reading its destination. It evaluates
+first; only if it returns is the target evaluated once, the old value destroyed,
+and the new value installed. The RHS may therefore repair a moved descriptor or
+parent before target access. A nonreturning RHS skips the target entirely. If the
+target exits, the prepared RHS still receives ordinary cleanup. After branching,
+an owner must be initialized on every continuing path.
 `replace[T](target, value)` exchanges an initialized writable place with an
 owned value and returns the displaced owner without destroying it. `swap[T](left,
 right)` exchanges two nonoverlapping initialized writable places and returns Unit.

@@ -1,44 +1,15 @@
 use super::FunctionChecker;
 use crate::check::{type_application::Obligations, value_types::TypeUse};
-use crate::ir::{
-    Ty,
-    origins::{Origin, Owner},
-};
+use crate::ir::{Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
     pub(super) fn local_type(&mut self, syntax: &crate::ast::TypeExpr) -> Result<Ty> {
-        let application = self.value_types().local(syntax)?;
+        let application = self.typing.type_use(syntax.span).clone();
         self.admit_type_use(&application)?;
         // Keep raw annotation variables for path-local supplier evidence,
         // including when a loop replay already has equality links.
         Ok(application.application.ty)
-    }
-
-    pub(super) fn nominal_type(
-        &mut self,
-        owner: Owner,
-        explicit: Option<&[crate::ast::TypeArg]>,
-        expected: Option<&Ty>,
-        span: Span,
-    ) -> Result<Ty> {
-        let application = self
-            .value_types()
-            .nominal(owner, explicit, expected, span)?;
-        self.admit_type_use(&application)?;
-        Ok(self.inference.ty(&application.application.ty))
-    }
-
-    pub(super) fn alias_value_type(
-        &mut self,
-        id: usize,
-        explicit: Option<&[crate::ast::TypeArg]>,
-        expected: Option<&Ty>,
-        span: Span,
-    ) -> Result<Ty> {
-        let application = self.value_types().alias(id, explicit, expected, span)?;
-        self.admit_type_use(&application)?;
-        Ok(self.inference.ty(&application.application.ty))
     }
 
     pub(super) fn admit_type_use(&mut self, facts: &TypeUse) -> Result<()> {

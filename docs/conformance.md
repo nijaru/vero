@@ -56,6 +56,15 @@ Tests use source checking, native execution, and independent expected results.
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
 | CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
 
+`tests/assignment.rs` checks RHS-first access with moved-descriptor and parent
+repair, contextual Results and phantom methods, whole-function numeric
+constraints, and retained RHS DATA during late target evaluation. Native cases
+observe once-only target/RHS effects, caller-slot replacement, displaced Drop,
+skipped targets after return, and prepared-owner cleanup after a target exits.
+Focused compiler cases also check late-target liveness and canonical hypothetical
+locals removed by nested joins. These checks ran on macOS arm64; they do not
+qualify borrowed custom Drop, full presence checking, or refreshed other hosts.
+
 `tests/methods.rs` checks inherent member registration, collision/privacy rules,
 receiver types and access, explicit origin applications, temporary escape, and
 implicit parameter-slot escape. Receiver cases distinguish shared adjustment,

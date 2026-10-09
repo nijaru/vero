@@ -43,6 +43,10 @@ impl Numbers {
     }
 
     pub fn variable(&mut self, site: Span) -> Ty {
+        assert!(
+            !self.finalized,
+            "numeric variables belong to lexical elaboration"
+        );
         if let std::collections::btree_map::Entry::Vacant(entry) = self.nodes.entry(site) {
             entry.insert(Node {
                 parent: site,
@@ -59,7 +63,16 @@ impl Numbers {
         ty
     }
 
-    pub(super) fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
+    pub fn literal_source(
+        &mut self,
+        site: Span,
+        source: &crate::ast::NumberLiteral,
+        negative: bool,
+    ) -> Result<Ty> {
+        self.literal(site, Literal::new(source, negative))
+    }
+
+    fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
         let floating = value.floating;
         match self.literals.entry(site) {
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -100,11 +113,8 @@ impl Numbers {
         }
     }
 
-    pub fn compatible(&self, left: &Ty, right: &Ty) -> bool {
-        self.domain(left) & self.domain(right) != 0
-    }
-
     pub fn equate(&mut self, left: &Ty, right: &Ty) -> bool {
+        assert!(!self.finalized, "numeric equations precede selection");
         let domain = self.domain(left) & self.domain(right);
         if domain == 0 {
             return false;
@@ -127,6 +137,7 @@ impl Numbers {
     }
 
     fn restrict(&mut self, ty: &Ty, allowed: u16) -> bool {
+        assert!(!self.finalized, "numeric domains precede selection");
         let domain = self.domain(ty) & allowed;
         if domain == 0 {
             return false;
@@ -180,6 +191,7 @@ impl Numbers {
     }
 
     pub fn finalize(&mut self) -> Result<()> {
+        assert!(!self.finalized, "numeric literals are selected once");
         for (&site, node) in &mut self.nodes {
             if node.parent == site && node.domain.count_ones() != 1 {
                 // Numeric equality never chooses a fitting width from a literal

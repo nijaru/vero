@@ -25,7 +25,9 @@ inputs when parsing or staging fails.
 | Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, header-first import cycles |
 | Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
 | Declarations | `src/check/mod.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
-| Flow and bodies | `src/check/flow.rs`, `body.rs`, `body/` | Lexical IDs, liveness, initialization, access, calls, and storage effects |
+| Lexical resolution | `src/check/flow.rs` | Binding IDs, declaration metadata, and jump targets |
+| Function typing | `src/check/typing.rs`, `typing/`, `value_types.rs` | Expression contexts, resolved headers/members, raw origin terms, and numeric selection |
+| Access and bodies | `src/check/body.rs`, `body/`, `flow.rs` | Type-informed liveness, initialization, loans, cleanup uses, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
 | Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
@@ -51,7 +53,13 @@ are obligations, not new assumptions for callers. Local annotations and nominal
 or alias applications elaborate type terms without reading operand storage.
 Their collected bounds and unresolved application origins are admitted at the
 actual use site; they are not unconditional origin facts or loan suppliers.
-Expression typing and ownership checking remain interleaved.
+Each function elaborates its original AST before access checking. Private facts
+retain lexical declaration types, expression contexts, resolved members and call
+contracts, and scoped origin obligations. They contain no storage state, DATA,
+loans, or supplier evidence, and have no execution or lowering route. The access
+walk consumes those facts in evaluation order. Lexical metadata exists even for
+declarations whose initializers or enclosing operands never execute; only
+returning initializers activate storage and register cleanup owners.
 
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
@@ -118,16 +126,17 @@ old value. Primitive identity and concrete operand types are checked facts, not
 native spelling dispatch or a generic-body specialization.
 
 Numeric syntax retains digits, radix, sign, and integer/floating literal class
-in the AST without machine-range clipping. The function's Inference owns finite
-numeric equality constraints and
-mathematical literal facts alongside, but separate from, origin constraints.
+in the AST without machine-range clipping. Function elaboration owns one finite
+numeric constraint graph and its mathematical literal facts, independently of
+origin evidence.
 Annotations, assignments, operators, and declared signatures constrain one type
 per binding before defaulting open integer literal variables to I64 and floats
 to F64. Integer literals may select a floating type; concrete runtime integers
-cannot. Literal magnitudes do not choose a fitting width. Hypothetical checking
-captures an origin-only checkpoint and restores runtime facts, retaining lexical
-numeric constraints and mathematical literals, including discarded operand suffixes.
-All literal ranges are checked after selection; one Draft canonicalization then
+cannot. Literal magnitudes do not choose a fitting width. Selection and range
+checking finish before access checking, including literals in discarded operand
+suffixes. The numeric graph is then immutable. Hypothetical access checking
+restores runtime facts and conditional origins, not lexical numeric selection.
+One Draft canonicalization then
 publishes concrete widths, signedness, and bit patterns. The checked program
 contains neither numeric variables nor mathematical literal nodes. Typed unsigned
 unary negation diagnoses; signed integer negation remains checked.
@@ -402,11 +411,19 @@ union their possible addresses, and retain only authority proved on every
 coexisting predecessor. A one-way child permission does not establish peers.
 Loops intersect entry and backedge relationships; same-call sibling facts do
 not become permissions between old and new iterations.
-A whole-local assignment can reinitialize writable storage;
-locating its destination does not read the old value. Replacement checks run
-after RHS evaluation and revalidate partial-place initialization.
+Assignment obtains context from the target's lexical type without reading its
+storage. It acquires and holds the RHS first, then evaluates the actual target
+once in the resulting state. A whole-local assignment can reinitialize writable
+storage; partial destinations require an initialized parent at that late access.
+Type-informed liveness keeps target descriptors live across a returning RHS,
+but does not retain a skipped target's demand across a nonreturning one.
 
-A nonreturning RHS performs no replacement. Nonreturning operands retain already
+A nonreturning RHS does not evaluate the target or perform replacement. If the
+target exits after preparing the RHS, a checked sequence retains that initialized
+prefix through ordinary exit cleanup. Hypothetical binding scopes retain all
+activated declaration IDs, even when a nested join has removed their storage
+states, so conditional types canonicalize before their origin links are discarded.
+Nonreturning operands retain already
 prepared values in a checked sequence, without invoking the enclosing operation.
 Nonreturning conditions do not select branches or enter while bodies. Own
 breaks during a condition can still continue the while; own continues feed its

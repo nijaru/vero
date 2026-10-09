@@ -9,6 +9,7 @@ use crate::{
     source::{Diagnostic, Result, Span},
 };
 
+#[derive(Clone)]
 pub(super) struct BuiltinHeader {
     pub output: Ty,
     pub receiver: Option<Passing>,

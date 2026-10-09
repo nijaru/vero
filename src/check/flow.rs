@@ -6,8 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Live = BTreeSet<usize>;
 
+pub(super) struct Declaration {
+    pub name: String,
+    pub mutable: bool,
+    pub depth: usize,
+}
+
 #[derive(Default)]
 pub(super) struct Flow {
+    stopped: BTreeSet<Span>,
+    pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
     pub after: BTreeMap<Span, Live>,
@@ -28,9 +36,16 @@ impl Flow {
             resolver.scopes[0].insert(parameter.name.clone(), id);
         }
         resolver.block(&function.body)?;
-        let mut flow = resolver.flow;
-        flow.block(&function.body, Live::new());
-        Ok(flow)
+        Ok(resolver.flow)
+    }
+
+    pub fn liveness(&mut self, body: &ast::Block, stopped: BTreeSet<Span>) {
+        assert!(
+            self.after.is_empty(),
+            "liveness follows lexical typing once"
+        );
+        self.stopped = stopped;
+        self.block(body, Live::new());
     }
 
     pub fn local(&self, expression: &ast::Expr) -> Option<usize> {
@@ -66,13 +81,16 @@ impl Flow {
                     {
                         live.remove(&id);
                     }
-                    let live = self.expression(value, live);
-                    self.after.insert(target.span, live.clone());
-                    if matches!(target.kind, ExprKind::Name(_)) {
+                    // The address is evaluated after the prepared RHS. Its
+                    // descriptor demand is therefore live across the RHS; the
+                    // RHS may re-add a whole local killed at the store point.
+                    let live = if matches!(target.kind, ExprKind::Name(_)) {
+                        self.after.insert(target.span, live.clone());
                         live
                     } else {
                         self.expression(target, live)
-                    }
+                    };
+                    self.expression(value, live)
                 }
                 StmtKind::Return(value) => self.expression(value, Live::new()),
                 StmtKind::Expr(value) => self.expression(value, live),
@@ -124,6 +142,12 @@ impl Flow {
     }
 
     fn expression(&mut self, expression: &ast::Expr, mut live: Live) -> Live {
+        // No continuation demand crosses a statically nonreturning operand.
+        // Jumps restore their own target's demand below; prepared operands
+        // are retained separately by the access walk.
+        if self.stopped.contains(&expression.span) {
+            live.clear();
+        }
         self.after.insert(expression.span, live.clone());
         match &expression.kind {
             ExprKind::Name(_) => {
@@ -202,10 +226,18 @@ struct Resolver {
 }
 
 impl Resolver {
-    fn bind(&mut self, name: &str, span: Span) -> Result<()> {
+    fn bind(&mut self, name: &str, mutable: bool, span: Span) -> Result<()> {
         let id = self.next;
         self.next += 1;
         self.flow.bindings.insert(span, id);
+        self.flow.declarations.insert(
+            id,
+            Declaration {
+                name: name.into(),
+                mutable,
+                depth: self.scopes.len() - 1,
+            },
+        );
         if name != "_"
             && self
                 .scopes
@@ -227,19 +259,29 @@ impl Resolver {
         self.scopes.push(BTreeMap::new());
         for statement in &block.statements {
             match &statement.kind {
-                StmtKind::Let { name, value, .. } => {
+                StmtKind::Let {
+                    name,
+                    mutable,
+                    value,
+                    ..
+                } => {
                     self.expression(value)?;
-                    self.bind(name, statement.span)?;
+                    self.bind(name, *mutable, statement.span)?;
                 }
-                StmtKind::Destructure { fields, value, .. } => {
+                StmtKind::Destructure {
+                    fields,
+                    mutable,
+                    value,
+                    ..
+                } => {
                     self.expression(value)?;
                     for field in fields {
-                        self.bind(&field.binding, field.span)?;
+                        self.bind(&field.binding, *mutable, field.span)?;
                     }
                 }
                 StmtKind::Assign { target, value } => {
-                    self.expression(target)?;
                     self.expression(value)?;
+                    self.expression(target)?;
                 }
                 StmtKind::Return(value) | StmtKind::Expr(value) => self.expression(value)?,
                 StmtKind::Break { label, value } => {
@@ -340,7 +382,7 @@ impl Resolver {
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());
                     if let Some(name) = &arm.pattern.binding {
-                        self.bind(name, arm.pattern.span)?;
+                        self.bind(name, false, arm.pattern.span)?;
                     }
                     self.block(&arm.body)?;
                     self.scopes.pop();
@@ -373,6 +415,12 @@ mod tests {
         function
     }
 
+    fn resolve(function: &ast::Function) -> Result<Flow> {
+        let mut flow = Flow::resolve(function)?;
+        flow.liveness(&function.body, BTreeSet::new());
+        Ok(flow)
+    }
+
     fn span(text: &str, fragment: &str) -> Span {
         let start = text.find(fragment).unwrap();
         Span {
@@ -394,7 +442,7 @@ mod tests {
     fn resolves_nearest_targets_and_shadowed_labels_in_a_distinct_namespace() {
         let text = "fn f['outer](outer:I64)->Unit{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
         let function = function(text);
-        let flow = Flow::resolve(&function).unwrap();
+        let flow = resolve(&function).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: loop {while");
         let inner = target(&flow, text, "break 'outer outer", "'outer: loop {break");
         target(&flow, text, "break", "while true");
@@ -426,9 +474,45 @@ mod tests {
     }
 
     #[test]
+    fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
+        let syntax = function("fn f(move p:&'static mut I64,value:I64)->Unit{*p=value}");
+        let flow = resolve(&syntax).unwrap();
+        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+            panic!("assignment");
+        };
+        assert_eq!(flow.after[&value.span], Live::from([0]));
+        assert!(flow.after[&target.span].is_empty());
+
+        let syntax = function("fn f(mut slot:I64,value:I64)->Unit{slot=value; use(slot)}");
+        let flow = resolve(&syntax).unwrap();
+        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+            panic!("assignment");
+        };
+        assert!(flow.after[&target.span].is_empty());
+        assert!(flow.after[&value.span].is_empty());
+
+        let syntax = function("fn f()->Unit{*{let lhs=pointer();lhs}={let rhs=1;rhs}}");
+        let flow = resolve(&syntax).unwrap();
+        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+            panic!("assignment");
+        };
+        let ExprKind::Deref(target) = &target.kind else {
+            panic!("dereference")
+        };
+        let ExprKind::Block(target) = &target.kind else {
+            panic!("target block")
+        };
+        let ExprKind::Block(value) = &value.kind else {
+            panic!("RHS block")
+        };
+        assert_eq!(flow.bindings[&value.statements[0].span], 0);
+        assert_eq!(flow.bindings[&target.statements[0].span], 1);
+    }
+
+    #[test]
     fn while_target_is_in_scope_during_condition_evaluation() {
         let text = "fn f()->Unit{'test: while {continue 'test; false} {break 'test}}";
-        let flow = Flow::resolve(&function(text)).unwrap();
+        let flow = resolve(&function(text)).unwrap();
         let header = target(&flow, text, "continue 'test", "'test: while");
         assert_eq!(target(&flow, text, "break 'test", "'test: while"), header);
         assert!(flow.headers[&header].is_empty());
@@ -468,7 +552,7 @@ mod tests {
                 "break 'x",
             ),
         ] {
-            let error = Flow::resolve(&function(text)).err().unwrap();
+            let error = resolve(&function(text)).err().unwrap();
             assert_eq!(error.code, code, "{text}");
             assert_eq!(error.message, message, "{text}");
             assert_eq!(error.span, span(text, fragment), "{text}");
@@ -484,14 +568,14 @@ mod tests {
         let ast::Decl::Function(second) = &module.declarations[1] else {
             panic!()
         };
-        assert!(Flow::resolve(first).is_ok());
-        assert_eq!(Flow::resolve(second).err().unwrap().code, "N002");
+        assert!(resolve(first).is_ok());
+        assert_eq!(resolve(second).err().unwrap().code, "N002");
     }
 
     #[test]
     fn break_payload_uses_target_exit_not_the_unreachable_suffix() {
         let text = "fn f(payload:I64, exit:I64, dead:I64)->Unit{let result=loop {break payload; use(dead)}; use(exit)}";
-        let flow = Flow::resolve(&function(text)).unwrap();
+        let flow = resolve(&function(text)).unwrap();
         let target = target(&flow, text, "break payload", "loop {");
         assert_eq!(flow.exits[&target], Live::from([1]));
         assert_eq!(flow.after[&target], Live::from([1]));
@@ -516,7 +600,7 @@ mod tests {
             ("if false {break exit}", Live::from([0])),
         ] {
             let text = format!("fn f(exit:I64)->Unit{{loop {{{body}}}; use(exit)}}");
-            let flow = Flow::resolve(&function(&text)).unwrap();
+            let flow = resolve(&function(&text)).unwrap();
             let target = span(&text, &format!("loop {{{body}}}"));
             assert_eq!(flow.headers[&target], expected, "{body}");
             assert_eq!(flow.after[&target], Live::from([0]), "{body}");
@@ -526,7 +610,7 @@ mod tests {
     #[test]
     fn nested_outer_jumps_use_enclosing_fixed_points_and_preserve_binding_ids() {
         let text = "fn f(seed:I64, exit:I64)->Unit{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}}; use(exit)}";
-        let flow = Flow::resolve(&function(text)).unwrap();
+        let flow = resolve(&function(text)).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: while");
         let inner = span(
             text,

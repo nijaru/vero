@@ -77,7 +77,7 @@ impl<'a> CallHeader<'a> {
         Ok(Self::new(program, function, origins))
     }
 
-    fn new(program: &'a CheckedProgram, function: usize, origins: Vec<Origin>) -> Self {
+    pub fn new(program: &'a CheckedProgram, function: usize, origins: Vec<Origin>) -> Self {
         let signature = &program.signatures[function];
         assert_eq!(
             origins.len(),

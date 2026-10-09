@@ -16,7 +16,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Obligations {
     pub requirements: Bounds,
     pub applications: BTreeSet<Origin>,
@@ -55,6 +55,7 @@ impl Obligations {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct TypeApplication {
     pub ty: Ty,
     pub obligations: Obligations,

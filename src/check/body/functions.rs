@@ -12,21 +12,13 @@ impl FunctionChecker<'_> {
     pub(super) fn function_call(
         &mut self,
         id: usize,
-        explicit: Option<&[ast::TypeArg]>,
+        origins: Vec<Origin>,
         prefix: Option<Ty>,
         mut receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
-        let mut header = CallHeader::source(
-            self.program,
-            self.function,
-            id,
-            explicit,
-            args.len(),
-            receiver.is_some(),
-            span,
-        )?;
+        let mut header = CallHeader::new(self.program, id, origins);
         let signature = header.signature;
         for (longer, shorter) in header.requirements() {
             self.inference.require(longer, shorter);
@@ -74,7 +66,7 @@ impl FunctionChecker<'_> {
                 )?
             };
             if self.program.inhabited(&value.ty)
-                && !self.inference.numeric_equations(&value.ty, &contextual)
+                && !self.inference.numeric_compatible(&value.ty, &contextual)
             {
                 return Err(self.mismatch(value.span, &self.inference.ty(&value.ty), &contextual));
             }

@@ -12,7 +12,7 @@ pub(super) struct Hypothetical {
     inference: OriginCheckpoint,
     applications: BTreeSet<(Span, Origin)>,
     outgoing: usize,
-    first_local: usize,
+    bindings: usize,
     arguments: usize,
     values: usize,
     controls: Vec<super::control::Target>,
@@ -24,12 +24,14 @@ impl FunctionChecker<'_> {
         for target in &mut self.controls {
             target.hypothetical = true;
         }
+        let bindings = self.hypothetical_bindings.len();
+        self.hypothetical_bindings.push(BTreeSet::new());
         Hypothetical {
+            bindings,
             memory: self.snapshot(),
             inference: self.inference.origin_checkpoint(),
             applications: self.inferred_applications.clone(),
             outgoing: self.proofs.outgoing.len(),
-            first_local: self.locals.len(),
             arguments: self.active_arguments.len(),
             values: self.active_values.len(),
             controls,
@@ -45,8 +47,8 @@ impl FunctionChecker<'_> {
         self.validate_inference(span)?;
         // Validate new applications without prematurely finalizing outer ones.
         self.resolve_applications(Some(&scope.applications))?;
-        self.inference
-            .finish(&mut self.locals[scope.first_local..], body);
+        self.finish_hypothetical_locals(&scope);
+        self.inference.finish(&mut [], body);
         self.restore_hypothetical(scope);
         Ok(())
     }
@@ -59,13 +61,33 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         self.validate_inference(span)?;
         self.resolve_applications(Some(&scope.applications))?;
-        self.inference
-            .finish_operands(&mut self.locals[scope.first_local..], values);
+        self.finish_hypothetical_locals(&scope);
+        self.inference.finish_operands(&mut [], values);
         self.restore_hypothetical(scope);
         Ok(())
     }
 
+    fn finish_hypothetical_locals(&mut self, scope: &Hypothetical) {
+        assert_eq!(
+            self.hypothetical_bindings.len(),
+            scope.bindings + 1,
+            "nested hypothetical binding scope"
+        );
+        // Joins may have removed these storage states already. Canonicalize
+        // every declaration activated in this scope before discarding its
+        // conditional origin links, not just states surviving its last join.
+        for &id in &self.hypothetical_bindings[scope.bindings] {
+            self.locals[id].ty = self.inference.ty(&self.locals[id].ty);
+        }
+    }
+
     fn restore_hypothetical(&mut self, scope: Hypothetical) {
+        assert_eq!(
+            self.hypothetical_bindings.len(),
+            scope.bindings + 1,
+            "nested hypothetical binding scope"
+        );
+        self.hypothetical_bindings.pop();
         self.restore(scope.memory);
         self.inference.restore_origins(scope.inference);
         self.inferred_applications = scope.applications;
@@ -75,5 +97,49 @@ impl FunctionChecker<'_> {
         self.controls = scope.controls;
         // Lexical IDs and checked access obligations remain: unreachable source
         // must still satisfy ordinary type, ownership, and access rules.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ir::{Ty, origins::Origin};
+
+    #[test]
+    fn hypothetical_nested_bindings_keep_canonical_types_after_storage_joins() {
+        let program = crate::check_source(
+            r#"
+struct Token['a]{}
+fn f(r:Result[Never,I64],flag:Bool)->I64 {
+    match r {
+        Ok(n)=>{
+            if flag {
+                let t:Token['_]=Token['static]{}
+                let _=t
+            }else{()}
+            0
+        },
+        Err(n)=>{n}
+    }
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        let function = program
+            .signatures
+            .iter()
+            .position(|signature| signature.name == "f")
+            .unwrap();
+        for name in ["t", "_"] {
+            let local = program.functions[function]
+                .locals
+                .iter()
+                .find(|local| local.name == name)
+                .unwrap();
+            let Ty::Record(_, origins) = &local.ty else {
+                panic!("Token binding")
+            };
+            assert_eq!(origins.as_slice(), &[Origin::Static], "{name}");
+        }
     }
 }
