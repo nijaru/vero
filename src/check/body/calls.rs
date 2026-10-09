@@ -428,7 +428,25 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
-        if let Some(place) = &value.place {
+        self.prepare_argument((&value).into(), passing)?;
+        // ReadCopy ABI values are evaluated now, not from the mutable source
+        // slot after later operands have run.
+        if passing == Passing::ReadCopy {
+            value.borrowing = self.freeze_value(&value.borrowing, value.span);
+        }
+        if passing == Passing::Take {
+            self.own(value)
+        } else {
+            Ok(value)
+        }
+    }
+
+    pub(super) fn prepare_argument(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        passing: Passing,
+    ) -> Result<()> {
+        if let Some(place) = value.place {
             self.available(place, value.span)?;
             if passing == Passing::ReadCopy {
                 // Receivers are resolved without reading their storage first.
@@ -444,7 +462,7 @@ impl FunctionChecker<'_> {
         }
         if !value.borrowing.is_empty() {
             let leaves = self
-                .input_descriptors(0, passing, &value.ty, &value)
+                .input_descriptors(0, passing, value.ty, value)
                 .into_iter()
                 .filter(|input| !input.roots.is_empty())
                 .map(|input| {
@@ -498,17 +516,12 @@ impl FunctionChecker<'_> {
             }
             self.active_arguments.extend(positions);
         }
-        // ReadCopy ABI values are evaluated now, not from the mutable source
-        // slot after later operands have run.
-        if passing == Passing::ReadCopy {
-            value.borrowing = self.freeze_value(&value.borrowing, value.span);
-        }
 
         match passing {
-            Passing::Take => return self.own(value),
-            Passing::Exclusive => self.reserve_exclusive(&value)?,
+            Passing::Take => {}
+            Passing::Exclusive => self.reserve_exclusive_operand(value)?,
             Passing::Shared => {
-                if let Some(place) = &value.place {
+                if let Some(place) = value.place {
                     self.conflict(place, false, value.span)?;
                     let position = crate::ir::capabilities::Position::Argument(value.span);
                     self.capabilities.seed(
@@ -525,11 +538,15 @@ impl FunctionChecker<'_> {
             }
             Passing::ReadCopy => {}
         }
-        Ok(value)
+        Ok(())
     }
 
     pub(super) fn reserve_exclusive(&mut self, value: &Expr) -> Result<()> {
-        let place = value.place.as_ref().ok_or_else(|| {
+        self.reserve_exclusive_operand(value.into())
+    }
+
+    fn reserve_exclusive_operand(&mut self, value: super::inputs::Operand<'_>) -> Result<()> {
+        let place = value.place.ok_or_else(|| {
             Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
         })?;
         self.writable(place, value.span)?;

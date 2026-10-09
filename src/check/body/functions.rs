@@ -165,9 +165,12 @@ impl FunctionChecker<'_> {
                 }
                 // Keep evidence for the call's variables even for ordinary root
                 // descriptors, whose local slots may independently shorten later.
-                for input in
-                    self.input_descriptors(parameter_id, parameter.passing, &parameter.ty, &value)
-                {
+                for input in self.input_descriptors(
+                    parameter_id,
+                    parameter.passing,
+                    &parameter.ty,
+                    (&value).into(),
+                ) {
                     self.inference.supply(
                         incoming(input.ty.borrow().expect("incoming descriptor").0),
                         input.roots,
@@ -219,13 +222,61 @@ impl FunctionChecker<'_> {
             }
             return Ok(invocation);
         }
+        let operands = values
+            .iter()
+            .map(super::inputs::Operand::from)
+            .collect::<Vec<_>>();
+        let result = self.function_effects(id, &origins, &operands, span)?;
+        self.active_arguments.truncate(base);
+        let mut invocation = self.invocation(
+            Call::Function(id),
+            values,
+            passes,
+            signature.result.substitute(&substitute),
+            span,
+        );
+        if let ExprKind::Call {
+            origins: actual, ..
+        } = &mut invocation.kind
+        {
+            *actual = origins;
+        }
+        invocation.borrowing = result;
+        Ok(invocation)
+    }
+
+    pub(super) fn function_effects(
+        &mut self,
+        id: usize,
+        origins: &[Origin],
+        values: &[super::inputs::Operand<'_>],
+        span: Span,
+    ) -> Result<crate::ir::borrowing::Borrowing> {
+        let signature = self.program.signatures[id].clone();
+        assert_eq!(
+            values.len(),
+            signature.params.len(),
+            "checked call arguments"
+        );
+        assert_eq!(
+            origins.len(),
+            signature.origins.len(),
+            "instantiated call origins"
+        );
+        let substitute = |origin| match origin {
+            Origin::Parameter {
+                owner: Owner::Function(function),
+                index,
+            } if function == id => origins[index],
+            other => other,
+        };
         let mut inputs = vec![];
-        for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
+        for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
             inputs.extend(self.input_descriptors(
                 parameter_id,
                 parameter.passing,
                 &parameter.ty,
-                value,
+                *value,
             ));
         }
 
@@ -241,11 +292,11 @@ impl FunctionChecker<'_> {
             candidates: super::inputs::Candidates,
         }
         let mut stored = vec![];
-        for (parameter_id, (parameter, value)) in signature.params.iter().zip(&values).enumerate() {
+        for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
             if parameter.passing != Passing::Exclusive {
                 continue;
             }
-            let Some(destination) = &value.place else {
+            let Some(destination) = value.place else {
                 continue;
             };
             for (path, leaf) in self.program.borrow_components(&parameter.ty) {
@@ -465,21 +516,6 @@ impl FunctionChecker<'_> {
         for (target, path, borrowing, weak) in writes {
             self.store_contents(&target, &path, &borrowing, weak, span)?;
         }
-        self.active_arguments.truncate(base);
-        let mut invocation = self.invocation(
-            Call::Function(id),
-            values,
-            passes,
-            signature.result.substitute(&substitute),
-            span,
-        );
-        if let ExprKind::Call {
-            origins: actual, ..
-        } = &mut invocation.kind
-        {
-            *actual = origins;
-        }
-        invocation.borrowing = result;
-        Ok(invocation)
+        Ok(result)
     }
 }

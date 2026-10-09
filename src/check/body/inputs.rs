@@ -8,6 +8,25 @@ use crate::ir::{
 };
 use crate::source::Span;
 
+#[derive(Clone, Copy)]
+pub(super) struct Operand<'a> {
+    pub ty: &'a Ty,
+    pub borrowing: &'a crate::ir::borrowing::Borrowing,
+    pub place: Option<&'a Place>,
+    pub span: Span,
+}
+
+impl<'a> From<&'a Expr> for Operand<'a> {
+    fn from(value: &'a Expr) -> Self {
+        Self {
+            ty: &value.ty,
+            borrowing: &value.borrowing,
+            place: value.place.as_ref(),
+            span: value.span,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Candidates {
     pub roots: Vec<LoanId>,
@@ -30,7 +49,7 @@ impl FunctionChecker<'_> {
         parameter: usize,
         passing: Passing,
         formal: &Ty,
-        value: &Expr,
+        value: Operand<'_>,
     ) -> Vec<Input> {
         let span = value.span;
         let mut inputs = vec![];
@@ -40,7 +59,7 @@ impl FunctionChecker<'_> {
             value.ty.clone(),
             value.borrowing.clone(),
             passing,
-            value.place.clone(),
+            value.place.cloned(),
         )];
         while let Some((base, ty, actual, borrowing, passing, storage)) = pending.pop() {
             let actual_leaves = self
