@@ -15,6 +15,8 @@ struct Kero {
 enum Commands {
     /// Parse, resolve, and type/access-check a source graph.
     Check(Check),
+    /// Format one parsed source; print it unless --write or --check is given.
+    Fmt(Format),
     /// Build a native executable from the checked program.
     Build(Build),
     /// Build and run natively; program arguments follow --.
@@ -25,6 +27,18 @@ enum Commands {
 struct Check {
     #[usage(value_hint = usage::ValueHint::FilePath)]
     source: PathBuf,
+}
+
+#[derive(Args)]
+struct Format {
+    #[usage(value_hint = usage::ValueHint::FilePath)]
+    source: PathBuf,
+    /// Replace this file after successful formatting.
+    #[usage(long, conflicts("--check"))]
+    write: bool,
+    /// Exit unsuccessfully if formatting would change this file.
+    #[usage(long, conflicts("--write"))]
+    check: bool,
 }
 
 #[derive(Args)]
@@ -48,6 +62,20 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         Commands::Check(command) => {
             let compilation = kero::compile(&command.source)?;
             println!("checked {} source file(s)", compilation.source_count());
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Fmt(command) => {
+            let (formatted, changed) = kero::format_file(&command.source, command.write)?;
+            if command.check && changed {
+                return Err(format!("needs formatting: {}", command.source.display()));
+            }
+            if !command.check && !command.write {
+                use std::io::Write;
+                std::io::stdout()
+                    .lock()
+                    .write_all(formatted.as_bytes())
+                    .map_err(|error| format!("cannot print formatted source: {error}"))?;
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Build(command) => {

@@ -3,6 +3,7 @@
 mod ast;
 mod backend;
 mod check;
+mod format;
 mod ir;
 mod lexer;
 mod parser;
@@ -17,6 +18,66 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use ir::CheckedProgram;
 pub use source::{Diagnostic, Span};
+
+/// Format one parsed source without loading imports or requiring native tools.
+pub fn format_source(text: &str) -> source::Result<String> {
+    format::format(text)
+}
+
+/// Format one file. With `write`, replace it only after successful parsing and
+/// staging; preserve symlinks and permission bits. Return text and change state.
+pub fn format_file(path: &Path, write: bool) -> Result<(String, bool), String> {
+    let target = if write {
+        Some(
+            path.canonicalize()
+                .map_err(|error| format!("cannot resolve {}: {error}", path.display()))?,
+        )
+    } else {
+        None
+    };
+    let input = target.as_deref().unwrap_or(path);
+    let permissions = if write {
+        let metadata = fs::metadata(input)
+            .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
+        if !metadata.is_file() {
+            return Err(format!(
+                "formatting replacement requires a regular file: {}",
+                path.display()
+            ));
+        }
+        Some(metadata.permissions())
+    } else {
+        None
+    };
+    let source = source::Source {
+        path: path.into(),
+        text: fs::read_to_string(input)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?,
+    };
+    let formatted = format_source(&source.text)
+        .map_err(|error| source::render(std::slice::from_ref(&source), &error))?;
+    let changed = source.text != formatted;
+    if write && changed {
+        let target = target.expect("write resolved the target");
+        let permissions = permissions.expect("write validated the file");
+        let staging = Temporary::new(target.parent().expect("canonical source parent"))?;
+        let staged = staging.0.join("source");
+        fs::write(&staged, &formatted)
+            .and_then(|()| fs::set_permissions(&staged, permissions))
+            .map_err(|error| format!("cannot stage {}: {error}", path.display()))?;
+        let current = fs::read_to_string(&target)
+            .map_err(|error| format!("cannot reread {}: {error}", path.display()))?;
+        if current != source.text {
+            return Err(format!(
+                "source changed during formatting: {}",
+                path.display()
+            ));
+        }
+        fs::rename(staged, target)
+            .map_err(|error| format!("cannot replace {}: {error}", path.display()))?;
+    }
+    Ok((formatted, changed))
+}
 
 pub struct Compilation {
     program: CheckedProgram,
@@ -221,7 +282,7 @@ impl Temporary {
                 Ok(()) => return Ok(Self(path)),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
-                    return Err(format!("cannot create build staging directory: {error}"));
+                    return Err(format!("cannot create staging directory: {error}"));
                 }
             }
         }

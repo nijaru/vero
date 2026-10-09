@@ -33,6 +33,16 @@ cargo run --locked -- run examples/records/main.kero -- examples/records/input.t
 
 ## Coverage
 
+`tests/format.rs` exercises the actual `fmt` CLI in print, check, and staged-write
+modes, including missing imports, malformed input preservation, conflicting
+flags, Unix symlinks, and permission bits. Idempotence cases cover comments,
+UTF-8/escaped literals, origins, nested reference tokens, and mixed operators.
+An AST-level case distinguishes a bare return, a newline-preserved tail, an
+explicit discard, and parenthesized bitwise operands. A native before/after case
+observes operand effects, selected-format literals, borrowing, matching,
+exchange, targeted loops, and reverse-lexical custom Drop order. These checks ran
+on macOS arm64; source formatting has not been freshly qualified on other hosts.
+
 Tests use source checking, native execution, and independent expected results.
 
 | Area | Protection |

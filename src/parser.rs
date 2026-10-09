@@ -3,8 +3,12 @@ use crate::lexer::{Kind, Token, lex};
 use crate::source::{Diagnostic, Result, Span};
 
 pub fn parse(text: &str, source: usize) -> Result<Module> {
+    parse_tokens(lex(text, source)?)
+}
+
+pub(crate) fn parse_tokens(tokens: Vec<Token<'_>>) -> Result<Module> {
     Parser {
-        tokens: lex(text, source)?.into_iter(),
+        tokens: tokens.into_iter(),
     }
     .module()
 }

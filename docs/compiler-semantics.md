@@ -9,6 +9,17 @@ execution. This document describes the current implementation;
 `check`, `build`, and `run` share loading, parsing, resolution, and checking.
 Only `build` and `run` invoke the native toolchain.
 
+`fmt` uses the same lexer and parser on one file, without loading or checking its
+imports. Optional lexer trivia capture retains comment spans without changing
+compiler tokens or allocating a comment list during ordinary compilation. The
+parser consumes that token stream once; an AST-directed layout plan identifies
+blocks, prefixes, and bitwise/comparison grouping. Rendering retains original
+literal tokens and newline/semicolon boundaries rather than constructing a
+second expression grammar. Delimiter pairing is performed only after parsing,
+so malformed input follows the same diagnostic path as compilation. Formatting
+has no executable representation or lowering route. Staged replacement preserves
+inputs when parsing or staging fails.
+
 | Stage | Implementation | Responsibility |
 |---|---|---|
 | Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, header-first import cycles |

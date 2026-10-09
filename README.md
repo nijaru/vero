@@ -48,6 +48,8 @@ byte offset. See [the example](examples/README.md) for its format and behavior.
 ## CLI
 
 - `check SOURCE` checks the source graph without invoking the native toolchain.
+- `fmt SOURCE` prints formatted source; `--check` checks layout and `--write`
+  replaces that file after successful parsing. Formatting does not load imports.
 - `build SOURCE [-o PATH]` installs a native binary, defaulting to `a.out`.
 - `run SOURCE -- ARGUMENTS` builds and executes the program, forwarding its
   arguments and exit status.
@@ -57,16 +59,19 @@ compiler used to build the standalone runtime.
 
 ## Language scope
 
-The implemented subset has functions, relative file imports, records and enums,
-exhaustive matches, `while`, checked `I64` arithmetic, and `Result[T, E]` with
-`?`. `Bytes` and `List[T]` own storage. Views and references borrow it; records,
+The implemented subset has functions and inherent methods, relative file imports,
+records and enums, exhaustive matches, targeted loops, all eight fixed-width
+integers, IEEE F32/F64, and `Result[T, E]` with `?`. `Bytes` and `List[T]` own storage. Views and references borrow it; records,
 enums, and containers can retain shared borrowed components with checked origin
 contracts. Existing affine owners transfer with `move`; `move mut` also gives
 the receiving binding writable storage. Normal exits clean up lexical owners.
 
-Stored exclusive descriptors, rebinding borrowed exclusive slots, partial moves,
-recursive types, user generics, closures, floating point, FFI, concurrency,
-hardware access, and freestanding execution are not implemented. The hosted
+Field-only exclusive descriptors, borrowed slot rebinding, initialized
+`replace`/`swap`, origin-parameterized methods, borrow-free custom Drop, and closed
+application entry errors are supported. Arbitrary partial moves, exclusive
+components under variants/elements, recursive types, user type generics, general
+traits, closures, borrowed custom Drop, FFI, concurrency, hardware access, and
+freestanding execution are not implemented. The hosted
 runtime does not support Windows or 32-bit targets.
 
 See the [language reference](docs/language.md) for syntax, builtins, ownership,

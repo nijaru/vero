@@ -1,0 +1,285 @@
+use std::collections::BTreeMap;
+
+use super::plan::Plan;
+use crate::{
+    lexer::{Kind, Token},
+    source::Span,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Word,
+    Keyword,
+    Open(char),
+    Close(char),
+    Comma,
+    Colon,
+    Dot,
+    Question,
+    Semi,
+    Operator,
+    Attribute,
+    Newline,
+    Eof,
+}
+
+struct LayoutToken {
+    span: Span,
+    class: Class,
+}
+
+pub(super) struct Tokens {
+    tokens: Vec<LayoutToken>,
+    parentheses: BTreeMap<usize, usize>,
+    braces: BTreeMap<usize, Span>,
+}
+
+impl Tokens {
+    pub fn new(tokens: &[Token<'_>]) -> Self {
+        let tokens = tokens
+            .iter()
+            .map(|token| LayoutToken {
+                span: token.span,
+                class: class(&token.kind),
+            })
+            .collect();
+        Self {
+            tokens,
+            parentheses: BTreeMap::new(),
+            braces: BTreeMap::new(),
+        }
+    }
+
+    // Only called after the ordinary parser has validated the token stream.
+    pub fn validated(&mut self) {
+        let mut opens = Vec::new();
+        for token in &self.tokens {
+            if let Class::Open(delimiter) = token.class {
+                opens.push((delimiter, token.span));
+            } else if let Class::Close(_) = token.class {
+                let (delimiter, open) = opens.pop().expect("parsed delimiter pairing");
+                match delimiter {
+                    '(' => {
+                        self.parentheses.insert(open.start, token.span.end);
+                    }
+                    '{' => {
+                        self.braces.insert(open.start, token.span);
+                    }
+                    '[' => {}
+                    _ => unreachable!("lexer delimiter"),
+                }
+            }
+        }
+    }
+
+    pub fn parenthesized(&self, span: Span) -> bool {
+        self.parentheses.get(&span.start) == Some(&span.end)
+    }
+
+    pub fn first_brace(&self, span: Span) -> Span {
+        self.in_span(span.start, span.end)
+            .find(|token| token.class == Class::Open('{'))
+            .expect("parsed braced declaration")
+            .span
+    }
+
+    pub fn closing_brace(&self, open: Span) -> Span {
+        self.braces[&open.start]
+    }
+
+    pub fn prefixes(&self, start: usize, end: usize) -> impl Iterator<Item = usize> + '_ {
+        self.in_span(start, end)
+            .filter(|token| token.class == Class::Operator)
+            .map(|token| token.span.start)
+    }
+
+    fn in_span(&self, start: usize, end: usize) -> impl Iterator<Item = &LayoutToken> {
+        let from = self
+            .tokens
+            .partition_point(|token| token.span.start < start);
+        self.tokens[from..]
+            .iter()
+            .take_while(move |token| token.span.start < end)
+    }
+
+    pub fn render(&self, text: &str, comments: &[Span], plan: &Plan) -> String {
+        let mut writer = Writer::default();
+        let mut comments = comments.iter().peekable();
+        for token in &self.tokens {
+            while comments
+                .peek()
+                .is_some_and(|span| span.start < token.span.start || token.class == Class::Eof)
+            {
+                let span = comments.next().expect("peeked comment");
+                writer.comment(&text[span.start..span.end]);
+            }
+            if plan.before.contains(&token.span.start) {
+                writer.newline();
+            }
+            for _ in 0..plan.open.get(&token.span.start).copied().unwrap_or(0) {
+                writer.token(Class::Open('('), "(", false);
+            }
+            writer.token(
+                token.class,
+                &text[token.span.start..token.span.end],
+                plan.prefix.contains(&token.span.start),
+            );
+            for _ in 0..plan.close.get(&token.span.end).copied().unwrap_or(0) {
+                writer.token(Class::Close(')'), ")", false);
+            }
+            if plan.after.contains(&token.span.end) {
+                writer.newline();
+            }
+        }
+        writer.newline();
+        writer.output
+    }
+}
+
+fn class(kind: &Kind<'_>) -> Class {
+    match kind {
+        Kind::Ident(_)
+        | Kind::Origin(_)
+        | Kind::Int(_)
+        | Kind::Float(_)
+        | Kind::Bytes(_)
+        | Kind::True
+        | Kind::False => Class::Word,
+        Kind::LParen => Class::Open('('),
+        Kind::LBracket => Class::Open('['),
+        Kind::LBrace => Class::Open('{'),
+        Kind::RParen => Class::Close(')'),
+        Kind::RBracket => Class::Close(']'),
+        Kind::RBrace => Class::Close('}'),
+        Kind::Comma => Class::Comma,
+        Kind::Colon => Class::Colon,
+        Kind::Dot => Class::Dot,
+        Kind::Question => Class::Question,
+        Kind::Semi => Class::Semi,
+        Kind::Newline => Class::Newline,
+        Kind::Eof => Class::Eof,
+        Kind::MustUse => Class::Attribute,
+        Kind::Arrow
+        | Kind::FatArrow
+        | Kind::Assign
+        | Kind::Plus
+        | Kind::Minus
+        | Kind::Star
+        | Kind::Slash
+        | Kind::Percent
+        | Kind::Bang
+        | Kind::Eq
+        | Kind::Ne
+        | Kind::Lt
+        | Kind::Le
+        | Kind::Gt
+        | Kind::Ge
+        | Kind::Amp
+        | Kind::Pipe
+        | Kind::Caret
+        | Kind::Tilde
+        | Kind::Shl
+        | Kind::Shr
+        | Kind::And
+        | Kind::Or => Class::Operator,
+        Kind::Fn
+        | Kind::Impl
+        | Kind::For
+        | Kind::Pub
+        | Kind::Struct
+        | Kind::Enum
+        | Kind::Type
+        | Kind::Import
+        | Kind::Let
+        | Kind::Var
+        | Kind::Mut
+        | Kind::Move
+        | Kind::While
+        | Kind::Loop
+        | Kind::Break
+        | Kind::Continue
+        | Kind::Return
+        | Kind::If
+        | Kind::Else
+        | Kind::Match
+        | Kind::Where => Class::Keyword,
+    }
+}
+
+#[derive(Default)]
+struct Writer {
+    output: String,
+    depth: usize,
+    previous: Option<(Class, bool)>,
+}
+
+impl Writer {
+    fn newline(&mut self) {
+        if !self.output.is_empty() && !self.output.ends_with('\n') {
+            self.output.push('\n');
+        }
+        self.previous = None;
+    }
+
+    fn indent(&mut self) {
+        if self.output.is_empty() || self.output.ends_with('\n') {
+            for _ in 0..self.depth {
+                self.output.push_str("    ");
+            }
+        }
+    }
+
+    fn comment(&mut self, comment: &str) {
+        if !self.output.is_empty() && !self.output.ends_with('\n') {
+            self.output.push(' ');
+        } else {
+            self.indent();
+        }
+        self.output.push_str(comment.trim_end_matches([' ', '\t']));
+        self.newline();
+    }
+
+    fn token(&mut self, class: Class, text: &str, prefix: bool) {
+        if class == Class::Newline {
+            self.newline();
+            return;
+        }
+        if class == Class::Eof {
+            return;
+        }
+        if matches!(class, Class::Close(_)) {
+            self.depth = self.depth.checked_sub(1).expect("parsed delimiter balance");
+        }
+        self.indent();
+        if let Some((previous, previous_prefix)) = self.previous {
+            let space = match class {
+                Class::Close(_)
+                | Class::Comma
+                | Class::Colon
+                | Class::Dot
+                | Class::Question
+                | Class::Semi => false,
+                Class::Open('(' | '[') => {
+                    matches!(previous, Class::Keyword | Class::Comma | Class::Colon)
+                        || (previous == Class::Operator && !previous_prefix)
+                }
+                _ if matches!(previous, Class::Open(_)) => false,
+                _ if previous == Class::Dot => false,
+                Class::Operator => true,
+                _ if previous == Class::Operator && previous_prefix => false,
+                _ => true,
+            };
+            if space {
+                self.output.push(' ');
+            }
+        }
+        self.output.push_str(text);
+        self.previous = Some((class, prefix));
+        if let Class::Open(_) = class {
+            self.depth += 1;
+        }
+        if class == Class::Attribute {
+            self.newline();
+        }
+    }
+}

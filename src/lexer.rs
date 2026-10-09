@@ -78,6 +78,20 @@ pub(crate) struct Token<'a> {
 }
 
 pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
+    scan(text, source, None)
+}
+
+pub(crate) fn lex_with_comments(text: &str, source: usize) -> Result<(Vec<Token<'_>>, Vec<Span>)> {
+    let mut comments = Vec::new();
+    let tokens = scan(text, source, Some(&mut comments))?;
+    Ok((tokens, comments))
+}
+
+fn scan<'a>(
+    text: &'a str,
+    source: usize,
+    mut comments: Option<&mut Vec<Span>>,
+) -> Result<Vec<Token<'a>>> {
     let mut lexer = Lexer {
         text,
         source,
@@ -97,6 +111,9 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
                 && !matches!(text.as_bytes()[lexer.offset], b'\n' | b'\r')
             {
                 lexer.offset += 1;
+            }
+            if let Some(comments) = &mut comments {
+                comments.push(lexer.span(start, lexer.offset));
             }
             continue;
         }

@@ -1,0 +1,230 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::layout::Tokens;
+use crate::{ast::*, source::Span};
+
+#[derive(Default)]
+pub(super) struct Plan {
+    pub before: BTreeSet<usize>,
+    pub after: BTreeSet<usize>,
+    pub prefix: BTreeSet<usize>,
+    pub open: BTreeMap<usize, usize>,
+    pub close: BTreeMap<usize, usize>,
+}
+
+impl Plan {
+    pub fn new(module: &Module, tokens: &Tokens) -> Self {
+        let mut plan = Self::default();
+        for import in &module.imports {
+            plan.before.insert(import.span.start);
+        }
+        for declaration in &module.declarations {
+            plan.declaration(declaration, tokens);
+        }
+        plan
+    }
+
+    fn declaration(&mut self, declaration: &Decl, tokens: &Tokens) {
+        match declaration {
+            Decl::Alias { ty, span, .. } => {
+                self.before.insert(span.start);
+                self.ty(ty, tokens);
+            }
+            Decl::Record { fields, span, .. } => {
+                self.data(*span, tokens);
+                for field in fields {
+                    self.before.insert(field.span.start);
+                    self.ty(&field.ty, tokens);
+                }
+            }
+            Decl::Enum { variants, span, .. } => {
+                self.data(*span, tokens);
+                for variant in variants {
+                    self.before.insert(variant.span.start);
+                    if let Some(payload) = &variant.payload {
+                        self.ty(payload, tokens);
+                    }
+                }
+            }
+            Decl::Function(function) => self.function(function, tokens),
+            Decl::Implementation {
+                ty,
+                functions,
+                span,
+                ..
+            } => {
+                self.data(*span, tokens);
+                self.ty(ty, tokens);
+                for function in functions {
+                    self.function(function, tokens);
+                }
+            }
+        }
+    }
+
+    fn data(&mut self, span: Span, tokens: &Tokens) {
+        self.before.insert(span.start);
+        let open = tokens.first_brace(span);
+        self.after.insert(open.end);
+        self.before.insert(tokens.closing_brace(open).start);
+    }
+
+    fn function(&mut self, function: &Function, tokens: &Tokens) {
+        self.before.insert(function.span.start);
+        for param in &function.params {
+            self.ty(&param.ty, tokens);
+        }
+        self.ty(&function.result, tokens);
+        self.block(&function.body, tokens);
+    }
+
+    fn ty(&mut self, ty: &TypeExpr, tokens: &Tokens) {
+        match &ty.kind {
+            TypeExprKind::Named { args, .. } => self.arguments(args, tokens),
+            TypeExprKind::Reference { referent, .. } => {
+                self.prefixes(ty.span.start, referent.span.start, tokens);
+                self.ty(referent, tokens);
+            }
+        }
+    }
+
+    fn arguments(&mut self, arguments: &[TypeArg], tokens: &Tokens) {
+        for argument in arguments {
+            if let TypeArg::Type(ty) = argument {
+                self.ty(ty, tokens);
+            }
+        }
+    }
+
+    fn block(&mut self, block: &Block, tokens: &Tokens) {
+        self.after.insert(block.span.start + 1);
+        self.before.insert(block.span.end - 1);
+        for statement in &block.statements {
+            self.before.insert(statement.span.start);
+            match &statement.kind {
+                StmtKind::Let {
+                    annotation, value, ..
+                } => {
+                    if let Some(ty) = annotation {
+                        self.ty(ty, tokens);
+                    }
+                    self.expr(value, tokens);
+                }
+                StmtKind::Destructure { path, value, .. } => {
+                    self.expr(path, tokens);
+                    self.expr(value, tokens);
+                }
+                StmtKind::Assign { target, value } => {
+                    self.expr(target, tokens);
+                    self.expr(value, tokens);
+                }
+                StmtKind::Return(value) | StmtKind::Expr(value) => self.expr(value, tokens),
+                StmtKind::Break { value, .. } => {
+                    if let Some(value) = value {
+                        self.expr(value, tokens);
+                    }
+                }
+                StmtKind::Continue { .. } => {}
+                StmtKind::While {
+                    condition, body, ..
+                } => {
+                    self.expr(condition, tokens);
+                    self.block(body, tokens);
+                }
+            }
+        }
+        if let Some(tail) = &block.tail {
+            self.before.insert(tail.span.start);
+            self.expr(tail, tokens);
+        }
+    }
+
+    fn prefixes(&mut self, start: usize, end: usize, tokens: &Tokens) {
+        self.prefix.extend(tokens.prefixes(start, end));
+    }
+
+    fn group(&mut self, expression: &Expr, tokens: &Tokens) {
+        if !tokens.parenthesized(expression.span) {
+            *self.open.entry(expression.span.start).or_default() += 1;
+            *self.close.entry(expression.span.end).or_default() += 1;
+        }
+    }
+
+    fn expr(&mut self, expression: &Expr, tokens: &Tokens) {
+        match &expression.kind {
+            ExprKind::Number(_) => {
+                self.prefixes(expression.span.start, expression.span.end, tokens)
+            }
+            ExprKind::Bool(_) | ExprKind::Bytes(_) | ExprKind::Unit | ExprKind::Name(_) => {}
+            ExprKind::Borrow { place, .. } => {
+                self.prefixes(expression.span.start, place.span.start, tokens);
+                self.expr(place, tokens);
+            }
+            ExprKind::Deref(value) | ExprKind::Unary(_, value) | ExprKind::Move(value) => {
+                self.prefixes(expression.span.start, value.span.start, tokens);
+                self.expr(value, tokens);
+            }
+            ExprKind::Field(value, _) | ExprKind::Try(value) => self.expr(value, tokens),
+            ExprKind::Specialize { base, arguments } => {
+                self.expr(base, tokens);
+                self.arguments(arguments, tokens);
+            }
+            ExprKind::Binary(op, left, right) => {
+                for child in [left.as_ref(), right.as_ref()] {
+                    if let ExprKind::Binary(child_op, ..) = child.kind
+                        && ((op.is_comparison() && bitwise(child_op))
+                            || (bitwise(*op) && child_op.is_comparison()))
+                    {
+                        self.group(child, tokens);
+                    }
+                    self.expr(child, tokens);
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                self.expr(callee, tokens);
+                for argument in args {
+                    self.expr(argument, tokens);
+                }
+            }
+            ExprKind::Record { path, fields } => {
+                self.expr(path, tokens);
+                for (_, value) in fields {
+                    self.expr(value, tokens);
+                }
+            }
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => {
+                self.expr(condition, tokens);
+                self.block(then_block, tokens);
+                if let Some(block) = else_block {
+                    self.block(block, tokens);
+                }
+            }
+            ExprKind::Match { value, arms, .. } => {
+                self.expr(value, tokens);
+                let open = tokens.first_brace(Span {
+                    start: value.span.end,
+                    ..expression.span
+                });
+                self.after.insert(open.end);
+                self.before.insert(tokens.closing_brace(open).start);
+                for arm in arms {
+                    self.before.insert(arm.pattern.span.start);
+                    self.expr(&arm.pattern.path, tokens);
+                    self.block(&arm.body, tokens);
+                }
+            }
+            ExprKind::Loop { body, .. } | ExprKind::Block(body) => self.block(body, tokens),
+        }
+    }
+}
+
+fn bitwise(op: Binary) -> bool {
+    matches!(
+        op,
+        Binary::BitAnd | Binary::BitOr | Binary::BitXor | Binary::Shl | Binary::Shr
+    )
+}

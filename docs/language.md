@@ -13,6 +13,22 @@ no meaning. Newlines or semicolons separate statements. A final expression is
 a block's value even with a trailing newline; a semicolon discards that value.
 Use parentheses to continue a multiline expression.
 
+`kero fmt SOURCE` prints a formatted copy of one parsed file. `--check` exits 1
+when layout would change; `--write` replaces that file after successful parsing
+and staging. The two flags conflict. It does not load imports, type-check bodies,
+or invoke native tools. Malformed syntax produces the ordinary source-located
+parser/lexer diagnostic and leaves the input unchanged.
+
+Formatting uses four-space indentation and LF line endings, retains comment text,
+literal spellings, explicit semicolons, and expression newline boundaries, and
+collapses blank lines. It lays out blocks and declaration members without
+reordering written fields or arguments. Bitwise/shift operands of comparisons
+are parenthesized, as are comparison operands of bitwise operations; existing
+whole-expression parentheses are not added again. It does not introduce
+line-width-based wrapping. Replacement follows symlinks to a regular file,
+preserves permission bits, and detects changed contents before installation; it
+is not a concurrent editor lock.
+
 ```kero
 fn write(input: View) -> Result[Unit, IoError] {
     print_view(input)

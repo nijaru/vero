@@ -1,0 +1,54 @@
+//! Source layout is directed by the ordinary AST; original tokens retain trivia,
+//! literal spelling, newline boundaries, and explicit value discards.
+mod layout;
+mod plan;
+
+use crate::{lexer, parser, source::Result};
+
+pub fn format(text: &str) -> Result<String> {
+    let (tokens, comments) = lexer::lex_with_comments(text, 0)?;
+    let mut layout = layout::Tokens::new(&tokens);
+    let module = parser::parse_tokens(tokens)?;
+    layout.validated();
+    let plan = plan::Plan::new(&module, &layout);
+    Ok(layout.render(text, &comments, &plan))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::{Binary, Decl, ExprKind, StmtKind};
+
+    #[test]
+    fn parsed_value_boundaries_and_binary_grouping_survive_layout() {
+        for (body, statements, tail) in [
+            ("1\n(2)", 1, true),
+            ("1;", 1, false),
+            ("return\n1", 1, true),
+        ] {
+            let formatted = format(&format!("fn main()->I64{{{body}}}")).unwrap();
+            let module = parser::parse(&formatted, 0).unwrap();
+            let Decl::Function(function) = &module.declarations[0] else {
+                panic!("function")
+            };
+            assert_eq!(function.body.statements.len(), statements);
+            assert_eq!(function.body.tail.is_some(), tail);
+            if body.starts_with("return") {
+                assert!(
+                    matches!(&function.body.statements[0].kind, StmtKind::Return(value) if matches!(value.kind, ExprKind::Unit))
+                );
+            }
+        }
+        let formatted = format("fn main()->Bool{(1) | (2)==3}").unwrap();
+        let module = parser::parse(&formatted, 0).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!("function")
+        };
+        let ExprKind::Binary(Binary::Eq, left, _) = &function.body.tail.as_ref().unwrap().kind
+        else {
+            panic!("outer comparison")
+        };
+        assert!(matches!(left.kind, ExprKind::Binary(Binary::BitOr, ..)));
+        assert!(formatted.contains("((1) | (2)) == 3"));
+    }
+}
