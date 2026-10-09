@@ -322,6 +322,47 @@ fn main()->I64{{
 }
 
 #[test]
+fn replacement_destroys_initialized_caller_subtrees_without_owning_the_slot() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Item['a,'b] where 'a:'b {n:I64}
+impl['x,'y] Drop for Item['y,'x] {
+    fn drop(mut self:Item['y,'x])->Unit{let _=print_i64(self.n)}
+}
+struct Wrapper['a,'b] where 'a:'b {items:List[Item['a,'b]]}
+impl['x,'y] Drop for Wrapper['y,'x] {
+    fn drop(mut self:Wrapper['y,'x])->Unit{let _=print_i64(100)}
+}
+fn clear['a,'b](mut slot:List[Item['a,'b]])->Unit where 'a:'b {slot=list()}
+fn reset['a,'b](mut slot:Wrapper['a,'b])->Unit where 'a:'b {
+    slot=Wrapper{items:list()}
+}
+fn main()->I64 {
+    var wrapper:Wrapper['static,'static]=Wrapper{items:list()}
+    wrapper.items.push(Item{n:1})
+    wrapper.items.push(Item{n:2})
+    clear(wrapper.items)
+    wrapper.items.push(Item{n:3})
+    reset(wrapper)
+    var old:Item['static,'static]=Item{n:4}
+    let moved=move old
+    old=Item{n:5}
+    old=Item{n:6}
+    0
+}
+"#,
+        "replacement-subtrees",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n100\n3\n5\n4\n6\n100\n",
+        b"",
+    );
+}
+
+#[test]
 fn native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context() {
     let directory = Directory::new();
     directory.write("resource.kero",r#"

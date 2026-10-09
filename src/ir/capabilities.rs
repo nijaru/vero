@@ -9,8 +9,8 @@ pub enum Port {
     Slot(Incoming),
 }
 
-// Source calls and implicit cleanup calls have separate finite identities.
-// Several owners and fields can be destroyed at the same source exit.
+// Source, scope cleanup, and replacement have separate finite identities.
+// Cleanup paths are owner-relative; replacement paths are destination-relative.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CallSite {
     Source(Span),
@@ -19,12 +19,20 @@ pub enum CallSite {
         owner: super::cleanup::Owner,
         path: Vec<Component>,
     },
+    Replacement {
+        assignment: Span,
+        path: Vec<Component>,
+    },
 }
 
 impl CallSite {
     pub fn span(&self) -> Span {
         match self {
-            Self::Source(span) | Self::Cleanup { exit: span, .. } => *span,
+            Self::Source(span)
+            | Self::Cleanup { exit: span, .. }
+            | Self::Replacement {
+                assignment: span, ..
+            } => *span,
         }
     }
 }

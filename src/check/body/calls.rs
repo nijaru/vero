@@ -347,8 +347,9 @@ impl FunctionChecker<'_> {
         })?;
         match site {
             crate::ir::capabilities::CallSite::Source(_) => self.writable(place, value.span)?,
-            crate::ir::capabilities::CallSite::Cleanup { owner, path, .. } => {
-                self.cleanup_storage(place, owner, path, value.span)?;
+            crate::ir::capabilities::CallSite::Cleanup { .. }
+            | crate::ir::capabilities::CallSite::Replacement { .. } => {
+                self.destruction_storage(place, site)?;
             }
         }
         let position = crate::ir::capabilities::Position::Argument(site.clone());

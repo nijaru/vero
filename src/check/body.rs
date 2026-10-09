@@ -653,7 +653,12 @@ impl<'a> FunctionChecker<'a> {
                                 "view would outlive its owner",
                             ));
                         }
+                        let held = self.active_values.len();
+                        self.active_values
+                            .extend(value.borrowing.positions().cloned());
+                        self.replacement_uses(place, &target.ty, statement.span)?;
                         self.store_contents(place, &[], &value.borrowing, false, value.span)?;
+                        self.active_values.truncate(held);
                         if place.local().is_some() && place.fields.is_empty() {
                             self.states
                                 .get_mut(&place.local().expect("whole local destination"))

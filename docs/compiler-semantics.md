@@ -439,6 +439,14 @@ Borrow-containing custom Drop targets still diagnose rather than relying on
 explicit-use liveness for destructor reads. Structural cleanup alone does not
 read plain borrow descriptors, so it does not add blanket lexical loan retention.
 
+Replacement checks the displaced value through the same implicit header-use
+traversal before installing new contents. Its destination supplies ordinary
+exclusive access, not scope ownership or an immutable-binding cleanup privilege.
+Descendant hooks inherit that destination's entitlement, including hooks below
+List elements; this does not grant writable source element access. A moved whole
+local has no displaced initialized value. The new value's full DATA stays held
+through the old hooks and installation.
+
 ## Hosted entry
 
 Checking resolves the entry function, Unit/I64 success policy, and canonical
@@ -480,8 +488,10 @@ Origin coercions preserve representation, and layout erases origins only after
 checking. Destructor selection follows checked cleanup requirements. A generated
 drop function invokes the resolved hook on initialized storage before automatic
 field or selected-payload cleanup. Existing region order and move flags govern
-its invocation; there is no second cleanup scheduler. This implicit use grants
-writable access to the owned value without changing ordinary source acquisition. Numeric operations retain checked fixed-width semantics.
+its invocation; there is no second cleanup scheduler. Scope cleanup supplies
+writable access to its owned value; replacement uses the ordinary exclusive
+destination. Neither changes source acquisition. Numeric operations retain
+checked fixed-width semantics.
 Resolved scopes and pass kinds determine evaluation and normal cleanup.
 
 The in-process IR and hosted representations are not a public serialization or

@@ -100,8 +100,10 @@ custom-Drop owner to copy; restoring classification rejects the transfer.
 Native cases observe interleaved preparation cleanup, locals and taken parameters,
 anonymous owners, return transfer, replacement versus relocation, hook-before-field
 order, enum payloads, ascending list callbacks, zero-sized owners, `?`, targeted
-jumps, and traps without unwind. A two-module list callback reads the hosted
-argument context inside its destructor. Standalone allocator tests also verify
+jumps, and traps without unwind. Replacement cases also cover borrowed caller
+slots, descendant List hooks, permuted phantom origins, and whole-local
+reinitialization without dropping a moved value. A two-module list callback reads
+the hosted argument context inside its destructor. Standalone allocator tests also verify
 that callback context survives aligned growth and nested owners. These checks
 ran on macOS arm64 only; borrowed destructor uses, type-generic Drop, Miri, and
 refreshed Linux qualification remain untested or unsupported.

@@ -1,49 +1,88 @@
-//! Implicit header calls at initialized owned cleanup positions.
+//! Implicit header uses of initialized storage, before destruction.
 //!
-//! Runtime cleanup of builtins and plain descriptors needs no header call.
+//! Scope cleanup owns its exact root. Replacement inherits ordinary exclusive
+//! access to its destination; it never acquires ownership of caller storage.
 use super::{FunctionChecker, Owner};
-use crate::{ir::Ty, source::Span};
+use crate::{
+    ir::{Place, PlaceRoot, Ty, borrowing::Component, capabilities::CallSite},
+    source::{Result, Span},
+};
+
+enum Destruction<'a> {
+    Cleanup { owner: &'a Owner, exit: Span },
+    Replacement { assignment: Span },
+}
+
+impl Destruction<'_> {
+    fn site(&self, path: Vec<Component>) -> CallSite {
+        match self {
+            Self::Cleanup { owner, exit } => CallSite::Cleanup {
+                exit: *exit,
+                owner: (*owner).clone(),
+                path,
+            },
+            Self::Replacement { assignment } => CallSite::Replacement {
+                assignment: *assignment,
+                path,
+            },
+        }
+    }
+}
 
 impl FunctionChecker<'_> {
-    pub(in crate::check::body) fn cleanup_storage(
+    pub(in crate::check::body) fn destruction_storage(
         &mut self,
-        place: &crate::ir::Place,
-        owner: &Owner,
-        path: &[crate::ir::borrowing::Component],
-        span: Span,
-    ) -> crate::source::Result<()> {
-        use crate::ir::PlaceRoot;
-        let root = match owner {
-            Owner::Local(id) => {
-                assert!(
-                    !self.locals[*id]
-                        .parameter
-                        .is_some_and(crate::ir::Passing::borrowed),
-                    "cleanup cannot own caller storage"
-                );
-                PlaceRoot::Local(*id)
+        place: &Place,
+        site: &CallSite,
+    ) -> Result<()> {
+        let span = site.span();
+        match site {
+            CallSite::Cleanup { owner, path, .. } => {
+                let root = match owner {
+                    Owner::Local(id) => {
+                        assert!(
+                            !self.locals[*id]
+                                .parameter
+                                .is_some_and(crate::ir::Passing::borrowed),
+                            "cleanup cannot own caller storage"
+                        );
+                        PlaceRoot::Local(*id)
+                    }
+                    Owner::Temporary(source) => PlaceRoot::Temporary(*source),
+                };
+                assert_eq!(place.root, root, "cleanup owns this exact storage root");
+                assert_eq!(place.fields, *path, "cleanup owns this exact subtree");
+                self.available(place, span)?;
+                // Scope ownership is independent of binding writability. It
+                // cannot repair a descriptor's referent authority.
+                self.conflict(place, true, span)
             }
-            Owner::Temporary(source) => PlaceRoot::Temporary(*source),
-        };
-        assert_eq!(place.root, root, "cleanup owns this exact storage root");
-        assert_eq!(place.fields, path, "cleanup owns this exact subtree");
-        self.available(place, span)?;
-        // The initialized owner's cleanup authority is independent of binding
-        // writability. It does not change any descriptor's referent authority.
-        self.conflict(place, true, span)
+            CallSite::Replacement { path, .. } => {
+                assert!(
+                    place.fields.ends_with(path),
+                    "replacement uses a subtree of its destination"
+                );
+                let destination = Place {
+                    root: place.root.clone(),
+                    fields: place.fields[..place.fields.len() - path.len()].to_vec(),
+                };
+                // Check ordinary rights at the source destination, not at a
+                // generated Element projection. Destroying a whole List visits
+                // its elements; this does not make at() a writable source place.
+                self.writable(&destination, span)
+            }
+            CallSite::Source(_) => unreachable!("implicit destruction site"),
+        }
     }
 
     pub(in crate::check::body) fn cleanup_owner(
         &mut self,
         owner: &Owner,
         exit: Span,
-    ) -> crate::source::Result<()> {
-        use crate::ir::{Place, PlaceRoot, borrowing::Component};
+    ) -> Result<()> {
         let (root, ty) = match owner {
             Owner::Local(id) => {
-                let Some(state) = self.states.get(id) else {
-                    unreachable!("registered local owner");
-                };
+                let state = self.states.get(id).expect("registered local owner");
                 if !state.alive || state.moved {
                     return Ok(());
                 }
@@ -57,25 +96,50 @@ impl FunctionChecker<'_> {
                 (PlaceRoot::Temporary(*span), value.ty.clone())
             }
         };
+        self.destruction_uses(
+            &Place {
+                root,
+                fields: vec![],
+            },
+            &ty,
+            Destruction::Cleanup { owner, exit },
+        )
+    }
+
+    pub(in crate::check::body) fn replacement_uses(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        assignment: Span,
+    ) -> Result<()> {
+        // Whole-local reinitialization has no displaced initialized value.
+        // A partial destination's parent was checked before reaching this use.
+        if destination.fields.is_empty()
+            && let Some(local) = destination.local()
+            && self.states[&local].moved
+        {
+            return Ok(());
+        }
+        self.destruction_uses(destination, ty, Destruction::Replacement { assignment })
+    }
+
+    fn destruction_uses(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        destruction: Destruction<'_>,
+    ) -> Result<()> {
         enum Visit {
             Enter(Vec<Component>, Ty),
             Leave(crate::ir::origins::Owner),
         }
-        let ty = self.inference.ty(&ty);
+        let ty = self.inference.ty(ty);
         if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
             return Ok(());
         }
-        // Destruction owns the entire storage subtree, including indirect
-        // descendants. This proof covers every occurrence at a recursive edge.
-        self.cleanup_storage(
-            &Place {
-                root: root.clone(),
-                fields: vec![],
-            },
-            owner,
-            &[],
-            exit,
-        )?;
+        // Whole-root entitlement covers every indirect descendant, including
+        // occurrences folded at a borrow-free recursive edge.
+        self.destruction_storage(destination, &destruction.site(vec![]))?;
         let mut pending = vec![Visit::Enter(vec![], ty)];
         let mut active = std::collections::BTreeSet::new();
         while let Some(visit) = pending.pop() {
@@ -93,7 +157,7 @@ impl FunctionChecker<'_> {
                 if !active.insert(nominal) {
                     // Only borrow-free owned cycles are admitted. Their hooks
                     // have no lending or caller-slot effects; universal headers
-                    // and whole-root storage entitlement cover repeated uses.
+                    // and whole-root entitlement cover repeated uses.
                     assert!(
                         !self.program.contains_borrow(&ty),
                         "finite borrowed cleanup schema"
@@ -102,15 +166,14 @@ impl FunctionChecker<'_> {
                 }
                 pending.push(Visit::Leave(nominal));
             }
-            let place = Place {
-                root: root.clone(),
-                fields: path.clone(),
-            };
+            let mut place = destination.clone();
+            place.fields.extend_from_slice(&path);
             if let Some(function) = self.program.destructor(&ty) {
-                self.cleanup_hook(function, &ty, &place, owner, exit)?;
+                self.destruction_hook(function, &ty, &place, &destruction.site(path.clone()))?;
             }
-            // Preserve declaration/index order on the finite schema. Native
-            // cleanup executes all actual elements, not this proof traversal.
+            // Preserve finite declaration order, refreshing each hook's operand
+            // after earlier effects. Native cleanup visits every actual element;
+            // possible Variant/Element schemas are not presence/count proofs.
             let children = match &ty {
                 Ty::Record(id, _) => (0..self.program.records[*id].fields.len())
                     .map(|field| (Component::Field(field), self.program.field_type(&ty, field)))
@@ -138,31 +201,24 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    fn cleanup_hook(
+    fn destruction_hook(
         &mut self,
         function: usize,
         ty: &Ty,
-        place: &crate::ir::Place,
-        owner: &Owner,
-        exit: Span,
-    ) -> crate::source::Result<()> {
-        use crate::ir::capabilities::CallSite;
+        place: &Place,
+        site: &CallSite,
+    ) -> Result<()> {
         let header = crate::check::call_header::CallHeader::destructor(self.program, function, ty);
-        let site = CallSite::Cleanup {
-            exit,
-            owner: owner.clone(),
-            path: place.fields.clone(),
-        };
-        let borrowing = self.contents(place, ty, exit);
+        let borrowing = self.contents(place, ty, site.span());
         let operand = super::super::inputs::Operand {
             ty,
             borrowing: &borrowing,
             place: Some(place),
-            span: exit,
+            span: site.span(),
         };
         let base = self.active_arguments.len();
-        self.prepare_argument(operand, header.signature.params[0].passing, &site)?;
-        let result = self.function_effects(&header, &[operand], &site)?;
+        self.prepare_argument(operand, header.signature.params[0].passing, site)?;
+        let result = self.function_effects(&header, &[operand], site)?;
         self.active_arguments.truncate(base);
         assert!(
             result.is_empty(),
