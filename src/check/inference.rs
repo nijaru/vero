@@ -1,5 +1,6 @@
 mod literals;
 mod numbers;
+pub(super) use numbers::Numbers;
 
 use crate::ir::{
     self, Ty,
@@ -23,7 +24,8 @@ pub(super) struct Inference {
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
     outlives: BTreeSet<(Origin, Origin)>,
     revision: usize,
-    numbers: numbers::Numbers,
+    // Lexical numeric facts are independent of conditional origin evidence.
+    pub numbers: Numbers,
 }
 
 impl Inference {
@@ -48,9 +50,7 @@ impl Inference {
     }
 
     pub fn integer_variable(&mut self, span: crate::source::Span) -> Ty {
-        let ty = self.numeric_variable(span);
-        assert!(self.numbers.integer(&ty), "integer operand domain");
-        ty
+        self.numbers.integer_variable(span)
     }
 
     pub fn numeric_literal(
@@ -61,13 +61,6 @@ impl Inference {
     ) -> crate::source::Result<Ty> {
         self.numbers
             .literal(span, literals::Literal::new(literal, negative))
-    }
-
-    pub fn floating_number(&mut self, ty: &Ty) -> bool {
-        self.numbers.floating(ty)
-    }
-    pub fn integer_number(&mut self, ty: &Ty) -> bool {
-        self.numbers.integer(ty)
     }
 
     pub fn numeric_equations(&mut self, left: &Ty, right: &Ty) -> bool {

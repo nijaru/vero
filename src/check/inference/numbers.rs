@@ -20,7 +20,7 @@ enum LiteralState {
 }
 
 #[derive(Default)]
-pub(super) struct Numbers {
+pub(in crate::check) struct Numbers {
     nodes: BTreeMap<Span, Node>,
     literals: BTreeMap<Span, LiteralState>,
     pub revision: usize,
@@ -53,7 +53,13 @@ impl Numbers {
         Ty::NumericVariable(site)
     }
 
-    pub fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
+    pub fn integer_variable(&mut self, site: Span) -> Ty {
+        let ty = self.variable(site);
+        assert!(self.integer(&ty), "integer operand domain");
+        ty
+    }
+
+    pub(super) fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
         let floating = value.floating;
         match self.literals.entry(site) {
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -224,7 +230,7 @@ impl Numbers {
         Ok(())
     }
 
-    pub fn value(&self, site: Span) -> Value {
+    pub(super) fn value(&self, site: Span) -> Value {
         let LiteralState::Checked(value) = self.literals[&site] else {
             unreachable!("literal before defaulting")
         };

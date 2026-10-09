@@ -1,8 +1,8 @@
-use super::super::passing;
-use super::{FunctionChecker, Symbol, result};
-use crate::ast::{self, Mode};
+use super::{FunctionChecker, Symbol};
+use crate::ast;
+use crate::check::builtin_header::BuiltinHeader;
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::origins::{Origin, Owner};
+use crate::ir::origins::Owner;
 use crate::ir::{self, Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
@@ -392,19 +392,7 @@ impl FunctionChecker<'_> {
                 while matches!(receiver.ty, Ty::Reference { .. }) {
                     receiver = self.dereference(receiver, span, false)?;
                 }
-                let builtin = match method.as_str() {
-                    "mul_add" => Builtin::MulAdd,
-                    "len" => Builtin::Len,
-                    "at" if matches!(receiver.ty, Ty::List(_)) => Builtin::ListAt,
-                    "at" => Builtin::ByteAt,
-                    "slice" => Builtin::Slice,
-                    "view" => Builtin::View,
-                    "push" => Builtin::Push,
-                    "set" => Builtin::Set,
-                    _ => Self::integer_method(method).ok_or_else(|| {
-                        Diagnostic::new(span, "N002", format!("unknown method {method}"))
-                    })?,
-                };
+                let builtin = BuiltinHeader::method(&receiver.ty, method, span)?;
                 return self.builtin(builtin, Some(receiver), args, span, expected);
             }
         }
@@ -627,177 +615,16 @@ impl FunctionChecker<'_> {
         span: Span,
         expected: Option<&Ty>,
     ) -> Result<Expr> {
-        let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
-            Builtin::Replace | Builtin::Swap => {
-                unreachable!("exchange has initialized-place contracts")
-            }
-            Builtin::NumericConversion {
-                destination,
-                policy,
-            } => {
-                let source = match policy {
-                    ir::ConversionPolicy::Checked
-                    | ir::ConversionPolicy::Wrapping
-                    | ir::ConversionPolicy::Saturating => self.inference.integer_variable(span),
-                    ir::ConversionPolicy::Truncate | ir::ConversionPolicy::TryTruncate => {
-                        let ty = self.inference.numeric_variable(span);
-                        assert!(self.inference.floating_number(&ty));
-                        ty
-                    }
-                    ir::ConversionPolicy::Round | ir::ConversionPolicy::Try => {
-                        self.inference.numeric_variable(span)
-                    }
-                };
-                let output = destination.ty();
-                let output = if matches!(
-                    policy,
-                    ir::ConversionPolicy::Try | ir::ConversionPolicy::TryTruncate
-                ) {
-                    result(output, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
-                } else {
-                    output
-                };
-                (output, vec![(Mode::Read, source)])
-            }
-            Builtin::Bytes => (Ty::Bytes, vec![]),
-            Builtin::List => match expected {
-                Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),
-                _ => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "list() requires an explicit List[T] type",
-                    ));
-                }
-            },
-            Builtin::Argument => (
-                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
-            ),
-            Builtin::ReadFile => (
-                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![
-                    (
-                        Mode::Read,
-                        Ty::View(Origin::inferred(self.function, span, 0)),
-                    ),
-                    (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
-                ],
-            ),
-            Builtin::PrintView => (
-                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(
-                    Mode::Read,
-                    Ty::View(Origin::inferred(self.function, span, 0)),
-                )],
-            ),
-            Builtin::PrintI64 => (
-                result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::IoError)),
-                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
-            ),
-            _ => {
-                let receiver = receiver.as_ref().expect("method receiver");
-                let collection = matches!(receiver.ty, Ty::Bytes | Ty::View(_) | Ty::List(_));
-                match builtin {
-                    Builtin::MulAdd
-                        if !self.program.inhabited(&receiver.ty)
-                            || self.inference.floating_number(&receiver.ty) =>
-                    {
-                        let ty = if self.program.inhabited(&receiver.ty) {
-                            receiver.ty.clone()
-                        } else {
-                            let ty = self.inference.numeric_variable(span);
-                            assert!(self.inference.floating_number(&ty));
-                            ty
-                        };
-                        (ty.clone(), vec![(Mode::Read, ty.clone()), (Mode::Read, ty)])
-                    }
-                    Builtin::Integer { operation, policy }
-                        if !self.program.inhabited(&receiver.ty)
-                            || self.inference.integer_number(&receiver.ty) =>
-                    {
-                        let ty = if self.program.inhabited(&receiver.ty) {
-                            receiver.ty.clone()
-                        } else {
-                            self.inference.integer_variable(span)
-                        };
-                        let parameters = if operation == ir::IntegerOperation::Neg {
-                            vec![]
-                        } else {
-                            let parameter = if matches!(
-                                operation,
-                                ir::IntegerOperation::Shl
-                                    | ir::IntegerOperation::Shr
-                                    | ir::IntegerOperation::RotateLeft
-                                    | ir::IntegerOperation::RotateRight
-                            ) {
-                                self.inference.integer_variable(span)
-                            } else {
-                                ty.clone()
-                            };
-                            vec![(Mode::Read, parameter)]
-                        };
-                        let output = if policy == ir::ArithmeticPolicy::Try {
-                            result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::NumericError))
-                        } else {
-                            ty
-                        };
-                        (output, parameters)
-                    }
-                    Builtin::Len if collection => {
-                        (Ty::Integer(crate::ir::IntegerType::U64), vec![])
-                    }
-                    Builtin::ByteAt if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
-                        Ty::Integer(crate::ir::IntegerType::I64),
-                        vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
-                    ),
-                    Builtin::ListAt => {
-                        let Ty::List(item) = &receiver.ty else {
-                            unreachable!("resolved list element access requires a List")
-                        };
-                        (
-                            *item.clone(),
-                            vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
-                        )
-                    }
-                    Builtin::Slice if matches!(receiver.ty, Ty::Bytes | Ty::View(_)) => (
-                        Ty::View(Origin::inferred(self.function, span, 0)),
-                        vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                        ],
-                    ),
-                    Builtin::View if receiver.ty == Ty::Bytes => {
-                        (Ty::View(Origin::inferred(self.function, span, 0)), vec![])
-                    }
-                    Builtin::Push if matches!(receiver.ty, Ty::Bytes | Ty::List(_)) => (
-                        Ty::Unit,
-                        vec![(
-                            Mode::Take,
-                            match &receiver.ty {
-                                Ty::List(item) => *item.clone(),
-                                _ => Ty::Integer(crate::ir::IntegerType::I64),
-                            },
-                        )],
-                    ),
-                    Builtin::Set if receiver.ty == Ty::Bytes => (
-                        Ty::Unit,
-                        vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
-                        ],
-                    ),
-                    _ => {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "method is not supported on this type",
-                        ));
-                    }
-                }
-            }
-        };
-        if parameters.len() != syntax_args.len() {
+        let header = BuiltinHeader::new(
+            self.program,
+            &mut self.inference.numbers,
+            self.function,
+            builtin,
+            receiver.as_ref().map(|value| &value.ty),
+            expected,
+            span,
+        )?;
+        if header.parameters.len() != syntax_args.len() {
             return Err(Diagnostic::new(
                 span,
                 "T001",
@@ -808,23 +635,17 @@ impl FunctionChecker<'_> {
         let mut args = Vec::new();
         let mut passes = Vec::new();
         if let Some(receiver) = receiver {
-            let mode = if matches!(builtin, Builtin::Push | Builtin::Set) {
-                Mode::Mut
-            } else {
-                Mode::Read
-            };
-            let pass = passing(self.program, mode, &receiver.ty);
+            let pass = header.receiver.expect("checked builtin receiver");
             let receiver = self.argument(receiver, pass)?;
             args.push(receiver);
             passes.push(pass);
         }
         let mut stopped = args.iter().any(|value| !self.program.inhabited(&value.ty));
         let mut isolated = None;
-        for (syntax, (mode, ty)) in syntax_args.iter().zip(parameters) {
+        for (syntax, (pass, ty)) in syntax_args.iter().zip(header.parameters) {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), args.len()));
             }
-            let pass = passing(self.program, mode, &ty);
             let value = self.expr(syntax, Some(&ty))?;
             let value = self.argument(value, pass)?;
             stopped |= !self.program.inhabited(&value.ty);
@@ -835,7 +656,8 @@ impl FunctionChecker<'_> {
             self.finish_hypothetical_operands(scope, &mut args[start..], span)?;
         }
         self.active_arguments.truncate(base);
-        let mut expression = self.invocation(Call::Builtin(builtin), args, passes, output, span);
+        let mut expression =
+            self.invocation(Call::Builtin(builtin), args, passes, header.output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
             if matches!(builtin, Builtin::Push)
                 && matches!(args[0].ty, Ty::List(_))
