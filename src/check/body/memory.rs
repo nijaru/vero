@@ -42,9 +42,13 @@ impl FunctionChecker<'_> {
                 }
             })
             .collect::<BTreeSet<_>>();
-        owners
-            .iter()
-            .any(|owner| self.temporary_contents[owner].depth >= self.depth)
+        owners.iter().any(|owner| {
+            // Absence means the source owner was transferred or its region
+            // ended; such a borrow cannot escape this boundary either.
+            self.temporary_contents
+                .get(owner)
+                .is_none_or(|state| state.depth >= self.depth)
+        })
     }
 
     pub(super) fn snapshot(&self) -> Snapshot {

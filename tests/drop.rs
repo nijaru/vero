@@ -41,6 +41,36 @@ impl Drop for Log {
 "#;
 
 #[test]
+fn owned_branch_results_transfer_before_their_source_regions_are_cleaned() {
+    let directory = Directory::new();
+    let source = format!(
+        r#"
+{LOG}
+enum Envelope{{Full(Log),Empty}}
+fn block_result()->Log{{{{let guard=Log{{n:1}};Log{{n:2}}}}}}
+fn main()->Result[I64,IoError]{{
+    let returned=block_result()
+    let branch=if true{{let guard=Log{{n:3}};Log{{n:4}}}}else{{Log{{n:9}}}}
+    let looped=loop{{let guard=Log{{n:5}};break Log{{n:6}}}}
+    let matched=match move Envelope.Full(Log{{n:7}}){{
+        Envelope.Full(p)=>{{let guard=Log{{n:8}};move p}},
+        Envelope.Empty=>{{Log{{n:9}}}}
+    }}
+    print_i64(({{let guard=Log{{n:10}};Log{{n:11}}}}).n)?
+    Ok(0)
+}}
+"#
+    );
+    let binary = directory.build(&source, "owned-branch-results");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n3\n5\n8\n10\n11\n11\n7\n6\n4\n2\n",
+        b"",
+    );
+}
+
+#[test]
 fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",

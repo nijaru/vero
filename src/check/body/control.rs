@@ -10,6 +10,7 @@ pub(super) struct Target {
     while_loop: bool,
     pub(super) hypothetical: bool,
     entry: Snapshot,
+    depth: usize,
     arguments: usize,
     values: usize,
     expected: Option<Ty>,
@@ -109,6 +110,14 @@ impl FunctionChecker<'_> {
             value = self.coerce(value, &ty)?;
         }
         value = self.extract(value)?;
+        // Like native lowering, prepare the result outside the crossed regions
+        // before taking the exit snapshot. Continue leaves it uninitialized.
+        self.transfer_temporary(
+            &value,
+            id,
+            self.controls[index].entry.cleanup_regions.len() - 1,
+            self.controls[index].depth,
+        );
         let live = self.flow.exits[&id].clone();
         let memory = self.jump_memory(index, &live, Some(&value.borrowing), span)?;
         if !hypothetical {
@@ -207,9 +216,9 @@ impl FunctionChecker<'_> {
         memory
             .locals
             .retain(|id, _| target.entry.locals.contains_key(id));
-        memory
-            .temporaries
-            .retain(|owner, _| target.entry.temporaries.contains_key(owner));
+        memory.temporaries.retain(|owner, _| {
+            target.entry.temporaries.contains_key(owner) || (value.is_some() && *owner == target.id)
+        });
         Ok(memory)
     }
 
@@ -237,6 +246,7 @@ impl FunctionChecker<'_> {
                 while_loop: syntax_condition.is_some(),
                 hypothetical: false,
                 entry: entry.clone(),
+                depth: self.depth,
                 arguments: self.active_arguments.len(),
                 values: self.active_values.len(),
                 expected: expected.cloned(),

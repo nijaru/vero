@@ -155,6 +155,7 @@ impl<'a> FunctionChecker<'a> {
         span: Span,
     ) -> Result<authority::Draft> {
         if body.ty != Ty::Never {
+            let _ = self.consume_block_result(&body);
             self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
         }
         self.inference.finalize_numbers()?;
@@ -350,6 +351,15 @@ impl<'a> FunctionChecker<'a> {
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
         for place in self.loans.resolve(place) {
+            if let PlaceRoot::Temporary(owner) = &place.root
+                && !self.temporary_contents.contains_key(owner)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "B003",
+                    "borrow would outlive its owner",
+                ));
+            }
             if let Some(id) = place.local() {
                 let Some(state) = self.states.get(&id) else {
                     return Err(Diagnostic::new(
@@ -754,6 +764,9 @@ impl<'a> FunctionChecker<'a> {
                     "borrowed value escapes its owner scope",
                 ));
             }
+            // The block's output belongs to the surrounding region. Transfer
+            // before either the tail expression or lexical owners are cleaned.
+            self.transfer_temporary(&value, syntax.span, lexical_region - 1, self.depth - 1);
             Some(Box::new(value))
         } else {
             None
@@ -819,6 +832,7 @@ impl<'a> FunctionChecker<'a> {
         }
         self.depth -= 1;
         Ok(ir::Block {
+            span: syntax.span,
             statements,
             tail,
             ty,

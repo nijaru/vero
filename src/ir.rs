@@ -456,6 +456,7 @@ pub(crate) struct Function {
 }
 
 pub(crate) struct Block {
+    pub span: Span,
     pub statements: Vec<Stmt>,
     pub tail: Option<Box<Expr>>,
     pub ty: Ty,

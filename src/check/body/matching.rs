@@ -38,6 +38,7 @@ impl FunctionChecker<'_> {
                 ));
             }
             value = self.extract(value)?;
+            self.consume_temporary(&value);
         } else if let Some(place) = &value.place {
             self.available(place, span)?;
             if mode == MatchMode::Mut {
@@ -60,6 +61,8 @@ impl FunctionChecker<'_> {
                     self.temporary_place(value.span, &value.ty, &value.borrowing)
                 }))
             };
+        let output_region = self.cleanup_regions.len() - 1;
+        let output_depth = self.depth;
         let before = self.snapshot();
         let mut paths = Vec::new();
         let mut checked_arms = Vec::new();
@@ -95,6 +98,7 @@ impl FunctionChecker<'_> {
                 self.select_variant(place, tag.component());
             }
             self.depth += 1;
+            self.cleanup_regions.push();
             let mut passing = Passing::ReadCopy;
             let binding = match (payload, &arm.pattern.binding) {
                 (Some(payload), Some(name)) => {
@@ -157,6 +161,10 @@ impl FunctionChecker<'_> {
                     ));
                 }
             };
+            if let Some(local) = binding {
+                self.cleanup_regions
+                    .register(super::cleanup::Owner::Local(local));
+            }
             let inferred = if ty == Ty::Never { None } else { Some(&ty) };
             let mut body = self.block_context(
                 &arm.body,
@@ -171,34 +179,46 @@ impl FunctionChecker<'_> {
                 ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
                     .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
             }
-            if let Some(local) = binding {
-                if body.ty != Ty::Never {
-                    let escapes = body.tail.as_ref().is_some_and(|tail| {
-                        self.loans
-                            .places(self.retained_loans(tail.borrowing.loans()))
-                            .iter()
-                            .any(|place| place.local() == Some(local))
-                    });
-                    let stored = self.flow.after[&arm.body.span].iter().any(|holder| {
-                        self.states.get(holder).is_some_and(|state| {
-                            state.alive
-                                && !state.moved
-                                && self
-                                    .loans
-                                    .places(self.retained_loans(state.borrowing.loans()))
-                                    .iter()
-                                    .any(|place| place.local() == Some(local))
-                        })
-                    });
-                    if escapes || stored {
-                        return Err(Diagnostic::new(
-                            arm.pattern.span,
-                            "B003",
-                            "borrowed value escapes its pattern binding",
-                        ));
+            if let Some(local) = binding
+                && body.ty != Ty::Never
+            {
+                let escapes = body.tail.as_ref().is_some_and(|tail| {
+                    self.loans
+                        .places(self.retained_loans(tail.borrowing.loans()))
+                        .iter()
+                        .any(|place| place.local() == Some(local))
+                });
+                let stored = self.flow.after[&arm.body.span].iter().any(|holder| {
+                    self.states.get(holder).is_some_and(|state| {
+                        state.alive
+                            && !state.moved
+                            && self
+                                .loans
+                                .places(self.retained_loans(state.borrowing.loans()))
+                                .iter()
+                                .any(|place| place.local() == Some(local))
+                    })
+                });
+                if escapes || stored {
+                    return Err(Diagnostic::new(
+                        arm.pattern.span,
+                        "B003",
+                        "borrowed value escapes its pattern binding",
+                    ));
+                }
+            }
+            if reachable && body.ty != Ty::Never {
+                self.transfer_block_result(&body, span, output_region, output_depth);
+            }
+            for owner in self.cleanup_regions.pop().into_iter().rev() {
+                match owner {
+                    super::cleanup::Owner::Local(local) => {
+                        self.states.get_mut(&local).expect("pattern state").alive = false;
+                    }
+                    super::cleanup::Owner::Temporary(owner) => {
+                        self.temporary_contents.remove(&owner);
                     }
                 }
-                self.states.get_mut(&local).expect("pattern state").alive = false;
             }
             if reachable && body.ty != Ty::Never {
                 paths.push(self.snapshot());
