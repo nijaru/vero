@@ -367,6 +367,25 @@ components carry declared lifetime evidence with no DATA, derivation, or publish
 permissions. Dereference and call preparation reject exercising that evidence,
 even through a readonly route; a genuine supplying alternative remains valid.
 
+## Recursive owned data
+
+Declaration facts use a dependency worklist: Copy is a greatest fixed point;
+cleanup, owned-hook reachability, borrowing, and must-use are least fixed points.
+Inline-layout edges stop at List and references. Infinite inline cycles diagnose,
+rather than treating every recursive declaration as invalid.
+
+Borrow-free owned cycles through List have finite loan schemas. Owned cycles
+containing borrowed descriptors still diagnose before component expansion;
+recursive referenced descriptor schemas remain guarded. Ordinary references
+to a borrow-free owned tree retain the whole supplying storage conservatively.
+
+Implicit cleanup checks the independently owned root's storage entitlement
+before its hooks. The proof traversal preserves finite declaration order and
+folds a recursive borrow-free edge: universal hooks have no lending or
+borrowed caller-slot effects, and root ownership covers every descendant.
+This is not runtime scheduling. Native cleanup visits every initialized element
+and executes each hook before its fields.
+
 ## Control flow
 
 Backward liveness uses resolved lexical IDs and expression evaluation points,

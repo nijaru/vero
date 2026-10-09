@@ -50,6 +50,7 @@ pub(crate) struct Record {
     pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
+    pub has_drop_hook: bool,
     pub contains_borrow: bool,
     pub must_use: bool,
 }
@@ -72,6 +73,7 @@ pub(crate) struct Enum {
     pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
+    pub has_drop_hook: bool,
     pub contains_borrow: bool,
     pub must_use: bool,
 }
@@ -205,6 +207,17 @@ impl CheckedProgram {
             Ty::Record(id, _) => self.records[*id].needs_drop,
             Ty::Enum(id, _) => self.enums[*id].needs_drop,
             Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
+            _ => false,
+        }
+    }
+
+    // Transitive owned hooks, unlike builtin cleanup or borrowed referents.
+    pub(crate) fn has_drop_hook(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Record(id, _) => self.records[*id].has_drop_hook,
+            Ty::Enum(id, _) => self.enums[*id].has_drop_hook,
+            Ty::List(item) => self.has_drop_hook(item),
+            Ty::Result(ok, error) => self.has_drop_hook(ok) || self.has_drop_hook(error),
             _ => false,
         }
     }

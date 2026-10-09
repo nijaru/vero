@@ -15,6 +15,7 @@ pub(super) struct Layout {
 #[derive(Default)]
 pub(super) struct Types {
     pub entries: Vec<Layout>,
+    indirect: Vec<Ty>,
 }
 
 impl Types {
@@ -158,6 +159,16 @@ impl Types {
     }
 
     pub fn intern(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
+        let id = self.inline(program, ty)?;
+        // Pointer layouts need no pointee layout to become complete. Finish
+        // the inline owner before traversing its indirect edges.
+        while let Some(pointee) = self.indirect.pop() {
+            self.inline(program, &pointee)?;
+        }
+        Ok(id)
+    }
+
+    fn inline(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
         let physical = ty.physical();
         let ty = &physical;
         if let Some(id) = self.entries.iter().position(|entry| entry.ty == *ty) {
@@ -185,11 +196,11 @@ impl Types {
             Ty::NumericVariable(_) => unreachable!("unresolved numeric type in checked program"),
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
-                self.intern(program, item)?;
+                self.indirect.push(*item.clone());
                 ("!llvm.ptr".into(), 8, 8, None)
             }
             Ty::Reference { referent, .. } => {
-                self.intern(program, referent)?;
+                self.indirect.push(*referent.clone());
                 ("!llvm.ptr".into(), 8, 8, None)
             }
             Ty::View(_) => ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None),
@@ -199,7 +210,7 @@ impl Types {
                 let mut fields = Vec::new();
                 for field in 0..program.records[*id].fields.len() {
                     let field = program.field_type(ty, field);
-                    let id = self.intern(program, &field)?;
+                    let id = self.inline(program, &field)?;
                     let layout = &self.entries[id];
                     size = round_up(size, layout.align).ok_or_else(limit)?;
                     offsets.push(size);
@@ -215,8 +226,8 @@ impl Types {
                 )
             }
             Ty::Result(ok, error) => {
-                let ok = self.intern(program, ok)?;
-                let error = self.intern(program, error)?;
+                let ok = self.inline(program, ok)?;
+                let error = self.inline(program, error)?;
                 let words = self.entries[ok]
                     .size
                     .max(self.entries[error].size)
@@ -232,7 +243,7 @@ impl Types {
                 let mut size = 0;
                 for variant in 0..program.enums[*id].variants.len() {
                     if let Some(payload) = program.variant_type(ty, variant) {
-                        let id = self.intern(program, &payload)?;
+                        let id = self.inline(program, &payload)?;
                         size = size.max(self.entries[id].size);
                     }
                 }

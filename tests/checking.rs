@@ -1360,10 +1360,13 @@ fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
     for source in [
         "struct R { data: Bytes, cycle: List[R] }\nfn main() -> I64 { 0 }",
         "enum E { Data(Bytes), Cycle(List[E]) }\nfn main() -> I64 { 0 }",
-        "struct R { next: Result[Bytes, R] }\nfn main() -> I64 { 0 }",
     ] {
-        rejects(source, "T010");
+        check_source(source).unwrap();
     }
+    rejects(
+        "struct R { next: Result[Bytes, R] }\nfn main() -> I64 { 0 }",
+        "T001",
+    );
     rejects(
         "struct Leaf { data: Bytes }\nstruct Pair { left: Leaf, right: Leaf }\nfn consume(move p: Pair) -> I64 { 0 }\nfn main() -> I64 { let p = Pair { left: Leaf { data: bytes() }, right: Leaf { data: bytes() } }\nconsume(p) }",
         "B001",

@@ -57,11 +57,50 @@ impl FunctionChecker<'_> {
                 (PlaceRoot::Temporary(*span), value.ty.clone())
             }
         };
-        let mut pending = vec![(vec![], self.inference.ty(&ty))];
-        let mut hooks = std::collections::BTreeMap::new();
-        while let Some((path, ty)) = pending.pop() {
-            if !has_hooks(self.program, &ty, &mut hooks) || !self.program.inhabited(&ty) {
+        enum Visit {
+            Enter(Vec<Component>, Ty),
+            Leave(crate::ir::origins::Owner),
+        }
+        let ty = self.inference.ty(&ty);
+        if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
+            return Ok(());
+        }
+        // Destruction owns the entire storage subtree, including indirect
+        // descendants. This proof covers every occurrence at a recursive edge.
+        self.cleanup_storage(
+            &Place {
+                root: root.clone(),
+                fields: vec![],
+            },
+            owner,
+            &[],
+            exit,
+        )?;
+        let mut pending = vec![Visit::Enter(vec![], ty)];
+        let mut active = std::collections::BTreeSet::new();
+        while let Some(visit) = pending.pop() {
+            let (path, ty) = match visit {
+                Visit::Enter(path, ty) => (path, ty),
+                Visit::Leave(nominal) => {
+                    active.remove(&nominal);
+                    continue;
+                }
+            };
+            if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
                 continue;
+            }
+            if let Some(nominal) = crate::check::methods::owner(&ty) {
+                if !active.insert(nominal) {
+                    // Only borrow-free owned cycles are admitted. Their hooks
+                    // have no lending or caller-slot effects; universal headers
+                    // and whole-root storage entitlement cover repeated uses.
+                    assert!(
+                        !self.program.contains_borrow(&ty),
+                        "finite borrowed cleanup schema"
+                    );
+                    continue;
+                }
+                pending.push(Visit::Leave(nominal));
             }
             let place = Place {
                 root: root.clone(),
@@ -70,8 +109,8 @@ impl FunctionChecker<'_> {
             if let Some(function) = self.program.destructor(&ty) {
                 self.cleanup_hook(function, &ty, &place, owner, exit)?;
             }
-            // Hooks run before automatic children. Push in reverse so the
-            // finite schema is inspected in declaration/index order.
+            // Preserve declaration/index order on the finite schema. Native
+            // cleanup executes all actual elements, not this proof traversal.
             let children = match &ty {
                 Ty::Record(id, _) => (0..self.program.records[*id].fields.len())
                     .map(|field| (Component::Field(field), self.program.field_type(&ty, field)))
@@ -93,7 +132,7 @@ impl FunctionChecker<'_> {
             for (component, child) in children.into_iter().rev() {
                 let mut nested = path.clone();
                 nested.push(component);
-                pending.push((nested, child));
+                pending.push(Visit::Enter(nested, child));
             }
         }
         Ok(())
@@ -184,41 +223,4 @@ impl FunctionChecker<'_> {
         );
         Ok(())
     }
-}
-
-// Origin arguments do not change whether the owned nominal schema contains a
-// hook. Memoize declaration identities so builtin-only shared DAGs stay shared.
-fn has_hooks(
-    program: &crate::ir::CheckedProgram,
-    ty: &Ty,
-    memo: &mut std::collections::BTreeMap<crate::ir::origins::Owner, bool>,
-) -> bool {
-    use crate::ir::origins::Owner;
-    let owner = match ty {
-        Ty::Record(id, _) => Owner::Record(*id),
-        Ty::Enum(id, _) => Owner::Enum(*id),
-        Ty::List(item) => return has_hooks(program, item, memo),
-        Ty::Result(ok, error) => {
-            return has_hooks(program, ok, memo) || has_hooks(program, error, memo);
-        }
-        _ => return false,
-    };
-    if let Some(&contains) = memo.get(&owner) {
-        return contains;
-    }
-    let contains = program.destructor(ty).is_some()
-        || match owner {
-            Owner::Record(id) => program.records[id]
-                .fields
-                .iter()
-                .any(|field| has_hooks(program, &field.ty, memo)),
-            Owner::Enum(id) => program.enums[id]
-                .variants
-                .iter()
-                .filter_map(|(_, payload)| payload.as_ref())
-                .any(|payload| has_hooks(program, payload, memo)),
-            _ => unreachable!("nominal cleanup schema"),
-        };
-    memo.insert(owner, contains);
-    contains
 }

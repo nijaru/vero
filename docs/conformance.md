@@ -160,6 +160,14 @@ referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify
 exclusive components beneath variant or collection-element paths.
 
+`tests/recursive.rs` covers borrow-free owned recursion through List, mutual
+record/enum layouts, phantom origin permutations, readonly lending, and
+conflicting moves or growth. Infinite inline layouts and recursive borrowed
+schemas diagnose. Its native binary tree case checks recursive calls, element
+access, owner transfers, and parent-before-field/ascending-element Drop order
+on normal and typed-error exits. Recursive borrowed schemas, type-generic
+recursion, deep-stack limits, and allocator tracing are not qualified.
+
 The two-module record parser exercises retained input, record indexing, borrowed
 keys, and early typed-error exits. Native cases cover valid and empty input,
 malformed/truncated records, invalid bytes, exact and oversized bounded reads,

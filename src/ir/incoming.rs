@@ -168,6 +168,7 @@ mod tests {
                 inhabited: true,
                 copyable: true,
                 needs_drop: false,
+                has_drop_hook: false,
                 contains_borrow: true,
                 must_use: false,
             }],

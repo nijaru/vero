@@ -54,6 +54,10 @@ checks. Records use naturally aligned fields; enums and results use an integer t
 largest variant. This is an internal target representation, not a portable
 language layout or a public interoperability ABI.
 
+Layout interning completes inline owners before following deferred List and
+reference pointees. Recursive owned trees therefore share finite layouts and
+destructor callbacks; no incomplete layout or per-element boxing is introduced.
+
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
 for owned results. Status zero means success; statuses 1–5 map to `IoError`
 variants Argument, Open, Read, TooLarge, and Write. A stack context carries

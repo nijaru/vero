@@ -1,6 +1,7 @@
 mod aliases;
 mod authority;
 mod body;
+mod classify;
 mod drop;
 mod entry;
 mod flow;
@@ -107,6 +108,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
+                        has_drop_hook: false,
                         contains_borrow: false,
                     });
                     record_defs.push((module, fields, *span, origin_scope));
@@ -135,6 +137,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
+                        has_drop_hook: false,
                         contains_borrow: false,
                     });
                     enum_defs.push((module, variants, *span, origin_scope));
@@ -233,7 +236,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         .iter()
         .map(|(_, _, span, _)| *span)
         .collect::<Vec<_>>();
-    classify_nominals(&mut program, &record_spans, &enum_spans)?;
+    classify::nominals(&mut program, &record_spans, &enum_spans)?;
     program.resolve_inhabitation();
     well_formed::nominal_bounds(&mut program);
     names.check_aliases(&program)?;
@@ -258,7 +261,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     names.register_methods(&mut program, &mut functions)?;
     // Drop hooks change affinity, including every enclosing aggregate. Freeze
     // final properties before any parameter Passing or body is checked.
-    classify_nominals(&mut program, &record_spans, &enum_spans)?;
+    classify::nominals(&mut program, &record_spans, &enum_spans)?;
     for (function_id, definition) in functions.iter().enumerate() {
         let FunctionDefinition {
             module,
@@ -419,183 +422,6 @@ fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
         Mode::Mut => ir::Passing::Exclusive,
         Mode::Take => ir::Passing::Take,
     }
-}
-
-fn classify_nominals(
-    program: &mut CheckedProgram,
-    record_spans: &[Span],
-    enum_spans: &[Span],
-) -> Result<()> {
-    // Recursive type graphs are outside the subset, including recursion through
-    // List. Memoize each nominal once per classification phase, regardless of
-    // shared fields.
-    let mut classifications =
-        vec![Classification::Unvisited; program.records.len() + program.enums.len()];
-    for (id, span) in record_spans.iter().enumerate() {
-        let properties = classify(
-            program,
-            &Ty::Record(
-                id,
-                (0..program.records[id].origins.len())
-                    .map(|index| Origin::Parameter {
-                        owner: Owner::Record(id),
-                        index,
-                    })
-                    .collect(),
-            ),
-            &mut classifications,
-            *span,
-        )?;
-        program.records[id].copyable = properties.copyable;
-        program.records[id].needs_drop = properties.needs_drop;
-        program.records[id].contains_borrow = properties.contains_borrow;
-        program.records[id].must_use = properties.must_use;
-    }
-    for (id, span) in enum_spans.iter().enumerate() {
-        let properties = classify(
-            program,
-            &Ty::Enum(
-                id,
-                (0..program.enums[id].origins.len())
-                    .map(|index| Origin::Parameter {
-                        owner: Owner::Enum(id),
-                        index,
-                    })
-                    .collect(),
-            ),
-            &mut classifications,
-            *span,
-        )?;
-        program.enums[id].copyable = properties.copyable;
-        program.enums[id].needs_drop = properties.needs_drop;
-        program.enums[id].contains_borrow = properties.contains_borrow;
-        program.enums[id].must_use = properties.must_use;
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy)]
-struct Properties {
-    copyable: bool,
-    needs_drop: bool,
-    contains_borrow: bool,
-    must_use: bool,
-}
-
-#[derive(Clone, Copy)]
-enum Classification {
-    Unvisited,
-    Visiting,
-    Done(Properties),
-}
-
-fn classify(
-    program: &CheckedProgram,
-    ty: &Ty,
-    states: &mut [Classification],
-    span: Span,
-) -> Result<Properties> {
-    let nominal = match ty {
-        Ty::Record(id, _) => Some(*id),
-        Ty::Enum(id, _) => Some(program.records.len() + id),
-        _ => None,
-    };
-    if let Some(id) = nominal {
-        match states[id] {
-            Classification::Done(properties) => return Ok(properties),
-            Classification::Visiting => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "recursive data types are not supported yet",
-                ));
-            }
-            Classification::Unvisited => states[id] = Classification::Visiting,
-        }
-    }
-    let properties = match ty {
-        Ty::Bytes => Properties {
-            copyable: false,
-            needs_drop: true,
-            contains_borrow: false,
-            must_use: false,
-        },
-        Ty::View(_) => Properties {
-            copyable: true,
-            needs_drop: false,
-            contains_borrow: true,
-            must_use: false,
-        },
-        Ty::Reference { access, .. } => Properties {
-            copyable: *access == ir::loans::Access::Shared,
-            needs_drop: false,
-            contains_borrow: true,
-            must_use: false,
-        },
-        Ty::List(item) => {
-            let item = classify(program, item, states, span)?;
-            Properties {
-                copyable: false,
-                needs_drop: true,
-                contains_borrow: item.contains_borrow,
-                must_use: false,
-            }
-        }
-        Ty::Result(ok, error) => {
-            let ok = classify(program, ok, states, span)?;
-            let error = classify(program, error, states, span)?;
-            Properties {
-                copyable: ok.copyable && error.copyable,
-                needs_drop: ok.needs_drop || error.needs_drop,
-                contains_borrow: ok.contains_borrow || error.contains_borrow,
-                must_use: true,
-            }
-        }
-        Ty::Record(id, _) => {
-            let mut result = Properties {
-                copyable: program.records[*id].destructor.is_none(),
-                needs_drop: program.records[*id].destructor.is_some(),
-                contains_borrow: false,
-                must_use: program.records[*id].must_use,
-            };
-            for field in &program.records[*id].fields {
-                let field = classify(program, &field.ty, states, span)?;
-                result.copyable &= field.copyable;
-                result.needs_drop |= field.needs_drop;
-                result.contains_borrow |= field.contains_borrow;
-                result.must_use |= field.must_use;
-            }
-            result
-        }
-        Ty::Enum(id, _) => {
-            let mut result = Properties {
-                copyable: program.enums[*id].destructor.is_none(),
-                needs_drop: program.enums[*id].destructor.is_some(),
-                contains_borrow: false,
-                must_use: program.enums[*id].must_use,
-            };
-            for (_, payload) in &program.enums[*id].variants {
-                if let Some(ty) = payload {
-                    let payload = classify(program, ty, states, span)?;
-                    result.copyable &= payload.copyable;
-                    result.needs_drop |= payload.needs_drop;
-                    result.contains_borrow |= payload.contains_borrow;
-                    result.must_use |= payload.must_use;
-                }
-            }
-            result
-        }
-        _ => Properties {
-            copyable: true,
-            needs_drop: false,
-            contains_borrow: false,
-            must_use: false,
-        },
-    };
-    if let Some(id) = nominal {
-        states[id] = Classification::Done(properties);
-    }
-    Ok(properties)
 }
 
 struct Names<'a> {

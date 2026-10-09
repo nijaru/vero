@@ -1,0 +1,244 @@
+//! Declaration-owned value facts; inline layout and borrowed schemas are separate.
+use crate::ir::{CheckedProgram, Ty, loans::Access};
+use crate::source::{Diagnostic, Result, Span};
+use std::collections::{BTreeSet, VecDeque};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Properties {
+    copyable: bool,
+    needs_drop: bool,
+    contains_borrow: bool,
+    must_use: bool,
+    has_drop_hook: bool,
+}
+
+impl Properties {
+    const COPY: Self = Self {
+        copyable: true,
+        needs_drop: false,
+        contains_borrow: false,
+        must_use: false,
+        has_drop_hook: false,
+    };
+
+    fn include(&mut self, child: Self) {
+        self.copyable &= child.copyable;
+        self.needs_drop |= child.needs_drop;
+        self.contains_borrow |= child.contains_borrow;
+        self.must_use |= child.must_use;
+        self.has_drop_hook |= child.has_drop_hook;
+    }
+}
+
+fn nominal(program: &CheckedProgram, ty: &Ty) -> Option<usize> {
+    match ty {
+        Ty::Record(id, _) => Some(*id),
+        Ty::Enum(id, _) => Some(program.records.len() + id),
+        _ => None,
+    }
+}
+
+fn children(program: &CheckedProgram, id: usize) -> impl Iterator<Item = &Ty> {
+    let (record, enumeration) = if id < program.records.len() {
+        (Some(&program.records[id]), None)
+    } else {
+        (None, Some(&program.enums[id - program.records.len()]))
+    };
+    record
+        .into_iter()
+        .flat_map(|record| record.fields.iter().map(|field| &field.ty))
+        .chain(enumeration.into_iter().flat_map(|enumeration| {
+            enumeration
+                .variants
+                .iter()
+                .filter_map(|(_, ty)| ty.as_ref())
+        }))
+}
+
+fn dependencies(program: &CheckedProgram, ty: &Ty, through_list: bool, out: &mut BTreeSet<usize>) {
+    if let Some(id) = nominal(program, ty) {
+        out.insert(id);
+    } else {
+        match ty {
+            Ty::List(item) if through_list => dependencies(program, item, through_list, out),
+            Ty::Result(ok, error) => {
+                dependencies(program, ok, through_list, out);
+                dependencies(program, error, through_list, out);
+            }
+            // References describe values, not inline layout or owned cleanup.
+            _ => {}
+        }
+    }
+}
+
+fn properties(program: &CheckedProgram, ty: &Ty, facts: &[Properties]) -> Properties {
+    if let Some(id) = nominal(program, ty) {
+        return facts[id];
+    }
+    let mut result = Properties::COPY;
+    match ty {
+        Ty::Bytes => {
+            result.copyable = false;
+            result.needs_drop = true;
+        }
+        Ty::View(_) => result.contains_borrow = true,
+        Ty::Reference { access, .. } => {
+            result.copyable = *access == Access::Shared;
+            result.contains_borrow = true;
+        }
+        Ty::List(item) => {
+            let item = properties(program, item, facts);
+            result.copyable = false;
+            result.needs_drop = true;
+            result.contains_borrow = item.contains_borrow;
+            result.has_drop_hook = item.has_drop_hook;
+        }
+        Ty::Result(ok, error) => {
+            result.include(properties(program, ok, facts));
+            result.include(properties(program, error, facts));
+            result.must_use = true;
+        }
+        _ => {}
+    }
+    result
+}
+
+pub(super) fn nominals(
+    program: &mut CheckedProgram,
+    record_spans: &[Span],
+    enum_spans: &[Span],
+) -> Result<()> {
+    let count = program.records.len() + program.enums.len();
+    let spans = record_spans
+        .iter()
+        .chain(enum_spans)
+        .copied()
+        .collect::<Vec<_>>();
+    let graph = (0..count)
+        .map(|id| {
+            let mut edges = BTreeSet::new();
+            for ty in children(program, id) {
+                dependencies(program, ty, false, &mut edges);
+            }
+            edges
+        })
+        .collect::<Vec<_>>();
+    acyclic(
+        &graph,
+        &spans,
+        "T001",
+        "recursive type has infinite inline layout",
+    )?;
+
+    let mut parents = vec![BTreeSet::new(); count];
+    for id in 0..count {
+        let mut edges = BTreeSet::new();
+        for ty in children(program, id) {
+            dependencies(program, ty, true, &mut edges);
+        }
+        for child in edges {
+            parents[child].insert(id);
+        }
+    }
+    // Copy is a greatest fixed point; the other facts are least fixed points.
+    // Each bit changes at most once, and only dependent declarations are revisited.
+    let mut facts = vec![Properties::COPY; count];
+    let mut queued = vec![true; count];
+    let mut pending = (0..count).collect::<VecDeque<_>>();
+    while let Some(id) = pending.pop_front() {
+        queued[id] = false;
+        let (destructor, marker) = if id < program.records.len() {
+            (program.records[id].destructor, program.records[id].must_use)
+        } else {
+            let declaration = &program.enums[id - program.records.len()];
+            (declaration.destructor, declaration.must_use)
+        };
+        let mut next = Properties::COPY;
+        next.copyable = destructor.is_none();
+        next.needs_drop = destructor.is_some();
+        next.has_drop_hook = destructor.is_some();
+        next.must_use = marker;
+        for ty in children(program, id) {
+            next.include(properties(program, ty, &facts));
+        }
+        if facts[id] != next {
+            facts[id] = next;
+            for &parent in &parents[id] {
+                if !queued[parent] {
+                    queued[parent] = true;
+                    pending.push_back(parent);
+                }
+            }
+        }
+    }
+    for (id, fact) in facts.iter().enumerate() {
+        if id < program.records.len() {
+            let declaration = &mut program.records[id];
+            declaration.copyable = fact.copyable;
+            declaration.needs_drop = fact.needs_drop;
+            declaration.contains_borrow = fact.contains_borrow;
+            declaration.must_use = fact.must_use;
+            declaration.has_drop_hook = fact.has_drop_hook;
+        } else {
+            let declaration = &mut program.enums[id - program.records.len()];
+            declaration.copyable = fact.copyable;
+            declaration.needs_drop = fact.needs_drop;
+            declaration.contains_borrow = fact.contains_borrow;
+            declaration.must_use = fact.must_use;
+            declaration.has_drop_hook = fact.has_drop_hook;
+        }
+    }
+    // Owned descriptor paths still need finite schemas. Do not unfold a cycle
+    // containing borrowed leaves before the existing reference/Ex checks run.
+    let graph = (0..count)
+        .map(|id| {
+            let mut edges = BTreeSet::new();
+            if facts[id].contains_borrow {
+                for ty in children(program, id) {
+                    dependencies(program, ty, true, &mut edges);
+                }
+                edges.retain(|&child| facts[child].contains_borrow);
+            }
+            edges
+        })
+        .collect::<Vec<_>>();
+    acyclic(
+        &graph,
+        &spans,
+        "T010",
+        "recursive borrowed data needs finite alias summaries; not supported yet",
+    )
+}
+
+fn acyclic(
+    graph: &[BTreeSet<usize>],
+    spans: &[Span],
+    code: &'static str,
+    message: &'static str,
+) -> Result<()> {
+    #[derive(Clone, Copy)]
+    enum State {
+        New,
+        Active,
+        Done,
+    }
+    let mut states = vec![State::New; graph.len()];
+    for id in 0..graph.len() {
+        let mut pending = vec![(id, false)];
+        while let Some((id, leaving)) = pending.pop() {
+            if leaving {
+                states[id] = State::Done;
+                continue;
+            }
+            match states[id] {
+                State::Done => continue,
+                State::Active => return Err(Diagnostic::new(spans[id], code, message)),
+                State::New => {}
+            }
+            states[id] = State::Active;
+            pending.push((id, true));
+            pending.extend(graph[id].iter().rev().map(|&child| (child, false)));
+        }
+    }
+    Ok(())
+}

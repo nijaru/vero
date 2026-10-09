@@ -65,6 +65,13 @@ through the exported enum. Public fields, function signatures, and variant
 payloads cannot expose private nominal types. Private fields may use private
 types inside an exported opaque record.
 
+Borrow-free nominal types may recurse through `List`, including mutually
+recursive records and enums. Inline fields and variant payloads must have finite
+layout. References to these owned trees use ordinary loan rules; references
+which recursively contain further descriptors, and owned recursive schemas with
+borrowed components, remain unsupported. Custom borrow-free Drop hooks run for
+every actual node, before its fields and ascending list elements.
+
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
 They introduce no new type identity, conversion, copyability, or cleanup exception.
 Forward references and imported aliases resolve in the defining module;
