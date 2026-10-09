@@ -47,7 +47,11 @@ from checked declarations. Nominal types retain their full origin vectors,
 including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads
 or stored loans. Their finite closure precedes body checking. Body requirements
-are obligations, not new assumptions for callers.
+are obligations, not new assumptions for callers. Local annotations and nominal
+or alias applications elaborate type terms without reading operand storage.
+Their collected bounds and unresolved application origins are admitted at the
+actual use site; they are not unconditional origin facts or loan suppliers.
+Expression typing and ownership checking remain interleaved.
 
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles

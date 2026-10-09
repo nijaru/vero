@@ -9,6 +9,7 @@ mod entry;
 mod flow;
 mod inference;
 mod methods;
+mod type_application;
 mod types;
 mod well_formed;
 use body::FunctionChecker;
