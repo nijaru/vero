@@ -247,6 +247,14 @@ impl<'a> Parser<'a> {
     fn implementation(&mut self, start: Span) -> Result<Decl> {
         self.bump(); // impl
         let origins = self.origin_binders()?;
+        let destructor = if matches!(self.peek().kind, Kind::Ident("Drop")) {
+            self.bump();
+            self.newlines();
+            self.expect(&Kind::For, "'for' after Drop")?;
+            true
+        } else {
+            false
+        };
         let ty = self.ty(false)?;
         self.newlines();
         let bounds = self.origin_bounds()?;
@@ -266,6 +274,7 @@ impl<'a> Parser<'a> {
         }
         let end = self.expect(&Kind::RBrace, "'}' after implementation")?;
         Ok(Decl::Implementation {
+            destructor,
             origins,
             bounds,
             ty,
@@ -1212,6 +1221,7 @@ mod tests {
             ty,
             functions,
             span,
+            ..
         } = &module.declarations[0]
         else {
             panic!()

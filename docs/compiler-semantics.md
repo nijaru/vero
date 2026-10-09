@@ -387,6 +387,24 @@ result type; loops declared inside hypothetical code are still checked normally.
 A next-iteration read needs initialized storage; constant conditions do not
 excuse invalid branches.
 
+## Custom Drop
+
+The compiler-known Drop implementation registers one ordinary function ID on its
+canonical nominal owner. Coverage checks reject specialization, repeated origins,
+and additional bounds; nominal bounds reparent into its implementation scope.
+Structural classification precedes registration; final memoized ownership
+classification incorporates every hook before freezing any function's Passing.
+This also changes affinity in enclosing records, enums, and Results, without
+changing their layout or must-use markers.
+
+The hook must have exactly `drop(mut self: Type) -> Unit`, without additional
+method origins or bounds. Its body uses the ordinary checker and authority
+publication pipeline. Lookup rejects explicit calls before argument preparation;
+consuming record and enum destructuring reject a type with its own hook.
+Borrow-containing custom Drop targets still diagnose rather than relying on
+explicit-use liveness for destructor reads. Structural cleanup alone does not
+read plain borrow descriptors, so it does not add blanket lexical loan retention.
+
 ## Lowering boundary
 
 Native storage distinguishes owned slots from borrowed addresses. Initialization
@@ -408,8 +426,11 @@ that full expression. Pattern-owned or copied slots end at the arm boundary.
 
 Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
 Origin coercions preserve representation, and layout erases origins only after
-checking. Destructor selection follows cleanup requirements without changing
-acquisition or access. Numeric operations retain checked fixed-width semantics.
+checking. Destructor selection follows checked cleanup requirements. A generated
+drop function invokes the resolved hook on initialized storage before automatic
+field or selected-payload cleanup. Existing region order and move flags govern
+its invocation; there is no second cleanup scheduler. This implicit use grants
+writable access to the owned value without changing ordinary source acquisition. Numeric operations retain checked fixed-width semantics.
 Resolved scopes and pass kinds determine evaluation and normal cleanup.
 
 The in-process IR and hosted representations are not a public serialization or

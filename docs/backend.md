@@ -61,7 +61,10 @@ borrowed native argument pointers through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
-for elements requiring cleanup, a generated C-ABI destructor callback. Push
+for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks
+receive the hosted entry context and element address; opaque lists retain that
+context until destruction, allowing destructor code to access arguments without
+a global store. The entry context outlives all generated owners. Push
 transfers an initialized value without cloning. Indexed affine elements remain borrowed;
 they are not boxed individually or independently destroyed. Byte indexing lowers
 into an unsigned bounds check and native byte load. Immutable byte parameters
@@ -74,7 +77,11 @@ temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
 order. Exclusive descriptors are affine but require no cleanup; destroying a
 descriptor never destroys its referent. Borrow last use is not a destruction
-point.
+point. Checked nominal Drop hooks run through ordinary source-function calls
+before automatic fields or the selected payload. Drop functions and nested list
+callbacks carry the same context. A trap in a hook terminates without unwinding
+remaining owners; hooks cannot return typed errors. Borrow-containing hooks are
+not yet accepted by the frontend.
 
 The allocator and opaque-handle boundary uses unsafe Rust and generated native
 memory operations. Their validity depends on the checked program, lowering,

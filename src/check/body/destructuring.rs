@@ -53,6 +53,13 @@ impl FunctionChecker<'_> {
                 ));
             }
         };
+        if self.program.records[record].destructor.is_some() {
+            return Err(Diagnostic::new(
+                span,
+                "B001",
+                "cannot destructure a type with custom Drop",
+            ));
+        }
         for field in 0..self.program.records[record].fields.len() {
             self.field_access(record, field, span)?;
         }

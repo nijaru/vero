@@ -1,6 +1,7 @@
 mod aliases;
 mod authority;
 mod body;
+mod drop;
 mod flow;
 mod inference;
 mod methods;
@@ -100,6 +101,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         bounds: requirements,
                         fields: vec![],
                         must_use: *must_use,
+                        destructor: None,
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
@@ -127,6 +129,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         bounds: requirements,
                         variants: vec![],
                         must_use: *must_use,
+                        destructor: None,
                         inhabited: false,
                         copyable: false,
                         needs_drop: false,
@@ -220,50 +223,15 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             program.enums[id].bounds.require(longer, shorter);
         }
     }
-    // Recursive type graphs are outside the subset, including recursion through
-    // List. Classify each nominal declaration once, regardless of shared fields.
-    let mut classifications =
-        vec![Classification::Unvisited; program.records.len() + program.enums.len()];
-    for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
-        let properties = classify(
-            &program,
-            &Ty::Record(
-                id,
-                (0..program.records[id].origins.len())
-                    .map(|index| Origin::Parameter {
-                        owner: Owner::Record(id),
-                        index,
-                    })
-                    .collect(),
-            ),
-            &mut classifications,
-            *span,
-        )?;
-        program.records[id].copyable = properties.copyable;
-        program.records[id].needs_drop = properties.needs_drop;
-        program.records[id].contains_borrow = properties.contains_borrow;
-        program.records[id].must_use = properties.must_use;
-    }
-    for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
-        let properties = classify(
-            &program,
-            &Ty::Enum(
-                id,
-                (0..program.enums[id].origins.len())
-                    .map(|index| Origin::Parameter {
-                        owner: Owner::Enum(id),
-                        index,
-                    })
-                    .collect(),
-            ),
-            &mut classifications,
-            *span,
-        )?;
-        program.enums[id].copyable = properties.copyable;
-        program.enums[id].needs_drop = properties.needs_drop;
-        program.enums[id].contains_borrow = properties.contains_borrow;
-        program.enums[id].must_use = properties.must_use;
-    }
+    let record_spans = record_defs
+        .iter()
+        .map(|(_, _, span, _)| *span)
+        .collect::<Vec<_>>();
+    let enum_spans = enum_defs
+        .iter()
+        .map(|(_, _, span, _)| *span)
+        .collect::<Vec<_>>();
+    classify_nominals(&mut program, &record_spans, &enum_spans)?;
     program.resolve_inhabitation();
     well_formed::nominal_bounds(&mut program);
     names.check_aliases(&program)?;
@@ -286,6 +254,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         types::supported(&program, &Ty::Enum(id, arguments), *span)?;
     }
     names.register_methods(&mut program, &mut functions)?;
+    // Drop hooks change affinity, including every enclosing aggregate. Freeze
+    // final properties before any parameter Passing or body is checked.
+    classify_nominals(&mut program, &record_spans, &enum_spans)?;
     for (function_id, definition) in functions.iter().enumerate() {
         let FunctionDefinition {
             module,
@@ -458,6 +429,59 @@ fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
     }
 }
 
+fn classify_nominals(
+    program: &mut CheckedProgram,
+    record_spans: &[Span],
+    enum_spans: &[Span],
+) -> Result<()> {
+    // Recursive type graphs are outside the subset, including recursion through
+    // List. Memoize each nominal once per classification phase, regardless of
+    // shared fields.
+    let mut classifications =
+        vec![Classification::Unvisited; program.records.len() + program.enums.len()];
+    for (id, span) in record_spans.iter().enumerate() {
+        let properties = classify(
+            program,
+            &Ty::Record(
+                id,
+                (0..program.records[id].origins.len())
+                    .map(|index| Origin::Parameter {
+                        owner: Owner::Record(id),
+                        index,
+                    })
+                    .collect(),
+            ),
+            &mut classifications,
+            *span,
+        )?;
+        program.records[id].copyable = properties.copyable;
+        program.records[id].needs_drop = properties.needs_drop;
+        program.records[id].contains_borrow = properties.contains_borrow;
+        program.records[id].must_use = properties.must_use;
+    }
+    for (id, span) in enum_spans.iter().enumerate() {
+        let properties = classify(
+            program,
+            &Ty::Enum(
+                id,
+                (0..program.enums[id].origins.len())
+                    .map(|index| Origin::Parameter {
+                        owner: Owner::Enum(id),
+                        index,
+                    })
+                    .collect(),
+            ),
+            &mut classifications,
+            *span,
+        )?;
+        program.enums[id].copyable = properties.copyable;
+        program.enums[id].needs_drop = properties.needs_drop;
+        program.enums[id].contains_borrow = properties.contains_borrow;
+        program.enums[id].must_use = properties.must_use;
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 struct Properties {
     copyable: bool,
@@ -537,8 +561,8 @@ fn classify(
         }
         Ty::Record(id, _) => {
             let mut result = Properties {
-                copyable: true,
-                needs_drop: false,
+                copyable: program.records[*id].destructor.is_none(),
+                needs_drop: program.records[*id].destructor.is_some(),
                 contains_borrow: false,
                 must_use: program.records[*id].must_use,
             };
@@ -553,8 +577,8 @@ fn classify(
         }
         Ty::Enum(id, _) => {
             let mut result = Properties {
-                copyable: true,
-                needs_drop: false,
+                copyable: program.enums[*id].destructor.is_none(),
+                needs_drop: program.enums[*id].destructor.is_some(),
                 contains_borrow: false,
                 must_use: program.enums[*id].must_use,
             };

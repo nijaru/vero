@@ -12,6 +12,7 @@ pub(super) struct Member {
     pub module: usize,
     pub public: bool,
     pub receiver: bool,
+    destructor: bool,
 }
 
 pub(super) fn owner(ty: &Ty) -> Option<Owner> {
@@ -31,6 +32,7 @@ impl<'a> Names<'a> {
         for (module, Input { syntax, .. }) in self.inputs.iter().enumerate() {
             for declaration in &syntax.declarations {
                 let ast::Decl::Implementation {
+                    destructor,
                     origins: binders,
                     bounds: declared_bounds,
                     ty,
@@ -89,6 +91,36 @@ impl<'a> Names<'a> {
                         "inherent implementation must be in the type's defining module",
                     ));
                 }
+                if *destructor {
+                    if members.len() != 1 || members[0].name != "drop" {
+                        return Err(Diagnostic::new(
+                            *span,
+                            "T001",
+                            "Drop requires exactly one drop function",
+                        ));
+                    }
+                    bounds = super::drop::bounds(
+                        program,
+                        &ty,
+                        implementation,
+                        origins.labels.len(),
+                        &bounds,
+                        *span,
+                    )?;
+                    if program.destructor(&ty).is_some() {
+                        return Err(Diagnostic::new(
+                            *span,
+                            "N001",
+                            "duplicate Drop implementation",
+                        ));
+                    }
+                    let function = functions.len();
+                    match &ty {
+                        Ty::Record(id, _) => program.records[*id].destructor = Some(function),
+                        Ty::Enum(id, _) => program.enums[*id].destructor = Some(function),
+                        _ => unreachable!("nominal Drop target"),
+                    }
+                }
                 super::well_formed::check_bounds(&origins.requirements, &mut bounds, false, *span)?;
                 super::well_formed::check(program, &ty, &mut bounds, false, *span)?;
                 program.implementations.push(crate::ir::Implementation {
@@ -129,8 +161,10 @@ impl<'a> Names<'a> {
                         module,
                         public: function.public,
                         receiver,
+                        destructor: *destructor,
                     };
                     if super::reserved_name(&function.name)
+                        || (!destructor && function.name == "drop")
                         || collision
                         || self
                             .methods
@@ -162,7 +196,17 @@ impl<'a> Names<'a> {
         functions: &[FunctionDefinition<'_>],
     ) -> Result<()> {
         for members in self.methods.values() {
-            for member in members.values().filter(|member| member.receiver) {
+            for member in members.values() {
+                if member.destructor {
+                    super::drop::signature(
+                        program,
+                        member.function,
+                        functions[member.function].syntax,
+                    )?;
+                }
+                if !member.receiver {
+                    continue;
+                }
                 let ty = &program.signatures[member.function].params[0].ty;
                 let ty = match ty {
                     Ty::Reference { referent, .. } => referent.as_ref(),
@@ -198,6 +242,13 @@ impl<'a> Names<'a> {
         else {
             return Ok(None);
         };
+        if member.destructor {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "Drop cannot be called explicitly",
+            ));
+        }
         if module != member.module && !member.public {
             return Err(Diagnostic::new(
                 span,

@@ -30,6 +30,13 @@ impl FunctionChecker<'_> {
         let tags = self.tags(&value.ty, span)?;
         let consuming = mode == MatchMode::Move;
         if consuming {
+            if self.program.destructor(&value.ty).is_some() {
+                return Err(Diagnostic::new(
+                    span,
+                    "B001",
+                    "cannot destructure a type with custom Drop",
+                ));
+            }
             value = self.extract(value)?;
         } else if let Some(place) = &value.place {
             self.available(place, span)?;

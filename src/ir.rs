@@ -45,6 +45,7 @@ pub(crate) struct Record {
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
     pub fields: Vec<Field>,
+    pub destructor: Option<usize>,
     pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
@@ -66,6 +67,7 @@ pub(crate) struct Enum {
     pub origins: Vec<String>,
     pub bounds: origins::Bounds,
     pub variants: Vec<(String, Option<Ty>)>,
+    pub destructor: Option<usize>,
     pub inhabited: bool,
     pub copyable: bool,
     pub needs_drop: bool,
@@ -125,6 +127,14 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
+    pub(crate) fn destructor(&self, ty: &Ty) -> Option<usize> {
+        match ty {
+            Ty::Record(id, _) => self.records[*id].destructor,
+            Ty::Enum(id, _) => self.enums[*id].destructor,
+            _ => None,
+        }
+    }
+
     pub(crate) fn implementation_target(&self, function: usize) -> Option<Ty> {
         let id = self.signatures[function].implementation?;
         Some(self.implementations[id].ty.substitute(&|origin| {

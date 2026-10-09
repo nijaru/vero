@@ -11,6 +11,7 @@ pub(crate) enum Kind<'a> {
     Bytes(Vec<u8>),
     Fn,
     Impl,
+    For,
     Pub,
     MustUse,
     Struct,
@@ -114,6 +115,7 @@ pub(crate) fn lex(text: &str, source: usize) -> Result<Vec<Token<'_>>> {
             match word {
                 "fn" => Kind::Fn,
                 "impl" => Kind::Impl,
+                "for" => Kind::For,
                 "pub" => Kind::Pub,
                 "struct" => Kind::Struct,
                 "type" => Kind::Type,

@@ -649,9 +649,36 @@ Ordinary exits, including typed-error returns and loop jumps, drop initialized
 owners without cloning. Break values transfer before cleanup. Break and continue
 unwind only crossed lexical and expression regions; an inner operand-loop
 preserves preparations outside its target. Locals drop in reverse declaration order; record fields in declaration
-order. Borrow last use is not a destruction point. Explicit fallible output
-flushes are distinct from cleanup. There are no user-defined destructors or
-fallible finalization APIs yet.
+order. Taken parameters follow locals in reverse parameter order; list elements
+use ascending index order. Unbound temporaries drop in reverse completion order
+at the end of their full expression. Borrow last use is not a destruction point.
+Explicit fallible output flushes are distinct from cleanup; fallible finalization
+APIs are not implemented.
+
+A defining module may implement the compiler-known `Drop` trait:
+
+```kero
+struct Resource { number: I64 }
+impl Drop for Resource {
+    fn drop(mut self: Resource) -> Unit {
+        let _ = print_i64(self.number)
+    }
+}
+```
+
+The hook makes the type affine, including through enclosing fields and payloads.
+It runs before automatic field/payload cleanup, with writable access even for an
+immutable owning binding. It cannot be called explicitly, take self, move out
+fields, or return an error. Consuming destructuring of its type is forbidden;
+replace initialized fields instead. Transferring a whole owner does not destroy
+it, and replace/swap do not call the hook on relocated values.
+
+Origin-only Drop implementations must cover every nominal origin exactly once
+and inherit exactly the nominal bounds; specialized targets and added bounds
+are rejected. Custom Drop on a borrow-containing type remains unsupported until
+implicit cleanup-use checking is implemented. Generated field-only cleanup does
+not dereference plain borrow descriptors. General traits and user type parameters
+are still unsupported.
 
 `main()` has no parameters and returns `I64` or `Result[I64, IoError]`.
 Valid exit status is 0–255. An entry error reports its variant and exits 1;
@@ -659,7 +686,7 @@ defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
 and process termination have no cleanup guarantee.
 
 Recursive data types, including recursion through `List`, are unsupported.
-User generics, closures, pipes, iterators, shared ownership,
+User type generics, closures, pipes, iterators, shared ownership,
 foreign calls, concurrency, hardware access, and freestanding execution are
 outside this subset. See [core design](core-design.md) for accepted language
 contracts and [backend](backend.md) for host/target limitations.

@@ -337,10 +337,11 @@ pub extern "C" fn k_rt_check_slice(len: i64, start: i64, end: i64) {
     }
 }
 
-/// The callback destroys a value in place; it does not deallocate its slot.
+/// The callback receives (context, slot), destroys the value in place, and
+/// does not deallocate its slot.
 /// It must not unwind or access/reenter the enclosing list. Copyable elements
 /// use a null callback, so destruction does not visit each element.
-type DropElement = unsafe extern "C" fn(*mut c_void);
+type DropElement = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
 struct RawList {
     data: NonNull<u8>,
@@ -348,10 +349,11 @@ struct RawList {
     capacity: usize,
     element: Layout,
     drop_element: Option<DropElement>,
+    context: *mut c_void,
 }
 
 impl RawList {
-    fn new(size: i64, align: i64, drop_element: Option<DropElement>) -> Self {
+    fn new(context: *mut c_void, size: i64, align: i64, drop_element: Option<DropElement>) -> Self {
         let size = usize::try_from(size).unwrap_or_else(|_| k_rt_trap(6));
         let align = usize::try_from(align).unwrap_or_else(|_| k_rt_trap(6));
         let element = Layout::from_size_align(size, align).unwrap_or_else(|_| k_rt_trap(6));
@@ -368,6 +370,7 @@ impl RawList {
             capacity: 0,
             element,
             drop_element,
+            context,
         }
     }
 
@@ -453,8 +456,9 @@ impl Drop for RawList {
             for at in 0..self.len {
                 // SAFETY: every committed slot has one initialized element;
                 // the registered callback consumes it exactly once, including
-                // ZSTs. No loans into the list remain.
-                unsafe { drop_element(self.slot(at).cast()) };
+                // ZSTs. The creation contract keeps its context valid through
+                // destruction. No loans into the list remain.
+                unsafe { drop_element(self.context, self.slot(at).cast()) };
             }
         }
         if self.capacity != 0 {
@@ -469,15 +473,17 @@ impl Drop for RawList {
 /// # Safety
 /// size/align are the hosted element allocation layout. A supplied callback
 /// is a valid C-ABI destructor for exactly this layout, remains callable until
-/// drop, and obeys DropElement's contract. None is valid only when elements need
-/// no cleanup. Ownership transfers into each push.
+/// drop, and obeys DropElement's contract. context remains valid for that callback
+/// through destruction; generated code passes the hosted entry context. None is
+/// valid only when elements need no cleanup. Ownership transfers into each push.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_new(
+    context: *mut c_void,
     size: i64,
     align: i64,
     drop_element: Option<DropElement>,
 ) -> *mut c_void {
-    Box::into_raw(Box::new(RawList::new(size, align, drop_element))).cast()
+    Box::into_raw(Box::new(RawList::new(context, size, align, drop_element))).cast()
 }
 
 /// # Safety
@@ -551,9 +557,13 @@ mod tests {
         }
     }
 
-    unsafe extern "C" fn drop_item(slot: *mut c_void) {
-        // SAFETY: the list registers Item's exact layout and initializes every slot.
-        unsafe { ptr::drop_in_place(slot.cast::<Item>()) };
+    unsafe extern "C" fn drop_item(context: *mut c_void, slot: *mut c_void) {
+        // SAFETY: the list registers Item's exact layout and initializes every
+        // slot. Its callback context and every Item borrow the same live log.
+        unsafe {
+            assert_eq!(context.cast_const(), (*slot.cast::<Item>()).drops.cast());
+            ptr::drop_in_place(slot.cast::<Item>());
+        }
     }
 
     #[test]
@@ -562,6 +572,7 @@ mod tests {
         // SAFETY: exact Item layout/callback; the log outlives all transferred Items.
         unsafe {
             let list = k_rt_list_new(
+                ptr::from_ref(&drops).cast_mut().cast(),
                 size_of::<Item>() as i64,
                 align_of::<Item>() as i64,
                 Some(drop_item),
@@ -599,7 +610,7 @@ mod tests {
         assert_eq!(*drops.borrow(), (0..37).collect::<Vec<_>>());
     }
 
-    unsafe extern "C" fn drop_list_owner(slot: *mut c_void) {
+    unsafe extern "C" fn drop_list_owner(_context: *mut c_void, slot: *mut c_void) {
         // SAFETY: this slot contains one initialized inner-list handle whose
         // ownership was transferred into the outer list, not a Box of the slot.
         unsafe { k_rt_list_drop(slot.cast::<*mut c_void>().read()) };
@@ -611,9 +622,10 @@ mod tests {
         // SAFETY: each inner list owns its Item; each outer slot owns its inner
         // list. All accesses borrow only between pushes and end before drops.
         unsafe {
-            let outer = k_rt_list_new(8, 8, Some(drop_list_owner));
+            let outer = k_rt_list_new(ptr::null_mut(), 8, 8, Some(drop_list_owner));
             for ordinal in 0..19 {
                 let inner = k_rt_list_new(
+                    ptr::from_ref(&drops).cast_mut().cast(),
                     size_of::<Item>() as i64,
                     align_of::<Item>() as i64,
                     Some(drop_item),
@@ -651,7 +663,7 @@ mod tests {
         // SAFETY: the registered I64 layout matches every initialized source.
         // Values are copyable, and slot borrows end before mutation or drop.
         unsafe {
-            let list = k_rt_list_new(8, 8, None);
+            let list = k_rt_list_new(ptr::null_mut(), 8, 8, None);
             for value in -9_i64..9 {
                 k_rt_list_push(list, ptr::from_ref(&value).cast());
             }
@@ -674,7 +686,7 @@ mod tests {
                 DROPS.fetch_add(1, Ordering::Relaxed);
             }
         }
-        unsafe extern "C" fn drop_token(slot: *mut c_void) {
+        unsafe extern "C" fn drop_token(_context: *mut c_void, slot: *mut c_void) {
             // SAFETY: the registered zero-sized Token layout is aligned to 128;
             // each logical slot owns a transferred Token, even without storage.
             unsafe { ptr::drop_in_place(slot.cast::<Token>()) };
@@ -682,7 +694,7 @@ mod tests {
         // SAFETY: matching Token layout/callback; transfers are disarmed after
         // push, slot loans end before destruction, and each owner drops once.
         unsafe {
-            let list = k_rt_list_new(0, 128, Some(drop_token));
+            let list = k_rt_list_new(ptr::null_mut(), 0, 128, Some(drop_token));
             for at in 0..65 {
                 let token = Token;
                 k_rt_list_push(list, ptr::from_ref(&token).cast());
@@ -692,7 +704,7 @@ mod tests {
             }
             assert_eq!(DROPS.load(Ordering::Relaxed), 0);
             k_rt_list_drop(list);
-            k_rt_list_drop(k_rt_list_new(0, 1, None));
+            k_rt_list_drop(k_rt_list_new(ptr::null_mut(), 0, 1, None));
         }
         assert_eq!(DROPS.load(Ordering::Relaxed), 65);
     }
@@ -897,7 +909,7 @@ mod tests {
                     k_rt_bytes_set(k_rt_bytes_new(), -1, 0);
                 }
                 "list_index" => {
-                    k_rt_list_at(k_rt_list_new(8, 8, None), 0);
+                    k_rt_list_at(k_rt_list_new(ptr::null_mut(), 8, 8, None), 0);
                 }
                 "slice" => k_rt_check_slice(3, 2, 1),
                 "slice_negative" => k_rt_check_slice(3, -1, 0),
@@ -905,13 +917,13 @@ mod tests {
                 "byte" => k_rt_bytes_push(k_rt_bytes_new(), 256),
                 "set_byte" => k_rt_bytes_set(k_rt_bytes_new(), 0, -1),
                 "layout" => {
-                    k_rt_list_new(9, 8, None);
+                    k_rt_list_new(ptr::null_mut(), 9, 8, None);
                 }
                 "alignment" => {
-                    k_rt_list_new(8, 3, None);
+                    k_rt_list_new(ptr::null_mut(), 8, 3, None);
                 }
                 "overflow" => {
-                    let mut list = RawList::new(0, 1, None);
+                    let mut list = RawList::new(ptr::null_mut(), 0, 1, None);
                     list.len = i64::MAX as usize;
                     list.push(ptr::null());
                 }

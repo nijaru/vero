@@ -156,6 +156,7 @@ struct Emitter<'m, 'p> {
     module: &'m mut Module<'p>,
     locals: Vec<Value>,
     result: Ty,
+    context: String,
     entry: String,
     code: String,
     next: usize,
@@ -170,6 +171,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             module,
             locals: vec![],
             result,
+            context: "%ctx".into(),
             entry: String::from(
                 "    %one = arith.constant 1 : i64\n    %false = arith.constant false\n    %true = arith.constant true\n",
             ),
@@ -413,7 +415,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
             self.cond(&initialized, &drop, &done);
             self.mark(&drop);
             let id = self.module.ty(&value.ty);
-            self.rt(&format!("k_drop_{id}"), &[(&value.ptr, PTR)], None);
+            let context = self.context.clone();
+            self.rt(
+                &format!("k_drop_{id}"),
+                &[(&context, PTR), (&value.ptr, PTR)],
+                None,
+            );
             self.initialized(value, false);
             self.br(&done);
             self.mark(&done);
@@ -598,7 +605,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.drop_value(&target_value);
                     } else if self.module.program.needs_drop(&target_value.ty) {
                         let id = self.module.ty(&target_value.ty);
-                        self.rt(&format!("k_drop_{id}"), &[(&target_value.ptr, PTR)], None);
+                        let context = self.context.clone();
+                        self.rt(
+                            &format!("k_drop_{id}"),
+                            &[(&context, PTR), (&target_value.ptr, PTR)],
+                            None,
+                        );
                     }
                     self.transfer(&target_value, &value);
                     true
@@ -1311,7 +1323,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let handle = self
                     .rt(
                         "k_rt_list_new",
-                        &[(&size, "i64"), (&align, "i64"), (&drop, PTR)],
+                        &[("%ctx", PTR), (&size, "i64"), (&align, "i64"), (&drop, PTR)],
                         Some(PTR),
                     )
                     .unwrap();
@@ -1457,7 +1469,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             this.line("llvm.return");
         }
         format!(
-            "  llvm.func internal @k_drop_{id}(%slot: {PTR}) {{\n{}{}  }}\n",
+            "  llvm.func internal @k_drop_{id}(%ctx: {PTR}, %slot: {PTR}) {{\n{}{}  }}\n",
             this.entry, this.code
         )
     }
@@ -1468,6 +1480,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
         if !self.module.program.needs_drop(ty) {
             return;
+        }
+        if let Some(function) = self.module.program.destructor(ty) {
+            let unit = self.module.llvm(&Ty::Unit);
+            self.rt(
+                &format!("k_fn_{function}"),
+                &[("%ctx", PTR), (ptr, PTR)],
+                Some(&unit),
+            );
         }
         match ty {
             Ty::Bytes | Ty::List(_) => {
@@ -1492,7 +1512,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     if self.module.program.needs_drop(field) {
                         let ptr = self.offset(ptr, offset);
                         let id = self.module.ty(field);
-                        self.rt(&format!("k_drop_{id}"), &[(&ptr, PTR)], None);
+                        self.rt(&format!("k_drop_{id}"), &[("%ctx", PTR), (&ptr, PTR)], None);
                     }
                 }
             }
@@ -1529,7 +1549,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             {
                 let ptr = self.offset(ptr, 8);
                 let id = self.module.ty(ty);
-                self.rt(&format!("k_drop_{id}"), &[(&ptr, PTR)], None);
+                self.rt(&format!("k_drop_{id}"), &[("%ctx", PTR), (&ptr, PTR)], None);
             }
             self.br(&done);
             self.mark(&next);
@@ -1543,6 +1563,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let mut this = Self::new(module, Ty::Integer(crate::ir::IntegerType::I64));
         this.rt("k_rt_init", &[], None);
         let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
+        this.context = ctx.clone();
         let argc = this.op("arith.extsi %argc : i32 to i64");
         this.store_raw(&ctx, &argc, "i64");
         let argv_ptr = this.offset(&ctx, 8);
@@ -1610,7 +1631,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_push(!llvm.ptr, i64)
   llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i64)
   llvm.func @k_rt_check_slice(i64, i64, i64)
-  llvm.func @k_rt_list_new(i64, i64, !llvm.ptr) -> !llvm.ptr
+  llvm.func @k_rt_list_new(!llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr)
   llvm.func @k_rt_list_at(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64

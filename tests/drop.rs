@@ -1,0 +1,211 @@
+mod support;
+use std::process::Command;
+use support::{Directory, expect};
+
+const LOG: &str = r#"
+struct Log { n:I64 }
+impl Drop for Log {
+    fn drop(mut self:Log)->Unit{let _=print_i64(self.n);self.n=99}
+}
+"#;
+
+#[test]
+fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
+    for body in [
+        "let l=Log{n:1};0",
+        "var l=Log{n:1};let old=replace(l,Log{n:2});0",
+        "let l=Log{n:1};let other=move l;0",
+    ] {
+        kero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
+    }
+    for (body, code) in [
+        ("Log{n:1};0", "T003"),
+        ("let l=Log{n:1};let other=l;0", "B001"),
+        ("let l=Log{n:1};l.drop(unknown);0", "T001"),
+        ("Log.drop(unknown);0", "T001"),
+        ("let Log{n}=Log{n:1};n", "B001"),
+        (
+            "let l=Log{n:1};let p=&l;let old=replace(l,Log{n:2});p.n",
+            "B004",
+        ),
+    ] {
+        let error = kero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+    for (declarations, code) in [
+        ("impl Drop for Log {fn drop(mut self:Log)->Unit{}}", "N001"),
+        ("impl Log {fn drop(self:Log)->Unit{}}", "N001"),
+        ("struct C{item:Log}\nfn bad(c:C)->C{c}", "B001"),
+        ("enum E{One(Log)}\nfn bad(e:E)->E{e}", "B001"),
+    ] {
+        assert_eq!(
+            kero::check_source(&format!("{LOG}\n{declarations}\nfn main()->I64{{0}}"))
+                .err()
+                .unwrap()
+                .code,
+            code,
+            "{declarations}"
+        );
+    }
+    for (declarations, code) in [
+        ("struct R{n:I64}\nimpl Drop for R{}", "T001"),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn other(mut self:R)->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop(self:R)->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop(move self:R)->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop(mut self:&mut R)->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop(mut self:R)->I64{0}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop['extra](mut self:R)->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R{n:I64}\nimpl Drop for R{fn drop(mut self:R)->Unit{let moved=move self}}",
+            "B001",
+        ),
+        (
+            "struct R{b:Bytes}\nimpl Drop for R{fn drop(mut self:R)->Unit{let moved=move self.b}}",
+            "B001",
+        ),
+        (
+            "enum R{A(I64),B}\nimpl Drop for R{fn drop(mut self:R)->Unit{}}\nfn consume(move r:R)->I64{match move r{R.A(n)=>{n},R.B=>{0}}}",
+            "B001",
+        ),
+        (
+            "struct R['a]{n:I64}\nimpl Drop for R['static]{fn drop(mut self:R['static])->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R['a,'b]{n:I64}\nimpl['a,'b] Drop for R['a,'a]{fn drop(mut self:R['a,'a])->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R['a]{n:I64}\nimpl['a] Drop for R['a] where 'a:'static {fn drop(mut self:R['a])->Unit{}}",
+            "T001",
+        ),
+        (
+            "struct R['a]{v:View['a]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+            "T010",
+        ),
+    ] {
+        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {declarations}"));
+        assert_eq!(error.code, code, "{declarations}: {}", error.message);
+    }
+    kero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(mut self:R['x])->Unit{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
+}
+
+#[test]
+fn native_drop_uses_existing_regions_transfers_and_field_order() {
+    let directory = Directory::new();
+    let binary=directory.build(&format!(r#"{LOG}
+struct Parent{{a:Log,b:Log}}
+impl Drop for Parent{{fn drop(mut self:Parent)->Unit{{let _=print_i64(0);let old=replace(self.a,Log{{n:13}})}}}}
+fn take(move a:Log,move b:Log)->Unit{{let local=Log{{n:3}}}}
+enum Choice{{Item(Log),None}}
+impl Drop for Choice{{fn drop(mut self:Choice)->Unit{{let _=print_i64(14)}}}}
+struct Zero{{}}
+impl Drop for Zero{{fn drop(mut self:Zero)->Unit{{let _=print_i64(16)}}}}
+fn main()->I64{{
+    {{let outer=Log{{n:4}};take(Log{{n:1}},{{let inner=Log{{n:5}};Log{{n:2}}}})}}
+    {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(second,Log{{n:10}});swap(first,second)}}
+    {{let parent=Parent{{b:Log{{n:12}},a:Log{{n:11}}}}}}
+    {{let one=Choice.Item(Log{{n:15}});let empty=Choice.None}}
+    {{var zeros:List[Zero]=list();zeros.push(Zero{{}});zeros.push(Zero{{}})}}
+    0
+}}
+"#),"order");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n3\n2\n1\n4\n8\n9\n7\n10\n6\n0\n11\n13\n12\n14\n14\n15\n16\n16\n",
+        b"",
+    );
+}
+
+#[test]
+fn native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context() {
+    let directory = Directory::new();
+    directory.write("resource.kero",r#"
+pub struct Resource{n:I64}
+impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
+impl Drop for Resource{fn drop(mut self:Resource)->Unit{let _=print_i64(self.n)}}
+pub struct Context{n:I64}
+impl Context{pub fn new()->Context{Context{n:0}}}
+impl Drop for Context{fn drop(mut self:Context)->Unit{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view("missing")}}}}
+"#);
+    let binary = directory.build(
+        r#"
+import "resource.kero" as r
+fn fail()->Result[I64,IoError]{let l=r.Resource.new(1);Err(IoError.Read)}
+fn prepare(move a:r.Resource,b:I64)->Unit{}
+fn early()->Result[I64,IoError]{prepare(r.Resource.new(2),fail()?);Ok(0)}
+fn returned()->r.Resource{let a=r.Resource.new(3);return move a}
+fn main()->I64{
+    match early(){Ok(_)=>{},Err(_)=>{let _=print_view("E")}}
+    {let a=returned()}
+    var count=0
+    loop{let l=r.Resource.new(4);count=count+1;if count==1{continue};break}
+    'outer: loop{let l=r.Resource.new(5);loop{let inner=r.Resource.new(6);break 'outer}}
+    {var ls:List[r.Resource]=list();ls.push(r.Resource.new(7));ls.push(r.Resource.new(8))}
+    {var ls:List[r.Context]=list();ls.push(r.Context.new());ls.push(r.Context.new())}
+    0
+}
+"#,
+        "edges",
+    );
+    expect(
+        &Command::new(binary).arg("X").output().unwrap(),
+        0,
+        b"1\n2\nE3\n4\n4\n6\n5\n7\n8\nXX",
+        b"",
+    );
+    let foreign=directory.write("foreign.kero","import \"resource.kero\" as r\nimpl Drop for r.Resource{fn drop(mut self:r.Resource)->Unit{}}\nfn main()->I64{0}");
+    assert!(kero::compile(&foreign).err().unwrap().contains("N003"));
+    let explicit = directory.write(
+        "explicit.kero",
+        "import \"resource.kero\" as r\nfn main()->I64{r.Resource.new(1).drop(unknown);0}",
+    );
+    assert!(
+        kero::compile(&explicit)
+            .err()
+            .unwrap()
+            .contains("Drop cannot be called explicitly")
+    );
+}
+
+#[test]
+fn traps_in_drop_do_not_unwind_or_destroy_later_owners() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct R{n:I64}
+impl Drop for R{fn drop(mut self:R)->Unit{let _=print_i64(self.n);var zero=0;let _=1/zero}}
+fn main()->I64{let earlier=R{n:1};let later=R{n:2};0}
+"#,
+        "trap",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        70,
+        b"2\n",
+        b"kero trap: integer arithmetic overflow or zero divisor\n",
+    );
+}

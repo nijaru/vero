@@ -164,6 +164,7 @@ mod tests {
                         referent: Box::new(Ty::View(origin(Owner::Record(0), 1))),
                     },
                 }],
+                destructor: None,
                 inhabited: true,
                 copyable: true,
                 needs_drop: false,

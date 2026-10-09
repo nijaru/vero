@@ -70,6 +70,20 @@ rebinding, separate method origins, enum methods, and typed-error cleanup.
 Privacy and defining-module checks precede argument evaluation. These checks ran
 on macOS arm64; they do not qualify type parameters, traits, or custom Drop.
 
+`tests/drop.rs` qualifies custom Drop on borrow-free records and enums. Header
+checks cover exact origin coverage/bounds, signature modes, affinity propagation,
+explicit-call and consuming-destructure rejection, and the borrowing boundary.
+A checker-only omission of final ownership classification wrongly allowed a
+custom-Drop owner to copy; restoring classification rejects the transfer.
+Native cases observe interleaved preparation cleanup, locals and taken parameters,
+anonymous owners, return transfer, replacement versus relocation, hook-before-field
+order, enum payloads, ascending list callbacks, zero-sized owners, `?`, targeted
+jumps, and traps without unwind. A two-module list callback reads the hosted
+argument context inside its destructor. Standalone allocator tests also verify
+that callback context survives aligned growth and nested owners. These checks
+ran on macOS arm64 only; borrowed destructor uses, type-generic Drop, Miri, and
+refreshed Linux qualification remain untested or unsupported.
+
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation
 without new peer access. Early and hypothetical operands cannot publish an exchange.
