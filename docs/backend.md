@@ -60,8 +60,10 @@ destructor callbacks; no incomplete layout or per-element boxing is introduced.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
 for owned results. The LLVM i64 ABI carries unsigned collection lengths and
-offsets without narrowing or signed reinterpretation. I/O limits, argument
-indexes, status codes, and layout parameters retain their signed contracts.
+offsets without narrowing or signed reinterpretation. Byte writes pass LLVM
+i8 values to Rust u8 parameters; byte reads retain that width until an explicit
+numeric conversion. I/O limits, argument indexes, status codes, and layout
+parameters retain their signed contracts.
 Nonzero list allocations are bounded by addressable size; zero-sized lists
 preserve full unsigned logical counts without allocating payload storage. Status zero means success; statuses 1–5 map to `IoError`
 variants Argument, Open, Read, TooLarge, and Write. A stack context carries
@@ -131,8 +133,9 @@ values and zero-fills unsigned values. Counts keep their own integer type until
 validated or reduced modulo the left width, then convert safely to LLVM's
 required operand width. Rotations use funnel-shift intrinsics with identical
 value inputs, avoiding a width-sized shift at zero. Invalid arithmetic,
-conversion ranges, shift counts, indices, slice bounds, byte values, and entry
-status trap with status 70.
+conversion ranges, shift counts, indices, slice bounds, and entry statuses
+trap with status 70. U8 byte arguments cannot carry an out-of-range value;
+there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no

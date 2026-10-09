@@ -188,7 +188,7 @@ impl BuiltinHeader {
                         (Ty::Integer(crate::ir::IntegerType::U64), vec![])
                     }
                     Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::View(_)) => (
-                        Ty::Integer(crate::ir::IntegerType::I64),
+                        Ty::Integer(crate::ir::IntegerType::U8),
                         vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                     ),
                     Builtin::ListAt => {
@@ -216,7 +216,7 @@ impl BuiltinHeader {
                             Mode::Take,
                             match receiver {
                                 Ty::List(item) => *item.clone(),
-                                _ => Ty::Integer(crate::ir::IntegerType::I64),
+                                _ => Ty::Integer(crate::ir::IntegerType::U8),
                             },
                         )],
                     ),
@@ -224,7 +224,7 @@ impl BuiltinHeader {
                         Ty::Unit,
                         vec![
                             (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U8)),
                         ],
                     ),
                     _ => {

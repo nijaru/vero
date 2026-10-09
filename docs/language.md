@@ -131,7 +131,7 @@ Parameter access is explicit at the declaration:
 
 ```kero
 fn size(input: Bytes) -> U64 { input.len() }
-fn append(mut input: Bytes, byte: I64) -> Unit { input.push(byte) }
+fn append(mut input: Bytes, byte: U8) -> Unit { input.push(byte) }
 fn consume(move input: Bytes) -> U64 { input.len() }
 fn extend(move mut input: Bytes) -> Bytes {
     input.push(65)
@@ -438,10 +438,10 @@ its new value; that child suspends conflicting access through the updated parent
 Rebinding an outer pointer preserves obligations in its original caller storage.
 Exclusive descriptors beneath variant payloads or collection elements remain
 unsupported, including through references. Recursive referent schemas remain
-unsupported. Ordinary type
-generics are not implemented. `View` remains a byte-only descriptor; generic
-slices and byte types are specified in the core design but not implemented. Lexing always treats
-`&&` as logical-and, so nested reference tokens must be separated.
+unsupported. Ordinary type generics are not implemented. `View` remains a
+byte-only descriptor; generic slices and separate byte/text views are specified
+in the core design but not implemented. Lexing always treats `&&` as logical-and,
+so nested reference tokens must be separated.
 
 ## Expressions, control flow, and errors
 
@@ -582,9 +582,10 @@ negative-to-unsigned inputs. Sources are typed independently: `U8.try_from(300)`
 converts an I64 literal and returns an error rather than rejecting a U8 literal.
 Each takes one read-copy argument; Bool and references are not numeric inputs.
 
-Indexing/slicing and byte writes check their bounds. Existing byte, collection,
-printing, and hosted-entry builtins retain their explicit I64 contracts; use an
-explicit conversion for a differently typed integer.
+Indexing, slicing, and byte writes check their storage bounds. Byte elements
+are U8; collection lengths and offsets are U64. Decimal printing, argument
+indexes, file limits, and hosted exit statuses retain their explicit I64
+contracts. Use explicit conversions at these boundaries.
 
 Floating literals contain decimal digits with a fractional part or exponent:
 `0.1`, `1.0`, `1e3`, and `1.5e-2`. Decimal points require digits on both sides;
@@ -656,12 +657,18 @@ preserve bytes.
 | Method | Receivers | Contract |
 |---|---|---|
 | `.len()` | Bytes, View, List | U64 length |
-| `.at(index)` | Bytes, View | Byte as I64 in 0–255 |
+| `.at(index)` | Bytes, View | Byte as U8 |
 | `.at(index)` | List | Copyable item by value; affine item lent read-only for projections/read calls |
 | `.view()` | Bytes | Read-only View of the owner |
 | `.slice(start, end)` | Bytes, View | Checked View, end exclusive |
-| `.push(value)` | Mutable Bytes, List | Byte in 0–255 or transferred item; may grow storage |
-| `.set(index, byte)` | Mutable Bytes | Checked replacement byte in 0–255 |
+| `.push(value)` | Mutable Bytes, List | U8 byte or transferred item; may grow storage |
+| `.set(index, byte)` | Mutable Bytes | Bounds-checked replacement with a U8 byte |
+
+Byte reads and writes use the ordinary U8 type and its arithmetic/conversion
+rules. Out-of-range literals diagnose; wider or signed values require an
+explicit conversion such as `U8.from(value)` or `U8.try_from(value)` before a
+write. Use `I64.from(byte)` for decimal printing. `Bytes` still has a dedicated
+owned representation; it is not yet a transparent alias of `List[U8]`.
 
 Collection indexes and slice endpoints are U64, including `.set`'s index.
 Integer literals infer that type from the operation; signed values need an

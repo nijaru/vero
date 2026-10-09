@@ -55,7 +55,6 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
         1 => "integer arithmetic overflow or zero divisor",
         2 => "index out of bounds",
         3 => "slice bounds invalid",
-        4 => "byte value outside 0..255",
         5 => "exit status outside 0..255",
         7 => "shift count outside the integer width",
         8 => "negative wrapping shift or rotation count",
@@ -97,10 +96,6 @@ fn index(len: usize, value: u64) -> usize {
         k_rt_trap(2);
     }
     index
-}
-
-fn byte(value: i64) -> u8 {
-    u8::try_from(value).unwrap_or_else(|_| k_rt_trap(4))
 }
 
 /// # Safety
@@ -312,8 +307,7 @@ pub unsafe extern "C" fn k_rt_bytes_data(handle: *const c_void) -> *const c_void
 /// handle is a live Bytes handle, exclusively borrowed through this call.
 /// No view or other loan into its storage may remain live across mutation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: i64) {
-    let value = byte(value);
+pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: u8) {
     // SAFETY: the caller lends the live Vec exclusively, with no outstanding views.
     let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
     if bytes.len() == i64::MAX as usize {
@@ -326,8 +320,7 @@ pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: i64) {
 /// handle is a live Bytes handle, exclusively borrowed through this call.
 /// No view or other loan into its storage may overlap the mutation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: i64) {
-    let value = byte(value);
+pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: u8) {
     // SAFETY: the caller lends the live Vec exclusively for this mutation.
     let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
     let at = index(bytes.len(), at);
@@ -583,7 +576,7 @@ mod tests {
             );
             for ordinal in 0..37 {
                 let bytes = k_rt_bytes_new();
-                k_rt_bytes_push(bytes, ordinal);
+                k_rt_bytes_push(bytes, ordinal as u8);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -635,7 +628,7 @@ mod tests {
                     Some(drop_item),
                 );
                 let bytes = k_rt_bytes_new();
-                k_rt_bytes_push(bytes, ordinal);
+                k_rt_bytes_push(bytes, ordinal as u8);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -936,8 +929,6 @@ mod tests {
                 "slice" => k_rt_check_slice(3, 2, 1),
                 "slice_high" => k_rt_check_slice(3, u64::MAX, u64::MAX),
                 "slice_end" => k_rt_check_slice(3, 0, 4),
-                "byte" => k_rt_bytes_push(k_rt_bytes_new(), 256),
-                "set_byte" => k_rt_bytes_set(k_rt_bytes_new(), 0, -1),
                 "layout" => {
                     k_rt_list_new(ptr::null_mut(), 9, 8, None);
                 }
@@ -996,8 +987,6 @@ mod tests {
             ("slice", "slice bounds invalid"),
             ("slice_high", "slice bounds invalid"),
             ("slice_end", "slice bounds invalid"),
-            ("byte", "byte value outside 0..255"),
-            ("set_byte", "byte value outside 0..255"),
             ("layout", "invalid internal ABI"),
             ("alignment", "invalid internal ABI"),
             ("overflow", "integer arithmetic overflow or zero divisor"),

@@ -513,7 +513,7 @@ fn consume(move data: Bytes) -> I64 { I64.from(data.len()) }
 fn reset(move mut data: Bytes) -> Bytes {
     let previous = consume(move data)
     data = bytes()
-    data.push(previous)
+    data.push(U8.from(previous))
     data
 }
 fn extend(move mut items: List[Bytes]) -> List[Bytes] {
@@ -535,7 +535,7 @@ fn rewrite(move mut view: View) -> I64 {
     var owner = bytes()
     owner.push(68)
     view = owner.view()
-    before + view.at(0)
+    before + I64.from(view.at(0))
 }
 fn fail(move mut data: Bytes) -> Result[Bytes, IoError] {
     data.push(1)
@@ -547,13 +547,13 @@ fn main() -> Result[I64, IoError] {
     print_view(data.view())?
     print_view("\n")?
     let replacement = reset(move data)
-    print_i64(replacement.at(0))?
+    print_i64(I64.from(replacement.at(0)))?
     let items: List[Bytes] = list()
     let extended = extend(move items)
     print_i64(I64.from(extended.len()))?
     let packet = Packet { data: bytes(), count: 4 }
     let replaced = replace_field(move packet)
-    print_i64(replaced.count + replaced.data.at(0))?
+    print_i64(replaced.count + I64.from(replaced.data.at(0)))?
     let count = 5
     print_i64(increment(count))?
     print_i64(count)?
@@ -1484,7 +1484,7 @@ fn results['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I6
     while i < 2 { same_result(x, y)
         i = i + 1 }
     anchor_result(x, witness)
-    match x { Ok(v) => { v.at(0) }, Err(n) => { n } }
+    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
 fn requires_result['a, 'b](x: Result[View['a], I64], y: Result[View['b], I64]) -> Unit where 'a: 'b {}
 fn ordered['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I64]) -> I64 where 'a: 'b {
@@ -1494,7 +1494,7 @@ fn ordered['a, 'b](left: View['a], right: View['b], witness: Result[View['b], I6
     while i < 2 { requires_result(x, y)
         i = i + 1 }
     anchor_result(y, witness)
-    match x { Ok(v) => { v.at(0) }, Err(n) => { n } }
+    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
 fn same_list['a](x: List[View['a]], y: List[View['a]]) -> Unit {}
 fn anchor_list['a](x: List[View['a]], witness: List[View['a]]) -> Unit {}
@@ -1505,7 +1505,7 @@ fn lists['a, 'b](left: View['a], right: View['b], witness: List[View['b]]) -> I6
     y.push(right)
     same_list(x, y)
     anchor_list(x, witness)
-    y.at(0).at(0)
+    I64.from(y.at(0).at(0))
 }
 fn shorten_success['a, 'b](r: Result[View['a], View['b]]) -> Result[View['b], View['b]] where 'a: 'b { Ok(r?) }
 fn shorten_error['a, 'b](r: Result[View['b], View['a]]) -> Result[View['b], View['b]] where 'a: 'b { Ok(r?) }
@@ -1516,7 +1516,7 @@ fn descriptor['a](input: View['a], witness: Result[View['a], I64]) -> I64 {
     var local = bytes()
     local.push(9)
     value = local.view()
-    value.at(0)
+    I64.from(value.at(0))
 }
 fn main() -> Result[I64, IoError] {
     let witness: Result[View['static], I64] = Ok("B")
@@ -1528,8 +1528,8 @@ fn main() -> Result[I64, IoError] {
     print_i64(ordered("A", "B", witness))?
     let success: Result[View['static], View['static]] = Ok("C")
     let failure: Result[View['static], View['static]] = Err("D")
-    print_i64(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } })?
-    print_i64(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } })?
+    print_i64(I64.from(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
+    print_i64(I64.from(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
     Ok(0)
 }
 "#);
@@ -1630,7 +1630,7 @@ fn main()->Result[I64,IoError] {
 struct Bundle['a] { p:&'a mut I64, data:Bytes }
 fn bundle['a](move p:&'a mut I64, mark:I64)->Bundle['a] {
  var data=bytes()
- data.push(mark)
+ data.push(U8.from(mark))
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
@@ -1761,7 +1761,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             owner.data.push(10)
             let _scratch=bytes()
             let amount=(9223372036854775807).try_add(1)?
-            owner.data.push(amount)
+            owner.data.push(U8.from(amount))
             Ok(move owner)
         }
         fn caught()->I64 {
@@ -2144,10 +2144,16 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
             "neg-parenthesized",
             "let n = -((0x8000_0000_0000_0000))\n-n",
         ),
-        ("high-bit-index", "\"x\".at(0x8000_0000_0000_0000)"),
-        ("bounds", "\"x\".at(1)"),
+        (
+            "high-bit-index",
+            "I64.from(\"x\".at(0x8000_0000_0000_0000))",
+        ),
+        ("bounds", "I64.from(\"x\".at(1))"),
         ("slice", "let v = \"x\".slice(1, 0)\nI64.from(v.len())"),
-        ("byte", "var b = bytes()\nb.push(256)\n0"),
+        (
+            "byte-conversion",
+            "var b = bytes()\nb.push(U8.from(256))\n0",
+        ),
         ("set", "var b = bytes()\nb.set(0, 1)\n0"),
         ("status", "256"),
     ] {

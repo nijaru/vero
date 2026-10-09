@@ -1404,8 +1404,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     "llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, i8"
                 ));
                 let byte = self.load_raw(&address, "i8");
-                let result = self.op(format!("arith.extui {byte} : i8 to i64"));
-                self.materialize(ty, &result)
+                self.materialize(ty, &byte)
             }
             Builtin::View => {
                 let (data, len) = self.descriptor(&args[0]);
@@ -1430,7 +1429,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let handle = self.load(&args[0]);
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
-                    self.rt("k_rt_bytes_push", &[(&handle, PTR), (&byte, "i64")], None);
+                    self.rt("k_rt_bytes_push", &[(&handle, PTR), (&byte, "i8")], None);
                 } else {
                     self.rt(
                         "k_rt_list_push",
@@ -1447,7 +1446,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let byte = self.load(&args[2]);
                 self.rt(
                     "k_rt_bytes_set",
-                    &[(&handle, PTR), (&index, "i64"), (&byte, "i64")],
+                    &[(&handle, PTR), (&index, "i64"), (&byte, "i8")],
                     None,
                 );
                 self.unit()
@@ -1563,8 +1562,8 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
-  llvm.func @k_rt_bytes_push(!llvm.ptr, i64)
-  llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i64)
+  llvm.func @k_rt_bytes_push(!llvm.ptr, i8)
+  llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8)
   llvm.func @k_rt_check_slice(i64, i64, i64)
   llvm.func @k_rt_list_new(!llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr)

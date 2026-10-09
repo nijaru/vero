@@ -724,7 +724,7 @@ fn affine_transfer_and_exclusive_access() {
 #[test]
 fn taking_writable_storage_preserves_ownership_and_view_rules() {
     check_source(
-        "fn rewrite(move mut input: View) -> I64 { let prior = input\nvar owner = bytes()\nowner.push(65)\ninput = owner.view()\nI64.from(prior.len()) + input.at(0) }\nfn normalize(move mut input: Bytes) -> Bytes { input.push(65)\nlet n = I64.from(input.len())\nlet old = move input\ninput = bytes()\ninput.push(n)\ninput }\nfn main() -> I64 { let input = normalize(bytes())\nrewrite(input.view()) }",
+        "fn rewrite(move mut input: View) -> I64 { let prior = input\nvar owner = bytes()\nowner.push(65)\ninput = owner.view()\nI64.from(prior.len()) + I64.from(input.at(0)) }\nfn normalize(move mut input: Bytes) -> Bytes { input.push(65)\nlet n = I64.from(input.len())\nlet old = move input\ninput = bytes()\ninput.push(U8.from(n))\ninput }\nfn main() -> I64 { let input = normalize(bytes())\nrewrite(input.view()) }",
     )
     .unwrap_or_else(|error| panic!("{}", error.message));
     for (source, code) in [
@@ -1460,7 +1460,7 @@ fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
         let loop_body = format!(
             "var saved:Result[View,Unit]=Err(())\nvar i=0\nwhile i<2 {{{call}\nsaved=Ok(data.view())\ni=i+1}}"
         );
-        let read = "match result {Ok(v)=>{v.at(0)},Err(e)=>{0}}";
+        let read = "match result {Ok(v)=>{I64.from(v.at(0))},Err(e)=>{0}}";
         rejects(
             &format!(
                 "{declarations}fn main()->I64{{var result:Result[View,Unit]=Err(())\n{{var data=bytes()\ndata.push(65)\n{loop_body}}}\n{read}}}"
@@ -1496,7 +1496,7 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B003",
         ),
         (
-            "fn save['a](mut target:View['a],v:View['a])->Unit{target=v}\nfn fresh()->Bytes{var data=bytes()\ndata.push(65)\nmove data}\nfn main()->I64{var target=\"\"\nsave(target,fresh().view())\ntarget.at(0)}",
+            "fn save['a](mut target:View['a],v:View['a])->Unit{target=v}\nfn fresh()->Bytes{var data=bytes()\ndata.push(65)\nmove data}\nfn main()->I64{var target=\"\"\nsave(target,fresh().view())\nI64.from(target.at(0))}",
             "B003",
         ),
         (
@@ -1914,7 +1914,7 @@ fn main()->I64{let token:Token['static,'static]=Token{}
 Value(View['a])}
 fn get['a](item:Item['a])->View['a]{match item{Item.Empty=>{""}, Item.Value(value)=>{value}}}
 fn main()->I64{let item=Item.Value("A")
-get(item).at(0)}"#,
+I64.from(get(item).at(0))}"#,
         r#"enum Choice['a] where 'a:'static {Piece(View['a]),Empty}
 fn main()->I64{let choice:Choice['static]=Choice.Empty
 0}"#,
@@ -2057,7 +2057,7 @@ fn bad() -> Holder['static] {
     return holder
 }
 fn main() -> I64 { let h = bad()
-h.piece.at(0) }
+I64.from(h.piece.at(0)) }
 "#,
             "B003",
         ),

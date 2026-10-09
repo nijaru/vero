@@ -14,7 +14,7 @@ pub enum ParseError {
     MissingNewline(U64)
 }
 
-fn key_byte(byte: I64) -> Bool {
+fn key_byte(byte: U8) -> Bool {
     ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
         || (byte >= 48 && byte <= 57) || byte == 95)
 }
