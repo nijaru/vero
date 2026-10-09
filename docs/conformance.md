@@ -168,9 +168,11 @@ access, owner transfers, and parent-before-field/ascending-element Drop order
 on normal and typed-error exits. Recursive borrowed schemas, type-generic
 recursion, deep-stack limits, and allocator tracing are not qualified.
 
-`tests/collections.rs` checks U64 collection lengths and offsets, whole-function
-index inference, explicit signed conversions, and rejection of negative or
-signed offsets. Native cases exercise byte/list access, empty endpoint slices,
+`tests/collections.rs` checks U64 collection lengths and offsets, U8 byte
+elements, whole-function scalar inference, explicit conversions, and rejection
+of mismatched types or out-of-range byte literals. Native cases exercise all
+256 byte values through reads, writes, List[U8], and float conversion, plus
+high-bit byte calls, aggregate/result transport, empty endpoint slices,
 scalar last-use lending, once-only operand effects, unsigned high-bit bounds,
 and cleanup versus non-unwinding traps. Standalone runtime tests exercise
 zero-sized logical counts across 2^63 without a large allocation or push loop;
