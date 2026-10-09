@@ -550,9 +550,25 @@ impl super::FunctionChecker<'_> {
         borrowing: &crate::ir::borrowing::Borrowing,
         span: crate::source::Span,
     ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| Position::Expression(span, path))
+    }
+
+    pub(super) fn freeze_exit(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+    ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| Position::Exit(span, path))
+    }
+
+    fn freeze_positions(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        position: impl Fn(Vec<crate::ir::borrowing::Component>) -> Position,
+    ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
         for (path, _) in borrowing.components() {
-            let position = Position::Expression(span, path.to_vec());
+            let position = position(path.to_vec());
             let sources = borrowing
                 .positions_at(path)
                 .cloned()

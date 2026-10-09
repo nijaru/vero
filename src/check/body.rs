@@ -156,15 +156,11 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<authority::Draft> {
         if body.ty != Ty::Never {
             let _ = self.consume_block_result(&body);
-            let owners = self
-                .cleanup_regions
-                .reverse_from(0)
-                .cloned()
-                .collect::<Vec<_>>();
-            for owner in owners {
-                self.cleanup_owner(&owner, span)?;
-            }
-            self.observe_outgoing(body.tail.as_ref().map(|tail| &tail.borrowing));
+            let retained = body
+                .tail
+                .as_ref()
+                .map_or_else(Borrowing::default, |tail| tail.borrowing.clone());
+            self.cleanup_edge(0, span, &retained, &Default::default(), (0, 0))?;
         }
         self.inference.finalize_numbers()?;
         self.validate_inference(span)?;
@@ -690,7 +686,7 @@ impl<'a> FunctionChecker<'a> {
                     let value =
                         self.expr(value, Some(&self.program.signatures[self.function].result))?;
                     let value = self.extract(value)?;
-                    self.observe_return(&value);
+                    self.observe_return(&value)?;
                     ir::Stmt::Return(value)
                 }
                 ast::StmtKind::While {
@@ -1146,7 +1142,7 @@ impl<'a> FunctionChecker<'a> {
                 let ok = *ok.clone();
                 let inner = self.extract(inner)?;
                 if error_returns {
-                    self.observe_error(&inner.borrowing);
+                    self.observe_error(&inner, span)?;
                 }
                 let borrowing = inner.borrowing.project(Component::Variant(0));
                 let mut value = self.expression(ok, ExprKind::Try(Box::new(inner)), span);

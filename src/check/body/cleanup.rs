@@ -1,3 +1,4 @@
+mod edges;
 mod uses;
 
 use super::FunctionChecker;

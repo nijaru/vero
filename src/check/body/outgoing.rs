@@ -6,10 +6,12 @@ use crate::ir::{
 use std::collections::BTreeMap;
 
 impl FunctionChecker<'_> {
-    pub(super) fn observe_return(&mut self, value: &Expr) {
+    pub(super) fn observe_return(&mut self, value: &Expr) -> crate::source::Result<()> {
         if self.program.inhabited(&value.ty) {
-            self.observe_outgoing(Some(&value.borrowing));
+            self.consume_temporary(value);
+            self.cleanup_edge(0, value.span, &value.borrowing, &Default::default(), (0, 0))?;
         }
+        Ok(())
     }
 
     pub(super) fn observe_outgoing(&mut self, value: Option<&Borrowing>) {
@@ -59,17 +61,26 @@ impl FunctionChecker<'_> {
         self.proofs.outgoing.push(outcome);
     }
 
-    pub(super) fn observe_error(&mut self, value: &Borrowing) {
-        // Freeze before success-path stores or scope cleanup can alter slots.
+    pub(super) fn observe_error(
+        &mut self,
+        value: &Expr,
+        span: crate::source::Span,
+    ) -> crate::source::Result<()> {
+        let previous = self.snapshot();
+        // The selected error payload relocates; neither it nor the inactive
+        // success payload remains owned by the operand Result on this edge.
+        self.consume_temporary(value);
         let mut error = Borrowing::default();
-        let projected = value.project(Component::Variant(1));
+        let projected = value.borrowing.project(Component::Variant(1));
         for (path, roots) in projected.components() {
             let mut result_path = vec![Component::Variant(1)];
             result_path.extend_from_slice(path);
             error.insert(result_path.clone(), roots.iter().copied());
             error.locate(&result_path, projected.positions_at(path).cloned());
         }
-        self.observe_outgoing(Some(&error));
+        let result = self.cleanup_edge(0, span, &error, &Default::default(), (0, 0));
+        self.restore(previous);
+        result.map(|_| ())
     }
 }
 

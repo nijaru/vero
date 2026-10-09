@@ -71,6 +71,54 @@ fn main()->Result[I64,IoError]{{
 }
 
 #[test]
+fn abandoned_calls_release_only_the_crossed_address_reservations() {
+    let directory = Directory::new();
+    let source = format!(
+        r#"
+{LOG}
+fn unfinished(mut r:Log,n:I64)->Unit{{}}
+fn fail()->Result[I64,IoError]{{Err(IoError.Read)}}
+fn returned()->Log{{
+    var r=Log{{n:1}}
+    unfinished(r,{{let inner=Log{{n:2}};return Log{{n:3}}}})
+}}
+fn propagated()->Result[I64,IoError]{{
+    var r=Log{{n:4}}
+    unfinished(r,{{let inner=Log{{n:5}};fail()?}})
+    Ok(99)
+}}
+fn main()->Result[I64,IoError]{{
+    {{let result=returned();print_i64(result.n)?}}
+    match propagated(){{Ok(_)=>{{}},Err(_)=>{{print_i64(0)?}}}}
+    var outer=Log{{n:6}}
+    unfinished(outer,{{
+        let result=loop{{
+            var inner=Log{{n:7}}
+            unfinished(inner,{{break Log{{n:8}}}})
+        }}
+        print_i64(result.n)?
+        0
+    }})
+    var count=0
+    loop{{
+        var inner=Log{{n:9}}
+        count=count+1
+        unfinished(inner,{{if count<2{{continue}};break}})
+    }}
+    Ok(0)
+}}
+"#
+    );
+    let binary = directory.build(&source, "abandoned-reservations");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n1\n3\n3\n5\n4\n0\n7\n8\n8\n9\n9\n6\n",
+        b"",
+    );
+}
+
+#[test]
 fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",

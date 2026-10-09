@@ -119,12 +119,10 @@ impl FunctionChecker<'_> {
             self.controls[index].depth,
         );
         let live = self.flow.exits[&id].clone();
-        let memory = self.jump_memory(index, &live, Some(&value.borrowing), span)?;
+        let exit = self.jump_memory(index, &live, Some(&value.borrowing), span)?;
+        value.borrowing = exit.borrowing.clone();
         if !hypothetical {
-            self.controls[index].breaks.push(Exit {
-                memory,
-                borrowing: value.borrowing.clone(),
-            });
+            self.controls[index].breaks.push(exit);
         }
         Ok(ir::Stmt::Break {
             target: id,
@@ -140,7 +138,7 @@ impl FunctionChecker<'_> {
             .position(|target| target.id == id)
             .expect("resolved loop target");
         let live = self.flow.headers[&id].clone();
-        let memory = self.jump_memory(index, &live, None, span)?;
+        let memory = self.jump_memory(index, &live, None, span)?.memory;
         if !self.controls[index].hypothetical {
             self.controls[index].continues.push(memory);
         }
@@ -148,12 +146,12 @@ impl FunctionChecker<'_> {
     }
 
     fn jump_memory(
-        &self,
+        &mut self,
         index: usize,
         live: &std::collections::BTreeSet<usize>,
         value: Option<&Borrowing>,
         span: Span,
-    ) -> Result<Snapshot> {
+    ) -> Result<Exit> {
         let target = &self.controls[index];
         let escapes = |place: &ir::Place| match &place.root {
             PlaceRoot::Local(id) => !target.entry.locals.contains_key(id),
@@ -209,17 +207,33 @@ impl FunctionChecker<'_> {
                 ));
             }
         }
-        let mut memory = self.snapshot();
-        memory
-            .cleanup_regions
-            .truncate(target.entry.cleanup_regions.len());
-        memory
+        let boundary = target.entry.cleanup_regions.len();
+        let preparations = (target.arguments, target.values);
+        let local_owners = target
+            .entry
             .locals
-            .retain(|id, _| target.entry.locals.contains_key(id));
-        memory.temporaries.retain(|owner, _| {
-            target.entry.temporaries.contains_key(owner) || (value.is_some() && *owner == target.id)
-        });
-        Ok(memory)
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let temporary_owners = target
+            .entry
+            .temporaries
+            .keys()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let result = value.map_or_else(Borrowing::default, Clone::clone);
+        let output = value.is_some().then_some(target.id);
+        let (mut memory, borrowing) =
+            self.cleanup_edge(boundary, span, &result, live, preparations)?;
+        memory.cleanup_regions.truncate(boundary);
+        memory.locals.retain(|id, _| local_owners.contains(id));
+        memory
+            .temporaries
+            .retain(|owner, _| temporary_owners.contains(owner) || Some(*owner) == output);
+        if let Some(output) = output.and_then(|owner| memory.temporaries.get_mut(&owner)) {
+            output.borrowing = borrowing.clone();
+        }
+        Ok(Exit { memory, borrowing })
     }
 
     fn solve_loop(
@@ -270,10 +284,7 @@ impl FunctionChecker<'_> {
             let mut exits = vec![];
             if syntax_condition.is_some() && condition_continues {
                 let live = self.flow.exits[&id].clone();
-                exits.push(Exit {
-                    memory: self.jump_memory(index, &live, None, id)?,
-                    borrowing: Borrowing::default(),
-                });
+                exits.push(self.jump_memory(index, &live, None, id)?);
             }
             let body = if condition_continues {
                 self.block(syntax_body, Some(&Ty::Unit))?
@@ -286,7 +297,7 @@ impl FunctionChecker<'_> {
             let mut backedges = vec![entry.clone()];
             if condition_continues && body.ty != Ty::Never {
                 let live = self.flow.headers[&id].clone();
-                backedges.push(self.jump_memory(index, &live, None, id)?);
+                backedges.push(self.jump_memory(index, &live, None, id)?.memory);
             }
             let target = self.controls.pop().expect("current loop");
             backedges.extend(target.continues);
