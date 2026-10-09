@@ -1,9 +1,10 @@
 use super::FunctionChecker;
 use crate::ast;
+use crate::check::call_header::CallHeader;
 use crate::ir::{
     Call, Expr, ExprKind, Passing, Ty,
     loans::{Access, Site, Target},
-    origins::{Origin, Owner},
+    origins::Origin,
 };
 use crate::source::{Diagnostic, Result, Span};
 
@@ -17,74 +18,24 @@ impl FunctionChecker<'_> {
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
-        let signature = self.program.signatures[id].clone();
-        let supplied = args.len() + usize::from(receiver.is_some());
-        if signature.params.len() != supplied {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                format!(
-                    "{} expects {} argument(s), found {}",
-                    signature.name,
-                    signature.params.len() - usize::from(receiver.is_some()),
-                    args.len()
-                ),
-            ));
-        }
-        if explicit.is_some_and(|arguments| arguments.len() != signature.origins.len()) {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "wrong number of function origin arguments",
-            ));
-        }
-        let inferred = |index| {
-            let parameter = Origin::Parameter {
-                owner: Owner::Function(id),
-                index,
-            };
-            if signature.bounds.outlives(parameter, Origin::Static) {
-                Origin::Static
-            } else {
-                Origin::inferred(self.function, span, index)
-            }
-        };
-        let origins = if let Some(arguments) = explicit {
-            let scope = crate::check::types::Origins::body(
-                self.function,
-                &self.program.signatures[self.function].origins,
-            );
-            arguments
-                .iter()
-                .enumerate()
-                .map(|(index, argument)| {
-                    let argument = argument.origin()?;
-                    if argument.name == "_" {
-                        Ok(inferred(index))
-                    } else {
-                        scope.named(argument)
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            (0..signature.origins.len()).map(inferred).collect()
-        };
-        let incoming = |origin| match origin {
-            Origin::Parameter {
-                owner: Owner::Function(function),
-                index,
-            } if function == id => origins[index],
-            other => other,
-        };
-        for (longer, shorter) in signature.bounds.iter() {
-            self.inference.require(incoming(longer), incoming(shorter));
+        let mut header = CallHeader::source(
+            self.program,
+            self.function,
+            id,
+            explicit,
+            args.len(),
+            receiver.is_some(),
+            span,
+        )?;
+        let signature = header.signature;
+        for (longer, shorter) in header.requirements() {
+            self.inference.require(longer, shorter);
         }
         if let Some(prefix) = prefix {
-            let target = self
+            let target = header.ty(&self
                 .program
                 .implementation_target(id)
-                .expect("associated implementation")
-                .substitute(&incoming);
+                .expect("associated implementation"));
             if !self.inference.applications(
                 &prefix,
                 &target,
@@ -109,7 +60,7 @@ impl FunctionChecker<'_> {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), values.len()));
             }
-            let contextual = parameter.ty.substitute(&incoming);
+            let contextual = header.ty(&parameter.ty);
             let value = if let Some((value, receiver_span)) = receiver.take() {
                 self.adjust_receiver(value, &contextual, parameter.passing, receiver_span)?
             } else {
@@ -172,7 +123,7 @@ impl FunctionChecker<'_> {
                     (&value).into(),
                 ) {
                     self.inference.supply(
-                        incoming(input.ty.borrow().expect("incoming descriptor").0),
+                        header.origin(input.ty.borrow().expect("incoming descriptor").0),
                         input.roots,
                     );
                 }
@@ -190,24 +141,16 @@ impl FunctionChecker<'_> {
             self.active_arguments.truncate(base);
             return Ok(self.invocation(Call::Function(id), values, passes, Ty::Never, span));
         }
-        let origins = origins
-            .into_iter()
-            .map(|origin| self.inference.resolve(origin))
-            .collect::<Vec<_>>();
-        let substitute = |origin| match origin {
-            Origin::Parameter {
-                owner: Owner::Function(function),
-                index,
-            } if function == id => origins[index],
-            other => other,
-        };
+        for origin in &mut header.origins {
+            *origin = self.inference.resolve(*origin);
+        }
         let values = signature
             .params
             .iter()
             .zip(values)
-            .map(|(parameter, value)| self.coerce(value, &parameter.ty.substitute(&substitute)))
+            .map(|(parameter, value)| self.coerce(value, &header.ty(&parameter.ty)))
             .collect::<crate::source::Result<Vec<_>>>()?;
-        let output_ty = signature.result.substitute(&substitute);
+        let output_ty = header.ty(&signature.result);
         if !values.iter().all(|value| self.program.inhabited(&value.ty))
             || !self.program.inhabited(&output_ty)
         {
@@ -218,7 +161,7 @@ impl FunctionChecker<'_> {
                 origins: actual, ..
             } = &mut invocation.kind
             {
-                *actual = origins;
+                *actual = header.origins;
             }
             return Ok(invocation);
         }
@@ -227,24 +170,17 @@ impl FunctionChecker<'_> {
             .map(super::inputs::Operand::from)
             .collect::<Vec<_>>();
         let result = self.function_effects(
-            id,
-            &origins,
+            &header,
             &operands,
             &crate::ir::capabilities::CallSite::Source(span),
         )?;
         self.active_arguments.truncate(base);
-        let mut invocation = self.invocation(
-            Call::Function(id),
-            values,
-            passes,
-            signature.result.substitute(&substitute),
-            span,
-        );
+        let mut invocation = self.invocation(Call::Function(id), values, passes, output_ty, span);
         if let ExprKind::Call {
             origins: actual, ..
         } = &mut invocation.kind
         {
-            *actual = origins;
+            *actual = header.origins;
         }
         invocation.borrowing = result;
         Ok(invocation)
@@ -252,30 +188,18 @@ impl FunctionChecker<'_> {
 
     pub(super) fn function_effects(
         &mut self,
-        id: usize,
-        origins: &[Origin],
+        header: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
-        let signature = self.program.signatures[id].clone();
+        let id = header.function;
+        let signature = header.signature;
         assert_eq!(
             values.len(),
             signature.params.len(),
             "checked call arguments"
         );
-        assert_eq!(
-            origins.len(),
-            signature.origins.len(),
-            "instantiated call origins"
-        );
-        let substitute = |origin| match origin {
-            Origin::Parameter {
-                owner: Owner::Function(function),
-                index,
-            } if function == id => origins[index],
-            other => other,
-        };
         let mut inputs = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
             inputs.extend(self.input_descriptors(
@@ -320,7 +244,7 @@ impl FunctionChecker<'_> {
                     source: crate::ir::incoming::Incoming::new(parameter_id, path.clone()),
                     path,
                     access,
-                    origin: substitute(leaf.borrow().expect("caller-slot descriptor").0),
+                    origin: header.origin(leaf.borrow().expect("caller-slot descriptor").0),
                     candidates,
                 });
             }
@@ -360,7 +284,7 @@ impl FunctionChecker<'_> {
                     source: input.source.contents(&path),
                     path,
                     access: leaf.borrow().expect("referent descriptor").1,
-                    origin: substitute(leaf.borrow().expect("referent descriptor").0),
+                    origin: header.origin(leaf.borrow().expect("referent descriptor").0),
                     candidates,
                 });
             }
@@ -378,7 +302,7 @@ impl FunctionChecker<'_> {
             output.push((
                 path,
                 leaf.borrow().expect("result descriptor").1,
-                substitute(leaf.borrow().expect("result descriptor").0),
+                header.origin(leaf.borrow().expect("result descriptor").0),
                 candidates,
             ));
         }

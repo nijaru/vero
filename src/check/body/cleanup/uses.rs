@@ -146,61 +146,8 @@ impl FunctionChecker<'_> {
         owner: &Owner,
         exit: Span,
     ) -> crate::source::Result<()> {
-        use crate::ir::{
-            Passing,
-            capabilities::CallSite,
-            origins::{Origin, Owner as OriginOwner},
-        };
-        let target = self
-            .program
-            .implementation_target(function)
-            .expect("checked Drop target");
-        let arguments = match ty {
-            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => arguments,
-            _ => unreachable!("nominal destructor"),
-        };
-        let parameters = match &target {
-            Ty::Record(_, parameters) | Ty::Enum(_, parameters) => parameters,
-            _ => unreachable!("nominal Drop target"),
-        };
-        assert_eq!(
-            parameters.len(),
-            arguments.len(),
-            "Drop target origin arity"
-        );
-        let mut origins = vec![None; self.program.signatures[function].origins.len()];
-        // Universal Drop headers cover every binder once, including phantom
-        // binders and permutations of nominal origin arguments.
-        for (&parameter, &argument) in parameters.iter().zip(arguments) {
-            let Origin::Parameter {
-                owner: OriginOwner::Function(id),
-                index,
-            } = parameter
-            else {
-                unreachable!("universal Drop origin binder");
-            };
-            assert_eq!(id, function, "Drop function origin namespace");
-            assert!(
-                origins[index].replace(argument).is_none(),
-                "unique Drop origin binder"
-            );
-        }
-        let origins = origins
-            .into_iter()
-            .map(|origin| origin.expect("complete Drop origin vector"))
-            .collect::<Vec<_>>();
-        let instantiated = target.substitute(&|origin| match origin {
-            Origin::Parameter {
-                owner: OriginOwner::Function(id),
-                index,
-            } if id == function => origins[index],
-            other => other,
-        });
-        assert_eq!(
-            self.inference.ty(&instantiated),
-            self.inference.ty(ty),
-            "exact cleanup target type"
-        );
+        use crate::ir::capabilities::CallSite;
+        let header = crate::check::call_header::CallHeader::destructor(self.program, function, ty);
         let site = CallSite::Cleanup {
             exit,
             owner: owner.clone(),
@@ -214,8 +161,8 @@ impl FunctionChecker<'_> {
             span: exit,
         };
         let base = self.active_arguments.len();
-        self.prepare_argument(operand, Passing::Exclusive, &site)?;
-        let result = self.function_effects(function, &origins, &[operand], &site)?;
+        self.prepare_argument(operand, header.signature.params[0].passing, &site)?;
+        let result = self.function_effects(&header, &[operand], &site)?;
         self.active_arguments.truncate(base);
         assert!(
             result.is_empty(),
