@@ -26,9 +26,9 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn complete_value(&mut self, value: &Expr) {
+    pub(super) fn complete_value(&mut self, value: &mut Expr) {
         use crate::ir::{ExprKind, Passing};
-        match &value.kind {
+        match &mut value.kind {
             ExprKind::Record { fields } => {
                 for (_, field) in fields {
                     self.consume_temporary(field);
@@ -65,9 +65,10 @@ impl FunctionChecker<'_> {
         self.retain_temporary(value);
     }
 
-    pub(super) fn retain_temporary(&mut self, value: &Expr) {
+    pub(super) fn retain_temporary(&mut self, value: &mut Expr) {
         if value.is_value() && self.program.needs_drop(&value.ty) {
             self.register_temporary(value.span, &value.ty, &value.borrowing);
+            value.borrowing = self.temporary_contents[&value.span].borrowing.clone();
         }
     }
 
@@ -90,10 +91,19 @@ impl FunctionChecker<'_> {
         depth: usize,
     ) {
         use std::collections::btree_map::Entry;
+        // Initialized temporary storage owns its current descriptor roles,
+        // just like a local. Completed values and projections must refer to
+        // these roles, not to the expressions which initialized their fields.
+        let borrowing = self.locate_storage(
+            &crate::ir::PlaceRoot::Temporary(span),
+            &[],
+            borrowing,
+            false,
+        );
         let contents = Temporary {
             ty: ty.clone(),
             depth,
-            borrowing: borrowing.clone(),
+            borrowing,
         };
         match self.temporary_contents.entry(span) {
             Entry::Occupied(mut entry) => {

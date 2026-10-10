@@ -166,12 +166,30 @@ transfer, temporary/scope escape, and consuming destructuring diagnose. Shared
 payload/List wrappers retain actual evidence without inventing paths for inactive
 payloads or empty containers. Reverting that retention fix reproduces a checker
 panic in the sparse-wrapper case. Nested shared references retain their referents'
-borrowed data, while direct/hidden exclusive dependencies and conditional hook
-receiver schemas remain guarded. Native cases observe hook-before-field order,
+borrowed data, while conditional hook receiver schemas remain guarded. Native cases observe hook-before-field order,
 owned transfers, returned descriptor independence, replacement, shared references,
 `?`, loop jumps, inactive payloads, and ascending collection callbacks. These
-checks ran on macOS arm64; exclusive borrowed Drop, full active-presence checking,
-recursive borrowed schemas, type-generic Drop, and other hosts remain unqualified.
+checks ran on macOS arm64; they do not qualify the exclusive slice below, full
+active-presence checking, recursive borrowed schemas, type-generic Drop, or other hosts.
+
+`tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
+and transitive reference paths. Cases require supplied DATA and unsuspended parent
+access at implicit destruction, even when a child's only remaining use is another
+hook. Destructor-written caller slots retain their new dependencies; expired or
+taken owners cannot escape into them. Shared outer references cannot grant mutation,
+and conditional referent schemas still diagnose. Fresh owned operands and field
+projections identify their current temporary holders without releasing pending
+cleanup or later-argument reservations. The old temporary identity handling
+rejected those valid reads and taking calls. A separate post-store regression
+rejects child loans retained in new bindings or assigned slots when full-expression
+cleanup would exercise their exclusive parent; restoring initializer liveness
+wrongly accepts those programs. Unused children still permit cleanup. Native cases observe referent writes,
+child-before-parent cleanup, taken parameters, replacement, loop exits, `?`, and
+prepared-owner destruction when a later operand prevents invocation. Returned
+ByteView bits retain their pre-cleanup snapshot while the caller slot changes.
+These cases ran on macOS arm64; conditional exclusive cleanup, full presence or
+element multiplicity, recursive borrowed schemas, type-generic Drop, other hosts,
+and Miri remain unqualified.
 
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation

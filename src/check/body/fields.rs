@@ -43,7 +43,15 @@ impl FunctionChecker<'_> {
             unreachable!("continuing resolved record field")
         };
         let ty = self.program.field_type(&base.ty, field);
-        let place = base.place.as_ref().map(|place| {
+        let storage = base.place.clone().or_else(|| {
+            self.temporary_contents
+                .contains_key(&base.span)
+                .then(|| crate::ir::Place {
+                    root: crate::ir::PlaceRoot::Temporary(base.span),
+                    fields: vec![],
+                })
+        });
+        let place = storage.as_ref().map(|place| {
             let mut place = place.clone();
             place.fields.push(Component::Field(field));
             place

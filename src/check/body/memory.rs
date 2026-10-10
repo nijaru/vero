@@ -20,8 +20,7 @@ pub(super) struct Snapshot {
 impl FunctionChecker<'_> {
     pub(super) fn temporary_place(&mut self, span: Span, ty: &Ty, contents: &Borrowing) -> Place {
         let root = PlaceRoot::Temporary(span);
-        let contents = self.locate_storage(&root, &[], contents, false);
-        self.register_temporary(span, ty, &contents);
+        self.register_temporary(span, ty, contents);
         Place {
             root,
             fields: vec![],

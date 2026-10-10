@@ -62,6 +62,10 @@ impl Flow {
             live = self.expression(tail, live);
         }
         for statement in block.statements.iter().rev() {
+            // Full-expression cleanup runs after a returning store. Preserve
+            // continuation demand before killing newly defined/replaced values
+            // for the initializer's earlier evaluation points.
+            self.after.insert(statement.span, live.clone());
             live = match &statement.kind {
                 StmtKind::Let { value, .. } => {
                     live.remove(&self.bindings[&statement.span]);

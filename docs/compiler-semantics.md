@@ -478,10 +478,13 @@ The hook must have exactly `drop(mut self: Type) -> Unit`, without additional
 method origins or bounds. Its body uses the ordinary checker and authority
 publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
-Borrow-containing targets currently admit records with finite owned field paths
-and transitively shared descriptors. Referent traversal rejects hidden exclusive
-components; owned Variant/Element paths and borrowed enum hooks still diagnose
-until their presence and authority contracts are implemented. Cleanup retains
+Borrow-containing targets currently admit records with finite owned field paths.
+Field-only exclusive references use ordinary DATA, simultaneous-entitlement, and
+suspension checks; cleanup ownership never repairs referent authority. Reference
+referent traversal permits shared-only summaries, but if any exclusive descriptor
+is reachable it rejects conditional Variant/Element routes. Owned Variant/Element
+paths and borrowed enum hooks still diagnose until their presence and authority
+contracts are implemented. Cleanup retains
 custom-hook dependencies independently of explicit-use liveness, intersecting
 its use schema with actual stored evidence. An inactive payload or empty list
 has no descriptor at some schema paths; retention must not manufacture one.
@@ -489,6 +492,18 @@ This filtering does not suppress implicit hook checking: shared-only wrapper
 schemas are conservatively checked through the same header/effect pipeline.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
+
+Completed owned temporaries locate their actual descriptors at current temporary
+storage positions, not at the expressions which initialized their fields. Field
+projection and argument preparation therefore identify exact current holders
+without waiving children or independent reservations. A taking argument keeps its
+temporary owner pending until invocation; later-operand exits still destroy it.
+Full-expression cleanup uses post-store continuation demand, so a newly bound or
+replaced descriptor keeps its child loan live even though initializer/target
+liveness deliberately excluded that value before the store.
+This identity does not manufacture a mutable source argument place. Frozen returned
+values remain independent of slots subsequently overwritten by cleanup, and
+surviving caller slots are checked after owner expiration.
 
 Replacement checks the displaced value through the same implicit header-use
 traversal before installing new contents. Its destination supplies ordinary

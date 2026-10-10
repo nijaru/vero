@@ -104,6 +104,18 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
+        if passing != Passing::Exclusive
+            && value.place.is_none()
+            && self.temporary_contents.contains_key(&value.span)
+        {
+            // Completed owned operands already have current temporary roles.
+            // Expose their storage to preparation, without granting a mutable
+            // source argument place or disarming cleanup before invocation.
+            value.place = Some(crate::ir::Place {
+                root: PlaceRoot::Temporary(value.span),
+                fields: vec![],
+            });
+        }
         self.prepare_argument(
             (&value).into(),
             passing,

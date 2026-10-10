@@ -71,7 +71,7 @@ layout. References to these owned trees use ordinary loan rules; references
 which recursively contain further descriptors, and owned recursive schemas with
 borrowed components, remain unsupported. Custom Drop hooks run for every actual
 node, before its fields and ascending list elements, within the supported
-borrow-free or shared field-borrowing contracts below.
+borrow-free or field-borrowing contracts below.
 
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
 They introduce no new type identity, conversion, copyability, or cleanup exception.
@@ -803,20 +803,27 @@ it, and replace/swap do not call the hook on relocated values.
 
 Origin-only Drop implementations must cover every nominal origin exactly once
 and inherit exactly the nominal bounds; specialized targets and added bounds
-are rejected. Records may also have custom Drop with shared borrowed references
-or views reached through finite owned record-field paths. Dependencies exposed
-through reference referents must also be shared. The destructor conservatively
+are rejected. Records may also have custom Drop with borrowed references or
+views reached through finite owned record-field paths. Exclusive references
+permit referent mutation and caller-slot updates under ordinary call authority
+and lifetime checks. Cleanup cannot exercise an exclusive descriptor with no
+DATA supplier, or an exclusive parent suspended by a retained child. Shared
+access through an outer reference remains shared, even when it exposes an
+exclusive descriptor. The destructor conservatively
 uses the whole value, even with an empty body: referents remain valid until its
 actual cleanup, not merely until the last explicit read. Pending temporary
 receivers retain these dependencies through their full expression. Hook checking
 uses the ordinary exclusive receiver contract; owning an immutable binding still
 permits its cleanup, but never grants mutation through a shared reference.
 
-Such records may be stored in ordinary enum/Result payloads or lists. Inactive
+Shared-only records may be stored in ordinary enum/Result payloads or lists. Inactive
 payloads and empty collections add no fabricated descriptor evidence; generated
 cleanup calls hooks only for actual values. Custom hooks on borrow-containing
-enums, owned Variant/Element borrow paths inside a hook's receiver, and exclusive
-descriptors (including those hidden through references) remain unsupported.
+enums and owned Variant/Element borrow paths inside a hook's receiver remain
+unsupported. If any exclusive descriptor is reachable, transitive reference
+contents must also have field-only borrow paths: conditional shared paths in the
+same cleanup schema still require presence checking. Shared-only reference
+referents retain their existing conservative container/payload contract.
 Recursive borrowed schemas retain their existing restriction. Generated field-only
 cleanup does not dereference plain borrow descriptors. General traits and user
 type parameters are still unsupported.

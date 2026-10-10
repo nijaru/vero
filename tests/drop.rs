@@ -267,7 +267,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
             "T001",
         ),
         (
-            "struct R['a]{v:&'a mut I64}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+            "struct R['a]{v:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
             "T010",
         ),
     ] {

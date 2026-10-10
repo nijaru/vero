@@ -1,0 +1,208 @@
+mod support;
+use std::process::Command;
+use support::{Directory, expect};
+
+const EDIT: &str = r#"
+struct Edit['a]{value:&'a mut I64}
+impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
+"#;
+const PUBLISH: &str = r#"
+struct Publish['slot,'data]{target:&'slot mut ByteView['data],source:&'data Bytes}
+impl['slot,'data] Drop for Publish['slot,'data]{
+    fn drop(mut self:Publish['slot,'data])->Unit{*self.target=self.source.view()}
+}
+"#;
+
+#[test]
+fn native_field_hooks_mutate_referents_and_preserve_slot_results_across_exits() {
+    let directory = Directory::new();
+    let binary=directory.build(&format!(r#"
+{EDIT}
+{PUBLISH}
+struct Read['a]{{value:&'a I64}}
+impl['a] Drop for Read['a]{{fn drop(mut self:Read['a])->Unit{{let _=print_i64(*self.value)}}}}
+fn take['a](move edit:Edit['a])->Unit{{}}
+fn error()->Result[Unit,IoError]{{Err(IoError.Read)}}
+fn fail['a](move edit:Edit['a])->Result[Unit,IoError]{{error()?;Ok(())}}
+fn unfinished['a](move edit:Edit['a],value:I64)->Unit{{let _=print_i64(99)}}
+fn number_error()->Result[I64,IoError]{{Err(IoError.Read)}}
+fn abandon['a](move value:&'a mut I64)->Result[Unit,IoError]{{unfinished(Edit{{value:move value}},number_error()?);Ok(())}}
+fn publish_error['slot,'data](move publish:Publish['slot,'data])->Result[Unit,IoError]{{error()?;Ok(())}}
+fn snapshot['a](mut view:ByteView['a],source:&'a Bytes)->ByteView['a]{{
+    let before=view
+    let publish=Publish{{target:&mut view,source:source}}
+    before
+}}
+fn main()->I64{{
+    var n=0
+    {{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}}
+    let _=print_i64(n)
+    take(Edit{{value:&mut n}})
+    let _=print_i64(n)
+    match fail(Edit{{value:&mut n}}){{Ok(_)=>{{}},Err(_)=>{{}}}}
+    let _=print_i64(n)
+    match abandon(&mut n){{Ok(_)=>{{}},Err(_)=>{{}}}}
+    let _=print_i64(n)
+    var count=0
+    loop{{let edit=Edit{{value:&mut n}};count=count+1;if count<2{{continue}};break}}
+    let _=print_i64(n)
+    var m=10
+    {{var edit=Edit{{value:&mut n}};edit=Edit{{value:&mut m}}}}
+    let _=print_i64(n)
+    let _=print_i64(m)
+    let observed=*Edit{{value:&mut n}}.value
+    let _=print_i64(observed)
+    let _=print_i64(n)
+    var a=bytes()
+    a.push(65)
+    var b=bytes()
+    b.push(66)
+    var view:ByteView=a.view()
+    let before=snapshot(view,&b)
+    let _=print_view(before)
+    let _=print_view(view)
+    var after:ByteView=b"S"
+    match publish_error(Publish{{target:&mut after,source:&b}}){{Ok(_)=>{{}},Err(_)=>{{}}}}
+    let _=print_view(after)
+    0
+}}
+"#),"exclusive-field-hooks");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"0\n1\n2\n3\n4\n6\n7\n11\n7\n8\nABB",
+        b"",
+    );
+}
+
+#[test]
+fn implicit_field_cleanup_requires_supplied_unsuspended_referents() {
+    for body in [
+        "var n=0;{let edit=Edit{value:&mut n}};n",
+        "var n=0;{let edit=Edit{value:&mut n};let relocated=move edit};n",
+        "var n=0;let _=*Edit{value:&mut n}.value;n",
+    ] {
+        kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}")).unwrap();
+    }
+    let read = r#"
+struct Read['a]{value:&'a I64}
+impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{let _=print_i64(*self.value)}}
+"#;
+    // The child's implicit last use occurs before the parent's cleanup.
+    kero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}};n}}")).unwrap();
+    for body in [
+        "var n=0;let edit=Edit{value:&mut n};n",
+        "var n=0;let result={let edit=Edit{value:&mut n};&*edit.value};*result",
+    ] {
+        let error = kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "B002", "{body}: {}", error.message);
+    }
+    let preparations = r#"
+impl['a] Edit['a]{fn read(self:Edit['a])->I64{*self.value}}
+fn take_later['a](move edit:Edit['a],value:I64)->Unit{}
+fn add(a:I64,b:I64)->I64{a+b}
+"#;
+    for expression in [
+        "take_later(Edit{value:&mut n},n)",
+        "let _=add(Edit{value:&mut n}.read(),n)",
+    ] {
+        let error = kero::check_source(&format!(
+            "{EDIT}\n{preparations}\nfn main()->I64{{var n=0;{expression};0}}"
+        ))
+        .err()
+        .unwrap();
+        assert_eq!(error.code, "B002", "{expression}: {}", error.message);
+    }
+    kero::check_source(&format!(
+        "{EDIT}\n{preparations}\nfn main()->I64{{var n=0;let _=Edit{{value:&mut n}}.read();n}}"
+    ))
+    .unwrap();
+    let ghost = format!(
+        "{EDIT}\nfn ghost()->Edit['static]{{ghost()}}\nfn main()->I64{{let edit=ghost();0}}"
+    );
+    assert_eq!(kero::check_source(&ghost).err().unwrap().code, "T010");
+    let grow = r#"
+struct Read['a]{value:ByteView['a]}
+impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}
+struct Grow['a]{value:&'a mut Bytes}
+impl['a] Drop for Grow['a]{fn drop(mut self:Grow['a])->Unit{self.value.push(66)}}
+fn main()->I64{
+    var data=bytes()
+    var read=Read{value:b"S"}
+    let grow=Grow{value:&mut data}
+    read=Read{value:grow.value.view()}
+    0
+}
+"#;
+    // Reverse declaration order would destroy the parent before a child whose
+    // only remaining use is another destructor. Owning the parent is no repair.
+    assert_eq!(kero::check_source(grow).err().unwrap().code, "B002");
+}
+
+#[test]
+fn full_expression_cleanup_observes_newly_stored_child_demand() {
+    for body in [
+        "var n=0;let p=&*Edit{value:&mut n}.value;*p",
+        "var n=0;let p:&I64=&*Edit{value:&mut n}.value;*p",
+        "var n=0;let p=&mut *Edit{value:&mut n}.value;*p",
+        "var n=0;var p=&n;p=&*Edit{value:&mut n}.value;*p",
+        "var n=0;var spare=0;var p=&mut spare;p=&mut *Edit{value:&mut n}.value;*p",
+    ] {
+        let error = kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, "B002", "{body}: {}", error.message);
+    }
+    // No continuation demand means the child is no longer used; last use is
+    // still distinct from lexical descriptor destruction.
+    kero::check_source(&format!(
+        "{EDIT}\nfn main()->I64{{var n=0;let p=&*Edit{{value:&mut n}}.value;n}}"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn destructor_writes_keep_surviving_caller_slots_valid() {
+    kero::check_source(&format!("{PUBLISH}\nfn main()->I64{{let source=bytes();var view:ByteView=b\"S\";{{let publish=Publish{{target:&mut view,source:&source}}}};I64.from(view.len())}}")).unwrap();
+    let bad = format!(
+        "{PUBLISH}\nfn main()->I64{{var view:ByteView=b\"S\";{{let source=bytes();let publish=Publish{{target:&mut view,source:&source}}}};I64.from(view.len())}}"
+    );
+    assert_eq!(kero::check_source(&bad).err().unwrap().code, "B003");
+    let immutable = format!(
+        "{PUBLISH}\nfn main()->I64{{let source=bytes();let view=b\"S\";let publish=Publish{{target:&mut view,source:&source}};0}}"
+    );
+    assert_eq!(kero::check_source(&immutable).err().unwrap().code, "B004");
+    let taken = format!(
+        "{PUBLISH}\nfn bad['a](mut view:ByteView['a],move source:Bytes)->Unit{{let publish=Publish{{target:&mut view,source:&source}}}}\nfn main()->I64{{0}}"
+    );
+    assert_eq!(kero::check_source(&taken).err().unwrap().code, "B003");
+}
+
+#[test]
+fn field_cleanup_does_not_admit_conditional_routes_or_shared_mutation() {
+    let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
+    let read = format!(
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(mut self:Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
+    );
+    kero::check_source(&read).unwrap();
+    let write = format!(
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(mut self:Inspect['a,'b])->Unit{{*self.inner.value=1}}}}\nfn main()->I64{{0}}"
+    );
+    assert_eq!(kero::check_source(&write).err().unwrap().code, "B004");
+    for declarations in [
+        "enum E['a]{Full(ByteView['a]),Empty}\nstruct R['a,'b]{value:&'a mut E['b]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
+        "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
+        "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
+        "enum E['a]{Full(Edit['a]),Empty}",
+    ] {
+        assert_eq!(
+            kero::check_source(&format!("{EDIT}\n{declarations}\nfn main()->I64{{0}}"))
+                .err()
+                .unwrap()
+                .code,
+            "T010"
+        );
+    }
+}

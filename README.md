@@ -70,10 +70,10 @@ conversion, borrowed views, and explicit copying and appending.
 
 Field-only exclusive descriptors, borrowed slot rebinding, initialized
 `replace`/`swap`, origin-parameterized methods, custom Drop for borrow-free data
-and shared field borrowing, and closed application entry errors are supported.
+and field-based borrowing, and closed application entry errors are supported.
 Arbitrary partial moves, exclusive components under variants/elements, recursive
-borrowed data, user type generics, general traits, closures, conditional/exclusive
-borrowed Drop, FFI, concurrency, hardware access, and freestanding execution are
+borrowed data, user type generics, general traits, closures, conditional borrowed
+Drop, FFI, concurrency, hardware access, and freestanding execution are
 not implemented. The hosted runtime does not support Windows or 32-bit targets.
 
 See the [language reference](docs/language.md) for syntax, builtins, ownership,

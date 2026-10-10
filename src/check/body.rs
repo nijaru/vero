@@ -311,8 +311,8 @@ impl<'a> FunctionChecker<'a> {
             .get_mut(&place.local().expect("whole owned place"))
             .expect("binding")
             .moved = true;
-        let value = self.acquisition(value, ExprKind::Move);
-        self.retain_temporary(&value);
+        let mut value = self.acquisition(value, ExprKind::Move);
+        self.retain_temporary(&mut value);
         Ok(value)
     }
 
@@ -631,6 +631,12 @@ impl<'a> FunctionChecker<'a> {
                 ir::Stmt::Expr(value) => !self.program.inhabited(&value.ty),
                 _ => false,
             };
+            if !terminated {
+                // Stores have happened. Cleanup must see the DATA needed by
+                // subsequent statements, not initializer/target liveness which
+                // deliberately excludes the newly defined or replaced value.
+                self.live = self.flow.after[&statement.span].clone();
+            }
             self.end_cleanup_region(statement.span, !terminated)?;
             statements.push(checked);
         }
@@ -1091,12 +1097,12 @@ impl<'a> FunctionChecker<'a> {
         self.retain_origin_evidence(&checked.ty, &checked.borrowing, false);
         self.require_type(&checked.ty, span)?;
         self.validate_inference(span)?;
-        let checked = if let Some(expected) = expected {
+        let mut checked = if let Some(expected) = expected {
             self.coerce(checked, expected)?
         } else {
             checked
         };
-        self.complete_value(&checked);
+        self.complete_value(&mut checked);
         Ok(checked)
     }
 }

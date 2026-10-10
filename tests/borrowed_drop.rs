@@ -82,10 +82,8 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 }
 
 #[test]
-fn borrowed_drop_does_not_admit_exclusive_or_conditional_hook_dependencies() {
+fn borrowed_drop_keeps_conditional_hook_dependencies_guarded() {
     for declarations in [
-        "struct R['a]{p:&'a mut I64}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
-        "struct Inner['a]{p:&'a mut I64}\nstruct R['a,'b]{p:&'a Inner['b]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "enum R['a]{Full(ByteView['a]),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
         "struct R['a]{items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
     ] {
