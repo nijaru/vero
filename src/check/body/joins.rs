@@ -15,6 +15,22 @@ impl FunctionChecker<'_> {
             values.is_empty() || values.len() == paths.len(),
             "synchronized values and storage"
         );
+        // Lazy canonical incoming storage still exists on an untouched branch.
+        // Materialize its typed unknown state before joining, rather than let
+        // the one observed write establish an unconditional tag.
+        let addresses = paths
+            .iter()
+            .flat_map(|path| path.incoming.keys().cloned())
+            .collect::<BTreeSet<_>>();
+        let mut normalized = Vec::with_capacity(paths.len());
+        for path in paths {
+            self.restore(path.clone());
+            for address in &addresses {
+                self.seed_incoming(address);
+            }
+            normalized.push(self.snapshot());
+        }
+        let paths = normalized.as_slice();
         let mut value = Borrowing::default();
         let mut frames = paths
             .iter()

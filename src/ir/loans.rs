@@ -16,6 +16,9 @@ pub(crate) enum Access {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     Storage(Place),
+    // Retains an enclosing owner without identifying the actual referent
+    // subobject. Access conflicts cover that owner; shape queries do not.
+    Enclosing(Place),
     Incoming(Incoming),
     Static,
     Lifetime(Origin),
@@ -112,10 +115,8 @@ impl Loans {
             let loan = &self.entries[id];
             for target in &loan.targets {
                 targets.push(target);
-                if let Target::Storage(Place {
-                    root: PlaceRoot::Through { loans, .. },
-                    ..
-                }) = target
+                if let Target::Storage(place) | Target::Enclosing(place) = target
+                    && let PlaceRoot::Through { loans, .. } = &place.root
                 {
                     pending.extend(loans);
                 }
@@ -159,11 +160,12 @@ impl Loans {
         let loan = &self.entries[id];
         // Static is one possible value, not an address-bearing projection.
         // A stable site may acquire real parents after an empty loop iteration.
-        if !loan
-            .targets
-            .iter()
-            .any(|target| matches!(target, Target::Storage(_) | Target::Incoming(_)))
-        {
+        if !loan.targets.iter().any(|target| {
+            matches!(
+                target,
+                Target::Storage(_) | Target::Enclosing(_) | Target::Incoming(_)
+            )
+        }) {
             for &parent in &loan.dependencies {
                 self.project(parent, suffix, visiting, places);
             }
@@ -184,6 +186,17 @@ impl Loans {
                         });
                     }
                 }
+                Target::Enclosing(place) => {
+                    // A subobject address is unknown. Reserve/retain its whole
+                    // owner, rather than append a suffix of another type.
+                    if let PlaceRoot::Through { loans, .. } = &place.root {
+                        for &parent in loans {
+                            self.project(parent, &place.fields, visiting, places);
+                        }
+                    } else {
+                        places.insert(place.clone());
+                    }
+                }
                 Target::Incoming(incoming) => {
                     places.insert(Place {
                         root: PlaceRoot::Incoming(incoming.clone()),
@@ -196,10 +209,20 @@ impl Loans {
         visiting.remove(&id);
     }
 
+    pub fn exact_address(&self, place: &Place) -> bool {
+        match &place.root {
+            PlaceRoot::Through { loans, .. } => !self
+                .targets(loans.iter().copied())
+                .iter()
+                .any(|target| matches!(target, Target::Enclosing(_))),
+            _ => true,
+        }
+    }
+
     pub fn has_data(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
         self.targets(roots).iter().any(|target| match target {
             Target::Static | Target::Incoming(_) => true,
-            Target::Storage(place) => !self.resolve(place).is_empty(),
+            Target::Storage(place) | Target::Enclosing(place) => !self.resolve(place).is_empty(),
             Target::Lifetime(_) => false,
         })
     }
@@ -209,6 +232,9 @@ impl Loans {
             matches!(
                 target,
                 Target::Storage(Place {
+                    root: PlaceRoot::Temporary(_),
+                    ..
+                }) | Target::Enclosing(Place {
                     root: PlaceRoot::Temporary(_),
                     ..
                 })
@@ -225,7 +251,7 @@ impl Loans {
             assert!(loan.dependencies.iter().all(|id| *id < self.entries.len()));
             for target in &loan.targets {
                 match target {
-                    Target::Storage(place) => match &place.root {
+                    Target::Storage(place) | Target::Enclosing(place) => match &place.root {
                         PlaceRoot::Local(id) => assert!(*id < locals),
                         PlaceRoot::Through { loans, holder, .. } => {
                             assert!(loans.iter().all(|id| *id < self.entries.len()));

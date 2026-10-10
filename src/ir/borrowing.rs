@@ -14,6 +14,7 @@ pub(crate) enum Component {
 pub(crate) struct Borrowing {
     components: BTreeMap<Vec<Component>, Vec<LoanId>>,
     positions: BTreeMap<Vec<Component>, BTreeSet<Position>>,
+    pub presence: super::presence::Presence,
 }
 
 impl Borrowing {
@@ -65,6 +66,7 @@ impl Borrowing {
     }
 
     pub fn merge(&mut self, other: &Self) {
+        self.presence.merge(&other.presence);
         for (path, loans) in &other.components {
             self.insert(path.clone(), loans.iter().copied());
             self.positions
@@ -75,6 +77,7 @@ impl Borrowing {
     }
 
     pub fn embed(&mut self, component: Component, value: &Self) {
+        self.presence.embed(component.clone(), &value.presence);
         for (path, loans) in &value.components {
             let mut nested = Vec::with_capacity(path.len() + 1);
             nested.push(component.clone());
@@ -92,7 +95,10 @@ impl Borrowing {
     }
 
     pub fn subtree(&self, prefix: &[Component]) -> Self {
-        let mut selected = Self::default();
+        let mut selected = Self {
+            presence: self.presence.subtree(prefix),
+            ..Self::default()
+        };
         for (path, loans) in &self.components {
             if path.starts_with(prefix) {
                 let suffix = path[prefix.len()..].to_vec();
@@ -106,6 +112,7 @@ impl Borrowing {
     }
 
     pub fn replace(&mut self, path: &[Component], value: &Self) {
+        self.presence.replace(path, &value.presence);
         self.components
             .retain(|stored, _| !stored.starts_with(path));
         self.positions.retain(|stored, _| !stored.starts_with(path));

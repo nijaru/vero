@@ -174,7 +174,7 @@ impl FunctionChecker<'_> {
                         Ty::Reference { referent, .. } => referent.as_ref(),
                         _ => unreachable!("outgoing storage descriptor"),
                     };
-                    for path in self.lending_paths(referent, wanted, bounds) {
+                    for (path, exact) in self.lending_paths(referent, wanted, bounds) {
                         let place = Place {
                             root: PlaceRoot::Through {
                                 loans: input.roots.clone(),
@@ -196,7 +196,11 @@ impl FunctionChecker<'_> {
                         let root = self.loans.issue(
                             Site::Lend(site.clone(), destination, input.source.clone(), path),
                             access,
-                            Some(Target::Storage(place)),
+                            Some(if exact {
+                                Target::Storage(place)
+                            } else {
+                                Target::Enclosing(place)
+                            }),
                             input.roots.iter().copied(),
                         );
                         parents.roots.push(root);
@@ -210,7 +214,12 @@ impl FunctionChecker<'_> {
         parents
     }
 
-    fn lending_paths(&mut self, ty: &Ty, wanted: &Ty, bounds: &Bounds) -> Vec<Vec<Component>> {
+    fn lending_paths(
+        &mut self,
+        ty: &Ty,
+        wanted: &Ty,
+        bounds: &Bounds,
+    ) -> Vec<(Vec<Component>, bool)> {
         // With no stored descriptors on either side, retaining the enclosing
         // owner is sufficient and preserves sharing in nominal schema DAGs.
         // Borrow-containing addresses require exact paths for content queries.
@@ -219,12 +228,14 @@ impl FunctionChecker<'_> {
         while let Some((path, ty)) = pending.pop() {
             if !self.program.contains_borrow(&ty) {
                 if !self.program.contains_borrow(wanted) && self.lends_type(&ty, wanted, bounds) {
-                    matching.push(path);
+                    // Equal types do not identify an address either: recursive
+                    // owned storage may lend a descendant of this same type.
+                    matching.push((path, false));
                 }
                 continue;
             }
             if self.inference.applications(&ty, wanted, true, bounds) {
-                matching.push(path.clone());
+                matching.push((path.clone(), true));
             }
             match ty {
                 Ty::Record(id, args) => {

@@ -132,6 +132,18 @@ impl FunctionChecker<'_> {
         enum Visit {
             Enter(Vec<Component>, Ty),
             Leave(crate::ir::origins::Owner),
+            Sum {
+                place: Place,
+                remaining: Vec<(usize, Option<Ty>)>,
+                before: Box<super::super::memory::Snapshot>,
+                paths: Vec<super::super::memory::Snapshot>,
+            },
+            FinishedSum {
+                place: Place,
+                remaining: Vec<(usize, Option<Ty>)>,
+                before: Box<super::super::memory::Snapshot>,
+                paths: Vec<super::super::memory::Snapshot>,
+            },
         }
         let ty = self.inference.ty(ty);
         if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
@@ -147,6 +159,46 @@ impl FunctionChecker<'_> {
                 Visit::Enter(path, ty) => (path, ty),
                 Visit::Leave(nominal) => {
                     active.remove(&nominal);
+                    continue;
+                }
+                Visit::FinishedSum {
+                    place,
+                    remaining,
+                    before,
+                    mut paths,
+                } => {
+                    paths.push(self.snapshot());
+                    pending.push(Visit::Sum {
+                        place,
+                        remaining,
+                        before,
+                        paths,
+                    });
+                    continue;
+                }
+                Visit::Sum {
+                    place,
+                    mut remaining,
+                    before,
+                    paths,
+                } => {
+                    if let Some((tag, payload)) = remaining.pop() {
+                        self.restore((*before).clone());
+                        self.select_variant(&place, Component::Variant(tag));
+                        let mut path = place.fields[destination.fields.len()..].to_vec();
+                        path.push(Component::Variant(tag));
+                        pending.push(Visit::FinishedSum {
+                            place,
+                            remaining,
+                            before,
+                            paths,
+                        });
+                        if let Some(payload) = payload {
+                            pending.push(Visit::Enter(path, payload));
+                        }
+                    } else {
+                        self.join(&before, &paths, destruction.site(vec![]).span(), &[]);
+                    }
                     continue;
                 }
             };
@@ -171,9 +223,41 @@ impl FunctionChecker<'_> {
             if let Some(function) = self.program.destructor(&ty) {
                 self.destruction_hook(function, &ty, &place, &destruction.site(path.clone()))?;
             }
-            // Preserve finite declaration order, refreshing each hook's operand
-            // after earlier effects. Native cleanup visits every actual element;
-            // possible Variant/Element schemas are not presence/count proofs.
+            // The enclosing hook may change the tag. Read current shape only
+            // after its effects. Finite sum payloads are alternatives, not a
+            // sequence of simultaneously existing owned subtrees.
+            if matches!(ty, Ty::Enum(..) | Ty::Result(..))
+                && !place.fields.contains(&Component::Element)
+                && self.loans.resolve(&place).len() == 1
+            {
+                let contents = self.contents(&place, &ty, destruction.site(path.clone()).span());
+                let tags = contents.presence.tags(&[]).expect("initialized sum shape");
+                let remaining = tags
+                    .iter()
+                    .rev()
+                    .map(|&tag| {
+                        let payload = match &ty {
+                            Ty::Enum(..) => self.program.variant_type(&ty, tag),
+                            Ty::Result(ok, error) => Some(if tag == 0 {
+                                *ok.clone()
+                            } else {
+                                *error.clone()
+                            }),
+                            _ => unreachable!("sum"),
+                        };
+                        (tag, payload)
+                    })
+                    .collect();
+                pending.push(Visit::Sum {
+                    place,
+                    remaining,
+                    before: Box::new(self.snapshot()),
+                    paths: vec![],
+                });
+                continue;
+            }
+            // Element schemas still summarize multiplicity; the current Shared
+            // restriction permits conservative traversal, not exclusive rights.
             let children = match &ty {
                 Ty::Record(id, _) => (0..self.program.records[*id].fields.len())
                     .map(|field| (Component::Field(field), self.program.field_type(&ty, field)))

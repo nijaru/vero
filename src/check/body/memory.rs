@@ -107,6 +107,7 @@ impl FunctionChecker<'_> {
             contents.insert(path.clone(), [root]);
             contents.locate(&path, [position]);
         }
+        contents.presence.complete(self.program, &referent);
         self.incoming_contents.insert(incoming.clone(), contents);
     }
 
@@ -144,10 +145,15 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn contents(&mut self, place: &Place, ty: &Ty, span: Span) -> Borrowing {
-        if !self.program.contains_borrow(ty) {
-            return Borrowing::default();
-        }
         let mut contents = Borrowing::default();
+        if !self.loans.exact_address(place) {
+            assert!(
+                !self.program.contains_borrow(ty),
+                "borrow-containing addresses require exact lending routes"
+            );
+            contents.presence.complete(self.program, ty);
+            return contents;
+        }
         let targets = self.loans.resolve(place);
         for target in &targets {
             let stored = match &target.root {
@@ -161,6 +167,7 @@ impl FunctionChecker<'_> {
             };
             contents.merge(&stored.subtree(&target.fields));
         }
+        contents.presence.complete(self.program, ty);
         if targets.is_empty() || ty.borrow().is_some() {
             // Explicit lifetime-only descriptors have no canonical address;
             // sparse standalone loads likewise preserve their declared origin.
@@ -202,7 +209,7 @@ impl FunctionChecker<'_> {
 
     pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {
         let targets = self.loans.resolve(place);
-        if targets.len() != 1 {
+        if !self.loans.exact_address(place) || targets.len() != 1 {
             return;
         }
         let target = &targets[0];
@@ -237,11 +244,71 @@ impl FunctionChecker<'_> {
             .flat_map(|(path, _)| contents.positions_at(path).cloned())
             .collect();
         let mut selected = Borrowing::default();
-        selected.embed(variant.clone(), &contents.project(variant));
+        selected.embed(variant.clone(), &contents.project(variant.clone()));
+        let Component::Variant(tag) = variant else {
+            unreachable!("variant selection")
+        };
+        selected.presence.select(&[], tag);
         stored.replace(&target.fields, &selected);
         // Inactive descriptors are absent, not alternative current values at a join.
         // Earlier relocated descriptors and their children have separate positions.
         self.capabilities.forget(&removed);
+    }
+
+    pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
+        let mut unknown = Borrowing::default();
+        unknown.presence.complete(self.program, ty);
+        let exact = self.loans.exact_address(destination);
+        for mut target in self.loans.resolve(destination) {
+            let replacement = if exact {
+                &unknown.presence
+            } else {
+                // Coarse lending names retention storage, not a typed subobject
+                // address. Invalidate its whole owner without inventing a tag
+                // from the smaller referent type.
+                target.fields.clear();
+                let owner_ty = match &target.root {
+                    PlaceRoot::Local(local) => self.locals[*local].ty.clone(),
+                    PlaceRoot::Incoming(incoming) => {
+                        let Ty::Reference { referent, .. } =
+                            self.program.incoming_type(self.function, incoming)
+                        else {
+                            unreachable!("referent storage")
+                        };
+                        *referent
+                    }
+                    PlaceRoot::Temporary(span) => self.temporary_contents[span].ty.clone(),
+                    PlaceRoot::Through { .. } => unreachable!("canonical storage"),
+                };
+                unknown.presence = Default::default();
+                unknown.presence.complete(self.program, &owner_ty);
+                &unknown.presence
+            };
+            let stored = match target.root {
+                PlaceRoot::Local(local) => {
+                    &mut self
+                        .states
+                        .get_mut(&local)
+                        .expect("initialized storage")
+                        .borrowing
+                }
+                PlaceRoot::Incoming(incoming) => {
+                    self.seed_incoming(&incoming);
+                    self.incoming_contents
+                        .get_mut(&incoming)
+                        .expect("seeded storage")
+                }
+                PlaceRoot::Temporary(span) => {
+                    &mut self
+                        .temporary_contents
+                        .get_mut(&span)
+                        .expect("initialized temporary")
+                        .borrowing
+                }
+                PlaceRoot::Through { .. } => unreachable!("canonical storage"),
+            };
+            stored.presence.replace(&target.fields, replacement);
+        }
     }
 
     pub(super) fn store_contents(
@@ -253,6 +320,16 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<()> {
         self.check_storage_retention(destination, self.retained_loans(value.loans()), span)?;
+        if !self.loans.exact_address(destination) {
+            assert!(
+                value.is_empty(),
+                "borrow-containing stores require exact lending routes"
+            );
+            // The real write is checked at its typed reference, but its enclosing
+            // retention target is not the subobject receiving these value bits.
+            self.unknown_presence(destination, &Ty::Unit);
+            return Ok(());
+        }
         let targets = self.loans.resolve(destination);
         let uncertain = weak || targets.len() != 1;
         let mut changed = BTreeSet::new();
@@ -290,6 +367,8 @@ impl FunctionChecker<'_> {
             if strong {
                 stored.replace(&prefix, &value);
             } else {
+                // Weak destinations join shape, just as they join descriptors.
+                stored.presence.embed_at(&prefix, &value.presence);
                 for (suffix, roots) in value.components() {
                     let mut path = prefix.clone();
                     path.extend_from_slice(suffix);

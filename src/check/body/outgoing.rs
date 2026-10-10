@@ -72,6 +72,10 @@ impl FunctionChecker<'_> {
         self.consume_temporary(value);
         let mut error = Borrowing::default();
         let projected = value.borrowing.project(Component::Variant(1));
+        error
+            .presence
+            .embed(Component::Variant(1), &projected.presence);
+        error.presence.select(&[], 1);
         for (path, roots) in projected.components() {
             let mut result_path = vec![Component::Variant(1)];
             result_path.extend_from_slice(path);

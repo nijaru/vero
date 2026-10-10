@@ -434,6 +434,37 @@ impl FunctionChecker<'_> {
             result.insert(path.clone(), [root]);
             result.locate(&path, [position]);
         }
+        // A mutable interface may replace any reachable owned sum, including
+        // borrow-free nodes with no descriptor-slot write. Keep before-call
+        // candidates frozen, then invalidate the entire destination shape.
+        for (parameter, value) in signature.params.iter().zip(values) {
+            if parameter.passing == Passing::Exclusive
+                && let Some(place) = value.place
+            {
+                self.unknown_presence(place, value.ty);
+            }
+        }
+        for input in &inputs {
+            if input.passing != Passing::Shared
+                && let Ty::Reference {
+                    access: Access::Exclusive,
+                    referent,
+                    ..
+                } = &input.ty
+                && !input.roots.is_empty()
+            {
+                let place = crate::ir::Place {
+                    root: crate::ir::PlaceRoot::Through {
+                        loans: input.roots.clone(),
+                        positions: input.positions.iter().cloned().collect(),
+                        access: Access::Exclusive,
+                        holder: None,
+                    },
+                    fields: vec![],
+                };
+                self.unknown_presence(&place, referent);
+            }
+        }
         self.capabilities.invoke(id, outgoing);
         for (target, path, borrowing, weak) in writes {
             self.store_contents(&target, &path, &borrowing, weak, span)?;

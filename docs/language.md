@@ -821,8 +821,11 @@ Shared-only hooks may inspect or modify their owned payload and collection
 storage through ordinary checked access. Their shared referents remain read-only.
 Inactive payloads and empty collections need no manufactured descriptor evidence;
 generated cleanup calls hooks only for actual values, after the enclosing hook,
-and observes any payload changes it made. Signature effects may conservatively
-retain dependencies across possible payload/element schemas; this is not proof
+and observes any payload changes it made. Checking tracks finite owned enum/Result
+tag possibilities through value flow and joins alternative cleanup effects after
+the enclosing hook. Unknown mutable calls discard prior tag knowledge; borrowed
+and element summaries still do not prove exclusive authority. Signature effects
+may conservatively retain dependencies across possible payload/element schemas; this is not proof
 of active presence, element count, or independent exclusive authority. If any
 exclusive descriptor is reachable, all owned and transitive reference paths must
 remain field-only. Conditional exclusive cleanup is unsupported.

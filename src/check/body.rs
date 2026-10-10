@@ -191,13 +191,16 @@ impl<'a> FunctionChecker<'a> {
         })
     }
 
-    fn bind(&mut self, id: usize, borrowing: Borrowing) -> usize {
+    fn bind(&mut self, id: usize, mut borrowing: Borrowing) -> usize {
         if self.locals[id].parameter.is_none() {
             assert_eq!(
                 self.locals[id].depth, self.depth,
                 "resolved lexical binding depth"
             );
         }
+        borrowing
+            .presence
+            .complete(self.program, &self.locals[id].ty);
         let borrowing = self.locate_storage(&PlaceRoot::Local(id), &[], &borrowing, false);
         for bindings in &mut self.hypothetical_bindings {
             bindings.insert(id);
@@ -1062,11 +1065,19 @@ impl<'a> FunctionChecker<'a> {
             self.validate_inference(span)?;
             return Ok(checked);
         }
-        if matches!(checked.kind, ExprKind::Construct { .. }) {
+        if let ExprKind::Construct { tag, .. } = &checked.kind {
+            let Component::Variant(tag) = tag.component() else {
+                unreachable!("sum constructor")
+            };
+            checked.borrowing.presence.select(&[], tag);
             // Inactive payloads still have declared lifetimes. Preserve them
             // before alternative values merge, not only after projection.
             checked.borrowing = self.complete_projection(&checked.ty, checked.borrowing, span);
         }
+        checked
+            .borrowing
+            .presence
+            .complete(self.program, &checked.ty);
         self.locate_constants(&mut checked.borrowing, span);
         if reading
             && !checked.borrowing.is_empty()

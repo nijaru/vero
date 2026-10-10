@@ -464,6 +464,32 @@ result type; loops declared inside hypothetical code are still checked normally.
 A next-iteration read needs initialized storage; constant conditions do not
 excuse invalid branches.
 
+## Payload presence
+
+Initialized value state carries finite owned enum/Result tag possibilities alongside
+its embedded loan evidence, including payloadless and borrow-free alternatives
+relevant to cleanup. Construction selects a tag. Projection, relocation, frozen
+values, exchange, and continuing-path joins preserve or union those possibilities.
+References address separately tracked current storage rather than snapshotting its
+tag. Borrow-free lending may retain only an enclosing owner; its explicit
+coarsened loan target is not an exact subobject address, even when recursive
+subobjects have the same type as the owner. Shape reads through it are unknown;
+refinement cannot select the owner's tag as the referent's. Writes invalidate the
+whole retained owner rather than install smaller-type bits. Physical conflict
+footprints likewise retain that whole owner: appending a smaller referent's field
+suffix could point at an unrelated owner field and permit destruction of live data.
+Lazy incoming referents on an untouched branch contribute typed unknown state at
+a join; one materialized write cannot establish a definite tag for both paths.
+An opaque mutable interface invalidates the whole destination shape, even
+when there are no borrowed descriptor slots; it cannot preserve a constructor tag
+merely because descriptor effects are empty. Result error exits freeze their own
+selected shape independently of the success edge.
+
+Presence is not DATA or authority. Lifetime-only schema leaves remain lifetime-only.
+Source reachability and checking of written arms remain structural. Collection
+element schemas do not represent one selected tag or prove multiplicity. Exclusive
+payloads remain rejected pending presence-qualified DATA and call certificates.
+
 ## Custom Drop
 
 The compiler-known Drop implementation registers one ordinary function ID on its
@@ -492,7 +518,12 @@ one. This filtering does not suppress implicit hook checking. Ordinary signature
 effects may populate possible schema paths with conservative candidate or
 lifetime/static summaries; those do not assert physical payload presence or grant
 exclusive authority. Shared conditional hooks and their descendants use this same
-header/effect pipeline; each child reloads contents after preceding hook effects.
+header/effect pipeline. Finite canonical enum/Result cleanup reads current shape
+after the enclosing hook, checks each possible active payload in an isolated state,
+and joins its effects before later siblings. Mutually exclusive payload hooks are
+not checked as a sequence. Each child reloads contents after preceding effects.
+Ambiguous addresses and element schemas retain their shared-only conservative
+traversal; this does not qualify exclusive payload or element cleanup.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
 

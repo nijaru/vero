@@ -181,6 +181,25 @@ not presence or element-count proofs. These checks ran on macOS arm64; they do
 not qualify the exclusive slice below, full
 active-presence checking, recursive borrowed schemas, type-generic Drop, or other hosts.
 
+`ir::presence` unit cases inspect checked value facts for empty construction,
+move, displaced/installed exchange values, nested Result joins, and loss of tag
+knowledge after opaque mutable and exclusive-reference calls. A nested-reference
+branch-write case checks the untouched incoming alternative; a coarsened getter
+from a three-variant owner cannot lend its tag to a two-variant subobject. A write
+through that getter invalidates the enclosing owner's shape instead of replacing
+it with the smaller referent's tag. A same-type recursive descendant also retains
+unknown shape. A derived Bytes view through coarsened field lending rejects
+replacement of its enclosing buffer owner; restoring the old footprint suffix
+logic accepts that invalid replacement. That regression is checker-only, not an
+unsafe native execution. A payloadless value
+can carry shape without carrying DATA. The existing Drop, borrowed Drop, exchange,
+and error-exit native suites exercise tag-dispatched cleanup, hook-updated payloads,
+field/element order, transfers, and frozen exits. Checking now joins finite payload
+cleanup alternatives instead of applying mutually exclusive hooks sequentially.
+These checks ran on macOS arm64; they do not qualify exclusive payloads, conditional
+DATA/call certificates, collection multiplicity, recursive borrowing, Miri, or
+refreshed other-platform behavior.
+
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
 and transitive reference paths. Cases require supplied DATA and unsuspended parent
 access at implicit destruction, even when a child's only remaining use is another

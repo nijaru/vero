@@ -134,18 +134,17 @@ impl FunctionChecker<'_> {
                         .bounds
                         .outlives(self.inference.resolve(*supplied), required),
                     Target::Incoming(incoming) => self.incoming_origin(incoming, required),
-                    Target::Storage(place) => {
-                        self.loans
-                            .resolve(place)
-                            .iter()
-                            .all(|place| match place.root {
-                                PlaceRoot::Incoming(ref incoming) => {
-                                    self.incoming_origin(incoming, required)
-                                }
-                                PlaceRoot::Local(_) | PlaceRoot::Temporary(_) => false,
-                                PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
-                            })
-                    }
+                    Target::Storage(place) | Target::Enclosing(place) => self
+                        .loans
+                        .resolve(place)
+                        .iter()
+                        .all(|place| match place.root {
+                            PlaceRoot::Incoming(ref incoming) => {
+                                self.incoming_origin(incoming, required)
+                            }
+                            PlaceRoot::Local(_) | PlaceRoot::Temporary(_) => false,
+                            PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
+                        }),
                 })
     }
 

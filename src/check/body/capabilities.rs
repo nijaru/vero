@@ -436,7 +436,9 @@ impl super::FunctionChecker<'_> {
                 .flat_map(|position| self.capabilities.value(position).places.iter())
                 .map(|target| {
                     let mut target = target.clone();
-                    target.fields.extend_from_slice(&place.fields);
+                    if self.loans.exact_address(place) {
+                        target.fields.extend_from_slice(&place.fields);
+                    }
                     target
                 })
                 .collect()
@@ -463,6 +465,9 @@ impl super::FunctionChecker<'_> {
         storage: &crate::ir::Place,
         loaded: &BTreeSet<Position>,
     ) -> Option<crate::ir::borrowing::Holder> {
+        if !self.loans.exact_address(storage) {
+            return None;
+        }
         let targets = self.loans.resolve(storage);
         let [target] = targets.as_slice() else {
             return None;
