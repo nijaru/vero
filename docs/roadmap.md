@@ -65,20 +65,67 @@ Implementation follows semantic dependency:
    matching/destructuring, and cleanup under that model.
 3. Implement generic data, ordinary methods, requirements, and callable capture
    contracts without introducing builtin-only privileges or lifetime erasure.
-4. Migrate numeric, collection, text, error, and resource APIs to their designed
-   contracts, then qualify their combined behavior and tooling.
+4. Complete runtime allocation and synchronous resource contracts, including
+   owner metadata, recoverable failure, and explicit completion. Migrate core
+   numeric, collection, text, and error declarations to their designed contracts.
 
 Each slice includes source checking, diagnostics, checked facts, complete
 native lowering, caller migration, and conformance evidence. Implementation
 probes test the accepted contract; changing it requires explicit review in
 `core-design.md`. No version or stability milestone is implied.
 
-Broaden CPU qualification from the exercised routes. A later narrow ABI
-import/export remains justified by ordinary embedding needs; header generation,
-callback retention, allocator pairing, and foreign failure translation are
-separate from scalar ABI shape.
+Compiler/runtime foundations precede broad standard-library expansion. Small
+library declarations needed to validate ordinary generics, ownership, or resource
+contracts belong in core work; they must not become builtin-only exceptions.
 
-## 3. Probe later constraints before stabilizing affected contracts
+**Exit evidence:**
+
+- The combined relationships in [core design §12](core-design.md#12-checked-representation-and-validation)
+  work through real entry points, not only isolated helpers. Implementation
+  restrictions on accepted core relationships remain unfinished work.
+- Collection summaries distinguish alternatives from coexisting elements.
+  Proven emptiness supplies no descriptor; repeated-role validity, exclusive
+  entitlement, alias effects, and ordered cleanup are checked together.
+- Symbolic generic bodies and callable environments preserve declaration-checked
+  access, embedded borrowing, and cleanup through specialization and invocation.
+- Empty collection construction does not allocate. Recoverable growth covers
+  owner metadata as well as payloads, preserves contents on failure, and returns
+  an uninserted owner. Resource errors retain causes and accepted-byte progress;
+  drop does not stand in for successful completion.
+- Valid native cases have independently specified outcomes; invalid counterparts
+  are rejected without executing them. Debug/release gates and the parser CLI
+  qualify combined behavior. Broaden platform evidence before portability claims.
+
+Assess checker scaling and native costs while implementing these contracts.
+Measure increasing program/data sizes, allocation counts, and representative
+optimized operations before performance claims or complexity added for speed.
+LLVM optimization does not establish frontend scalability or zero-cost runtime
+representations. Improve source-located diagnostics alongside semantic work.
+These are qualification goals, not arbitrary coverage or performance thresholds.
+
+## 3. Build a practical library and interoperability boundary
+
+After core foundations are qualified, build out ordinary Kero collections,
+byte/text processing, structured errors, files, writers, and explicit resource
+completion. Move public API policy out of compiler-reserved operations; retain
+only necessary checked primitives and trusted runtime boundaries. Qualify useful
+CPU applications before widening into networking or asynchronous libraries.
+
+Practical use also needs predictable installation/build behavior, documentation,
+debugging, and diagnostics from the ordinary parsed/checked authority. Persistent
+caches and broader tooling should follow measured needs, not become prerequisites
+for core correctness. Package infrastructure and self-hosting remain deferred.
+
+A narrow C import/export workload should precede stabilizing interoperability.
+Specify supported layouts, borrowed buffer access, opaque ownership, matching
+allocation/destruction, callback retention, and failure/no-unwind behavior.
+Header generation and allocator pairing are separate from scalar calling shape.
+The current hosted runtime owns process signal/trap policy and borrows its entry
+context; embedding must explicitly resolve those assumptions before owners or
+callbacks escape. Internal `extern "C"` calls are not a public C or stable Kero ABI.
+Source FFI syntax and a general ABI are not specified by this roadmap.
+
+## 4. Probe later constraints before stabilizing affected contracts
 
 CPU-first does not mean freezing CPU-only assumptions. Revisit these checkpoints
 before the indicated interfaces become difficult to change:
