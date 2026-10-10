@@ -276,6 +276,30 @@ pub extern "C" fn k_rt_bytes_new() -> *mut c_void {
 }
 
 /// # Safety
+/// data/len lend a live readable ByteView; empty views may have null data.
+/// Allocates a new owner and explicitly copies the bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: u64) -> *mut c_void {
+    // SAFETY: the caller lends the readable bytes for this nonretaining copy.
+    let bytes = unsafe { view(data, len) }.to_vec();
+    Box::into_raw(Box::new(bytes)).cast()
+}
+
+/// # Safety
+/// handle lends a live Bytes owner exclusively. data/len lend readable bytes
+/// disjoint from that owner and its allocation, even if growth is unnecessary.
+/// No other loan into the destination remains live during mutation/growth.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_append(handle: *mut c_void, data: *const c_void, len: u64) {
+    // SAFETY: the compiler proves exclusive destination access and nonaliasing
+    // input. Extending may reallocate only the destination; neither UTF-8 source
+    // nor already valid destination content is revalidated.
+    let source = unsafe { view(data, len) };
+    let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
+    bytes.extend_from_slice(source);
+}
+
+/// # Safety
 /// handle is the sole live Bytes owner from this runtime. No loans remain;
 /// ownership is consumed exactly once, including on typed-error cleanup paths.
 #[unsafe(no_mangle)]
@@ -780,8 +804,8 @@ mod tests {
 
     #[test]
     fn bytes_mutation_and_borrowed_views() {
-        // SAFETY: one live owner; mutations precede the read-only view loan;
-        // all loans end before the sole drop.
+        // SAFETY: owners are distinct; each short view loan ends before the
+        // next conflicting mutation. Each owner is dropped exactly once.
         unsafe {
             let bytes = k_rt_bytes_new();
             assert_eq!(k_rt_bytes_len(bytes), 0);
@@ -792,9 +816,15 @@ mod tests {
             let data = k_rt_bytes_data(bytes);
             assert_eq!(view(data, 3), &[0, 128, 255]);
             assert_eq!(view(data, 3)[2], 255);
-            assert_eq!(k_rt_slice_status(3, 1, 3), 0);
-            assert_eq!(k_rt_slice_status(3, 3, 3), 0);
-            assert_eq!(k_rt_slice_status(0, 0, 0), 0);
+            let copy = k_rt_bytes_copy(data, 3);
+            k_rt_bytes_set(bytes, 0, 7);
+            assert_eq!(view(k_rt_bytes_data(copy), 3), &[0, 128, 255]);
+            k_rt_bytes_append(copy, k_rt_bytes_data(bytes), 3);
+            assert_eq!(k_rt_bytes_len(copy), 6);
+            assert_eq!(view(k_rt_bytes_data(copy), 6), &[0, 128, 255, 7, 128, 255]);
+            k_rt_bytes_append(copy, ptr::null(), 0);
+            assert_eq!(k_rt_bytes_len(copy), 6);
+            k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
             assert_eq!(view(ptr::null(), 0), &[]);
         }

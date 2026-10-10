@@ -30,6 +30,7 @@ pub(crate) struct Input {
     pub name: String,
     pub syntax: ast::Module,
     pub imports: BTreeMap<String, usize>,
+    pub standard: Option<crate::stdlib::Module>,
 }
 
 #[derive(Clone, Copy)]

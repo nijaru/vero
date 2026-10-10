@@ -365,6 +365,7 @@ impl FunctionChecker<'_> {
                     | Builtin::TrySlice
                     | Builtin::AsBytes
                     | Builtin::ValidateText
+                    | Builtin::TrustedTextView
             ) {
                 let path = if matches!(builtin, Builtin::ValidateText | Builtin::TrySlice) {
                     vec![Tag::Ok.component()]
@@ -372,14 +373,18 @@ impl FunctionChecker<'_> {
                     vec![]
                 };
                 let owner = &args[0];
-                let owner_place = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
+                let descriptor = matches!(
+                    owner.ty,
+                    Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. }
+                );
+                let owner_place = if descriptor {
                     None
                 } else {
                     Some(owner.place.clone().unwrap_or_else(|| {
                         self.temporary_place(owner.span, &owner.ty, &owner.borrowing)
                     }))
                 };
-                let (target, parents) = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
+                let (target, parents) = if descriptor {
                     (None, owner.borrowing.roots().to_vec())
                 } else {
                     (
@@ -396,7 +401,7 @@ impl FunctionChecker<'_> {
                     self.loans
                         .issue(Site::Descriptor(span), Access::Shared, target, parents);
                 let position = crate::ir::capabilities::Position::Expression(span, path.clone());
-                let (physical, parents) = if matches!(owner.ty, Ty::ByteView(_) | Ty::TextView(_)) {
+                let (physical, parents) = if descriptor {
                     let sources = owner
                         .borrowing
                         .positions_at(&[])

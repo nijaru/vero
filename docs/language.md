@@ -109,6 +109,14 @@ The complete graph is registered before checking declarations and bodies.
 Visibility is independent of declaration order. There is no package search or
 build script.
 
+`import std.text` loads the embedded text library with alias `text`;
+`import std.text as words` chooses another alias. It is parsed and checked as
+ordinary source in the same program, once per source graph. Only `std.text` is
+currently shipped; unknown standard modules diagnose. A quoted file path, even
+one named `std/text.kero`, remains an ordinary user module and gains no trusted
+operations. In-memory `check_source` supports standard imports without a project
+path; relative file imports still require one.
+
 Builtin type names (including reserved `Never`), `Ok`/`Err`, and free builtin
 function names cannot be declarations or import aliases. Local bindings may
 shadow these names in value expressions.
@@ -670,7 +678,7 @@ TextView results conservatively retain compatible ByteView, TextView, and
 explicit referenced byte-owner inputs under the declared origin relationships.
 Calls do not inspect the callee's choice or validation body. Give unrelated
 inputs independent origins when they must not be candidates for a returned view.
-Owning Text and generic Slice/SliceMut representations are not implemented yet.
+Generic Slice/SliceMut representations are not implemented yet.
 
 `.slice(start, end)` returns an end-exclusive borrowed view of the same kind;
 `.try_slice(start, end)` returns that view in a Result with SliceError. Byte
@@ -730,6 +738,37 @@ retain their full U64 range and trap rather than wrap at the maximum.
 Mutable list-element access is not implemented. Shared descriptors in nominal
 values and containers retain their referent loans. Owning collections use the
 hosted allocator; allocation failure is not a typed error.
+
+### Owning text
+
+`std.text.Text` is an ordinary affine record with private Bytes storage, not a
+new runtime object or a builtin type name. Use `text.Text` after importing
+`std.text`, or a transparent local alias such as `type Text = text.Text`.
+
+| Operation | Contract |
+|---|---|
+| `Text.new()` | Empty valid text; uses the current Bytes owner handle |
+| `Text.from_bytes(move bytes)` | `Result[Text, text.InvalidText]`; validate once and transfer the same storage on either branch |
+| `Text.from_view(view)` | Explicit allocating copy of valid TextView bytes |
+| `(move text).into_bytes()` | Consume Text and transfer its Bytes without validation or copying |
+| `.len()` / `.count_scalars()` | U64 byte length / explicit scalar scan |
+| `.view()` / `.as_bytes()` | Borrow TextView / ByteView from an explicit reference receiver, without revalidation |
+| `.slice(start, end)` / `.try_slice(start, end)` | Same borrowed text slicing contracts and SliceError as TextView |
+| `.append(part)` | Writable Text receiver; copy validated TextView bytes onto the existing owner, possibly growing its allocation |
+
+`InvalidText` is an ordinary affine record with public `bytes: Bytes` and
+`error: Utf8Error`. Recover both with consuming destructuring:
+`let text.InvalidText { bytes, error } = move rejected`. The error does not
+retain a view into those bytes. Unhandled entry errors report `std::text.InvalidText`
+and destroy its rejected owner normally.
+
+Text exposes no raw mutable byte access. Its views prevent conflicting mutation,
+transfer, or destruction until their last use. Appending preserves UTF-8 without
+rescanning existing content. Source and destination must not overlap; appending
+a live view of the same Text diagnoses rather than secretly copying it first.
+An explicit `Text.from_view` copy can provide an independent source. Copying and
+growth use the hosted allocator and retain its current fatal-allocation policy.
+The empty constructor allocates the current Bytes handle, but no byte payload.
 
 ## Cleanup and execution limits
 

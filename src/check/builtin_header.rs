@@ -118,6 +118,37 @@ impl BuiltinHeader {
                     vec![(Mode::Read, Ty::ByteView(origin))],
                 )
             }
+            Builtin::TrustedTextView => {
+                let origin = Origin::inferred(function, span, 0);
+                (
+                    Ty::TextView(origin),
+                    vec![(
+                        Mode::Read,
+                        Ty::Reference {
+                            origin,
+                            access: ir::loans::Access::Shared,
+                            referent: Box::new(Ty::Bytes),
+                        },
+                    )],
+                )
+            }
+            Builtin::CopyTextBytes => (
+                Ty::Bytes,
+                vec![(
+                    Mode::Read,
+                    Ty::TextView(Origin::inferred(function, span, 0)),
+                )],
+            ),
+            Builtin::AppendTextBytes => (
+                Ty::Unit,
+                vec![
+                    (Mode::Mut, Ty::Bytes),
+                    (
+                        Mode::Read,
+                        Ty::TextView(Origin::inferred(function, span, 0)),
+                    ),
+                ],
+            ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

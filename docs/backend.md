@@ -91,8 +91,19 @@ most one byte at each nonterminal endpoint of valid text. Its status is 0 for
 success, 1 for bounds, 2 for a start-boundary failure, or 3 for an end-boundary
 failure. `.try_slice` maps failures to SliceError, carrying the offending U64
 endpoint for Boundary. `.slice` traps instead. SliceError has a tag and space
-for the Boundary payload even when Bounds is active. No pointer or TextView is
+for the Boundary payload even when Bounds is active. No subview pointer or TextView is
 constructed on a failure edge.
+
+Owning Text and InvalidText are ordinary checked records from the embedded
+`std/text.kero`, using the existing opaque Bytes handle and generated field
+cleanup. `from_bytes` and `into_bytes` are checked source functions that relocate
+the handle without a new owner object or byte copy. Only the embedded defining
+module may use the private checked view/copy/append operations. The view operation
+lends referenced Bytes storage under the library's UTF-8 invariant; it does not
+retain the reference descriptor's slot. Explicit copy and append lower to
+`k_rt_bytes_copy(data, len)` and `k_rt_bytes_append(handle, data, len)`. Append
+requires exclusive destination access and a nonaliasing live source. Allocation
+remains the hosted fatal convenience; neither helper revalidates text.
 
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
 for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks

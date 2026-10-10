@@ -1418,6 +1418,34 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
+            Builtin::TrustedTextView => {
+                // The checked private intrinsic lends an explicit reference to
+                // the library's valid byte storage, not its descriptor slot.
+                let bytes = Value {
+                    ptr: self.load(&args[0]),
+                    ty: Ty::Bytes,
+                    storage: Storage::Borrowed,
+                };
+                let (data, len) = self.descriptor(&bytes);
+                self.view(&data, &len, ty)
+            }
+            Builtin::CopyTextBytes => {
+                let (data, len) = self.descriptor(&args[0]);
+                let handle = self
+                    .rt("k_rt_bytes_copy", &[(&data, PTR), (&len, "i64")], Some(PTR))
+                    .unwrap();
+                self.materialize(ty, &handle)
+            }
+            Builtin::AppendTextBytes => {
+                let handle = self.load(&args[0]);
+                let (data, len) = self.descriptor(&args[1]);
+                self.rt(
+                    "k_rt_bytes_append",
+                    &[(&handle, PTR), (&data, PTR), (&len, "i64")],
+                    None,
+                );
+                self.unit()
+            }
             Builtin::ValidateText => self.validate_text(&args[0], ty),
             Builtin::CountScalars => {
                 let (data, len) = self.descriptor(&args[0]);
@@ -1567,6 +1595,8 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_entry_error(!llvm.ptr, i64)
   llvm.func @k_rt_trap(i64)
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
+  llvm.func @k_rt_bytes_copy(!llvm.ptr, i64) -> !llvm.ptr
+  llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64

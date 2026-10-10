@@ -6,11 +6,12 @@ mod check;
 mod format;
 mod ir;
 mod lexer;
+mod load;
 mod parser;
 mod source;
+mod stdlib;
 
-use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
@@ -90,143 +91,21 @@ impl Compilation {
     }
 }
 
-/// Check a source without imports, useful for embedding and focused diagnostics.
-/// Imported projects use compile(), which resolves their explicit file graph.
+/// Check an in-memory source, including embedded standard modules.
+/// File imports require compile(), which resolves their explicit source graph.
 pub fn check_source(text: &str) -> source::Result<CheckedProgram> {
-    let syntax = parser::parse(text, 0)?;
-    if let Some(import) = syntax.imports.first() {
-        return Err(Diagnostic::new(
-            import.span,
-            "N004",
-            "file imports require a project source path",
-        ));
-    }
-    check::check(&[check::Input {
-        name: "main".into(),
-        syntax,
-        imports: BTreeMap::new(),
-    }])
+    let graph = load::memory(text)?;
+    check::check(&graph.inputs)
 }
 
 pub fn compile(path: &Path) -> Result<Compilation, String> {
-    let mut loader = Loader {
-        sources: vec![],
-        inputs: vec![],
-        paths: BTreeMap::new(),
-    };
-    loader.visit(path, None)?;
-    let inputs: Vec<_> = loader
-        .inputs
-        .into_iter()
-        .map(|input| input.expect("completed source graph"))
-        .collect();
-    let program = check::check(&inputs).map_err(|error| source::render(&loader.sources, &error))?;
+    let graph = load::file(path)?;
+    let program =
+        check::check(&graph.inputs).map_err(|error| source::render(&graph.sources, &error))?;
     Ok(Compilation {
         program,
-        sources: loader.sources,
+        sources: graph.sources,
     })
-}
-
-struct Loader {
-    sources: Vec<source::Source>,
-    inputs: Vec<Option<check::Input>>,
-    paths: BTreeMap<PathBuf, usize>,
-}
-
-impl Loader {
-    fn error(&self, span: Option<Span>, message: String) -> String {
-        match span {
-            Some(span) => source::render(&self.sources, &Diagnostic::new(span, "N004", message)),
-            None => message,
-        }
-    }
-
-    fn visit(&mut self, path: &Path, import_span: Option<Span>) -> Result<usize, String> {
-        let path = path.canonicalize().map_err(|error| {
-            self.error(
-                import_span,
-                format!("cannot open {}: {error}", path.display()),
-            )
-        })?;
-        if let Some(&id) = self.paths.get(&path) {
-            return Ok(id);
-        }
-        let bytes = fs::read(&path).map_err(|error| {
-            self.error(
-                import_span,
-                format!("cannot read {}: {error}", path.display()),
-            )
-        })?;
-        let text = String::from_utf8(bytes).map_err(|error| {
-            format!(
-                "{}:byte {}: L001: source is not UTF-8",
-                path.display(),
-                error.utf8_error().valid_up_to()
-            )
-        })?;
-        let id = self.sources.len();
-        self.paths.insert(path.clone(), id);
-        self.sources.push(source::Source {
-            path: path.clone(),
-            text,
-        });
-        self.inputs.push(None);
-        let syntax = parser::parse(&self.sources[id].text, id)
-            .map_err(|error| source::render(&self.sources, &error))?;
-        let mut imports = BTreeMap::new();
-        for import in &syntax.imports {
-            let alias = import
-                .alias
-                .as_deref()
-                .or_else(|| Path::new(&import.path).file_stem().and_then(OsStr::to_str))
-                .filter(|name| valid_identifier(name))
-                .ok_or_else(|| {
-                    self.error(
-                        Some(import.span),
-                        "import needs an ASCII module identifier; add an explicit as alias".into(),
-                    )
-                })?;
-            if check::reserved_name(alias) {
-                return Err(self.error(
-                    Some(import.span),
-                    format!("module alias {alias} conflicts with a reserved builtin name"),
-                ));
-            }
-            let target = self.visit(
-                &path
-                    .parent()
-                    .expect("canonical file parent")
-                    .join(&import.path),
-                Some(import.span),
-            )?;
-            if imports.insert(alias.to_owned(), target).is_some() {
-                return Err(
-                    self.error(Some(import.span), format!("duplicate import alias {alias}"))
-                );
-            }
-        }
-        // Diagnostic qualification follows canonical files, not the alias used
-        // by a particular importer. Preserve nested folders in that identity.
-        let base = self.sources[0].path.parent().expect("entry file parent");
-        let name = path
-            .strip_prefix(base)
-            .unwrap_or(&path)
-            .with_extension("")
-            .to_string_lossy()
-            .replace(std::path::MAIN_SEPARATOR, "::");
-        self.inputs[id] = Some(check::Input {
-            name,
-            syntax,
-            imports,
-        });
-        Ok(id)
-    }
-}
-
-fn valid_identifier(name: &str) -> bool {
-    lexer::lex(name, 0).is_ok_and(|tokens| matches!(tokens.as_slice(),
-        [lexer::Token {kind: lexer::Kind::Ident(word), ..}, lexer::Token {kind: lexer::Kind::Eof, ..}] if *word == name
-    ))
 }
 
 /// Emit only from a checked program. Compile to a staging file, then replace the

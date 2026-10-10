@@ -84,7 +84,19 @@ traps without cleanup, typed errors with cleanup, and both SliceError variants
 execute through the CLI. Standalone runtime status tables replace the obsolete
 runtime-only slice-trap probes; actual source-level trap checks remain here and
 in `tests/collections.rs`. These cases ran on macOS arm64, not other hosts;
-owning Text and generic slice representations remain unqualified.
+owning Text and generic slice representations are outside those cases.
+
+`tests/text.rs` checks the embedded text library through both in-memory checking
+and actual CLI builds. Cases cover private fields, affine transfer, returned and
+stored views, owner/scope/temporary escape, append conflicts, and explicit copy
+independence. Native cases observe accepted-byte conversion, rejected-owner
+recovery, consuming conversion back to Bytes, multibyte/NUL/combining appends,
+shared slicing, and early-error cleanup/reporting. A nested-file case requires
+one standard Text identity across import aliases; a user file named
+`std/text.kero` must fail to resolve the trusted primitive. Standalone runtime
+checks exercise independent explicit copies and nonaliasing append, including
+empty input. These cases ran on macOS arm64; no other-host or fallible-allocation
+qualification is implied.
 
 `tests/assignment.rs` checks RHS-first access with moved-descriptor and parent
 repair, contextual Results and phantom methods, whole-function numeric

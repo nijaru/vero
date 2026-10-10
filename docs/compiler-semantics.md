@@ -22,7 +22,7 @@ inputs when parsing or staging fails.
 
 | Stage | Implementation | Responsibility |
 |---|---|---|
-| Loading | `src/lib.rs` | UTF-8 sources, byte spans, relative imports, canonical path deduplication, header-first import cycles |
+| Loading | `src/load.rs`, `src/stdlib.rs` | Complete file/embedded source graph, byte spans, canonical path and standard-module identity deduplication, header-first import cycles |
 | Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
 | Declarations | `src/check/mod.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
 | Lexical resolution | `src/check/flow.rs` | Binding IDs, declaration metadata, and jump targets |
@@ -37,6 +37,16 @@ Only the checker constructs the opaque public `CheckedProgram`. Lowering
 consumes resolved operations and checked facts; it does not reparse source or
 supply missing semantics. Unknown names and unsupported operations are source
 diagnostics.
+
+`std.text` is embedded source with an explicit loader-owned module key. Its
+records and methods use the ordinary declaration and body passes. Private
+view/copy/append operations resolve only inside that keyed module before native
+emission; neither a user filename nor an import alias grants access. Text's
+private byte field and library constructors maintain UTF-8 validity. The trusted
+view primitive accepts an explicit reference to that byte storage and preserves
+its incoming loan, not the reference slot. InvalidText owns rejected bytes as an
+ordinary record; generated cleanup and affinity need no Text-specific route.
+There is no package discovery, source initialization, or alternate evaluator.
 
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
 are separate, memoized nominal properties. The inert `#[must_use]` attribute

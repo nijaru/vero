@@ -213,6 +213,7 @@ mod tests {
                 name: "main".into(),
                 syntax,
                 imports: BTreeMap::new(),
+                standard: None,
             }])
             .unwrap();
             let expected = if publishes {
@@ -257,6 +258,7 @@ mod tests {
             name: "main".into(),
             syntax,
             imports: BTreeMap::new(),
+            standard: None,
         }])
         .unwrap();
         let result = Port::Result(vec![]);

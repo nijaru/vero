@@ -198,22 +198,35 @@ impl<'a> Parser<'a> {
         self.separators();
         while !self.at(&Kind::Eof) {
             if let Some(start) = self.eat(&Kind::Import) {
-                if !matches!(self.peek().kind, Kind::Text(_)) {
-                    return Err(self.error("expected a quoted import path"));
-                }
-                let token = self.bump();
-                let Kind::Text(bytes) = token.kind else {
-                    unreachable!()
+                let (path, path_end) = if matches!(self.peek().kind, Kind::Text(_)) {
+                    let token = self.bump();
+                    let Kind::Text(bytes) = token.kind else {
+                        unreachable!()
+                    };
+                    let path = String::from_utf8(bytes).map_err(|_| {
+                        Diagnostic::new(token.span, "parse", "import path must be UTF-8")
+                    })?;
+                    (ImportPath::File(path), token.span)
+                } else if self.at(&Kind::Ident("std")) {
+                    self.bump();
+                    self.expect(&Kind::Dot, "expected a standard module after std.")?;
+                    let (first, mut end) = self.name()?;
+                    let mut names = vec![first];
+                    while self.eat(&Kind::Dot).is_some() {
+                        let (name, span) = self.name()?;
+                        names.push(name);
+                        end = span;
+                    }
+                    (ImportPath::Standard(names), end)
+                } else {
+                    return Err(self.error("expected a quoted file path or std.module"));
                 };
-                let path = String::from_utf8(bytes).map_err(|_| {
-                    Diagnostic::new(token.span, "parse", "import path must be UTF-8")
-                })?;
                 let (alias, end) = if self.at(&Kind::Ident("as")) {
                     self.bump();
                     let (name, end) = self.name()?;
                     (Some(name), end)
                 } else {
-                    (None, token.span)
+                    (None, path_end)
                 };
                 module.imports.push(Import {
                     path,
@@ -1622,7 +1635,7 @@ pub fn handle(mut
 }
 "#;
         let module = parse(text, 4).unwrap();
-        assert_eq!(module.imports[0].path, "rows.kero");
+        assert_eq!(module.imports[0].path, ImportPath::File("rows.kero".into()));
         let Decl::Record {
             fields,
             public,

@@ -65,9 +65,15 @@ pub struct Module {
 
 #[derive(Clone, Debug)]
 pub struct Import {
-    pub path: String,
+    pub path: ImportPath,
     pub alias: Option<String>,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImportPath {
+    File(String),
+    Standard(Vec<String>),
 }
 
 #[derive(Clone, Debug)]

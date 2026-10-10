@@ -28,6 +28,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     assert_eq!(kero::format_source(&formatted).unwrap(), formatted);
 
     for source in [
+        "import std.text as words\nfn main()->I64{let text=words.Text.new();I64.from(text.len())}",
         "fn main()->I64{(1)|2==3}",
         "fn main()->I64{(1 | 2)==3}",
         "fn main()->I64{(1) | (2)==3}",

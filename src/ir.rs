@@ -538,6 +538,9 @@ impl Expr {
                     | Builtin::AsBytes
                     | Builtin::CountScalars
                     | Builtin::ValidateText
+                    | Builtin::TrustedTextView
+                    | Builtin::CopyTextBytes
+                    | Builtin::AppendTextBytes
                     | Builtin::Slice
                     | Builtin::TrySlice
                     | Builtin::View
@@ -645,6 +648,9 @@ pub(crate) enum Builtin {
     AsBytes,
     CountScalars,
     ValidateText,
+    TrustedTextView,
+    CopyTextBytes,
+    AppendTextBytes,
     ListAt,
     Slice,
     TrySlice,

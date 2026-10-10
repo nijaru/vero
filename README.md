@@ -65,6 +65,8 @@ integers, IEEE F32/F64, and `Result[T, E]` with `?`. `Bytes` and `List[T]` own s
 enums, and containers can retain shared borrowed components with checked origin
 contracts. Existing affine owners transfer with `move`; `move mut` also gives
 the receiving binding writable storage. Normal exits clean up lexical owners.
+The embedded `std.text` library provides owning UTF-8 Text, zero-copy byte
+conversion, borrowed views, and explicit copying and appending.
 
 Field-only exclusive descriptors, borrowed slot rebinding, initialized
 `replace`/`swap`, origin-parameterized methods, borrow-free custom Drop, and closed

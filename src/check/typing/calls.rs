@@ -150,7 +150,9 @@ impl Elaborator<'_> {
                     "read_file" => Some(Builtin::ReadFile),
                     "print_view" => Some(Builtin::PrintView),
                     "print_i64" => Some(Builtin::PrintI64),
-                    _ => None,
+                    name => self.values.names.inputs[self.values.module]
+                        .standard
+                        .and_then(|module| module.intrinsic(name)),
                 }
             {
                 return self.builtin(builtin, None, args, span, expected, admitted);
