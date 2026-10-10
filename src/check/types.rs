@@ -383,17 +383,20 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         program: &crate::ir::CheckedProgram,
         ty: &Ty,
         span: Span,
-        summary: bool,
+        element: bool,
+        variant: bool,
+        indirect: bool,
         active: &mut Vec<Ty>,
     ) -> Result<()> {
         if !program.contains_borrow(ty) {
             return Ok(());
         }
-        if summary && matches!(ty.borrow(), Some((_, Access::Exclusive))) {
+        if (element || (variant && indirect)) && matches!(ty.borrow(), Some((_, Access::Exclusive)))
+        {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "exclusive borrowed components beneath variants or collection elements are not supported yet",
+                "exclusive borrowed components through collection elements or referenced variants are not supported yet",
             ));
         }
         if active.contains(ty) {
@@ -405,18 +408,18 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         }
         active.push(ty.clone());
         match ty {
-            Ty::Reference { referent, .. } => visit(program, referent, span, summary, active)?,
+            Ty::Reference { referent, .. } => {
+                visit(program, referent, span, element, false, true, active)?
+            }
             Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
                 for (path, leaf) in program.borrow_components(ty) {
-                    let summary = summary
-                        || path.iter().any(|part| {
-                            matches!(
-                                part,
-                                crate::ir::borrowing::Component::Variant(_)
-                                    | crate::ir::borrowing::Component::Element
-                            )
-                        });
-                    visit(program, &leaf, span, summary, active)?;
+                    use crate::ir::borrowing::Component;
+                    let element = element || path.contains(&Component::Element);
+                    let variant = variant
+                        || path
+                            .iter()
+                            .any(|part| matches!(part, Component::Variant(_)));
+                    visit(program, &leaf, span, element, variant, indirect, active)?;
                 }
             }
             _ => {}
@@ -424,7 +427,7 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         active.pop();
         Ok(())
     }
-    visit(program, ty, span, false, &mut Vec::new())
+    visit(program, ty, span, false, false, false, &mut Vec::new())
 }
 
 pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {

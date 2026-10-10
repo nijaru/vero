@@ -63,7 +63,7 @@ pub(super) fn bounds(
         return Err(Diagnostic::new(
             span,
             "T010",
-            "exclusive borrowed Drop requires field-only dependencies; cleanup through conditional payload or element paths is not supported yet",
+            "exclusive borrowed Drop through collection element paths is not supported yet",
         ));
     }
     Ok(required)
@@ -71,16 +71,14 @@ pub(super) fn bounds(
 
 // Shared dependency summaries may conservatively cover possible payloads and
 // all collection elements. They grant no independent exclusive authority.
-// Exclusive cleanup still needs field-only routes: conditional routes lack
-// presence and multiplicity facts. Ordinary header checking proves DATA and
-// unsuspended authority for every exercise of the admitted field descriptors.
+// Finite owned variants use the ordinary presence-qualified call protocol.
+// Element multiplicity is still unsupported for exclusive cleanup. Header
+// checking proves DATA and unsuspended authority for every active descriptor.
 fn supported_dependencies(program: &CheckedProgram, ty: &Ty) -> bool {
     let mut pending = vec![];
-    let mut conditional = false;
+    let mut element = false;
     for (path, leaf) in program.borrow_components(ty) {
-        conditional |= path
-            .iter()
-            .any(|part| !matches!(part, crate::ir::borrowing::Component::Field(_)));
+        element |= path.contains(&crate::ir::borrowing::Component::Element);
         pending.push(leaf);
     }
     let mut visited = std::collections::BTreeSet::new();
@@ -95,14 +93,12 @@ fn supported_dependencies(program: &CheckedProgram, ty: &Ty) -> bool {
                 continue;
             }
             for (path, leaf) in program.borrow_components(&referent) {
-                conditional |= path
-                    .iter()
-                    .any(|part| !matches!(part, crate::ir::borrowing::Component::Field(_)));
+                element |= path.contains(&crate::ir::borrowing::Component::Element);
                 pending.push(leaf);
             }
         }
     }
-    !(exclusive && conditional)
+    !(exclusive && element)
 }
 
 pub(super) fn signature(

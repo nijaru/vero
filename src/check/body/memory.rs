@@ -214,6 +214,29 @@ impl FunctionChecker<'_> {
         retained
     }
 
+    pub(super) fn position_inactive(&self, position: &crate::ir::capabilities::Position) -> bool {
+        use crate::ir::capabilities::Position;
+        let owner = match position {
+            Position::Local(local, path) => self
+                .states
+                .get(local)
+                .filter(|state| state.alive && !state.moved)
+                .map(|state| (&state.borrowing, path)),
+            Position::Incoming(root, path) => self
+                .incoming_contents
+                .get(root)
+                .map(|contents| (contents, path)),
+            Position::Temporary(root, path) => self
+                .temporary_contents
+                .get(root)
+                .map(|state| (&state.borrowing, path)),
+            // Frozen positions carry their historical implications, not the
+            // current tag of storage that once supplied them.
+            _ => None,
+        };
+        owner.is_some_and(|(contents, path)| !contents.presence.may_contain(path))
+    }
+
     pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {
         let targets = self.loans.resolve(place);
         if !self.loans.exact_address(place) || targets.len() != 1 {

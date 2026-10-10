@@ -84,12 +84,13 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let passing = self.typing.pattern_passing(arm.pattern.span);
             let binding = match (payload, &arm.pattern.binding) {
-                (Some(payload), Some(_)) => {
-                    let contents = self.complete_projection(
-                        &payload,
-                        value.borrowing.project(tag.component()),
-                        arm.pattern.span,
-                    );
+                (Some(_), Some(_)) => {
+                    // Complete while the enclosing tag still distinguishes
+                    // verified inactivity from unknown missing DATA. Projecting
+                    // first would erase the guard before the payload is bound.
+                    let contents = self
+                        .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
+                        .project(tag.component());
                     let borrowing = if passing.borrowed() {
                         let mut payload_place = place.clone().expect("nonconsuming match storage");
                         payload_place.fields.push(tag.component());

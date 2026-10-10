@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Value {
-    // Lifetime-only schema evidence cannot supply DATA or exported authority.
+    // Unknown lifetime-only evidence cannot supply DATA or lineage.
     pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,

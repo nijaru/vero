@@ -147,69 +147,76 @@ impl FunctionChecker<'_> {
                 self.conflict(place, false, value.span)?;
             }
         }
-        for place in self
-            .loans
-            .places(self.retained_loans(value.borrowing.loans()))
-        {
+        // Check every declared occurrence before removing inactive or
+        // physically empty roles from storage access and reservations.
+        let inputs = self.input_descriptors(0, passing, value.ty, value);
+        for input in &inputs {
+            self.require_input_data(input, value.span);
+        }
+        for place in self.loans.places(
+            self.retained_loans(
+                inputs
+                    .iter()
+                    .filter(|input| !input.inactive)
+                    .flat_map(|input| input.roots.iter().copied()),
+            ),
+        ) {
             self.available(&place, value.span)?;
         }
-        if !value.borrowing.is_empty() {
-            let leaves = self
-                .input_descriptors(0, passing, value.ty, value)
-                .into_iter()
-                .filter(|input| !input.roots.is_empty())
-                .map(|input| {
-                    let (_, capability) = input.ty.borrow().expect("argument descriptor");
-                    let access = if capability == Access::Exclusive
-                        && matches!(input.passing, Passing::Take | Passing::Exclusive)
-                    {
-                        Access::Exclusive
-                    } else {
-                        Access::Shared
-                    };
-                    (input, access)
-                })
-                .collect::<Vec<_>>();
-            // These descriptors coexist even when acquiring the aggregate has
-            // already marked its source moved. Relocation does not unsuspend it.
-            let group = leaves
-                .iter()
-                .map(|(input, access)| (*access, input.positions.clone()))
-                .collect::<Vec<_>>();
-            let permission = self.capabilities.simultaneous(&group);
-            if permission == crate::check::authority::proof::Proof::no() {
-                return Err(Diagnostic::new(
-                    value.span,
-                    "B002",
-                    "borrowed components lack simultaneous call entitlement",
-                ));
-            }
-            if permission != crate::check::authority::proof::Proof::yes() {
-                self.proofs.accesses.push(crate::check::authority::Access {
-                    kind: crate::check::authority::Requirement::Authority,
-                    permission,
-                    span: value.span,
-                });
-            }
-            for (input, access) in &leaves {
-                self.exercise_input(input, *access, value.span)?;
-            }
-            let mut positions = std::collections::BTreeSet::new();
-            for (input, access) in &leaves {
-                let position = crate::ir::capabilities::Position::Prepared(
-                    site.clone(),
-                    input.source.route.clone(),
-                );
-                self.capabilities.copy(position.clone(), &input.positions);
-                self.capabilities
-                    .values
-                    .get_mut(&position)
-                    .expect("prepared descriptor")
-                    .access = *access;
-                positions.insert(position);
-            }
-            self.active_arguments.extend(positions);
+        let leaves = inputs
+            .into_iter()
+            .filter(|input| !input.inactive && !input.roots.is_empty())
+            .map(|input| {
+                let (_, capability) = input.ty.borrow().expect("argument descriptor");
+                let access = if capability == Access::Exclusive
+                    && matches!(input.passing, Passing::Take | Passing::Exclusive)
+                {
+                    Access::Exclusive
+                } else {
+                    Access::Shared
+                };
+                (input, access)
+            })
+            .collect::<Vec<_>>();
+        // These descriptors coexist even when acquiring the aggregate has
+        // already marked its source moved. Relocation does not unsuspend it.
+        let group = leaves
+            .iter()
+            .map(|(input, access)| (*access, input.positions.clone()))
+            .collect::<Vec<_>>();
+        let permission = self.capabilities.simultaneous(&group);
+        if permission == crate::check::authority::proof::Proof::no() {
+            return Err(Diagnostic::new(
+                value.span,
+                "B002",
+                "borrowed components lack simultaneous call entitlement",
+            ));
         }
+        if permission != crate::check::authority::proof::Proof::yes() {
+            self.proofs.accesses.push(crate::check::authority::Access {
+                kind: crate::check::authority::Requirement::Authority,
+                permission,
+                span: value.span,
+            });
+        }
+        for (input, access) in &leaves {
+            self.exercise_input(input, *access, value.span)?;
+        }
+        let mut positions = std::collections::BTreeSet::new();
+        for (input, access) in &leaves {
+            let position = crate::ir::capabilities::Position::Prepared(
+                site.clone(),
+                input.source.route.clone(),
+            );
+            self.capabilities.copy(position.clone(), &input.positions);
+            self.capabilities
+                .values
+                .get_mut(&position)
+                .expect("prepared descriptor")
+                .access = *access;
+            positions.insert(position);
+        }
+        self.active_arguments.extend(positions);
 
         match passing {
             Passing::Take => {}

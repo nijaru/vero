@@ -82,11 +82,11 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 }
 
 #[test]
-fn borrowed_drop_keeps_conditional_exclusive_dependencies_guarded() {
+fn borrowed_drop_keeps_element_exclusives_and_readonly_dependencies_guarded() {
     for declarations in [
-        "enum R['a]{Full(&'a mut I64),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+        "struct R['a]{items:List[&'a mut I64]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
         "struct R['a]{p:&'a mut I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
-        "struct Hidden['a]{p:&'a mut I64}\nenum R['a,'b]{Full(&'a Hidden['b]),Empty}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
+        "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
     ] {
         assert_eq!(
             kero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))

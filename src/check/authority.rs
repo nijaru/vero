@@ -260,6 +260,33 @@ fn main()->I64{0}
     }
 
     #[test]
+    fn exclusive_conditional_certificates_do_not_manufacture_physical_data() {
+        let program=crate::check_source(r#"
+enum Hold['a]{Empty,Full(&'a mut I64)}
+fn unwrap['a](move v:Hold['a])->&'a mut I64{match move v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
+fn phantom()->&'static mut I64{let empty:Hold['static]=Hold.Empty;unwrap(move empty)}
+fn main()->I64{0}
+"#).unwrap();
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "phantom")
+            .unwrap();
+        let function = &program.functions[id];
+        let root = Port::Result(vec![]);
+        assert!(function.capabilities.data.contains(&root));
+        assert!(function.capabilities.data_when_present.contains(&root));
+        assert!(function.capabilities.derived.contains(&root));
+        // The well-formed callee proves validity IF it returns. Empty inputs
+        // still supply no actual pointer, owner, or static provenance.
+        assert!(
+            !function
+                .loans
+                .has_data(function.body.tail.as_ref().unwrap().borrowing.loans())
+        );
+    }
+
+    #[test]
     fn finite_conditional_data_preserves_absence_without_publishing_authority() {
         let program=crate::check_source(r#"
 enum Opt['a]{None,Some(&'a I64)}

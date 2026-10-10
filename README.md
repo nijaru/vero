@@ -68,14 +68,14 @@ the receiving binding writable storage. Normal exits clean up lexical owners.
 The embedded `std.text` library provides owning UTF-8 Text, zero-copy byte
 conversion, borrowed views, and explicit copying and appending.
 
-Field-only exclusive descriptors, borrowed slot rebinding, initialized
-`replace`/`swap`, origin-parameterized methods, and custom Drop for borrow-free
-data, shared borrowing, or field-only exclusive borrowing are supported.
+Exclusive descriptors in finite owned records, enums, and Results support
+relocation, borrowed slot rebinding, and checked parent/child transport.
+Initialized `replace`/`swap`, origin-parameterized methods, and custom Drop for
+finite owned borrowed schemas are supported, including conditional payload cleanup.
 Application entry errors may use closed value types.
-Arbitrary partial moves, exclusive components under variants/elements, recursive
-borrowed data, user type generics, general traits, closures, conditional exclusive
-Drop, FFI, concurrency, hardware access, and freestanding execution are
-not implemented. The hosted runtime does not support Windows or 32-bit targets.
+Arbitrary partial moves, exclusive collection elements or variants reached through
+references, recursive borrowed data, user type generics, general traits, closures,
+FFI, concurrency, hardware access, and freestanding execution are not implemented. The hosted runtime does not support Windows or 32-bit targets.
 
 See the [language reference](docs/language.md) for syntax, builtins, ownership,
 and current restrictions. The [core design](docs/core-design.md) specifies the

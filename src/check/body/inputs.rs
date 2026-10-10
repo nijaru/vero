@@ -83,7 +83,7 @@ pub(super) struct Input {
     pub passing: Passing,
     pub storage: Option<Place>,
     pub supply: Supply,
-    pub present: bool,
+    pub inactive: bool,
     pub derived: crate::check::authority::proof::Proof,
 }
 
@@ -222,7 +222,7 @@ impl FunctionChecker<'_> {
                     passing,
                     storage,
                     supply,
-                    present,
+                    inactive: absent,
                     derived,
                 });
             }

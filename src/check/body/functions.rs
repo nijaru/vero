@@ -356,33 +356,35 @@ impl FunctionChecker<'_> {
                 });
             let exact = targets.len() == 1
                 && targets.iter().all(|target| {
-                    target.fields.iter().chain(&store.path).all(|part| {
-                        !matches!(
-                            part,
-                            crate::ir::borrowing::Component::Element
-                                | crate::ir::borrowing::Component::Variant(_)
-                        )
-                    })
+                    target
+                        .fields
+                        .iter()
+                        .chain(&store.path)
+                        .all(|part| !matches!(part, crate::ir::borrowing::Component::Element))
                 });
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
                 let position = Self::storage_position(&target.root, prefix);
                 let port = exact.then_some(port.clone());
+                let inactive = self.position_inactive(&position);
                 let mut sources = store.candidates.positions.clone();
                 let mut places = store.candidates.places.clone();
                 let mut supply = written_data.clone();
                 if weak {
-                    let previous = self
-                        .capabilities
-                        .values
-                        .get(&position)
-                        .map_or_else(super::capabilities::Supply::lifetime, |value| {
-                            value.supply.clone()
-                        });
+                    let previous = if inactive {
+                        super::capabilities::Supply::absent()
+                    } else {
+                        self.capabilities
+                            .values
+                            .get(&position)
+                            .map_or_else(super::capabilities::Supply::lifetime, |value| {
+                                value.supply.clone()
+                            })
+                    };
                     supply = super::capabilities::Supply::alternatives([&supply, &previous]);
                 }
-                if self.capabilities.values.contains_key(&position) {
+                if !inactive && self.capabilities.values.contains_key(&position) {
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
                 }
@@ -392,7 +394,7 @@ impl FunctionChecker<'_> {
                         Proof::fact(Fact::Derived(id, port.clone()))
                     })
                     .and(&candidate_derivation);
-                if let Some(previous) = self.capabilities.values.get(&position) {
+                if !inactive && let Some(previous) = self.capabilities.values.get(&position) {
                     derived = derived.and(&previous.derived);
                 }
                 outgoing.push(Outgoing {

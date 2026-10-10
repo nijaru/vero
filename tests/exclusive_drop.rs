@@ -122,7 +122,7 @@ fn add(a:I64,b:I64)->I64{a+b}
     let ghost = format!(
         "{EDIT}\nfn ghost()->Edit['static]{{ghost()}}\nfn main()->I64{{let edit=ghost();0}}"
     );
-    assert_eq!(kero::check_source(&ghost).err().unwrap().code, "T010");
+    assert_eq!(kero::check_source(&ghost).err().unwrap().code, "B002");
     let grow = r#"
 struct Read['a]{value:ByteView['a]}
 impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}
@@ -181,7 +181,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
 }
 
 #[test]
-fn field_cleanup_does_not_admit_conditional_routes_or_shared_mutation() {
+fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
     let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
     let read = format!(
         "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(mut self:Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
@@ -192,10 +192,10 @@ fn field_cleanup_does_not_admit_conditional_routes_or_shared_mutation() {
     );
     assert_eq!(kero::check_source(&write).err().unwrap().code, "B004");
     for declarations in [
-        "enum E['a]{Full(ByteView['a]),Empty}\nstruct R['a,'b]{value:&'a mut E['b]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
+        "enum E['a]{Full(&'a mut I64),Empty}\nstruct R['a,'b]{value:&'a mut E['b]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
-        "enum E['a]{Full(Edit['a]),Empty}",
+        "struct E['a]{items:List[Edit['a]]}",
     ] {
         assert_eq!(
             kero::check_source(&format!("{EDIT}\n{declarations}\nfn main()->I64{{0}}"))

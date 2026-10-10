@@ -405,11 +405,20 @@ missing actual candidates. Weak updates also include the old destination's suppl
 exact replacement uses the whole-port guarantee without turning baseline retention
 into a new DATA alternative. No rule predicts an opaque call's selected tag.
 
-These finite conditional DATA facts transport shared payloads and support guarded
-root checking. The same current-owner qualification now applies to DERIVED and
-Permission proofs; DATA alone still supplies neither. Exclusive payload/element
-admission and conditional exclusive cleanup stay rejected pending their combined
-call preparation, writable-destination, and cleanup completion.
+Finite owned payloads use conditional DATA, DERIVED, and Permission together.
+Preparation checks every declared descriptor's conditional validity before filtering
+verified inactive occurrences from physical access and reservations. Empty roots do
+not establish absence. A selected payload or initialized reference discharges its
+DATA guard when execution reaches it; this may consume a valid conditional proof
+without creating possible DATA, an address, or static provenance. Unknown missing
+DATA remains an access obligation and fails grounded publication.
+
+Match and `?` complete sparse owned sums before projecting payloads, while the
+current enclosing tag can still distinguish inactivity from missing supply. Exact
+finite Variant destinations receive callee certificates at their original caller
+slot. Their old-role obligations are qualified by pre-call shape before opaque
+invalidation; displaced children keep their frozen relationships. Ambiguous and
+Element destinations do not receive exact-port authority.
 
 Writable explicit references receive signature-permitted weak referent stores.
 All candidate sets are computed before effects are installed. A referent store
@@ -454,12 +463,13 @@ references. Exclusive incoming contents receive qualified derivation only when
 their full route belongs to the typed writable-slot schema; readonly edges cannot
 restore exclusivity deeper in that route. Canonical referent contents keep inner
 origins and retention obligations independently of descriptor replacement.
-Exclusive components beneath variant or collection-element paths remain guarded,
-including across dereferences, as do recursive reference schemas. Missing Ex
-components with unknown presence carry declared lifetime evidence with no DATA
-or exclusive lineage. Verified inactivity can prove a conditional obligation
-vacuously, without supplying DATA or physical provenance. Dereference and call preparation reject exercising that evidence,
-even through a readonly route; a genuine supplying alternative remains valid.
+Finite owned Variant routes admit exclusive descriptors. Collection Element routes
+and new Variant routes inside referenced storage remain guarded, as do recursive
+reference schemas. An owned Variant outside a reference does not turn field-only
+referent contents into a referenced Variant route. Missing Ex components with
+unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
+dereference and call preparation reject them even through readonly routes. Verified
+inactivity instead discharges conditional obligations without physical supply.
 
 ## Recursive owned data
 
@@ -567,25 +577,23 @@ method origins or bounds. Its body uses the ordinary checker and authority
 publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
 Borrow-containing records and enums admit finite shared dependency schemas,
-including owned Variant/Element paths. If any owned or transitively referenced
-descriptor is exclusive, every dependency path must be field-only. Field-only
-exclusive references use ordinary DATA, simultaneous-entitlement, and suspension
-checks; cleanup ownership never repairs referent authority. Shared conditional
-summaries do not establish active presence or element multiplicity, so they cannot
-justify conditional exclusive cleanup. Cleanup retains
+including owned Variant/Element paths. Exclusive dependencies admit finite owned
+Variant paths but still reject Element dependencies, including indirect ones.
+Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
+suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
 custom-hook dependencies independently of explicit-use liveness, intersecting
 its use schema with actual stored evidence. An inactive payload or empty list
 has no descriptor at some schema paths; the retention filter must not manufacture
 one. This filtering does not suppress implicit hook checking. Ordinary signature
 effects may populate possible schema paths with conservative candidate or
 lifetime/static summaries; those do not assert physical payload presence or grant
-exclusive authority. Shared conditional hooks and their descendants use this same
+exclusive authority. Conditional hooks and their descendants use this same
 header/effect pipeline. Finite canonical enum/Result cleanup reads current shape
 after the enclosing hook, checks each possible active payload in an isolated state,
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.
 Ambiguous addresses and element schemas retain their shared-only conservative
-traversal; this does not qualify exclusive payload or element cleanup.
+traversal; exclusive element cleanup remains unsupported.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
 

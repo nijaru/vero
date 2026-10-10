@@ -322,9 +322,9 @@ impl FunctionChecker<'_> {
         access: Access,
         positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
         span: Span,
-    ) -> Result<()> {
+    ) {
         if access != Access::Exclusive {
-            return Ok(());
+            return;
         }
         let supply = super::capabilities::Supply::alternatives(
             positions
@@ -333,32 +333,18 @@ impl FunctionChecker<'_> {
         );
         // A completed standalone reference is initialized whenever this
         // expression executes; projection does not create possible DATA.
-        self.require_supply(supply, true, span)
+        self.require_supply(supply, span)
     }
 
-    fn require_supply(
-        &mut self,
-        supply: super::capabilities::Supply,
-        present: bool,
-        span: Span,
-    ) -> Result<()> {
-        if !supply.possible {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "exercising an exclusive descriptor without DATA supply is not supported yet",
-            ));
-        }
+    fn require_supply(&mut self, supply: super::capabilities::Supply, span: Span) {
+        // A payload is exercised only if its guard holds. For a standalone
+        // initialized reference, execution itself discharges that guard. This
+        // checks validity without inventing possible DATA or physical roots.
         self.proofs.accesses.push(crate::check::authority::Access {
             kind: crate::check::authority::Requirement::Data,
-            permission: if present {
-                supply.when_present().clone()
-            } else {
-                supply.guarantee().clone()
-            },
+            permission: supply.when_present().clone(),
             span,
         });
-        Ok(())
     }
 
     fn shared_storage(&self, storage: Option<&Place>) -> bool {
@@ -388,7 +374,7 @@ impl FunctionChecker<'_> {
             // referent access is checked independently or only resolved.
             self.conflict(storage, false, span)?;
         }
-        self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span)?;
+        self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span);
         let holder = self.descriptor_holder(&value, &[]);
         let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {
             Access::Shared
@@ -415,15 +401,18 @@ impl FunctionChecker<'_> {
         Ok(reference)
     }
 
+    pub(super) fn require_input_data(&mut self, input: &super::inputs::Input, span: Span) {
+        if input.ty.borrow().expect("input descriptor").1 == Access::Exclusive {
+            self.require_supply(input.supply.clone(), span);
+        }
+    }
+
     pub(super) fn exercise_input(
         &mut self,
         input: &super::inputs::Input,
         access: Access,
         span: Span,
     ) -> Result<()> {
-        if input.ty.borrow().expect("input descriptor").1 == Access::Exclusive {
-            self.require_supply(input.supply.clone(), input.present, span)?;
-        }
         let holder = input
             .storage
             .as_ref()

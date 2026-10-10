@@ -912,10 +912,13 @@ impl<'a> FunctionChecker<'a> {
                 }
             }
             ast::ExprKind::Try(inner) => {
-                let inner = self.expr_context(inner, None, true, false)?;
+                let mut inner = self.expr_context(inner, None, true, false)?;
                 if !self.program.inhabited(&inner.ty) {
                     return Ok(inner);
                 }
+                // Sparse loaded sums need the same enclosing guard context as
+                // constructors and match payloads before either edge projects.
+                inner.borrowing = self.complete_projection(&inner.ty, inner.borrowing, span);
                 let Ty::Result(ok, error) = &inner.ty else {
                     return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                 };

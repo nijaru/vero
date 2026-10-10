@@ -71,7 +71,7 @@ layout. References to these owned trees use ordinary loan rules; references
 which recursively contain further descriptors, and owned recursive schemas with
 borrowed components, remain unsupported. Custom Drop hooks run for every actual
 node, before its fields and ascending list elements, within the supported
-borrow-free, shared-borrowing, or field-only exclusive contracts below.
+borrow-free, shared-borrowing, or finite owned exclusive contracts below.
 
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
 They introduce no new type identity, conversion, copyability, or cleanup exception.
@@ -448,22 +448,26 @@ than fabricating authority. Every continuing alternative must justify DATA;
 joining a real descriptor with lifetime-only evidence does not make the latter
 usable. Calls use checked all-exit DATA guarantees and preserve missing supplier
 obligations instead of treating absent inputs as static values. Unverified recursive
-returns cannot bootstrap those guarantees. Finite shared payloads also carry
+returns cannot bootstrap those guarantees. Finite owned payloads carry
 DATA guarantees conditioned on their physical presence. Known inactive payloads
 are distinct from active lifetime-only values; an initialized selected root can
 discharge that guard without inventing a supplier, address, or exclusive permission.
 Opaque calls still discard selected-tag knowledge. Private lineage and directed
 access guarantees are likewise conditioned on the relevant roles existing. These
 proofs preserve suspension and correlated alternatives without guessing owners or
-making an inactive descriptor usable.
+manufacturing DATA for an inactive descriptor. Every declared exclusive occurrence
+is checked before inactive roles are removed from physical call preparation. A
+structurally checked selected arm may use a valid conditional proof even when the
+scrutinee is known empty; that does not create a physical pointer.
 
 Exclusive descriptor slots can be rebound without retargeting surviving children
 of their old value. A callee may replace a referenced slot and return a child of
 its new value; that child suspends conflicting access through the updated parent.
 Rebinding an outer pointer preserves obligations in its original caller storage.
-Exclusive descriptors beneath variant payloads or collection elements remain
-unsupported, including through references. Recursive referent schemas remain
-unsupported. Ordinary type generics and generic slices are not implemented.
+Exclusive descriptors in finite owned enum/Result payloads are supported. Empty
+forwarding needs no physical supplier; active missing DATA still diagnoses `B002`.
+Exclusive collection elements and Variant routes inside referenced storage remain
+unsupported. Recursive referent schemas remain unsupported. Ordinary type generics and generic slices are not implemented.
 ByteView and TextView use dedicated descriptor types rather than ordinary
 generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
@@ -815,11 +819,11 @@ it, and replace/swap do not call the hook on relocated values.
 Origin-only Drop implementations must cover every nominal origin exactly once
 and inherit exactly the nominal bounds; specialized targets and added bounds
 are rejected. Records and enums may have custom Drop with shared borrowed
-references or views, including finite payload and collection paths. Records may
-also carry exclusive references when every owned and transitively referenced
-borrow path is field-only. Exclusive references permit referent mutation and caller-slot updates under ordinary call authority
-and lifetime checks. Cleanup cannot exercise an exclusive descriptor with no
-DATA supplier, or an exclusive parent suspended by a retained child. Shared
+references or views, including finite payload and collection paths. Records and
+enums may also carry exclusive references through finite owned payloads and fields.
+Exclusive references permit referent mutation and caller-slot updates under ordinary
+call authority and lifetime checks. Cleanup requires DATA whenever a role exists
+and cannot exercise an exclusive parent suspended by a retained child. Shared
 access through an outer reference remains shared, even when it exposes an
 exclusive descriptor. The destructor conservatively
 uses the whole value, even with an empty body: referents remain valid until its
@@ -837,11 +841,12 @@ tag possibilities through value flow and joins alternative cleanup effects after
 the enclosing hook. Unknown mutable calls discard prior tag knowledge; borrowed
 and element summaries still do not prove exclusive authority. Signature effects
 may conservatively retain dependencies across possible payload/element schemas; this is not proof
-of active presence, element count, or independent exclusive authority. If any
-exclusive descriptor is reachable, all owned and transitive reference paths must
-remain field-only. Conditional exclusive cleanup is unsupported.
-Recursive borrowed schemas retain their existing restriction. Generated field-only
-cleanup does not dereference plain borrow descriptors. General traits and user
+of active presence, element count, or independent exclusive authority. Conditional
+exclusive cleanup checks finite active alternatives independently, then joins before
+later fields. If any exclusive descriptor is reachable, Element dependencies remain
+unsupported, including through references. Referenced Variant and recursive borrowed
+schemas retain their restrictions. Automatic cleanup does not dereference plain
+borrow descriptors. General traits and user
 type parameters are still unsupported.
 
 `main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or

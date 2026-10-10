@@ -167,7 +167,7 @@ transfer, temporary/scope escape, and consuming destructuring diagnose. Shared
 payload/List wrappers retain actual evidence without inventing paths for inactive
 payloads or empty containers. Reverting that retention fix reproduces a checker
 panic in the sparse-wrapper case. Nested shared references retain their referents'
-borrowed data, while direct/hidden conditional exclusive schemas remain guarded.
+borrowed data, while direct/hidden Element-exclusive schemas remain guarded.
 An initially empty enum updated through a mutable call retains its new borrowed
 payload. Consuming custom-Drop enum matching and mutation through shared referents
 still diagnose. Native cases observe hook-before-field order, owned transfers,
@@ -237,9 +237,23 @@ wrongly accepts those programs. Unused children still permit cleanup. Native cas
 child-before-parent cleanup, taken parameters, replacement, loop exits, `?`, and
 prepared-owner destruction when a later operand prevents invocation. Returned
 ByteView bits retain their pre-cleanup snapshot while the caller slot changes.
-These cases ran on macOS arm64; conditional exclusive cleanup, full presence or
-element multiplicity, recursive borrowed schemas, type-generic Drop, other hosts,
-and Miri remain unqualified.
+These field cases ran on macOS arm64; they do not qualify the finite owned payload
+slice below, element multiplicity, recursive borrowed schemas, type-generic Drop,
+other hosts, or Miri.
+
+`tests/exclusive_payloads.rs` qualifies finite owned enum/Result Ex payloads with
+empty and nonempty forwarding, mutually exclusive Result peers, exact optional-slot
+installation and child suspension, displaced-child preservation, borrowed-pattern
+loans, and readonly access. Missing cyclic DATA and an unused bad optional supplier
+still fail even beside a supplied parent. Early-error and original scalar-pointer
+slot cases preserve all-outcome obligations. Sparse Result propagation retains
+whole-sum evidence. Native cases print selected values, exercise direct enum hooks,
+destroy displaced Left/Right payloads exactly once, clean up on `?`, and observe an
+enclosing hook clearing its field before payload traversal. Certificate inspection
+also confirms that a valid initialized-root promise from empty inputs creates no
+physical DATA. Invalid cases are checker-only. Debug, release, and Rust 1.91 gates
+ran on macOS arm64; referenced Variant routes, collection multiplicity, recursive
+borrowing, Miri, and other hosts remain unqualified.
 
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation

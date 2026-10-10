@@ -71,6 +71,7 @@ impl Supply {
         &self.when_present
     }
 
+    #[cfg(test)]
     pub fn guarantee(&self) -> &Proof {
         &self.guaranteed
     }

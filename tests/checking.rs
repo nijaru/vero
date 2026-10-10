@@ -1445,7 +1445,7 @@ fn shared_result_components_preserve_origins_holders_and_preparations() {
             "B003",
         ),
         (
-            "fn f(r:Result[&mut I64,Unit])->Unit{()}\nfn main()->I64{0}",
+            "fn f(r:& Result[&mut I64,Unit])->Unit{()}\nfn main()->I64{0}",
             "T010",
         ),
     ] {
@@ -2285,7 +2285,7 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
             "T010",
         ),
         (
-            "enum Container['a]{Item(&'a Handle['a]),Empty}\nfn main()->I64{0}",
+            "enum Container['a]{Item(&'a Result[Handle['a],Unit]),Empty}\nfn main()->I64{0}",
             "T010",
         ),
         (
@@ -2306,17 +2306,17 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "fn take['a](move h:Handle['a])->I64{*h.p}\nfn main()->I64{take(ghost())}",
         "fn inspect['a](move h:&Handle['a])->I64{*h.p}\nfn main()->I64{let h=ghost();inspect(&h)}",
     ] {
-        rejects(&format!("{handle}{ghost}{body}"), "T010");
+        rejects(&format!("{handle}{ghost}{body}"), "B002");
     }
     rejects(
         &format!(
             "{handle}fn ghost()->&'static Handle['static]{{ghost()}}\nfn main()->I64{{*ghost().p}}"
         ),
-        "T010",
+        "B002",
     );
     rejects(
         "struct Row['a]{v:ByteView['a]}\nfn ghost()->&'static mut Row['static]{ghost()}\nfn main()->I64{I64.from(ghost().v.len())}",
-        "T010",
+        "B002",
     );
     // Structural checking does not prove that a recursively typed branch
     // cannot return. DATA on the other branch cannot supply this alternative.
