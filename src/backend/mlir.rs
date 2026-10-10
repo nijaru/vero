@@ -9,7 +9,7 @@ mod entry;
 mod float_conversions;
 mod layout;
 mod numerics;
-mod text;
+mod views;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
@@ -1430,20 +1430,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 self.materialize(ty, &count)
             }
-            Builtin::Slice => {
-                let (data, len) = self.descriptor(&args[0]);
-                let start = self.load(&args[1]);
-                let end = self.load(&args[2]);
-                self.rt(
-                    "k_rt_check_slice",
-                    &[(&len, "i64"), (&start, "i64"), (&end, "i64")],
-                    None,
-                );
-                let data = self.op(format!(
-                    "llvm.getelementptr {data}[{start}] : ({PTR}, i64) -> {PTR}, i8"
-                ));
-                let len = self.op(format!("arith.subi {end}, {start} : i64"));
-                self.view(&data, &len, ty)
+            Builtin::Slice | Builtin::TrySlice => {
+                self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
             }
             Builtin::Push => {
                 let handle = self.load(&args[0]);
@@ -1586,7 +1574,8 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_bytes_push(!llvm.ptr, i8)
   llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8)
-  llvm.func @k_rt_check_slice(i64, i64, i64)
+  llvm.func @k_rt_slice_status(i64, i64, i64) -> i64
+  llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
   llvm.func @k_rt_list_new(!llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr)
   llvm.func @k_rt_list_at(!llvm.ptr, i64) -> !llvm.ptr

@@ -117,8 +117,8 @@ shadow these names in value expressions.
 
 Types include `Unit`, `I8`, `I16`, `I32`, `I64`, `U8`, `U16`, `U32`, `U64`,
 `F32`, `F64`, `Bool`, `Bytes`, `ByteView['a]`, `TextView['a]`, `&'a T`,
-`&'a mut T`, `IoError`, `NumericError`, `Utf8Error`, `List[T]`, `Result[T, E]`,
-records, enums, and `Never`.
+`&'a mut T`, `IoError`, `NumericError`, `Utf8Error`, `SliceError`, `List[T]`,
+`Result[T, E]`, records, enums, and `Never`.
 `Never` has no values and may appear in source contracts. A function returning
 it must have no continuing return path.
 There are no implicit conversions. `Bytes` and `List[T]` own storage;
@@ -670,7 +670,21 @@ TextView results conservatively retain compatible ByteView, TextView, and
 explicit referenced byte-owner inputs under the declared origin relationships.
 Calls do not inspect the callee's choice or validation body. Give unrelated
 inputs independent origins when they must not be candidates for a returned view.
-Owning Text, text slicing, and fallible slicing APIs are not implemented yet.
+Owning Text and generic Slice/SliceMut representations are not implemented yet.
+
+`.slice(start, end)` returns an end-exclusive borrowed view of the same kind;
+`.try_slice(start, end)` returns that view in a Result with SliceError. Byte
+slicing permits arbitrary byte endpoints. Text slicing checks UTF-8 boundaries
+at both endpoints without rescanning the intervening text. Both operations check
+`start <= end <= len` first, using the full U64 offsets. Empty text slices still
+require a valid boundary; the end-of-view offset is a valid boundary.
+
+`SliceError.Bounds` reports invalid bounds. `SliceError.Boundary(offset)` reports
+a non-boundary endpoint relative to the supplied TextView, choosing start before
+end when both are invalid. Bounds failure takes precedence. These errors retain
+no input storage. `.slice` traps on either failure; `.try_slice` returns it.
+Neither operation allocates, copies bytes, or ends the successful view's source
+loan. Byte slicing cannot report Boundary.
 
 | Operation | Result/contract |
 |---|---|
@@ -694,7 +708,8 @@ preserve bytes.
 | `.at(index)` | Bytes, ByteView | Byte as U8 |
 | `.at(index)` | List | Copyable item by value; affine item lent read-only for projections/read calls |
 | `.view()` | Bytes | Read-only ByteView of the owner |
-| `.slice(start, end)` | Bytes, ByteView | Checked ByteView, end exclusive |
+| `.slice(start, end)` | Bytes, ByteView, TextView | Borrowed ByteView or TextView; trap on invalid bounds/text boundaries |
+| `.try_slice(start, end)` | Bytes, ByteView, TextView | `Result[ByteView/TextView, SliceError]` with the same source origin |
 | `.push(value)` | Mutable Bytes, List | U8 byte or transferred item; may grow storage |
 | `.set(index, byte)` | Mutable Bytes | Bounds-checked replacement with a U8 byte |
 

@@ -539,6 +539,7 @@ impl Expr {
                     | Builtin::CountScalars
                     | Builtin::ValidateText
                     | Builtin::Slice
+                    | Builtin::TrySlice
                     | Builtin::View
                     | Builtin::Push
                     | Builtin::Set
@@ -646,6 +647,7 @@ pub(crate) enum Builtin {
     ValidateText,
     ListAt,
     Slice,
+    TrySlice,
     View,
     Push,
     Set,

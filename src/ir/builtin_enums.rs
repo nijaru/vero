@@ -3,6 +3,7 @@ pub(crate) enum BuiltinEnum {
     Io,
     Numeric,
     Utf8,
+    Slice,
 }
 
 impl BuiltinEnum {
@@ -11,11 +12,12 @@ impl BuiltinEnum {
             Self::Io => "IoError",
             Self::Numeric => "NumericError",
             Self::Utf8 => "Utf8Error",
+            Self::Slice => "SliceError",
         }
     }
 
     pub fn named(name: &str) -> Option<Self> {
-        [Self::Io, Self::Numeric, Self::Utf8]
+        [Self::Io, Self::Numeric, Self::Utf8, Self::Slice]
             .into_iter()
             .find(|kind| kind.name() == name)
     }
@@ -27,6 +29,7 @@ impl BuiltinEnum {
             Self::Io => &[Argument, Open, Read, TooLarge, Write],
             Self::Numeric => &[Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexact],
             Self::Utf8 => &[InvalidSequence],
+            Self::Slice => &[Bounds, Boundary],
         }
     }
 
@@ -51,6 +54,8 @@ pub(crate) enum BuiltinVariant {
     InvalidShift,
     Inexact,
     InvalidSequence,
+    Bounds,
+    Boundary,
 }
 
 impl BuiltinVariant {
@@ -65,6 +70,7 @@ impl BuiltinVariant {
             | Self::InvalidShift
             | Self::Inexact => BuiltinEnum::Numeric,
             Self::InvalidSequence => BuiltinEnum::Utf8,
+            Self::Bounds | Self::Boundary => BuiltinEnum::Slice,
         }
     }
 
@@ -81,12 +87,16 @@ impl BuiltinVariant {
             Self::InvalidShift => "InvalidShift",
             Self::Inexact => "Inexact",
             Self::InvalidSequence => "InvalidSequence",
+            Self::Bounds => "Bounds",
+            Self::Boundary => "Boundary",
         }
     }
 
     pub fn payload(self) -> Option<super::Ty> {
         match self {
-            Self::InvalidSequence => Some(super::Ty::Integer(super::IntegerType::U64)),
+            Self::InvalidSequence | Self::Boundary => {
+                Some(super::Ty::Integer(super::IntegerType::U64))
+            }
             _ => None,
         }
     }

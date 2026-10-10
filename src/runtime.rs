@@ -59,6 +59,7 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
         7 => "shift count outside the integer width",
         8 => "negative wrapping shift or rotation count",
         9 => "integer conversion outside the destination range",
+        10 => "text slice boundary invalid",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {
@@ -353,10 +354,37 @@ pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: u8)
     bytes[at] = value;
 }
 
+/// Internal slice status: 0 success, 1 invalid bounds.
 #[unsafe(no_mangle)]
-pub extern "C" fn k_rt_check_slice(len: u64, start: u64, end: u64) {
-    if end < start || end > len {
-        k_rt_trap(3);
+pub extern "C" fn k_rt_slice_status(len: u64, start: u64, end: u64) -> i64 {
+    i64::from(end < start || end > len)
+}
+
+/// # Safety
+/// data/len lend a live valid UTF-8 TextView; empty views may have null data.
+/// Returns 0 on success, 1 for bounds, 2/3 for start/end boundary failure.
+/// Bounds are checked before reading either endpoint; start takes precedence.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_text_slice_status(
+    data: *const c_void,
+    len: u64,
+    start: u64,
+    end: u64,
+) -> i64 {
+    if k_rt_slice_status(len, start, end) != 0 {
+        return 1;
+    }
+    // SAFETY: the caller lends readable valid text. Valid UTF-8 starts a scalar
+    // at every non-continuation byte. Bounds above prove each indexed offset is
+    // within the allocation (the end-of-view endpoint needs no byte access).
+    let bytes = unsafe { view(data, len) };
+    let boundary = |offset| offset == len || bytes[offset as usize] & 0xc0 != 0x80;
+    if !boundary(start) {
+        2
+    } else if !boundary(end) {
+        3
+    } else {
+        0
     }
 }
 
@@ -764,11 +792,45 @@ mod tests {
             let data = k_rt_bytes_data(bytes);
             assert_eq!(view(data, 3), &[0, 128, 255]);
             assert_eq!(view(data, 3)[2], 255);
-            k_rt_check_slice(3, 1, 3);
-            k_rt_check_slice(3, 3, 3);
-            k_rt_check_slice(0, 0, 0);
+            assert_eq!(k_rt_slice_status(3, 1, 3), 0);
+            assert_eq!(k_rt_slice_status(3, 3, 3), 0);
+            assert_eq!(k_rt_slice_status(0, 0, 0), 0);
             k_rt_bytes_drop(bytes);
             assert_eq!(view(ptr::null(), 0), &[]);
+        }
+    }
+
+    #[test]
+    fn slice_status_checks_bounds_before_text_endpoints() {
+        for (len, start, end, expected) in [
+            (0, 0, 0, 0),
+            (3, 1, 3, 0),
+            (3, 3, 3, 0),
+            (3, 2, 1, 1),
+            (3, 0, 4, 1),
+            (3, u64::MAX, u64::MAX, 1),
+        ] {
+            assert_eq!(k_rt_slice_status(len, start, end), expected);
+        }
+        let text = "Aé🌍";
+        for (start, end, expected) in [
+            (0, 7, 0),
+            (1, 3, 0),
+            (3, 7, 0),
+            (7, 7, 0),
+            (2, 3, 2),
+            (1, 2, 3),
+            (2, 2, 2),
+            (4, 6, 2),
+            (2, 8, 1),
+            (4, 2, 1),
+            (u64::MAX, u64::MAX, 1),
+        ] {
+            // SAFETY: the static string lends its live valid UTF-8 allocation.
+            assert_eq!(
+                unsafe { k_rt_text_slice_status(text.as_ptr().cast(), 7, start, end) },
+                expected,
+            );
         }
     }
 
@@ -952,9 +1014,6 @@ mod tests {
                 "list_index" => {
                     k_rt_list_at(k_rt_list_new(ptr::null_mut(), 8, 8, None), 0);
                 }
-                "slice" => k_rt_check_slice(3, 2, 1),
-                "slice_high" => k_rt_check_slice(3, u64::MAX, u64::MAX),
-                "slice_end" => k_rt_check_slice(3, 0, 4),
                 "layout" => {
                     k_rt_list_new(ptr::null_mut(), 9, 8, None);
                 }
@@ -1010,9 +1069,6 @@ mod tests {
         for (mode, message) in [
             ("index", "index out of bounds"),
             ("list_index", "index out of bounds"),
-            ("slice", "slice bounds invalid"),
-            ("slice_high", "slice bounds invalid"),
-            ("slice_end", "slice bounds invalid"),
             ("layout", "invalid internal ABI"),
             ("alignment", "invalid internal ABI"),
             ("overflow", "integer arithmetic overflow or zero divisor"),

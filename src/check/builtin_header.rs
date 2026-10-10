@@ -26,6 +26,7 @@ impl BuiltinHeader {
             "at" if matches!(receiver, Ty::List(_)) => Builtin::ListAt,
             "at" => Builtin::ByteAt,
             "slice" => Builtin::Slice,
+            "try_slice" => Builtin::TrySlice,
             "view" => Builtin::View,
             "push" => Builtin::Push,
             "set" => Builtin::Set,
@@ -228,13 +229,28 @@ impl BuiltinHeader {
                             vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
                         )
                     }
-                    Builtin::Slice if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
-                        Ty::ByteView(Origin::inferred(function, span, 0)),
-                        vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                        ],
-                    ),
+                    Builtin::Slice | Builtin::TrySlice
+                        if matches!(*receiver, Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_)) =>
+                    {
+                        let view = match receiver {
+                            Ty::ByteView(origin) => Ty::ByteView(*origin),
+                            Ty::TextView(origin) => Ty::TextView(*origin),
+                            Ty::Bytes => Ty::ByteView(Origin::inferred(function, span, 0)),
+                            _ => unreachable!("slice receiver"),
+                        };
+                        let output = if matches!(builtin, Builtin::TrySlice) {
+                            result(view, Ty::BuiltinEnum(ir::BuiltinEnum::Slice))
+                        } else {
+                            view
+                        };
+                        (
+                            output,
+                            vec![
+                                (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
+                                (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
+                            ],
+                        )
+                    }
                     Builtin::View if *receiver == Ty::Bytes => {
                         (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }

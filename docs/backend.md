@@ -84,6 +84,16 @@ payload-free I/O and numeric error enums retain their scalar-tag layouts.
 The checker retains the source loan through the successful Result component.
 No allocation, byte copying, or redundant success-path validation is introduced.
 
+Slice lowering uses scalar status functions before computing a subview pointer.
+`k_rt_slice_status(len, start, end)` returns 0 for success or 1 for bounds failure.
+`k_rt_text_slice_status(data, len, start, end)` first checks bounds, then reads at
+most one byte at each nonterminal endpoint of valid text. Its status is 0 for
+success, 1 for bounds, 2 for a start-boundary failure, or 3 for an end-boundary
+failure. `.try_slice` maps failures to SliceError, carrying the offending U64
+endpoint for Boundary. `.slice` traps instead. SliceError has a tag and space
+for the Boundary payload even when Bounds is active. No pointer or TextView is
+constructed on a failure edge.
+
 Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
 for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks
 receive the hosted entry context and element address; opaque lists retain that

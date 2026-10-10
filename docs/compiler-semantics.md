@@ -154,8 +154,15 @@ escapes; arbitrary bytes remain legal in byte literals. No coercion crosses the
 TextView/ByteView boundary. Explicit `.as_bytes()` preserves the source origin,
 loan retention, and readonly access while changing the checked descriptor type.
 TextView parameters, aliases, fields, and Results use the same origin contracts
-as other shared descriptors. Runtime validation and text slicing remain outside
-the implemented subset.
+as other shared descriptors. Runtime validation retains raw byte suppliers
+through the successful Result component; errors carry no descriptor DATA.
+TextView output candidates include compatible raw-byte storage under the frozen
+header, never private callee-body selection. Type-alias prefixes and validation
+input/result origins have separate inference sites and conditional obligations.
+Slicing preserves the checked descriptor kind and source loan. Fallible slices
+embed that loan only in Ok; bounds and boundary errors contain no borrowing.
+Native descriptor construction follows bounds and, for text, endpoint checks;
+valid text is not rescanned to form a slice.
 
 Primitive methods retain resolved operations and policies. Conversion calls
 freeze their numeric destination and conversion policy while typing the source

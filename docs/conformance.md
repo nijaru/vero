@@ -74,6 +74,18 @@ error reporting use the same checked/native route. These cases ran on macOS
 arm64; they do not qualify owning Text, generic slices, text slicing, or other
 hosts.
 
+`tests/slicing.rs` checks same-kind/origin results, U64 endpoint typing,
+Result/record/list retention, returned-owner loans, temporary/scope escape,
+exclusive-parent suspension, and error-only loan release. Native cases cover
+empty/full/multibyte/NUL/combining slices, interior continuation endpoints,
+start-before-end boundary precedence, bounds-before-boundary precedence, reversed
+and high-U64 bounds, and offsets relative to a subview. Once-only operand effects,
+traps without cleanup, typed errors with cleanup, and both SliceError variants
+execute through the CLI. Standalone runtime status tables replace the obsolete
+runtime-only slice-trap probes; actual source-level trap checks remain here and
+in `tests/collections.rs`. These cases ran on macOS arm64, not other hosts;
+owning Text and generic slice representations remain unqualified.
+
 `tests/assignment.rs` checks RHS-first access with moved-descriptor and parent
 repair, contextual Results and phantom methods, whole-function numeric
 constraints, and retained RHS DATA during late target evaluation. Native cases
