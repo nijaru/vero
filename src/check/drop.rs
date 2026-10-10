@@ -1,4 +1,4 @@
-//! Compiler-known Drop headers. Borrow-using cleanup remains an explicit boundary.
+//! Compiler-known Drop headers, checked like ordinary exclusive receiver calls.
 use crate::{
     ast,
     ir::{
@@ -59,14 +59,54 @@ pub(super) fn bounds(
             "Drop cannot add bounds to its nominal type",
         ));
     }
-    if program.contains_borrow(ty) {
+    if program.contains_borrow(ty) && !shared_fields(program, ty) {
         return Err(Diagnostic::new(
             span,
             "T010",
-            "custom Drop with borrowed components requires implicit cleanup-use checking; not supported yet",
+            "borrowed Drop requires record-field dependencies and transitively shared descriptors; conditional or exclusive borrowed cleanup is not supported yet",
         ));
     }
     Ok(required)
+}
+
+// The existing cleanup header machinery can read shared dependencies without
+// proving active payloads, element counts, or exclusive referent authority.
+// References may expose further descriptors: checking just their outer access
+// would admit a hidden exclusive dependency into the implicit call.
+fn shared_fields(program: &CheckedProgram, ty: &Ty) -> bool {
+    if !matches!(ty, Ty::Record(..)) {
+        return false;
+    }
+    let mut pending = vec![];
+    for (path, leaf) in program.borrow_components(ty) {
+        if path
+            .iter()
+            .any(|part| !matches!(part, crate::ir::borrowing::Component::Field(_)))
+        {
+            return false;
+        }
+        pending.push(leaf);
+    }
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(leaf) = pending.pop() {
+        if leaf.borrow().expect("borrowed dependency").1 != crate::ir::loans::Access::Shared {
+            return false;
+        }
+        if let Ty::Reference { referent, .. } = leaf {
+            if let Some(owner) = super::methods::owner(&referent)
+                && !visited.insert(owner)
+            {
+                continue;
+            }
+            pending.extend(
+                program
+                    .borrow_components(&referent)
+                    .into_iter()
+                    .map(|(_, leaf)| leaf),
+            );
+        }
+    }
+    true
 }
 
 pub(super) fn signature(

@@ -156,8 +156,22 @@ slots, descendant List hooks, permuted phantom origins, and whole-local
 reinitialization without dropping a moved value. A two-module list callback reads
 the hosted argument context inside its destructor. Standalone allocator tests also verify
 that callback context survives aligned growth and nested owners. These checks
-ran on macOS arm64 only; borrowed destructor uses, type-generic Drop, Miri, and
-refreshed Linux qualification remain untested or unsupported.
+ran on macOS arm64 only; they do not qualify the borrowed destructor slice below,
+type-generic Drop, Miri, or refreshed Linux behavior.
+
+`tests/borrowed_drop.rs` exercises custom Drop on records with shared field-borrowed
+dependencies. Checker cases retain referents after their last explicit read,
+including empty hook bodies and pending scalar-result receivers; mutation,
+transfer, temporary/scope escape, and consuming destructuring diagnose. Shared
+payload/List wrappers retain actual evidence without inventing paths for inactive
+payloads or empty containers. Reverting that retention fix reproduces a checker
+panic in the sparse-wrapper case. Nested shared references retain their referents'
+borrowed data, while direct/hidden exclusive dependencies and conditional hook
+receiver schemas remain guarded. Native cases observe hook-before-field order,
+owned transfers, returned descriptor independence, replacement, shared references,
+`?`, loop jumps, inactive payloads, and ascending collection callbacks. These
+checks ran on macOS arm64; exclusive borrowed Drop, full active-presence checking,
+recursive borrowed schemas, type-generic Drop, and other hosts remain unqualified.
 
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation

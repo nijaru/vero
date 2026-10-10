@@ -144,9 +144,20 @@ impl FunctionChecker<'_> {
 
     pub(super) fn cleanup_borrowing(&self, ty: &Ty, contents: &Borrowing) -> Borrowing {
         let mut retained = Borrowing::default();
-        for (path, _) in self.program.cleanup_components(ty) {
-            retained.insert(path.clone(), contents.at(&path).iter().copied());
-            retained.locate(&path, contents.positions_at(&path).cloned());
+        let uses = self
+            .program
+            .cleanup_components(ty)
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect::<std::collections::BTreeSet<_>>();
+        // Inactive payloads and empty lists have no stored descriptor at some
+        // schema paths. Retain actual evidence, not fabricated schema values.
+        // Hooks still undergo implicit call checking independently of this map.
+        for (path, loans) in contents.components() {
+            if uses.contains(path) && !loans.is_empty() {
+                retained.insert(path.to_vec(), loans.iter().copied());
+                retained.locate(path, contents.positions_at(path).cloned());
+            }
         }
         retained
     }

@@ -69,8 +69,9 @@ Borrow-free nominal types may recurse through `List`, including mutually
 recursive records and enums. Inline fields and variant payloads must have finite
 layout. References to these owned trees use ordinary loan rules; references
 which recursively contain further descriptors, and owned recursive schemas with
-borrowed components, remain unsupported. Custom borrow-free Drop hooks run for
-every actual node, before its fields and ascending list elements.
+borrowed components, remain unsupported. Custom Drop hooks run for every actual
+node, before its fields and ascending list elements, within the supported
+borrow-free or shared field-borrowing contracts below.
 
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
 They introduce no new type identity, conversion, copyability, or cleanup exception.
@@ -802,10 +803,23 @@ it, and replace/swap do not call the hook on relocated values.
 
 Origin-only Drop implementations must cover every nominal origin exactly once
 and inherit exactly the nominal bounds; specialized targets and added bounds
-are rejected. Custom Drop on a borrow-containing type remains unsupported until
-implicit cleanup-use checking is implemented. Generated field-only cleanup does
-not dereference plain borrow descriptors. General traits and user type parameters
-are still unsupported.
+are rejected. Records may also have custom Drop with shared borrowed references
+or views reached through finite owned record-field paths. Dependencies exposed
+through reference referents must also be shared. The destructor conservatively
+uses the whole value, even with an empty body: referents remain valid until its
+actual cleanup, not merely until the last explicit read. Pending temporary
+receivers retain these dependencies through their full expression. Hook checking
+uses the ordinary exclusive receiver contract; owning an immutable binding still
+permits its cleanup, but never grants mutation through a shared reference.
+
+Such records may be stored in ordinary enum/Result payloads or lists. Inactive
+payloads and empty collections add no fabricated descriptor evidence; generated
+cleanup calls hooks only for actual values. Custom hooks on borrow-containing
+enums, owned Variant/Element borrow paths inside a hook's receiver, and exclusive
+descriptors (including those hidden through references) remain unsupported.
+Recursive borrowed schemas retain their existing restriction. Generated field-only
+cleanup does not dereference plain borrow descriptors. General traits and user
+type parameters are still unsupported.
 
 `main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or
 `Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
