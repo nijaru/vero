@@ -167,9 +167,23 @@ impl Frame {
                         {
                             continue;
                         }
-                        proof = proof
-                            .and(&self.permission(held, accessed))
-                            .and(&self.permission(accessed, held));
+                        // Q targets the descriptor's full access class. A held
+                        // shared child does not block a parent's shared read,
+                        // even when that parent descriptor is exclusive. Held
+                        // exclusive children still require directed permission.
+                        let forward =
+                            if *right_access == Access::Shared && a.access == Access::Shared {
+                                Proof::yes()
+                            } else {
+                                self.permission(held, accessed)
+                            };
+                        let reverse =
+                            if *left_access == Access::Shared && b.access == Access::Shared {
+                                Proof::yes()
+                            } else {
+                                self.permission(accessed, held)
+                            };
+                        proof = proof.and(&forward).and(&reverse);
                     }
                 }
             }

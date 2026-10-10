@@ -341,8 +341,10 @@ Readonly routes clamp nested grants to Shared. Mutable source arguments resolve
 current addressed caller storage before preparation; they do not lend the readonly
 snapshot produced while evaluating an expression. Reservations then use frozen
 values, not later contents of their source slots. Aggregate acquisition cannot
-hide internal suspension by moving the source. Overlapping exclusive leaves require simultaneous
-peer entitlement, including under a shared aggregate call. Constructor prefixes
+hide internal suspension by moving the source. Simultaneous entitlement respects
+requested access: a shared child permits compatible parent reads, not mutation.
+A retained exclusive child still suspends conflicting parent reads even under a
+shared aggregate call. Constructor prefixes
 instead retain ordinary value holders: pure relocation preserves parent-child
 suspension without demanding call entitlement.
 

@@ -2241,6 +2241,38 @@ fn public_contracts_preserve_opaque_nominals_without_leaking_private_types() {
 }
 
 #[test]
+fn aggregate_calls_distinguish_shared_children_from_exclusive_suspension() {
+    for fields in [
+        "parent:&'a mut I64,child:&'a I64",
+        "child:&'a I64,parent:&'a mut I64",
+    ] {
+        let types = format!("struct Pair['a]{{{fields}}}\n");
+        let body = "var n=7;let parent=&mut n;let child=&*parent;var pair=Pair{parent:move parent,child:child};";
+        check_source(&format!("{types}fn read['a](pair:Pair['a])->I64{{*pair.parent+*pair.child}}\nfn main()->I64{{{body}read(pair)}}")).unwrap();
+        for operation in [
+            "fn call['a](mut pair:Pair['a])->Unit{}\n",
+            "fn call['a](move pair:Pair['a])->Unit{}\n",
+        ] {
+            let argument = if operation.contains("move pair") {
+                "move pair"
+            } else {
+                "pair"
+            };
+            rejects(
+                &format!("{types}{operation}fn main()->I64{{{body}call({argument});*child}}"),
+                "B002",
+            );
+        }
+    }
+    // An exclusive child continues to suspend parent reads, even when the
+    // aggregate call itself requests only shared access to its descriptors.
+    rejects(
+        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn read['a](pair:Pair['a])->I64{*pair.parent+*pair.child}\nfn main()->I64{var n=7;let parent=&mut n;let child=&mut *parent;let pair=Pair{parent:move parent,child:move child};read(pair)}",
+        "B002",
+    );
+}
+
+#[test]
 fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     let handle = "struct Handle['a]{p:&'a mut I64}\nfn read['a](h:Handle['a])->I64{*h.p}\n";
     for body in [

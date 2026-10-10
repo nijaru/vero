@@ -125,8 +125,10 @@ descriptor never destroys its referent. Borrow last use is not a destruction
 point. Checked nominal Drop hooks run through ordinary source-function calls
 before automatic fields or the selected payload. Drop functions and nested list
 callbacks carry the same context. A trap in a hook terminates without unwinding
-remaining owners; hooks cannot return typed errors. Borrow-containing hooks are
-not yet accepted by the frontend.
+remaining owners; hooks cannot return typed errors. Finite borrowed hook
+dependencies use ordinary checked DATA and entitlement, including referenced
+payloads; exclusive Element dependencies and recursive borrowed schemas remain
+unsupported.
 
 The allocator and opaque-handle boundary uses unsafe Rust and generated native
 memory operations. Their validity depends on the checked program, lowering,

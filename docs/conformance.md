@@ -222,6 +222,14 @@ slot, early-error, recursive, repeated-invocation, and loop tests still pass. Th
 certificate-foundation evidence, not qualification for admitted Ex payloads or
 collection multiplicity.
 
+The aggregate-call cases in `tests/checking.rs` distinguish shared children from
+exclusive suspension. Reading an exclusive parent alongside its shared child is
+accepted in either field order; taking or mutably passing that aggregate still
+rejects while the child remains live. An exclusive child still blocks the parent's
+shared aggregate read. A real CLI native probe returns the independently expected
+sum, 14. These cases and the workspace debug/release/Rust 1.91 gates ran on macOS
+arm64; no broader platform or soundness qualification is implied.
+
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
 and transitive reference paths. Cases require supplied DATA and unsuspended parent
 access at implicit destruction, even when a child's only remaining use is another
