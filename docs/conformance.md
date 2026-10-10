@@ -212,9 +212,15 @@ forwarding, empty forwarding without manufactured provenance, current storage an
 branch-result joins, selected roots, original slots, opaque invalidation, and absent
 reference ancestors. Missing frozen roles remain unproved. A three-arm lifetime /
 unverified / real join regression protects the unverified Derived obligation;
-the test fails before the running-supplier fix. These are shared conditional DATA
-and guarded-root checks, not qualification for Ex payloads, co-presence authority,
-or element multiplicity.
+the test fails before the running-supplier fix. Qualified authority checks now
+retain opposite-branch absence through joins and relocation, reject one co-present
+overlapping alternative, and preserve directional parent/child suspension. Complete
+exit schemas include inactive ports rather than dropping them. Owner/route cases
+separate one sum occurrence from distinct fields, owners, and element summaries.
+A real/active-lifetime-only root now publishes no DERIVED promise. Existing original
+slot, early-error, recursive, repeated-invocation, and loop tests still pass. This is
+certificate-foundation evidence, not qualification for admitted Ex payloads or
+collection multiplicity.
 
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
 and transitive reference paths. Cases require supplied DATA and unsuspended parent

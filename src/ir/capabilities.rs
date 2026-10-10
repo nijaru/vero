@@ -10,6 +10,40 @@ pub enum Port {
 }
 
 impl Port {
+    pub(crate) fn incompatible(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Result(a), Self::Result(b)) => super::presence::incompatible(a, b),
+            (Self::Slot(a), Self::Slot(b)) if a.parameter == b.parameter => {
+                match (a.storage(), b.storage()) {
+                    (Some((x, a)), Some((y, b)))
+                        if x == y
+                            && !x.route.iter().any(|s| {
+                                matches!(s, super::incoming::Step::Component(Component::Element))
+                            }) =>
+                    {
+                        super::presence::incompatible(&a, &b)
+                    }
+                    (None, None) => {
+                        let path = |x: &Incoming| {
+                            x.route
+                                .iter()
+                                .map(|s| {
+                                    let super::incoming::Step::Component(c) = s else {
+                                        unreachable!("implicit slot route")
+                                    };
+                                    c.clone()
+                                })
+                                .collect::<Vec<_>>()
+                        };
+                        super::presence::incompatible(&path(a), &path(b))
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     pub fn finite(&self) -> bool {
         match self {
             Self::Result(path) => !path.contains(&Component::Element),
@@ -63,15 +97,96 @@ pub enum Position {
     Argument(CallSite),
 }
 
+impl Position {
+    pub(crate) fn incompatible(&self, other: &Self) -> bool {
+        let paths = match (self, other) {
+            (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
+            (Self::Temporary(x, a), Self::Temporary(y, b))
+            | (Self::Expression(x, a), Self::Expression(y, b))
+            | (Self::Exit(x, a), Self::Exit(y, b))
+                if x == y =>
+            {
+                Some((a, b))
+            }
+            (Self::Incoming(x, a), Self::Incoming(y, b))
+                if x == y
+                    && !x.route.iter().any(|s| {
+                        matches!(s, super::incoming::Step::Component(Component::Element))
+                    }) =>
+            {
+                Some((a, b))
+            }
+            // Lifetime summaries and prepared addresses do not identify an
+            // enclosing owned occurrence, even when their source spans agree.
+            _ => None,
+        };
+        paths.is_some_and(|(a, b)| super::presence::incompatible(a, b))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::incoming::Step;
+    use super::*;
+    #[test]
+    fn tag_conflicts_require_one_current_occurrence_before_any_element() {
+        let v0 = vec![Component::Variant(0)];
+        let v1 = vec![Component::Variant(1)];
+        assert!(Position::Local(0, v0.clone()).incompatible(&Position::Local(0, v1.clone())));
+        assert!(!Position::Local(0, v0.clone()).incompatible(&Position::Local(1, v1.clone())));
+        assert!(
+            !Position::Local(0, vec![Component::Field(0), Component::Variant(0)]).incompatible(
+                &Position::Local(0, vec![Component::Field(1), Component::Variant(1)])
+            )
+        );
+        assert!(
+            !Position::Local(0, vec![Component::Element, Component::Variant(0)]).incompatible(
+                &Position::Local(0, vec![Component::Element, Component::Variant(1)])
+            )
+        );
+        assert!(
+            Position::Local(0, vec![Component::Variant(0), Component::Element]).incompatible(
+                &Position::Local(0, vec![Component::Variant(1), Component::Element])
+            )
+        );
+        assert!(Port::Result(v0.clone()).incompatible(&Port::Result(v1.clone())));
+        assert!(!Port::Result(v0.clone()).incompatible(&Port::Slot(Incoming::new(0, v1.clone()))));
+        assert!(
+            Port::Slot(Incoming::new(0, vec![]).contents(&v0))
+                .incompatible(&Port::Slot(Incoming::new(0, vec![]).contents(&v1)))
+        );
+        assert!(
+            !Port::Slot(Incoming::new(0, vec![Component::Field(0)]).contents(&v0)).incompatible(
+                &Port::Slot(Incoming::new(0, vec![Component::Field(1)]).contents(&v1))
+            )
+        );
+        let summary = Incoming::new(0, vec![Component::Element]);
+        assert!(
+            !Position::Incoming(summary.clone(), v0.clone())
+                .incompatible(&Position::Incoming(summary.clone(), v1.clone()))
+        );
+        assert!(
+            !Port::Slot(summary.contents(&v0)).incompatible(&Port::Slot(summary.contents(&v1)))
+        );
+        let address = Incoming {
+            parameter: 0,
+            route: vec![Step::Dereference],
+        };
+        assert!(
+            Position::Incoming(address.clone(), v0).incompatible(&Position::Incoming(address, v1))
+        );
+    }
+}
+
 #[derive(Default)]
 pub struct Capabilities {
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
     // For finite owned payload paths: DATA whenever this port exists.
     pub data_when_present: BTreeSet<Port>,
-    // Qualified exclusive transport from entitled explicit incoming inputs.
+    // Whenever present: qualified exclusive transport from entitled inputs.
     pub derived: BTreeSet<Port>,
-    // (Retained port, exercised port): a directed all-exits permission.
+    // Whenever BOTH are present: directed (retained, exercised) permission.
     pub permissions: BTreeSet<(Port, Port)>,
 }
 
@@ -104,13 +219,15 @@ impl Capabilities {
         assert!(
             self.derived
                 .iter()
-                .all(|port| ports.get(port) == Some(&Access::Exclusive)),
+                .all(|port| port.finite() && ports.get(port) == Some(&Access::Exclusive)),
             "qualified exclusive interface ports"
         );
         assert!(
             self.permissions
                 .iter()
                 .all(|(held, accessed)| held != accessed
+                    && held.finite()
+                    && accessed.finite()
                     && ports.contains_key(held)
                     && ports.contains_key(accessed)),
             "resolved directed interface permissions"

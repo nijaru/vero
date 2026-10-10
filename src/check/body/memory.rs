@@ -129,19 +129,22 @@ impl FunctionChecker<'_> {
                 [],
             );
             let position = crate::ir::capabilities::Position::Lifetime(span, path.clone(), origin);
-            self.capabilities.seed(
-                position.clone(),
-                super::capabilities::Value {
-                    supply: if contents.presence.may_contain(&path) {
-                        super::capabilities::Supply::lifetime()
-                    } else {
-                        super::capabilities::Supply::absent()
-                    },
-                    access,
-                    places: BTreeSet::new(),
-                    derived: crate::check::authority::proof::Proof::no(),
+            let inactive = !contents.presence.may_contain(&path);
+            let value = super::capabilities::Value {
+                supply: if !inactive {
+                    super::capabilities::Supply::lifetime()
+                } else {
+                    super::capabilities::Supply::absent()
                 },
-            );
+                access,
+                places: BTreeSet::new(),
+                derived: crate::check::authority::proof::Proof::no(),
+            };
+            if inactive {
+                self.capabilities.seed_inactive(position.clone(), value);
+            } else {
+                self.capabilities.seed(position.clone(), value);
+            }
             contents.insert(path.clone(), [root]);
             contents.locate(&path, [position]);
         }

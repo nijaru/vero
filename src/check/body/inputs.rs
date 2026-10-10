@@ -34,14 +34,26 @@ pub(super) struct Candidates {
     pub places: std::collections::BTreeSet<Place>,
     // None means no eligible formal occurrence, not absent actual DATA.
     pub supply: Option<Supply>,
+    derivation: Option<crate::check::authority::proof::Proof>,
 }
 
 impl Candidates {
-    fn include_supply(&mut self, supply: &Supply) {
+    fn include(&mut self, input: &Input) {
+        let supply = &input.supply;
+        self.derivation = Some(self.derivation.as_ref().map_or_else(
+            || input.derived.clone(),
+            |previous| previous.and(&input.derived),
+        ));
         self.supply = Some(match &self.supply {
             None => supply.clone(),
             Some(previous) => Supply::alternatives([previous, supply]),
         });
+    }
+
+    pub fn derived(&self) -> crate::check::authority::proof::Proof {
+        self.derivation
+            .clone()
+            .unwrap_or_else(crate::check::authority::proof::Proof::yes)
     }
 
     pub fn when_present(&self) -> crate::check::authority::proof::Proof {
@@ -72,6 +84,7 @@ pub(super) struct Input {
     pub storage: Option<Place>,
     pub supply: Supply,
     pub present: bool,
+    pub derived: crate::check::authority::proof::Proof,
 }
 
 impl FunctionChecker<'_> {
@@ -137,6 +150,17 @@ impl FunctionChecker<'_> {
                 if !present {
                     supply = supply.without_universal();
                 }
+                use crate::check::authority::proof::Proof;
+                let derived = if absent {
+                    Proof::yes()
+                } else if positions.is_empty() {
+                    Proof::no()
+                } else {
+                    positions.iter().fold(Proof::yes(), |proof, position| {
+                        proof.and(&self.capabilities.value(position).derived)
+                    })
+                }
+                .and(supply.when_present());
                 if let Ty::Reference {
                     access, referent, ..
                 } = &leaf
@@ -199,6 +223,7 @@ impl FunctionChecker<'_> {
                     storage,
                     supply,
                     present,
+                    derived,
                 });
             }
         }
@@ -228,7 +253,7 @@ impl FunctionChecker<'_> {
                 Ty::ByteView(_) | Ty::TextView(_)
                     if matches!(output, Ty::ByteView(_) | Ty::TextView(_)) =>
                 {
-                    parents.include_supply(&input.supply);
+                    parents.include(input);
                     parents.roots.extend_from_slice(&input.roots);
                     parents.positions.extend(input.positions.iter().cloned());
                     for position in &input.positions {
@@ -252,7 +277,7 @@ impl FunctionChecker<'_> {
                         if referent_destination == Some(&input.source) {
                             continue;
                         }
-                        parents.include_supply(&input.supply);
+                        parents.include(input);
                         if input.roots.is_empty() {
                             continue;
                         }

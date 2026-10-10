@@ -88,30 +88,29 @@ impl Draft {
             }
         }
         for port in &ports {
-            if self
-                .proofs
-                .outgoing
-                .iter()
-                .filter_map(|frame| frame.derived.get(port))
-                .all(|proof| proof.evaluate(published))
-            {
+            if self.proofs.outgoing.iter().all(|frame| {
+                frame
+                    .derived
+                    .get(port)
+                    .is_some_and(|proof| proof.evaluate(published))
+            }) {
                 facts.derived.insert(port.clone());
             }
-            for other in &ports {
-                if port == other {
-                    continue;
-                }
-                let mut observed = false;
-                let valid = self.proofs.outgoing.iter().all(|frame| {
-                    if !(frame.derived.contains_key(port) && frame.derived.contains_key(other)) {
-                        return true;
-                    }
-                    observed = true;
-                    frame.permissions[&(port.clone(), other.clone())].evaluate(published)
-                });
-                if observed && valid {
-                    facts.permissions.insert((port.clone(), other.clone()));
-                }
+        }
+        let pairs = self
+            .proofs
+            .outgoing
+            .iter()
+            .flat_map(|frame| frame.permissions.keys().cloned())
+            .collect::<BTreeSet<_>>();
+        for pair in pairs {
+            if self.proofs.outgoing.iter().all(|frame| {
+                frame
+                    .permissions
+                    .get(&pair)
+                    .is_some_and(|proof| proof.evaluate(published))
+            }) {
+                facts.permissions.insert(pair);
             }
         }
         facts
@@ -343,6 +342,7 @@ fn main()->I64{0}
 enum Side{Missing,Bad,Good}
 fn ghost()->&'static mut I64{ghost()}
 fn cyclic['a](move p:&'a mut I64)->&'a mut I64{cyclic(move p)}
+fn mixed(move p:&'static mut I64,flag:Bool)->&'static mut I64{if flag{ghost()}else{move p}}
 fn combine(move p:&'static mut I64,side:Side)->&'static mut I64{
     match side{Side.Missing=>{ghost()},Side.Bad=>{cyclic(move p)},Side.Good=>{move p}}
 }
@@ -350,15 +350,17 @@ fn main()->I64{0}
 "#,
         )
         .unwrap();
-        let id = program
-            .signatures
-            .iter()
-            .position(|s| s.name == "combine")
-            .unwrap();
-        let facts = &program.functions[id].capabilities;
-        assert!(facts.derived.is_empty());
-        assert!(facts.data_when_present.is_empty());
-        assert!(facts.data.is_empty());
+        for name in ["mixed", "combine"] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            assert!(facts.derived.is_empty(), "{name}");
+            assert!(facts.data_when_present.is_empty(), "{name}");
+            assert!(facts.data.is_empty(), "{name}");
+        }
     }
 
     #[test]

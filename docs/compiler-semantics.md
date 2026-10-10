@@ -317,11 +317,18 @@ based on private body inspection. Implicit argument-slot loans are call-local
 and cannot escape. Prepared arguments retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Private, body-checked interface facts describe unconditional descriptor DATA,
-exclusive input derivation, and directed permissions. Body checking freezes each result together with continuing
-caller-slot contents at explicit returns, `?` error exits, and normal
-fallthrough. Only guarantees common to every returning alternative are exported;
-they do not select physical owners.
+Private, body-checked interface facts separate DATA from qualified exclusive
+lineage and directed access. DERIVED means justified transport from entitled
+explicit incoming capabilities whenever a role physically exists. A directed
+Permission means retaining one role permits exercising the other whenever BOTH
+exist. Neither promise proves presence, selects an owner, or grants unsuspended
+parent access by itself. Initialized standalone references discharge their guards.
+
+Body checking freezes the complete finite result/caller-slot schema at explicit
+returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.
+Verified inactive roles discharge conditional obligations; active lifetime-only
+or unknown missing roles do not. Publication requires every real outcome, including
+an earlier error exit. Functions with no continuing outcome publish nothing.
 
 Calls introduce result and current-slot values simultaneously. Peer guarantees
 apply only among that invocation's new values. Relationships to retained older
@@ -399,8 +406,10 @@ exact replacement uses the whole-port guarantee without turning baseline retenti
 into a new DATA alternative. No rule predicts an opaque call's selected tag.
 
 These finite conditional DATA facts transport shared payloads and support guarded
-root checking. They do not complete co-presence, lineage, or suspension certificates;
-exclusive payload/element admission and conditional exclusive cleanup stay rejected.
+root checking. The same current-owner qualification now applies to DERIVED and
+Permission proofs; DATA alone still supplies neither. Exclusive payload/element
+admission and conditional exclusive cleanup stay rejected pending their combined
+call preparation, writable-destination, and cleanup completion.
 
 Writable explicit references receive signature-permitted weak referent stores.
 All candidate sets are computed before effects are installed. A referent store
@@ -447,8 +456,9 @@ restore exclusivity deeper in that route. Canonical referent contents keep inner
 origins and retention obligations independently of descriptor replacement.
 Exclusive components beneath variant or collection-element paths remain guarded,
 including across dereferences, as do recursive reference schemas. Missing Ex
-components carry declared lifetime evidence with no DATA, derivation, or published
-permissions. Dereference and call preparation reject exercising that evidence,
+components with unknown presence carry declared lifetime evidence with no DATA
+or exclusive lineage. Verified inactivity can prove a conditional obligation
+vacuously, without supplying DATA or physical provenance. Dereference and call preparation reject exercising that evidence,
 even through a readonly route; a genuine supplying alternative remains valid.
 
 ## Recursive owned data
@@ -478,8 +488,15 @@ are resolved lexical identities, not reconstructed during lowering. Break
 liveness follows the target exit; continue liveness follows its header, including
 outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
-union their possible addresses, and retain only authority proved on every
-coexisting predecessor. A one-way child permission does not establish peers.
+union their possible addresses, and intersect conditional authority across EVERY
+predecessor. Known absence discharges that predecessor's guard; unknown/missing
+roles remain obligations. A directed relation retains branch correlation even
+when merged tag maps no longer do: two roles absent on opposite branches receive
+permission whenever both exist, without predicting either tag. Contradictory tags
+justify this only within the same current owned sum occurrence, before any Element
+summary—not across distinct fields, owners, or origins. Relocation freezes these
+implications before source storage changes. A one-way child permission does not
+establish peers.
 Loops intersect entry and backedge relationships; same-call sibling facts do
 not become permissions between old and new iterations.
 Assignment obtains context from the target's lexical type without reading its

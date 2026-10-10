@@ -452,7 +452,10 @@ returns cannot bootstrap those guarantees. Finite shared payloads also carry
 DATA guarantees conditioned on their physical presence. Known inactive payloads
 are distinct from active lifetime-only values; an initialized selected root can
 discharge that guard without inventing a supplier, address, or exclusive permission.
-Opaque calls still discard selected-tag knowledge.
+Opaque calls still discard selected-tag knowledge. Private lineage and directed
+access guarantees are likewise conditioned on the relevant roles existing. These
+proofs preserve suspension and correlated alternatives without guessing owners or
+making an inactive descriptor usable.
 
 Exclusive descriptor slots can be rebound without retargeting surviving children
 of their old value. A callee may replace a referenced slot and return a child of

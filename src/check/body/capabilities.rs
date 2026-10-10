@@ -15,6 +15,7 @@ pub(super) struct Value {
     pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,
+    // Qualified incoming lineage whenever this role physically exists.
     pub derived: Proof,
 }
 
@@ -24,6 +25,7 @@ pub(super) struct Value {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Frame {
     pub values: BTreeMap<Position, Value>,
+    // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
 }
 
@@ -61,6 +63,8 @@ impl Frame {
             // Checked shared descriptors retain readable authority. Argument
             // reservations are enforced separately before this permission.
             Proof::yes()
+        } else if held.incompatible(exercised) {
+            Proof::yes()
         } else if held == exercised {
             Proof::no()
         } else {
@@ -86,9 +90,9 @@ impl Frame {
         mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
     ) {
-        if !value.supply.possible {
-            value.derived = Proof::no();
-        }
+        // Qualified transport requires a valid descriptor if it exists;
+        // known absence remains vacuous without creating possible DATA.
+        value.derived = value.derived.and(value.supply.when_present());
         self.permissions
             .retain(|(held, exercised), _| *held != position && *exercised != position);
         for (other, (forward, reverse)) in permissions {
@@ -125,6 +129,23 @@ impl Frame {
             })
             .collect();
         self.replace(position, value, permissions);
+    }
+
+    pub fn seed_inactive(&mut self, position: Position, mut value: Value) {
+        assert!(
+            !value.supply.possible && value.supply.when_present() == &Proof::yes(),
+            "verified inactive schema role"
+        );
+        value.derived = Proof::yes();
+        self.seed(position.clone(), value);
+        for other in self.values.keys() {
+            if *other != position {
+                self.permissions
+                    .insert((other.clone(), position.clone()), Proof::yes());
+                self.permissions
+                    .insert((position.clone(), other.clone()), Proof::yes());
+            }
+        }
     }
 
     pub fn simultaneous(&self, components: &[(Access, BTreeSet<Position>)]) -> Proof {
@@ -172,33 +193,18 @@ impl Frame {
             assert_eq!(incoming.access, access, "descriptor access class");
             if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
-                value.derived = value.derived.and(&incoming.derived);
             }
+            value.derived = value.derived.and(&incoming.derived);
         }
         value.supply =
             Supply::alternatives(sources.iter().map(|source| &self.value(source).supply));
-        if !value.supply.possible {
-            value.derived = Proof::no();
-        }
         let permissions = self
             .values
             .keys()
             .map(|other| {
-                let mut forward = if value.supply.possible || value.access == Access::Shared {
-                    Proof::yes()
-                } else {
-                    Proof::no()
-                };
-                let mut reverse =
-                    if value.supply.possible || self.value(other).access == Access::Shared {
-                        Proof::yes()
-                    } else {
-                        Proof::no()
-                    };
-                for source in sources
-                    .iter()
-                    .filter(|source| self.value(source).supply.possible)
-                {
+                let mut forward = Proof::yes();
+                let mut reverse = Proof::yes();
+                for source in sources {
                     forward = forward.and(&self.permission(other, source));
                     reverse = reverse.and(&self.permission(source, other));
                 }
@@ -232,11 +238,7 @@ impl Frame {
             supply: supply.clone(),
             access,
             places,
-            derived: if supply.possible {
-                derived
-            } else {
-                Proof::no()
-            },
+            derived,
         };
         let permissions = self
             .values
@@ -279,9 +281,7 @@ impl Frame {
         // candidates. Distinct formal ports cannot certify that merged value.
         let mut positions = BTreeMap::<Position, Outgoing>::new();
         for mut output in outgoing {
-            if !output.value.supply.possible {
-                output.value.derived = Proof::no();
-            }
+            output.value.derived = output.value.derived.and(output.value.supply.when_present());
             match positions.entry(output.position.clone()) {
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     entry.insert(output);
@@ -292,12 +292,8 @@ impl Frame {
                         current.value.access, output.value.access,
                         "destination descriptor class"
                     );
+                    current.value.derived = current.value.derived.and(&output.value.derived);
                     if output.value.supply.possible {
-                        current.value.derived = if current.value.supply.possible {
-                            current.value.derived.and(&output.value.derived)
-                        } else {
-                            output.value.derived
-                        };
                         current.value.places.extend(output.value.places);
                     }
                     current.value.supply =
@@ -322,11 +318,7 @@ impl Frame {
                 if fresh.contains(old) {
                     continue;
                 }
-                let supplied_sources = output
-                    .sources
-                    .iter()
-                    .filter(|source| self.value(source).supply.possible)
-                    .collect::<Vec<_>>();
+                let supplied_sources = output.sources.iter().collect::<Vec<_>>();
                 let mut forward = if supplied_sources.is_empty() {
                     Proof::no()
                 } else {
@@ -370,10 +362,7 @@ impl Frame {
                 } else {
                     Proof::no()
                 };
-                if left.value.supply.possible
-                    && right.value.supply.possible
-                    && let (Some(held), Some(exercised)) = (&left.port, &right.port)
-                {
+                if let (Some(held), Some(exercised)) = (&left.port, &right.port) {
                     permission = permission.or(&Proof::fact(Fact::Permission(
                         function,
                         held.clone(),
@@ -399,15 +388,7 @@ impl Frame {
                 if let Some(joined) = result.values.get_mut(position) {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
                     if value.supply.possible {
-                        joined.derived = if joined.supply.possible {
-                            joined.derived.and(&value.derived)
-                        } else {
-                            value.derived.clone()
-                        };
                         joined.places.extend(value.places.iter().cloned());
-                        // Authority still folds every possible supplier in this
-                        // pass. Guard-qualified supply is recomputed below.
-                        joined.supply.possible = true;
                     }
                 } else {
                     result.values.insert(position.clone(), value.clone());
@@ -417,6 +398,18 @@ impl Frame {
         let inactive = Supply::absent();
         let missing = Supply::lifetime();
         for (position, value) in &mut result.values {
+            value.derived = paths
+                .iter()
+                .enumerate()
+                .fold(Proof::yes(), |proof, (index, path)| {
+                    proof.and(&if absent(index, position) {
+                        Proof::yes()
+                    } else {
+                        path.values
+                            .get(position)
+                            .map_or_else(Proof::no, |v| v.derived.clone())
+                    })
+                });
             value.supply = Supply::alternatives(paths.iter().enumerate().map(|(index, path)| {
                 if absent(index, position) {
                     &inactive
@@ -432,24 +425,24 @@ impl Frame {
                 if held == exercised {
                     continue;
                 }
-                let together = paths
-                    .iter()
-                    .filter(|path| {
-                        path.values
-                            .get(held)
-                            .is_some_and(|value| value.supply.possible)
-                            && path
-                                .values
-                                .get(exercised)
-                                .is_some_and(|value| value.supply.possible)
-                    })
-                    .collect::<Vec<_>>();
-                let permission = if together.is_empty() {
-                    Proof::no()
+                let permission = if held.incompatible(exercised) {
+                    Proof::yes()
                 } else {
-                    together.into_iter().fold(Proof::yes(), |permission, path| {
-                        permission.and(&path.permission(held, exercised))
-                    })
+                    paths
+                        .iter()
+                        .enumerate()
+                        .fold(Proof::yes(), |proof, (index, path)| {
+                            let next = if absent(index, held) || absent(index, exercised) {
+                                Proof::yes()
+                            } else if path.values.contains_key(held)
+                                && path.values.contains_key(exercised)
+                            {
+                                path.permission(held, exercised)
+                            } else {
+                                Proof::no()
+                            };
+                            proof.and(&next)
+                        })
                 };
                 result
                     .permissions
@@ -769,6 +762,46 @@ mod tests {
         }
         let guaranteed = Frame::join(&[real.clone(), real], |_, _| false);
         assert_eq!(guaranteed.value(&parent).supply.guarantee(), &Proof::yes());
+    }
+
+    #[test]
+    fn correlated_absence_survives_relocation_without_claiming_disjoint_parents() {
+        let left = Position::Local(0, vec![Component::Variant(1)]);
+        let right = Position::Local(1, vec![Component::Variant(1)]);
+        let mut a = Frame::default();
+        a.seed(left.clone(), value(BTreeSet::from([place(100)])));
+        let mut inactive = value(BTreeSet::new());
+        inactive.supply = Supply::absent();
+        a.seed_inactive(right.clone(), inactive.clone());
+        let mut b = Frame::default();
+        b.seed_inactive(left.clone(), inactive);
+        b.seed(right.clone(), value(BTreeSet::from([place(100)])));
+        // Same enum labels in DIFFERENT owners prove no structural conflict.
+        assert!(!left.incompatible(&right));
+        let absent =
+            |index: usize, p: &Position| (index == 0 && p == &right) || (index == 1 && p == &left);
+        let mut joined = Frame::join(&[a.clone(), b.clone()], absent);
+        assert_eq!(joined.permission(&left, &right), Proof::yes());
+        assert_eq!(joined.permission(&right, &left), Proof::yes());
+        assert_eq!(joined.value(&left).derived, Proof::yes());
+        assert_eq!(joined.value(&right).derived, Proof::yes());
+        assert_eq!(joined.value(&left).supply.guarantee(), &Proof::no());
+        // Relocated initialized roles keep the proved implication, not guessed
+        // tags or physical disjointness of their overlapping parent sets.
+        joined.copy(local(2), &BTreeSet::from([left.clone()]));
+        joined.copy(local(3), &BTreeSet::from([right.clone()]));
+        assert_eq!(joined.permission(&local(2), &local(3)), Proof::yes());
+        assert_eq!(joined.permission(&local(3), &local(2)), Proof::yes());
+        let mut overlapping = Frame::default();
+        overlapping.seed(left.clone(), value(BTreeSet::from([place(100)])));
+        overlapping.seed(right.clone(), value(BTreeSet::from([place(100)])));
+        let mixed = Frame::join(&[a, b, overlapping], absent);
+        assert_eq!(mixed.permission(&left, &right), Proof::no());
+        assert_eq!(mixed.permission(&right, &left), Proof::no());
+        assert_eq!(
+            Frame::join(&[joined.clone(), joined.clone()], |_, _| false),
+            joined
+        );
     }
 
     #[test]

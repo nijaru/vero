@@ -328,6 +328,7 @@ impl FunctionChecker<'_> {
                 &Proof::fact(Fact::DataWhenPresent(id, Port::Slot(store.source.clone()))),
                 &store.candidates.when_present(),
             );
+            let candidate_derivation = store.candidates.derived();
             let genuine_constant = constant && store.candidates.supply.is_none();
             let target = store
                 .candidates
@@ -385,14 +386,14 @@ impl FunctionChecker<'_> {
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
                 }
-                let mut derived = port.as_ref().map_or_else(Proof::no, |port| {
-                    Proof::fact(Fact::Derived(id, port.clone()))
-                });
-                for source in sources
-                    .iter()
-                    .filter(|source| self.capabilities.value(source).supply.possible)
-                {
-                    derived = derived.and(&self.capabilities.value(source).derived);
+                let mut derived = port
+                    .as_ref()
+                    .map_or_else(Proof::no, |port| {
+                        Proof::fact(Fact::Derived(id, port.clone()))
+                    })
+                    .and(&candidate_derivation);
+                if let Some(previous) = self.capabilities.values.get(&position) {
+                    derived = derived.and(&previous.derived);
                 }
                 outgoing.push(Outgoing {
                     position: position.clone(),
@@ -425,6 +426,7 @@ impl FunctionChecker<'_> {
                 &Proof::fact(Fact::DataWhenPresent(id, Port::Result(path.clone()))),
                 &candidates.when_present(),
             );
+            let candidate_derivation = candidates.derived();
             let genuine_constant = constant && candidates.supply.is_none();
             let root = self.loans.issue_output(
                 Site::Output(site.clone(), index),
@@ -438,14 +440,7 @@ impl FunctionChecker<'_> {
                 (id, port.clone()),
             );
             let position = Position::Expression(span, path.clone());
-            let mut derived = Proof::fact(Fact::Derived(id, port.clone()));
-            for source in candidates
-                .positions
-                .iter()
-                .filter(|source| self.capabilities.value(source).supply.possible)
-            {
-                derived = derived.and(&self.capabilities.value(source).derived);
-            }
+            let derived = Proof::fact(Fact::Derived(id, port.clone())).and(&candidate_derivation);
             outgoing.push(Outgoing {
                 position: position.clone(),
                 port: Some(port),

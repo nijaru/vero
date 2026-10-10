@@ -10,6 +10,20 @@ pub(crate) struct Presence {
     tags: BTreeMap<Vec<Component>, BTreeSet<usize>>,
 }
 
+// Callers must establish that these paths belong to the SAME current owned
+// occurrence. This contradicts guards, not physical referent addresses.
+pub(crate) fn incompatible(left: &[Component], right: &[Component]) -> bool {
+    for (a, b) in left.iter().zip(right) {
+        if *a == Component::Element || *b == Component::Element {
+            return false;
+        }
+        if a != b {
+            return matches!((a, b), (Component::Variant(_), Component::Variant(_)));
+        }
+    }
+    false
+}
+
 impl Presence {
     // Universal presence only, not a guard-qualified payload certificate.
     pub fn contains_always(&self, path: &[Component]) -> bool {
