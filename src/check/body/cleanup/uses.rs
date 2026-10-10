@@ -257,6 +257,18 @@ impl FunctionChecker<'_> {
                 });
                 continue;
             }
+            // Reload after enclosing hooks: they may populate a formerly empty
+            // collection. Only an exact, current owned occurrence can exclude
+            // all child visits; a nested Element is still a multiplicity summary.
+            if matches!(ty, Ty::List(_))
+                && !place.fields.contains(&Component::Element)
+                && !self
+                    .contents(&place, &ty, destruction.site(path.clone()).span())
+                    .presence
+                    .may_contain(&[Component::Element])
+            {
+                continue;
+            }
             // Element schemas still summarize multiplicity; the current Shared
             // restriction permits conservative traversal, not exclusive rights.
             let children = match &ty {

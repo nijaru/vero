@@ -194,11 +194,19 @@ logic accepts that invalid replacement. That regression is checker-only, not an
 unsafe native execution. A payloadless value
 can carry shape without carrying DATA. The existing Drop, borrowed Drop, exchange,
 and error-exit native suites exercise tag-dispatched cleanup, hook-updated payloads,
-field/element order, transfers, and frozen exits. Checking now joins finite payload
+field/element order, transfers, and frozen exits. Checking joins finite payload
 cleanup alternatives instead of applying mutually exclusive hooks sequentially.
-These checks ran on macOS arm64; they do not qualify exclusive payloads, conditional
-authority/call completion, collection multiplicity, recursive borrowing, Miri, or
-refreshed other-platform behavior.
+
+Collection-shape metadata cases distinguish verified empty storage from unknown
+contents across constructor/move/field/destructuring, branch and Result joins,
+loops, descriptor-free nested insertion, opaque returns/mutation, untouched
+referenced storage, and finite address choices. Empty shape creates no physical
+DATA; nested inactive Result roles remain lifetime-only. The new empty-flow case
+fails against the previous checker. Existing borrowed-Drop native cases exercise
+initially empty collections populated by parent hooks before child traversal.
+Debug/release/MSRV gates and the records CLI passed on macOS arm64. This is an
+empty-state foundation, not qualification of Element DATA certificates, distinct
+exclusive instances, recursive borrowed schemas, Miri, or other hosts.
 
 Checker DATA cases distinguish possible retention from universal supply through
 joins, relocation, reborrowing, and ambiguous call writes. Metadata checks cover

@@ -1,13 +1,36 @@
-//! Finite tag possibilities in initialized value storage.
+//! Current owned shape: finite tags and verified empty collections.
 //!
-//! This is shape evidence, not DATA, provenance, or authority. Collection
-//! element multiplicity is not represented by one tag choice.
+//! Shape supplies neither DATA, provenance nor authority. An Element still
+//! summarizes coexistent instances, not one tag choice or one writable slot.
 use super::{CheckedProgram, Ty, borrowing::Component};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shape {
+    Tags(BTreeSet<usize>),
+    Collection { may_have_elements: bool },
+}
+
+impl Shape {
+    fn merge(&mut self, other: &Self) {
+        match (self, other) {
+            (Self::Tags(left), Self::Tags(right)) => left.extend(right),
+            (
+                Self::Collection {
+                    may_have_elements: left,
+                },
+                Self::Collection {
+                    may_have_elements: right,
+                },
+            ) => *left |= right,
+            _ => panic!("shape nodes at one typed path must agree"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Presence {
-    tags: BTreeMap<Vec<Component>, BTreeSet<usize>>,
+    nodes: BTreeMap<Vec<Component>, Shape>,
 }
 
 // Callers must establish that these paths belong to the SAME current owned
@@ -44,8 +67,8 @@ impl Presence {
         true
     }
 
-    // Missing shape stays unknown. Element summaries do not prove that a
-    // particular element or its payload is absent; outer excluded variants do.
+    // Missing shape stays unknown. Only this owned collection's verified
+    // emptiness excludes Element; tags inside different elements do not.
     pub fn may_contain(&self, path: &[Component]) -> bool {
         for (index, part) in path.iter().enumerate() {
             match part {
@@ -57,16 +80,33 @@ impl Presence {
                         return false;
                     }
                 }
-                Component::Element => return true,
+                Component::Element => {
+                    return !matches!(
+                        self.nodes.get(&path[..index]),
+                        Some(Shape::Collection {
+                            may_have_elements: false
+                        })
+                    );
+                }
                 Component::Field(_) => {}
             }
         }
         true
     }
 
+    pub fn empty_collection(&mut self) {
+        self.nodes.insert(
+            vec![],
+            Shape::Collection {
+                may_have_elements: false,
+            },
+        );
+    }
+
     pub fn select(&mut self, path: &[Component], tag: usize) {
-        self.tags.insert(path.to_vec(), BTreeSet::from([tag]));
-        self.tags.retain(|nested, _| {
+        self.nodes
+            .insert(path.to_vec(), Shape::Tags(BTreeSet::from([tag])));
+        self.nodes.retain(|nested, _| {
             !nested.starts_with(path)
                 || nested.len() == path.len()
                 || nested.get(path.len()) == Some(&Component::Variant(tag))
@@ -74,17 +114,18 @@ impl Presence {
     }
 
     pub fn tags(&self, path: &[Component]) -> Option<&BTreeSet<usize>> {
-        self.tags.get(path)
+        match self.nodes.get(path) {
+            Some(Shape::Tags(tags)) => Some(tags),
+            _ => None,
+        }
     }
 
-    // Every accessible sum node gets explicit possibilities before value flow
-    // merges. Missing nested nodes then mean absent storage, not an unknown tag.
+    // Accessible nodes get explicit unknown shape before alternative flow
+    // merges. A missing nested node then means inactive storage, not unknown
+    // contents. Classification prunes borrow-free, hook-free nominal graphs.
     pub fn complete(&mut self, program: &CheckedProgram, ty: &Ty) {
         let mut pending = vec![(vec![], ty.clone())];
         while let Some((path, ty)) = pending.pop() {
-            // Classification is memoized across nominal DAGs. Borrow-free,
-            // hook-free subgraphs have no checked cleanup/tag obligations; do
-            // not unfold their potentially enormous inline field graph.
             if !program.contains_borrow(&ty) && !program.has_drop_hook(&ty) {
                 continue;
             }
@@ -93,10 +134,11 @@ impl Presence {
                     .map(|field| (Component::Field(field), program.field_type(&ty, field)))
                     .collect::<Vec<_>>(),
                 Ty::Enum(id, _) => {
-                    let tags = self
-                        .tags
-                        .entry(path.clone())
-                        .or_insert_with(|| (0..program.enums[*id].variants.len()).collect());
+                    let Shape::Tags(tags) = self.nodes.entry(path.clone()).or_insert_with(|| {
+                        Shape::Tags((0..program.enums[*id].variants.len()).collect())
+                    }) else {
+                        panic!("typed enum shape")
+                    };
                     tags.iter()
                         .filter_map(|&tag| {
                             program
@@ -106,10 +148,13 @@ impl Presence {
                         .collect()
                 }
                 Ty::Result(ok, error) => {
-                    let tags = self
-                        .tags
+                    let Shape::Tags(tags) = self
+                        .nodes
                         .entry(path.clone())
-                        .or_insert_with(|| BTreeSet::from([0, 1]));
+                        .or_insert_with(|| Shape::Tags(BTreeSet::from([0, 1])))
+                    else {
+                        panic!("typed Result shape")
+                    };
                     tags.iter()
                         .map(|&tag| {
                             (
@@ -123,9 +168,14 @@ impl Presence {
                         })
                         .collect()
                 }
-                // References address separate current storage. Lists may contain
-                // multiple tags at once and recursive owned graphs remain finite
-                // here because collection indirection is not traversed.
+                Ty::List(_) => {
+                    self.nodes.entry(path.clone()).or_insert(Shape::Collection {
+                        may_have_elements: true,
+                    });
+                    vec![]
+                }
+                // References address separate current storage; collection
+                // indirection is not unfolded into an infinite recursive schema.
                 _ => vec![],
             };
             for (component, child) in children {
@@ -137,45 +187,38 @@ impl Presence {
     }
 
     pub fn merge(&mut self, other: &Self) {
-        for (path, tags) in &other.tags {
-            self.tags.entry(path.clone()).or_default().extend(tags);
-        }
+        self.embed_at(&[], other);
     }
 
     pub fn embed(&mut self, component: Component, other: &Self) {
-        for (path, tags) in &other.tags {
-            let mut nested = vec![component.clone()];
-            nested.extend_from_slice(path);
-            self.tags.entry(nested).or_default().extend(tags);
-        }
+        self.embed_at(&[component], other);
     }
 
     pub fn embed_at(&mut self, prefix: &[Component], other: &Self) {
-        for (path, tags) in &other.tags {
+        for (path, shape) in &other.nodes {
             let mut nested = prefix.to_vec();
             nested.extend_from_slice(path);
-            self.tags.entry(nested).or_default().extend(tags);
+            self.nodes
+                .entry(nested)
+                .and_modify(|current| current.merge(shape))
+                .or_insert_with(|| shape.clone());
         }
     }
 
     pub fn subtree(&self, prefix: &[Component]) -> Self {
         Self {
-            tags: self
-                .tags
+            nodes: self
+                .nodes
                 .iter()
                 .filter(|(path, _)| path.starts_with(prefix))
-                .map(|(path, tags)| (path[prefix.len()..].to_vec(), tags.clone()))
+                .map(|(path, shape)| (path[prefix.len()..].to_vec(), shape.clone()))
                 .collect(),
         }
     }
 
     pub fn replace(&mut self, prefix: &[Component], value: &Self) {
-        self.tags.retain(|path, _| !path.starts_with(prefix));
-        for (path, tags) in &value.tags {
-            let mut nested = prefix.to_vec();
-            nested.extend_from_slice(path);
-            self.tags.insert(nested, tags.clone());
-        }
+        self.nodes.retain(|path, _| !path.starts_with(prefix));
+        self.embed_at(prefix, value);
     }
 }
 
@@ -212,6 +255,163 @@ mod tests {
         shape.merge(&other);
         assert!(shape.may_contain(&[Component::Variant(0)]));
         assert!(!shape.contains_always(&[Component::Variant(0)]));
+    }
+
+    #[test]
+    fn empty_collections_survive_value_flow_but_not_population_or_opaque_effects() {
+        let program = crate::check_source(
+            r#"
+fn grow['a](mut target:List[&'a I64],value:&'a I64)->Unit{target.push(value)}
+fn empty['a](value:&'a I64)->List[&'a I64]{list()}
+struct Saved['a]{items:List[&'a I64]}
+fn probe['a](value:&'a I64,flag:Bool)->Unit{
+    let fresh:List[&'a I64]=list()
+    let moved=move fresh
+    var changed:List[&'a I64]=list()
+    changed.push(value)
+    let pushed=move changed
+    var nested:List[List[&'a I64]]=list()
+    nested.push(list())
+    let nested_pushed=move nested
+    var target:List[&'a I64]=list()
+    grow(target,value)
+    let mutated=move target
+    let returned=empty(value)
+    let both:List[&'a I64]=if flag{list()}else{list()}
+    let mixed:List[&'a I64]=if flag{list()}else{empty(value)}
+    let record:Saved['a]=Saved{items:list()}
+    let Saved{items:field}=move record
+    let field_moved=move field
+    var looped:List[&'a I64]=list()
+    while flag{looped.push(value)}
+    let after_loop=move looped
+    let choice:Result[List[&'a I64],Unit]=if flag{Ok(list())}else{Err(())}
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "probe")
+            .unwrap();
+        let function = &program.functions[id];
+        let values = function
+            .body
+            .statements
+            .iter()
+            .filter_map(|stmt| {
+                if let Stmt::Let { local, value } = stmt {
+                    Some((function.locals[*local].name.as_str(), value))
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeMap<_, _>>();
+        for name in ["fresh", "moved", "both", "field_moved"] {
+            assert!(
+                !values[name]
+                    .borrowing
+                    .presence
+                    .may_contain(&[Component::Element]),
+                "{name}"
+            );
+            assert!(
+                !values[name]
+                    .borrowing
+                    .presence
+                    .contains_always(&[Component::Element])
+            );
+            assert!(
+                values[name].borrowing.loans().next().is_none(),
+                "emptiness is not DATA"
+            );
+        }
+        for name in [
+            "pushed",
+            "nested_pushed",
+            "mutated",
+            "returned",
+            "mixed",
+            "after_loop",
+        ] {
+            assert!(
+                values[name]
+                    .borrowing
+                    .presence
+                    .may_contain(&[Component::Element]),
+                "{name}"
+            );
+        }
+        assert!(
+            !values["record"]
+                .borrowing
+                .presence
+                .may_contain(&[Component::Field(0), Component::Element])
+        );
+        let choice = values["choice"];
+        assert!(
+            !choice
+                .borrowing
+                .presence
+                .may_contain(&[Component::Variant(0), Component::Element])
+        );
+        assert!(
+            !function.loans.has_data(choice.borrowing.loans()),
+            "vacuity is not physical DATA"
+        );
+    }
+
+    #[test]
+    fn untouched_incoming_collections_and_weak_choices_remain_unknown() {
+        let program = crate::check_source(
+            r#"
+fn lazy['a,'slot](move target:&'slot mut List[&'a I64],flag:Bool)->U64
+where 'a:'slot{
+    if flag{*target=list()}
+    target.len()
+}
+fn pick['a,'slot](flag:Bool,move left:&'slot mut List[&'a I64],
+    move right:&'slot mut List[&'a I64])->&'slot mut List[&'a I64]
+where 'a:'slot{if flag{left}else{right}}
+fn probe['a](value:&'a I64,flag:Bool)->Unit{
+    var left:List[&'a I64]=list()
+    var right:List[&'a I64]=list()
+    right.push(value)
+    let selected=pick(flag,&mut left,&mut right)
+    let length=selected.len()
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        for name in ["lazy", "probe"] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let function = &program.functions[id];
+            let expression = if name == "lazy" {
+                function.body.tail.as_ref().unwrap().as_ref()
+            } else {
+                let Stmt::Let { value, .. } = function.body.statements.last().unwrap() else {
+                    panic!("length binding");
+                };
+                value
+            };
+            let crate::ir::ExprKind::Call { args, .. } = &expression.kind else {
+                panic!("collection length call");
+            };
+            assert!(
+                args[0]
+                    .borrowing
+                    .presence
+                    .may_contain(&[Component::Element]),
+                "{name}"
+            );
+        }
     }
 
     #[test]

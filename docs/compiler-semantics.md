@@ -361,8 +361,7 @@ mutually equivalent header origins. Borrow-free subtrees may conservatively
 retain an enclosing address; memoized reachability avoids expanding shared
 schema DAGs.
 
-Sparse variants and empty collections retain lifetime-only evidence for typed
-projections without a current supplier. This evidence preserves the raw declared
+Sparse projections without a current supplier retain lifetime-only evidence. This evidence preserves the raw declared
 origin through copies, descriptor opening, nested loads, and opaque calls; it
 neither infers phantom arguments nor supplies DATA or outgoing peer guarantees.
 Actual static descriptors remain supplied values even without an owned address.
@@ -550,7 +549,7 @@ result type; loops declared inside hypothetical code are still checked normally.
 A next-iteration read needs initialized storage; constant conditions do not
 excuse invalid branches.
 
-## Payload presence
+## Owned shape
 
 Initialized value state carries finite owned enum/Result tag possibilities alongside
 its embedded loan evidence, including payloadless and borrow-free alternatives
@@ -571,10 +570,23 @@ when there are no borrowed descriptor slots; it cannot preserve a constructor ta
 merely because descriptor effects are empty. Result error exits freeze their own
 selected shape independently of the success edge.
 
-Presence is not DATA or authority. Lifetime-only schema leaves remain lifetime-only.
-Source reachability and checking of written arms remain structural. Collection
-element schemas do not represent one selected tag or prove multiplicity. Exclusive
-payloads remain rejected pending presence-qualified DATA and call certificates.
+The same typed shape map records verified empty collections where borrowing or
+custom cleanup makes their contents relevant. The checked empty constructor
+establishes emptiness; moves, fields, exchange, and alternative joins preserve it.
+Unknown contents dominate empty contents at a join, including untouched lazy
+incoming storage. Every List push invalidates collection shape, even when inserting
+an empty descriptor-free payload. Per-element tags are discarded, not merged as
+alternatives of one owner. Opaque mutable calls likewise replace shape with typed
+unknown contents; private callee bodies do not establish caller emptiness.
+
+Presence is not DATA or authority. Verified emptiness excludes every Element
+instance in that current owned collection, qualifying missing roles vacuously
+without supplying DATA or addresses. Missing shape stays unknown. Element selection
+that loses its enclosing context does not turn vacuity into a real supplier, and
+`contains_always` still excludes Element. Source reachability remains structural.
+Collection element schemas do not represent one selected tag or independent
+instances. Exclusive Element dependencies and recursive borrowed schemas remain
+rejected pending their validity, entitlement, effect, and cleanup contracts.
 
 ## Custom Drop
 
@@ -598,7 +610,9 @@ suspension checks; cleanup ownership never repairs referent authority. Cleanup r
 custom-hook dependencies independently of explicit-use liveness, intersecting
 its use schema with actual stored evidence. An inactive payload or empty list
 has no descriptor at some schema paths; the retention filter must not manufacture
-one. This filtering does not suppress implicit hook checking. Ordinary signature
+one. A verified empty collection skips its child hook traversal after reloading
+current shape following enclosing hooks; those hooks may populate it. Other
+retention filtering does not suppress implicit hook checking. Ordinary signature
 effects may populate possible schema paths with conservative candidate or
 lifetime/static summaries; those do not assert physical payload presence or grant
 exclusive authority. Conditional hooks and their descendants use this same

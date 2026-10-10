@@ -360,31 +360,33 @@ impl FunctionChecker<'_> {
         let mut expression =
             self.invocation(Call::Builtin(builtin), args, passes, header.output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
-            if matches!(builtin, Builtin::Push)
-                && matches!(args[0].ty, Ty::List(_))
-                && !args[1].borrowing.is_empty()
-            {
+            if matches!(builtin, Builtin::Push) && matches!(args[0].ty, Ty::List(_)) {
                 let value = &args[1];
-                if self
-                    .loans
-                    .temporary(self.retained_loans(value.borrowing.loans()))
-                {
-                    return Err(Diagnostic::new(
-                        value.span,
-                        "B003",
-                        "a collection cannot retain a temporary owner; bind the owner first",
-                    ));
-                }
-                self.retain_origin_evidence(&value.ty, &value.borrowing, true);
-                self.validate_inference(value.span)?;
                 let place = args[0].place.as_ref().expect("writable list storage");
-                self.store_contents(
-                    place,
-                    &[crate::ir::borrowing::Component::Element],
-                    &value.borrowing,
-                    true,
-                    value.span,
-                )?;
+                if !value.borrowing.is_empty() {
+                    if self
+                        .loans
+                        .temporary(self.retained_loans(value.borrowing.loans()))
+                    {
+                        return Err(Diagnostic::new(
+                            value.span,
+                            "B003",
+                            "a collection cannot retain a temporary owner; bind the owner first",
+                        ));
+                    }
+                    self.retain_origin_evidence(&value.ty, &value.borrowing, true);
+                    self.validate_inference(value.span)?;
+                    self.store_contents(
+                        place,
+                        &[crate::ir::borrowing::Component::Element],
+                        &value.borrowing,
+                        true,
+                        value.span,
+                    )?;
+                }
+                // Insertion can populate even a descriptor-free payload. Its
+                // elements coexist; their tags are not alternative owner shape.
+                self.unknown_presence(place, &args[0].ty);
             }
             if matches!(
                 builtin,
@@ -470,6 +472,13 @@ impl FunctionChecker<'_> {
                     place
                 });
             }
+        }
+        if matches!(builtin, Builtin::List)
+            && matches!(expression.kind, ExprKind::Call { .. })
+            && (self.program.contains_borrow(&expression.ty)
+                || self.program.has_drop_hook(&expression.ty))
+        {
+            expression.borrowing.presence.empty_collection();
         }
         if matches!(builtin, Builtin::ListAt)
             && self.program.inhabited(&expression.ty)
