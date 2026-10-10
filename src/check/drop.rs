@@ -59,37 +59,32 @@ pub(super) fn bounds(
             "Drop cannot add bounds to its nominal type",
         ));
     }
-    if program.contains_borrow(ty) && !field_dependencies(program, ty) {
+    if program.contains_borrow(ty) && !supported_dependencies(program, ty) {
         return Err(Diagnostic::new(
             span,
             "T010",
-            "borrowed Drop requires owned record-field dependencies; exclusive cleanup through conditional referent paths is not supported yet",
+            "exclusive borrowed Drop requires field-only dependencies; cleanup through conditional payload or element paths is not supported yet",
         ));
     }
     Ok(required)
 }
 
-// Ordinary cleanup header checking proves DATA and unsuspended authority for
-// field-based dependencies. Conditional referent routes still lack presence
-// and multiplicity facts for exclusive cleanup. Shared-only referent summaries
-// retain their existing conservative contract.
-fn field_dependencies(program: &CheckedProgram, ty: &Ty) -> bool {
-    if !matches!(ty, Ty::Record(..)) {
-        return false;
-    }
+// Shared dependency summaries may conservatively cover possible payloads and
+// all collection elements. They grant no independent exclusive authority.
+// Exclusive cleanup still needs field-only routes: conditional routes lack
+// presence and multiplicity facts. Ordinary header checking proves DATA and
+// unsuspended authority for every exercise of the admitted field descriptors.
+fn supported_dependencies(program: &CheckedProgram, ty: &Ty) -> bool {
     let mut pending = vec![];
+    let mut conditional = false;
     for (path, leaf) in program.borrow_components(ty) {
-        if path
+        conditional |= path
             .iter()
-            .any(|part| !matches!(part, crate::ir::borrowing::Component::Field(_)))
-        {
-            return false;
-        }
+            .any(|part| !matches!(part, crate::ir::borrowing::Component::Field(_)));
         pending.push(leaf);
     }
     let mut visited = std::collections::BTreeSet::new();
     let mut exclusive = false;
-    let mut conditional = false;
     while let Some(leaf) = pending.pop() {
         exclusive |=
             leaf.borrow().expect("borrowed dependency").1 == crate::ir::loans::Access::Exclusive;

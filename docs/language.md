@@ -71,7 +71,7 @@ layout. References to these owned trees use ordinary loan rules; references
 which recursively contain further descriptors, and owned recursive schemas with
 borrowed components, remain unsupported. Custom Drop hooks run for every actual
 node, before its fields and ascending list elements, within the supported
-borrow-free or field-borrowing contracts below.
+borrow-free, shared-borrowing, or field-only exclusive contracts below.
 
 Transparent aliases use `type Buffer = Bytes` or `pub type Items = List[Bytes]`.
 They introduce no new type identity, conversion, copyability, or cleanup exception.
@@ -803,9 +803,10 @@ it, and replace/swap do not call the hook on relocated values.
 
 Origin-only Drop implementations must cover every nominal origin exactly once
 and inherit exactly the nominal bounds; specialized targets and added bounds
-are rejected. Records may also have custom Drop with borrowed references or
-views reached through finite owned record-field paths. Exclusive references
-permit referent mutation and caller-slot updates under ordinary call authority
+are rejected. Records and enums may have custom Drop with shared borrowed
+references or views, including finite payload and collection paths. Records may
+also carry exclusive references when every owned and transitively referenced
+borrow path is field-only. Exclusive references permit referent mutation and caller-slot updates under ordinary call authority
 and lifetime checks. Cleanup cannot exercise an exclusive descriptor with no
 DATA supplier, or an exclusive parent suspended by a retained child. Shared
 access through an outer reference remains shared, even when it exposes an
@@ -816,14 +817,15 @@ receivers retain these dependencies through their full expression. Hook checking
 uses the ordinary exclusive receiver contract; owning an immutable binding still
 permits its cleanup, but never grants mutation through a shared reference.
 
-Shared-only records may be stored in ordinary enum/Result payloads or lists. Inactive
-payloads and empty collections add no fabricated descriptor evidence; generated
-cleanup calls hooks only for actual values. Custom hooks on borrow-containing
-enums and owned Variant/Element borrow paths inside a hook's receiver remain
-unsupported. If any exclusive descriptor is reachable, transitive reference
-contents must also have field-only borrow paths: conditional shared paths in the
-same cleanup schema still require presence checking. Shared-only reference
-referents retain their existing conservative container/payload contract.
+Shared-only hooks may inspect or modify their owned payload and collection
+storage through ordinary checked access. Their shared referents remain read-only.
+Inactive payloads and empty collections need no manufactured descriptor evidence;
+generated cleanup calls hooks only for actual values, after the enclosing hook,
+and observes any payload changes it made. Signature effects may conservatively
+retain dependencies across possible payload/element schemas; this is not proof
+of active presence, element count, or independent exclusive authority. If any
+exclusive descriptor is reachable, all owned and transitive reference paths must
+remain field-only. Conditional exclusive cleanup is unsupported.
 Recursive borrowed schemas retain their existing restriction. Generated field-only
 cleanup does not dereference plain borrow descriptors. General traits and user
 type parameters are still unsupported.
@@ -846,8 +848,7 @@ and hosted argument context. Reporting failure does not change status 1; a trap
 in Drop still exits 70. Defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
 and process termination have no cleanup guarantee.
 
-Recursive data types, including recursion through `List`, are unsupported.
-User type generics, closures, pipes, iterators, shared ownership,
+Recursive borrowed schemas, user type generics, closures, pipes, iterators, shared ownership,
 foreign calls, concurrency, hardware access, and freestanding execution are
 outside this subset. See [core design](core-design.md) for accepted language
 contracts and [backend](backend.md) for host/target limitations.

@@ -478,18 +478,21 @@ The hook must have exactly `drop(mut self: Type) -> Unit`, without additional
 method origins or bounds. Its body uses the ordinary checker and authority
 publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
-Borrow-containing targets currently admit records with finite owned field paths.
-Field-only exclusive references use ordinary DATA, simultaneous-entitlement, and
-suspension checks; cleanup ownership never repairs referent authority. Reference
-referent traversal permits shared-only summaries, but if any exclusive descriptor
-is reachable it rejects conditional Variant/Element routes. Owned Variant/Element
-paths and borrowed enum hooks still diagnose until their presence and authority
-contracts are implemented. Cleanup retains
+Borrow-containing records and enums admit finite shared dependency schemas,
+including owned Variant/Element paths. If any owned or transitively referenced
+descriptor is exclusive, every dependency path must be field-only. Field-only
+exclusive references use ordinary DATA, simultaneous-entitlement, and suspension
+checks; cleanup ownership never repairs referent authority. Shared conditional
+summaries do not establish active presence or element multiplicity, so they cannot
+justify conditional exclusive cleanup. Cleanup retains
 custom-hook dependencies independently of explicit-use liveness, intersecting
 its use schema with actual stored evidence. An inactive payload or empty list
-has no descriptor at some schema paths; retention must not manufacture one.
-This filtering does not suppress implicit hook checking: shared-only wrapper
-schemas are conservatively checked through the same header/effect pipeline.
+has no descriptor at some schema paths; the retention filter must not manufacture
+one. This filtering does not suppress implicit hook checking. Ordinary signature
+effects may populate possible schema paths with conservative candidate or
+lifetime/static summaries; those do not assert physical payload presence or grant
+exclusive authority. Shared conditional hooks and their descendants use this same
+header/effect pipeline; each child reloads contents after preceding hook effects.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
 

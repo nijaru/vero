@@ -69,10 +69,11 @@ The embedded `std.text` library provides owning UTF-8 Text, zero-copy byte
 conversion, borrowed views, and explicit copying and appending.
 
 Field-only exclusive descriptors, borrowed slot rebinding, initialized
-`replace`/`swap`, origin-parameterized methods, custom Drop for borrow-free data
-and field-based borrowing, and closed application entry errors are supported.
+`replace`/`swap`, origin-parameterized methods, and custom Drop for borrow-free
+data, shared borrowing, or field-only exclusive borrowing are supported.
+Application entry errors may use closed value types.
 Arbitrary partial moves, exclusive components under variants/elements, recursive
-borrowed data, user type generics, general traits, closures, conditional borrowed
+borrowed data, user type generics, general traits, closures, conditional exclusive
 Drop, FFI, concurrency, hardware access, and freestanding execution are
 not implemented. The hosted runtime does not support Windows or 32-bit targets.
 

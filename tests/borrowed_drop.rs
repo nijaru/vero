@@ -82,10 +82,11 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 }
 
 #[test]
-fn borrowed_drop_keeps_conditional_hook_dependencies_guarded() {
+fn borrowed_drop_keeps_conditional_exclusive_dependencies_guarded() {
     for declarations in [
-        "enum R['a]{Full(ByteView['a]),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
-        "struct R['a]{items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+        "enum R['a]{Full(&'a mut I64),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+        "struct R['a]{p:&'a mut I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{}}",
+        "struct Hidden['a]{p:&'a mut I64}\nenum R['a,'b]{Full(&'a Hidden['b]),Empty}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
     ] {
         assert_eq!(
             kero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
@@ -95,6 +96,8 @@ fn borrowed_drop_keeps_conditional_hook_dependencies_guarded() {
             "T010"
         );
     }
+    let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{match self{R.Full(p)=>{*p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
+    assert_eq!(kero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"
 struct Via['a,'b]{view:&'a ByteView['b]}
 impl['a,'b] Drop for Via['a,'b]{fn drop(mut self:Via['a,'b])->Unit{let _=print_view(*self.view)}}
@@ -107,6 +110,115 @@ impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}
 fn main()->I64{var n=0;let parent=&mut n;let read=Read{p:&*parent};*parent=1;0}
 "#;
     assert_eq!(kero::check_source(hidden).err().unwrap().code, "B002");
+}
+
+#[test]
+fn shared_conditional_hooks_retain_actual_dependencies_through_cleanup() {
+    let declarations = format!(
+        r#"
+{SHARED}
+enum Choice['a]{{Empty,Full(Read['a]),Many(List[Read['a]])}}
+impl['a] Drop for Choice['a]{{fn drop(mut self:Choice['a])->Unit{{}}}}
+struct Batch['a]{{items:List[Read['a]]}}
+impl['a] Drop for Batch['a]{{fn drop(mut self:Batch['a])->Unit{{}}}}
+struct Maybe['a]{{item:Result[Read['a],IoError]}}
+impl['a] Drop for Maybe['a]{{fn drop(mut self:Maybe['a])->Unit{{}}}}
+"#
+    );
+    let declarations = format!(
+        "{declarations}\nfn install['a](mut choice:Choice['a],view:ByteView['a])->Unit{{choice=Choice.Full(Read{{view:view}})}}"
+    );
+    for body in [
+        "let choice:Choice['static]=Choice.Empty;0",
+        "let choice:Choice['static]=Choice.Many(list());0",
+        "let batch:Batch['static]=Batch{items:list()};0",
+        "let maybe:Maybe['static]=Maybe{item:Err(IoError.Read)};0",
+        "let choice=Choice.Full(Read{view:b\"S\"});let moved=move choice;0",
+        "var data=bytes();{let choice=Choice.Full(Read{view:data.view()})};data.push(65);0",
+    ] {
+        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
+    }
+    for (body, code) in [
+        (
+            "var data=bytes();let choice=Choice.Full(Read{view:data.view()});data.push(65);0",
+            "B002",
+        ),
+        (
+            "var data=bytes();var choice:Choice=Choice.Empty;install(choice,data.view());data.push(65);0",
+            "B002",
+        ),
+        (
+            "var data=bytes();let batch={var items:List[Read]=list();items.push(Read{view:data.view()});Batch{items:move items}};data.push(65);0",
+            "B002",
+        ),
+        (
+            "var data=bytes();let maybe=Maybe{item:Ok(Read{view:data.view()})};let taken=move data;0",
+            "B002",
+        ),
+        (
+            "let choice=Choice.Full(Read{view:bytes().view()});0",
+            "B003",
+        ),
+        (
+            "let choice={let data=bytes();Choice.Full(Read{view:data.view()})};0",
+            "B003",
+        ),
+        (
+            "let choice=Choice.Full(Read{view:b\"S\"});match move choice{Choice.Empty=>{},Choice.Full(read)=>{},Choice.Many(items)=>{}};0",
+            "B001",
+        ),
+    ] {
+        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+}
+
+#[test]
+fn native_shared_conditional_hooks_use_updated_payloads_and_actual_elements() {
+    let directory = Directory::new();
+    let binary=directory.build(&format!(r#"
+{SHARED}
+enum Choice['a]{{Empty,Full(Read['a]),Many(List[Read['a]])}}
+impl['a] Drop for Choice['a]{{
+    fn drop(mut self:Choice['a])->Unit{{
+        match mut self{{
+            Choice.Empty=>{{let _=print_view(b"0")}},
+            Choice.Full(read)=>{{let _=print_view(b"1");let _=print_view(read.view)}},
+            Choice.Many(reads)=>{{let _=print_i64(I64.from(reads.len()));reads.push(Read{{view:b"+"}})}}
+        }}
+    }}
+}}
+struct Batch['a]{{items:List[Read['a]]}}
+impl['a] Drop for Batch['a]{{fn drop(mut self:Batch['a])->Unit{{let _=print_view(b"X");let _=print_i64(I64.from(self.items.len()))}}}}
+fn take['a](move choice:Choice['a])->Unit{{}}
+fn error()->Result[Unit,IoError]{{Err(IoError.Read)}}
+fn fail['a](view:ByteView['a])->Result[Unit,IoError]{{let choice=Choice.Full(Read{{view:view}});error()?;Ok(())}}
+fn main()->I64{{
+    {{let empty:Choice['static]=Choice.Empty}}
+    {{let full=Choice.Full(Read{{view:b"A"}})}}
+    {{let empty:Choice['static]=Choice.Many(list())}}
+    {{var reads:List[Read['static]]=list();reads.push(Read{{view:b"B"}});reads.push(Read{{view:b"C"}});let many=Choice.Many(move reads)}}
+    {{let empty:Batch['static]=Batch{{items:list()}}}}
+    {{var reads:List[Read['static]]=list();reads.push(Read{{view:b"D"}});reads.push(Read{{view:b"E"}});let batch=Batch{{items:move reads}}}}
+    {{let inactive:Result[Choice['static],IoError]=Err(IoError.Read)}}
+    take(Choice.Full(Read{{view:b"F"}}))
+    match fail(b"G"){{Ok(_)=>{{}},Err(_)=>{{}}}}
+    var count=0
+    loop{{let choice=Choice.Full(Read{{view:b"H"}});count=count+1;if count<2{{continue}};break}}
+    var choice=Choice.Full(Read{{view:b"J"}})
+    choice=Choice.Full(Read{{view:b"K"}})
+    let moved=move choice
+    0
+}}
+"#),"shared-conditional-hooks");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"01AA0\n+2\nBC+X0\nX2\nDE1FF1GG1HH1HH1JJ1KK",
+        b"",
+    );
 }
 
 #[test]

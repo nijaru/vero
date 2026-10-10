@@ -159,17 +159,26 @@ that callback context survives aligned growth and nested owners. These checks
 ran on macOS arm64 only; they do not qualify the borrowed destructor slice below,
 type-generic Drop, Miri, or refreshed Linux behavior.
 
-`tests/borrowed_drop.rs` exercises custom Drop on records with shared field-borrowed
-dependencies. Checker cases retain referents after their last explicit read,
+`tests/borrowed_drop.rs` exercises custom Drop on records and enums with finite
+shared dependencies, including payload and collection schemas. Checker cases
+retain referents after their last explicit read,
 including empty hook bodies and pending scalar-result receivers; mutation,
 transfer, temporary/scope escape, and consuming destructuring diagnose. Shared
 payload/List wrappers retain actual evidence without inventing paths for inactive
 payloads or empty containers. Reverting that retention fix reproduces a checker
 panic in the sparse-wrapper case. Nested shared references retain their referents'
-borrowed data, while conditional hook receiver schemas remain guarded. Native cases observe hook-before-field order,
-owned transfers, returned descriptor independence, replacement, shared references,
-`?`, loop jumps, inactive payloads, and ascending collection callbacks. These
-checks ran on macOS arm64; they do not qualify the exclusive slice below, full
+borrowed data, while direct/hidden conditional exclusive schemas remain guarded.
+An initially empty enum updated through a mutable call retains its new borrowed
+payload. Consuming custom-Drop enum matching and mutation through shared referents
+still diagnose. Native cases observe hook-before-field order, owned transfers,
+returned descriptor independence, replacement, shared references, `?`, loop jumps,
+inactive payloads, and ascending collection callbacks. A shared enum hook appends
+to its selected List payload; generated cleanup observes the new length and drops
+each actual element once, including an initially empty list. Empty enum hooks run
+without invoking inactive payload hooks. Shared record hooks with List payloads
+run before the element callbacks. These cases rely on conservative retention,
+not presence or element-count proofs. These checks ran on macOS arm64; they do
+not qualify the exclusive slice below, full
 active-presence checking, recursive borrowed schemas, type-generic Drop, or other hosts.
 
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
