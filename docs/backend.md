@@ -105,11 +105,21 @@ retain the reference descriptor's slot. Explicit copy and append lower to
 requires exclusive destination access and a nonaliasing live source. Allocation
 remains the hosted fatal convenience; neither helper revalidates text.
 
-Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
+Unallocated empty Bytes/List owners use null handles: construction allocates neither
+payload nor owner metadata. Length, empty views, and destruction accept this sentinel;
+indexing checks bounds before dereferencing it. Initialization flags, not handle bits,
+distinguish initialized ownership and typed-error results. Copying empty bytes and
+appending empty text also need no owner allocation.
+
+First insertion receives the writable handle slot, initializes opaque owner metadata,
+and updates that actual caller slot. List insertion supplies its checked element
+layout, destructor callback, and entry context; generated code never inspects a Rust
+object. Bytes own an opaque buffer. Lists own contiguous aligned element storage and,
 for elements requiring cleanup, a generated C-ABI destructor callback. Callbacks
 receive the hosted entry context and element address; opaque lists retain that
 context until destruction, allowing destructor code to access arguments without
-a global store. The entry context outlives all generated owners. Push
+a global store. Empty lists have no elements or callback obligation; the first
+insertion registers that metadata. The entry context outlives all generated owners. Push
 transfers an initialized value without cloning. Indexed affine elements remain borrowed;
 they are not boxed individually or independently destroyed. Byte indexing lowers
 into an unsigned bounds check and native byte load. Immutable byte parameters

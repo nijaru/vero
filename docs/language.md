@@ -376,6 +376,10 @@ fn save['a](mut target: Result[ByteView['a], Unit], input: ByteView['a]) -> Unit
 }
 ```
 
+Constructing empty `Bytes` or `List[T]` allocates no payload or owner metadata.
+First insertion may allocate; allocation failure remains fatal in the implemented
+subset. Empty byte copying and empty text append also need no allocation.
+
 A list owns its allocation and stored descriptors, not their referents. `push`
 retains the inserted value's loans; moving a list retains its obligations.
 Copying a stored ByteView or shared reference with `at` does not borrow the list's

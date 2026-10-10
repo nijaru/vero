@@ -352,6 +352,18 @@ and cleanup versus non-unwinding traps. Standalone runtime tests exercise
 zero-sized logical counts across 2^63 without a large allocation or push loop;
 they do not qualify physically enormous collections.
 
+The standalone runtime's thread-local allocator counter checks zero allocation
+for empty Bytes/List construction, empty byte copy/append, views, and destruction.
+Restoring allocating empty Bytes construction fails that cost assertion under
+optimization. Existing aligned-growth, nested-owner, ZST, and callback cases use
+the writable-slot insertion ABI. The native empty-owner case in
+`tests/collections.rs` checks a successful empty argument, first insertion through
+record fields/mutable parameters/references, replacement, and transfer into an
+outer list. NULL success is distinguished by status and initialized ownership,
+not mistaken for a missing owner. Debug/release/Rust 1.91 gates and the records CLI
+passed on macOS arm64. Recoverable allocation, other hosts, and Miri remain
+unqualified for this slice.
+
 The two-module record parser exercises retained input, record indexing, borrowed
 keys, and early typed-error exits. Native cases cover valid and empty input,
 malformed/truncated records, invalid bytes, exact and oversized bounded reads,

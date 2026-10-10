@@ -6,8 +6,10 @@
 //! retain their signed ABI contracts. Context is stack-owned by
 //! native main; argv and its C strings remain borrowed until main returns. Main
 //! calls k_rt_init before source execution to establish the process signal policy. Bytes
-//! handles own Box<Vec<u8>>; list handles own Box<RawList>. Neither representation
-//! is exposed to generated code. Affine list elements have a generated drop
+//! unallocated empty handles are null; other handles own Box<Vec<u8>> or Box<RawList>.
+//! First insertion initializes the opaque owner through its writable handle slot;
+//! list layout/callback metadata comes from that insertion's checked element type.
+//! Neither Rust representation is exposed to generated code. Affine list elements have a generated drop
 //! callback; copyable elements need no callback or element cleanup loop.
 //!
 //! Generated code owns layout, initialization, access checking and cleanup:
@@ -213,7 +215,7 @@ pub unsafe extern "C" fn k_rt_argument(
     // SAFETY: this selected argv entry is a live NUL-terminated C string.
     let bytes = unsafe { CStr::from_ptr(argument) }.to_bytes().to_vec();
     // SAFETY: same exclusive output slot; ownership passes to the caller.
-    unsafe { out.write(Box::into_raw(Box::new(bytes)).cast()) };
+    unsafe { out.write(bytes_owner(bytes)) };
     0
 }
 
@@ -238,7 +240,7 @@ pub unsafe extern "C" fn k_rt_read_file(
     match read_file(path, limit) {
         Ok(bytes) => {
             // SAFETY: same output slot; transfer the sole new owner.
-            unsafe { out.write(Box::into_raw(Box::new(bytes)).cast()) };
+            unsafe { out.write(bytes_owner(bytes)) };
             0
         }
         Err(error) => error.status(),
@@ -272,30 +274,57 @@ pub extern "C" fn k_rt_print_i64(value: i64) -> i64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_bytes_new() -> *mut c_void {
-    Box::into_raw(Box::new(Vec::<u8>::new())).cast()
+    ptr::null_mut()
+}
+
+fn bytes_owner(bytes: Vec<u8>) -> *mut c_void {
+    if bytes.is_empty() {
+        ptr::null_mut()
+    } else {
+        Box::into_raw(Box::new(bytes)).cast()
+    }
+}
+
+// SAFETY: slot owns either the empty sentinel or one unique Box<Vec<u8>>;
+// its exclusive borrow prevents other accesses through the returned reference.
+unsafe fn bytes_mut(slot: &mut *mut c_void) -> &mut Vec<u8> {
+    if slot.is_null() {
+        *slot = Box::into_raw(Box::new(Vec::<u8>::new())).cast();
+    }
+    // SAFETY: first mutation initialized the unique owner, or it already existed.
+    unsafe { &mut *slot.cast::<Vec<u8>>() }
 }
 
 /// # Safety
 /// data/len lend a live readable ByteView; empty views may have null data.
-/// Allocates a new owner and explicitly copies the bytes.
+/// Explicitly copies bytes into a new owner; empty copies do not allocate.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: u64) -> *mut c_void {
     // SAFETY: the caller lends the readable bytes for this nonretaining copy.
     let bytes = unsafe { view(data, len) }.to_vec();
-    Box::into_raw(Box::new(bytes)).cast()
+    bytes_owner(bytes)
 }
 
 /// # Safety
-/// handle lends a live Bytes owner exclusively. data/len lend readable bytes
-/// disjoint from that owner and its allocation, even if growth is unnecessary.
+/// handle points to the exclusively lent writable slot of a live Bytes owner.
+/// data/len lend readable bytes disjoint from that owner and its allocation,
+/// even if growth is unnecessary.
 /// No other loan into the destination remains live during mutation/growth.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_append(handle: *mut c_void, data: *const c_void, len: u64) {
+pub unsafe extern "C" fn k_rt_bytes_append(
+    handle: *mut *mut c_void,
+    data: *const c_void,
+    len: u64,
+) {
     // SAFETY: the compiler proves exclusive destination access and nonaliasing
     // input. Extending may reallocate only the destination; neither UTF-8 source
     // nor already valid destination content is revalidated.
     let source = unsafe { view(data, len) };
-    let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
+    if source.is_empty() {
+        return;
+    }
+    // SAFETY: handle is the exclusively borrowed initialized owner slot.
+    let bytes = unsafe { bytes_mut(&mut *handle) };
     bytes.extend_from_slice(source);
 }
 
@@ -304,8 +333,10 @@ pub unsafe extern "C" fn k_rt_bytes_append(handle: *mut c_void, data: *const c_v
 /// ownership is consumed exactly once, including on typed-error cleanup paths.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
-    // SAFETY: the caller transfers the unique Box<Vec<u8>> back for destruction.
-    unsafe { drop(Box::from_raw(handle.cast::<Vec<u8>>())) };
+    if !handle.is_null() {
+        // SAFETY: the caller transfers the unique allocated owner for destruction.
+        unsafe { drop(Box::from_raw(handle.cast::<Vec<u8>>())) };
+    }
 }
 
 /// # Safety
@@ -338,7 +369,10 @@ pub unsafe extern "C" fn k_rt_text_count_scalars(data: *const c_void, len: u64) 
 /// handle is a live Bytes handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> u64 {
-    // SAFETY: the caller lends a live, initialized Box<Vec<u8>>.
+    if handle.is_null() {
+        return 0;
+    }
+    // SAFETY: the nonempty handle lends a live, initialized Box<Vec<u8>>.
     let bytes = unsafe { &*handle.cast::<Vec<u8>>() };
     length(bytes.len())
 }
@@ -349,18 +383,21 @@ pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> u64 {
 /// The compiler must preserve that loan; this call does not extend its lifetime.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_data(handle: *const c_void) -> *const c_void {
-    // SAFETY: the caller lends the live Vec; no ownership or lifetime is changed.
+    if handle.is_null() {
+        return ptr::null();
+    }
+    // SAFETY: the nonempty handle lends the live Vec without changing ownership.
     let bytes = unsafe { &*handle.cast::<Vec<u8>>() };
     bytes.as_ptr().cast()
 }
 
 /// # Safety
-/// handle is a live Bytes handle, exclusively borrowed through this call.
+/// handle points to the exclusively borrowed writable slot of a live Bytes owner.
 /// No view or other loan into its storage may remain live across mutation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: u8) {
-    // SAFETY: the caller lends the live Vec exclusively, with no outstanding views.
-    let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
+pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut *mut c_void, value: u8) {
+    // SAFETY: the caller lends its initialized owner slot exclusively.
+    let bytes = unsafe { bytes_mut(&mut *handle) };
     if bytes.len() == i64::MAX as usize {
         k_rt_trap(1);
     }
@@ -372,9 +409,11 @@ pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut c_void, value: u8) {
 /// No view or other loan into its storage may overlap the mutation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: u8) {
-    // SAFETY: the caller lends the live Vec exclusively for this mutation.
+    // The empty sentinel has no indexed element; check before dereferencing it.
+    // SAFETY: the caller lends the initialized owner, including the empty sentinel.
+    let at = index(unsafe { k_rt_bytes_len(handle) } as usize, at);
+    // SAFETY: a valid index proves this is a live nonempty Vec, lent exclusively.
     let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
-    let at = index(bytes.len(), at);
     bytes[at] = value;
 }
 
@@ -539,37 +578,40 @@ impl Drop for RawList {
         if self.capacity != 0 {
             let layout = self.allocation(self.capacity);
             // SAFETY: all elements have been dropped and data still owns this
-            // exact allocation/layout. ZST lists never allocate or deallocate.
+            // exact allocation/layout. ZST payloads never allocate or deallocate.
             unsafe { dealloc(self.data.as_ptr(), layout) };
         }
     }
 }
 
-/// # Safety
-/// size/align are the hosted element allocation layout. A supplied callback
-/// is a valid C-ABI destructor for exactly this layout, remains callable until
-/// drop, and obeys DropElement's contract. context remains valid for that callback
-/// through destruction; generated code passes the hosted entry context. None is
-/// valid only when elements need no cleanup. Ownership transfers into each push.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_new(
+pub extern "C" fn k_rt_list_new() -> *mut c_void {
+    ptr::null_mut()
+}
+
+/// # Safety
+/// handle points to the exclusively borrowed writable slot of a live list owner.
+/// No element loans remain. size/align and drop_element describe its checked
+/// element type and must agree on every insertion. The callback obeys DropElement,
+/// and context remains valid through destruction. None requires trivial cleanup.
+/// value points to one initialized disjoint element (null allowed for ZSTs).
+/// After push returns, the caller disarms its source: ownership transfers, not clones.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_push(
+    handle: *mut *mut c_void,
     context: *mut c_void,
     size: i64,
     align: i64,
     drop_element: Option<DropElement>,
-) -> *mut c_void {
-    Box::into_raw(Box::new(RawList::new(context, size, align, drop_element))).cast()
-}
-
-/// # Safety
-/// handle is a live list handle, exclusively borrowed, with no element loans.
-/// value points to a valid initialized element of its registered layout, disjoint
-/// from list storage (null allowed for ZSTs). After actual push returns, the caller
-/// disarms the temporary: its ownership bytes have transferred, not cloned.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_push(handle: *mut c_void, value: *const c_void) {
-    // SAFETY: the caller lends a live list exclusively through this transfer.
-    let list = unsafe { &mut *handle.cast::<RawList>() };
+    value: *const c_void,
+) {
+    // SAFETY: the caller lends exclusive initialized handle storage.
+    let slot = unsafe { &mut *handle };
+    if slot.is_null() {
+        *slot = Box::into_raw(Box::new(RawList::new(context, size, align, drop_element))).cast();
+    }
+    // SAFETY: this unique owner was initialized above or by an earlier insertion.
+    let list = unsafe { &mut *slot.cast::<RawList>() };
     // SAFETY: the initialized source and absence of loans satisfy push's contract.
     unsafe { list.push(value) };
 }
@@ -580,16 +622,21 @@ pub unsafe extern "C" fn k_rt_list_push(handle: *mut c_void, value: *const c_voi
 /// across push/drop. Affine elements may not be moved out of this address.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: u64) -> *const c_void {
-    // SAFETY: the caller lends a live, initialized list without mutation.
+    // SAFETY: the caller lends the initialized owner, including the empty sentinel.
+    let at = index(unsafe { k_rt_list_len(handle) } as usize, at);
+    // SAFETY: a valid index proves this is a live nonempty list, lent without mutation.
     let list = unsafe { &*handle.cast::<RawList>() };
-    list.slot(index(list.len, at)).cast()
+    list.slot(at).cast()
 }
 
 /// # Safety
 /// handle is a live list handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> u64 {
-    // SAFETY: the caller lends a live, initialized list without mutation.
+    if handle.is_null() {
+        return 0;
+    }
+    // SAFETY: the nonempty handle lends a live initialized list without mutation.
     let list = unsafe { &*handle.cast::<RawList>() };
     length(list.len)
 }
@@ -599,18 +646,67 @@ pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> u64 {
 /// is consumed exactly once; callbacks destroy each element before deallocation.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_drop(handle: *mut c_void) {
-    // SAFETY: the caller transfers this unique Box<RawList> back for destruction.
-    unsafe { drop(Box::from_raw(handle.cast::<RawList>())) };
+    if !handle.is_null() {
+        // SAFETY: the caller transfers this unique initialized owner for destruction.
+        unsafe { drop(Box::from_raw(handle.cast::<RawList>())) };
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::ffi::{CString, OsString};
     use std::mem::{align_of, size_of};
     use std::os::unix::ffi::OsStringExt;
     use std::process::{Command, Output};
+
+    struct CountingAllocator;
+    #[global_allocator]
+    static ALLOCATOR: CountingAllocator = CountingAllocator;
+    thread_local! {
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    // SAFETY: every operation delegates the same pointer/layout to System;
+    // thread-local scalar counting does not allocate or change ownership.
+    unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            // SAFETY: the allocator caller supplies a valid allocation layout.
+            unsafe { std::alloc::GlobalAlloc::alloc(&std::alloc::System, layout) }
+        }
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            // SAFETY: the caller transfers the matching System allocation/layout.
+            unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, pointer, layout) };
+        }
+        unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            // SAFETY: the caller supplies the original allocation and valid new size.
+            unsafe { std::alloc::GlobalAlloc::realloc(&std::alloc::System, pointer, layout, size) }
+        }
+    }
+
+    #[test]
+    fn empty_owner_construction_copy_and_drop_do_not_allocate() {
+        let before = ALLOCATIONS.with(Cell::get);
+        let mut bytes = std::hint::black_box(k_rt_bytes_new());
+        let list = std::hint::black_box(k_rt_list_new());
+        // SAFETY: zero-length views may be null; all handles are live empty owners,
+        // and the exclusively borrowed Bytes slot is initialized.
+        unsafe {
+            let copy = std::hint::black_box(k_rt_bytes_copy(ptr::null(), 0));
+            assert_eq!(k_rt_bytes_len(bytes), 0);
+            assert_eq!(k_rt_list_len(list), 0);
+            assert_eq!(k_rt_bytes_len(copy), 0);
+            k_rt_bytes_append(&mut bytes, ptr::null(), 0);
+            assert_eq!(view(k_rt_bytes_data(bytes), 0), &[]);
+            k_rt_bytes_drop(copy);
+            k_rt_bytes_drop(bytes);
+            k_rt_list_drop(list);
+        }
+        assert_eq!(ALLOCATIONS.with(Cell::get), before);
+    }
 
     // SAFETY comments on test blocks describe the fixture's actual ownership,
     // rather than assuming all unsafe runtime calls are automatically sound.
@@ -646,21 +742,23 @@ mod tests {
         let drops = RefCell::new(Vec::new());
         // SAFETY: exact Item layout/callback; the log outlives all transferred Items.
         unsafe {
-            let list = k_rt_list_new(
-                ptr::from_ref(&drops).cast_mut().cast(),
-                size_of::<Item>() as i64,
-                align_of::<Item>() as i64,
-                Some(drop_item),
-            );
+            let mut list = k_rt_list_new();
             for ordinal in 0..37 {
-                let bytes = k_rt_bytes_new();
-                k_rt_bytes_push(bytes, ordinal as u8);
+                let mut bytes = k_rt_bytes_new();
+                k_rt_bytes_push(&mut bytes, ordinal as u8);
                 let item = Item {
                     bytes,
                     ordinal,
                     drops: &drops,
                 };
-                k_rt_list_push(list, ptr::from_ref(&item).cast());
+                k_rt_list_push(
+                    &mut list,
+                    ptr::from_ref(&drops).cast_mut().cast(),
+                    size_of::<Item>() as i64,
+                    align_of::<Item>() as i64,
+                    Some(drop_item),
+                    ptr::from_ref(&item).cast(),
+                );
                 // Disarm only after push; no hidden clone or second destruction.
                 std::mem::forget(item);
             }
@@ -697,24 +795,33 @@ mod tests {
         // SAFETY: each inner list owns its Item; each outer slot owns its inner
         // list. All accesses borrow only between pushes and end before drops.
         unsafe {
-            let outer = k_rt_list_new(ptr::null_mut(), 8, 8, Some(drop_list_owner));
+            let mut outer = k_rt_list_new();
             for ordinal in 0..19 {
-                let inner = k_rt_list_new(
-                    ptr::from_ref(&drops).cast_mut().cast(),
-                    size_of::<Item>() as i64,
-                    align_of::<Item>() as i64,
-                    Some(drop_item),
-                );
-                let bytes = k_rt_bytes_new();
-                k_rt_bytes_push(bytes, ordinal as u8);
+                let mut inner = k_rt_list_new();
+                let mut bytes = k_rt_bytes_new();
+                k_rt_bytes_push(&mut bytes, ordinal as u8);
                 let item = Item {
                     bytes,
                     ordinal,
                     drops: &drops,
                 };
-                k_rt_list_push(inner, ptr::from_ref(&item).cast());
+                k_rt_list_push(
+                    &mut inner,
+                    ptr::from_ref(&drops).cast_mut().cast(),
+                    size_of::<Item>() as i64,
+                    align_of::<Item>() as i64,
+                    Some(drop_item),
+                    ptr::from_ref(&item).cast(),
+                );
                 std::mem::forget(item);
-                k_rt_list_push(outer, ptr::from_ref(&inner).cast());
+                k_rt_list_push(
+                    &mut outer,
+                    ptr::null_mut(),
+                    8,
+                    8,
+                    Some(drop_list_owner),
+                    ptr::from_ref(&inner).cast(),
+                );
                 let stored_inner = k_rt_list_at(outer, ordinal as u64)
                     .cast::<*mut c_void>()
                     .read();
@@ -740,9 +847,16 @@ mod tests {
         // SAFETY: the registered I64 layout matches every initialized source.
         // Values are copyable, and slot borrows end before mutation or drop.
         unsafe {
-            let list = k_rt_list_new(ptr::null_mut(), 8, 8, None);
+            let mut list = k_rt_list_new();
             for value in -9_i64..9 {
-                k_rt_list_push(list, ptr::from_ref(&value).cast());
+                k_rt_list_push(
+                    &mut list,
+                    ptr::null_mut(),
+                    8,
+                    8,
+                    None,
+                    ptr::from_ref(&value).cast(),
+                );
             }
             assert_eq!(k_rt_list_len(list), 18);
             for at in 0..18 {
@@ -771,17 +885,24 @@ mod tests {
         // SAFETY: matching Token layout/callback; transfers are disarmed after
         // push, slot loans end before destruction, and each owner drops once.
         unsafe {
-            let list = k_rt_list_new(ptr::null_mut(), 0, 128, Some(drop_token));
+            let mut list = k_rt_list_new();
             for at in 0..65 {
                 let token = Token;
-                k_rt_list_push(list, ptr::from_ref(&token).cast());
+                k_rt_list_push(
+                    &mut list,
+                    ptr::null_mut(),
+                    0,
+                    128,
+                    Some(drop_token),
+                    ptr::from_ref(&token).cast(),
+                );
                 std::mem::forget(token);
                 assert_eq!(k_rt_list_len(list), at + 1);
                 assert_eq!(k_rt_list_at(list, at).addr() % 128, 0);
             }
             assert_eq!(DROPS.load(Ordering::Relaxed), 0);
             k_rt_list_drop(list);
-            k_rt_list_drop(k_rt_list_new(ptr::null_mut(), 0, 1, None));
+            k_rt_list_drop(k_rt_list_new());
         }
         assert_eq!(DROPS.load(Ordering::Relaxed), 65);
 
@@ -790,12 +911,13 @@ mod tests {
         // SAFETY: every zero-byte Unit slot is initialized, alignment is 128,
         // and no loans or callback effects exist across this final push/drop.
         unsafe {
-            let list = k_rt_list_new(ptr::null_mut(), 0, 128, None);
+            let mut list = k_rt_list_new();
+            k_rt_list_push(&mut list, ptr::null_mut(), 0, 128, None, ptr::null());
             let high = 1_u64 << 63;
             (*list.cast::<RawList>()).len = high as usize;
             assert_eq!(k_rt_list_len(list), high);
             assert_eq!(k_rt_list_at(list, high - 1).addr() % 128, 0);
-            k_rt_list_push(list, ptr::null());
+            k_rt_list_push(&mut list, ptr::null_mut(), 0, 128, None, ptr::null());
             assert_eq!(k_rt_list_len(list), high + 1);
             assert_eq!(k_rt_list_at(list, high).addr() % 128, 0);
             k_rt_list_drop(list);
@@ -807,22 +929,22 @@ mod tests {
         // SAFETY: owners are distinct; each short view loan ends before the
         // next conflicting mutation. Each owner is dropped exactly once.
         unsafe {
-            let bytes = k_rt_bytes_new();
+            let mut bytes = k_rt_bytes_new();
             assert_eq!(k_rt_bytes_len(bytes), 0);
             for value in [0, 127, 255] {
-                k_rt_bytes_push(bytes, value);
+                k_rt_bytes_push(&mut bytes, value);
             }
             k_rt_bytes_set(bytes, 1, 128);
             let data = k_rt_bytes_data(bytes);
             assert_eq!(view(data, 3), &[0, 128, 255]);
             assert_eq!(view(data, 3)[2], 255);
-            let copy = k_rt_bytes_copy(data, 3);
+            let mut copy = k_rt_bytes_copy(data, 3);
             k_rt_bytes_set(bytes, 0, 7);
             assert_eq!(view(k_rt_bytes_data(copy), 3), &[0, 128, 255]);
-            k_rt_bytes_append(copy, k_rt_bytes_data(bytes), 3);
+            k_rt_bytes_append(&mut copy, k_rt_bytes_data(bytes), 3);
             assert_eq!(k_rt_bytes_len(copy), 6);
             assert_eq!(view(k_rt_bytes_data(copy), 6), &[0, 128, 255, 7, 128, 255]);
-            k_rt_bytes_append(copy, ptr::null(), 0);
+            k_rt_bytes_append(&mut copy, ptr::null(), 0);
             assert_eq!(k_rt_bytes_len(copy), 6);
             k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
@@ -1042,13 +1164,13 @@ mod tests {
                     k_rt_bytes_set(k_rt_bytes_new(), u64::MAX, 0);
                 }
                 "list_index" => {
-                    k_rt_list_at(k_rt_list_new(ptr::null_mut(), 8, 8, None), 0);
+                    k_rt_list_at(k_rt_list_new(), 0);
                 }
                 "layout" => {
-                    k_rt_list_new(ptr::null_mut(), 9, 8, None);
+                    RawList::new(ptr::null_mut(), 9, 8, None);
                 }
                 "alignment" => {
-                    k_rt_list_new(ptr::null_mut(), 8, 3, None);
+                    RawList::new(ptr::null_mut(), 8, 3, None);
                 }
                 "overflow" => {
                     let mut list = RawList::new(ptr::null_mut(), 0, 1, None);

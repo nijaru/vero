@@ -1308,26 +1308,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &handle)
             }
             Builtin::List => {
-                let Ty::List(item) = ty else {
-                    unreachable!("checked list constructor")
-                };
-                let id = self.module.ty(item);
-                let layout = &self.module.types.entries[id];
-                let (size, align) = (layout.size, layout.align);
-                let size = self.constant(size as i64);
-                let align = self.constant(align as i64);
-                let drop = if !self.module.program.needs_drop(item) {
-                    self.op(format!("llvm.mlir.zero : {PTR}"))
-                } else {
-                    self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
-                };
-                let handle = self
-                    .rt(
-                        "k_rt_list_new",
-                        &[("%ctx", PTR), (&size, "i64"), (&align, "i64"), (&drop, PTR)],
-                        Some(PTR),
-                    )
-                    .unwrap();
+                let handle = self.rt("k_rt_list_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)
             }
             Builtin::Argument | Builtin::ReadFile => {
@@ -1437,11 +1418,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &handle)
             }
             Builtin::AppendTextBytes => {
-                let handle = self.load(&args[0]);
                 let (data, len) = self.descriptor(&args[1]);
                 self.rt(
                     "k_rt_bytes_append",
-                    &[(&handle, PTR), (&data, PTR), (&len, "i64")],
+                    &[(&args[0].ptr, PTR), (&data, PTR), (&len, "i64")],
                     None,
                 );
                 self.unit()
@@ -1462,14 +1442,37 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
             }
             Builtin::Push => {
-                let handle = self.load(&args[0]);
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
-                    self.rt("k_rt_bytes_push", &[(&handle, PTR), (&byte, "i8")], None);
+                    self.rt(
+                        "k_rt_bytes_push",
+                        &[(&args[0].ptr, PTR), (&byte, "i8")],
+                        None,
+                    );
                 } else {
+                    let Ty::List(item) = &args[0].ty else {
+                        unreachable!("checked list insertion")
+                    };
+                    let id = self.module.ty(item);
+                    let layout = &self.module.types.entries[id];
+                    let (size, align) = (layout.size, layout.align);
+                    let size = self.constant(size as i64);
+                    let align = self.constant(align as i64);
+                    let drop = if !self.module.program.needs_drop(item) {
+                        self.op(format!("llvm.mlir.zero : {PTR}"))
+                    } else {
+                        self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
+                    };
                     self.rt(
                         "k_rt_list_push",
-                        &[(&handle, PTR), (&args[1].ptr, PTR)],
+                        &[
+                            (&args[0].ptr, PTR),
+                            ("%ctx", PTR),
+                            (&size, "i64"),
+                            (&align, "i64"),
+                            (&drop, PTR),
+                            (&args[1].ptr, PTR),
+                        ],
                         None,
                     );
                     self.initialized(&args[1], false);
@@ -1606,8 +1609,8 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8)
   llvm.func @k_rt_slice_status(i64, i64, i64) -> i64
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
-  llvm.func @k_rt_list_new(!llvm.ptr, i64, i64, !llvm.ptr) -> !llvm.ptr
-  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr)
+  llvm.func @k_rt_list_new() -> !llvm.ptr
+  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr)
   llvm.func @k_rt_list_at(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_drop(!llvm.ptr)

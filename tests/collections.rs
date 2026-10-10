@@ -40,6 +40,41 @@ fn collection_counts_offsets_and_byte_elements_require_unsigned_types() {
 }
 
 #[test]
+fn native_empty_owners_initialize_caller_slots_after_transfer_and_replacement() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Buffers{data:Bytes,items:List[I64]}
+fn grow(mut value:Buffers)->Unit{value.data.push(65);value.items.push(7)}
+fn through(move target:&mut Buffers)->Unit{grow(*target)}
+fn main()->Result[I64,IoError]{
+    let empty=argument(1)?
+    print_i64(I64.from(empty.len()))?
+    var value=Buffers{data:bytes(),items:list()}
+    print_i64(I64.from(value.data.len()))?
+    print_i64(I64.from(value.items.len()))?
+    grow(value)
+    let old=replace(value.data,bytes())
+    print_i64(I64.from(old.at(0)))?
+    through(&mut value)
+    var outer:List[Buffers]=list()
+    outer.push(move value)
+    print_i64(I64.from(outer.at(0).data.at(0)))?
+    print_i64(I64.from(outer.at(0).items.len()))?
+    Ok(0)
+}
+"#,
+        "empty-owner-slots",
+    );
+    expect(
+        &Command::new(binary).arg("").output().unwrap(),
+        0,
+        b"0\n0\n0\n65\n65\n2\n",
+        b"",
+    );
+}
+
+#[test]
 fn native_unsigned_offsets_evaluate_once_and_preserve_lending_and_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(
