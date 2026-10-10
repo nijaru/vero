@@ -82,7 +82,32 @@ impl FunctionChecker<'_> {
                     .or_insert_with(|| contents.clone());
             }
         }
-        self.capabilities = Frame::join(&frames);
+        self.capabilities = Frame::join(&frames, |index, position| {
+            let snapshot = &paths[index];
+            let contents = match position {
+                Position::Local(local, path) => snapshot
+                    .locals
+                    .get(local)
+                    .filter(|state| state.alive && !state.moved)
+                    .map(|state| (&state.borrowing, path)),
+                Position::Incoming(incoming, path) => snapshot
+                    .incoming
+                    .get(incoming)
+                    .map(|contents| (contents, path)),
+                Position::Temporary(owner, path) => snapshot
+                    .temporaries
+                    .get(owner)
+                    .map(|state| (&state.borrowing, path)),
+                Position::Expression(owner, path) if *owner == span => values
+                    .get(index)
+                    .and_then(|value| *value)
+                    .map(|contents| (contents, path)),
+                // Missing frozen/prepared/exit roles have no current owner
+                // context here. They are unknown, not verified inactive values.
+                _ => None,
+            };
+            contents.is_some_and(|(contents, path)| !contents.presence.may_contain(path))
+        });
         value
     }
 }

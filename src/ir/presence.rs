@@ -30,6 +30,26 @@ impl Presence {
         true
     }
 
+    // Missing shape stays unknown. Element summaries do not prove that a
+    // particular element or its payload is absent; outer excluded variants do.
+    pub fn may_contain(&self, path: &[Component]) -> bool {
+        for (index, part) in path.iter().enumerate() {
+            match part {
+                Component::Variant(tag) => {
+                    if self
+                        .tags(&path[..index])
+                        .is_some_and(|tags| !tags.contains(tag))
+                    {
+                        return false;
+                    }
+                }
+                Component::Element => return true,
+                Component::Field(_) => {}
+            }
+        }
+        true
+    }
+
     pub fn select(&mut self, path: &[Component], tag: usize) {
         self.tags.insert(path.to_vec(), BTreeSet::from([tag]));
         self.tags.retain(|nested, _| {
@@ -159,6 +179,25 @@ mod tests {
             .tags(&[])
             .expect("sum shape")
             .clone()
+    }
+
+    #[test]
+    fn absence_requires_current_owned_tags_not_missing_or_element_evidence() {
+        let mut shape = Presence::default();
+        assert!(shape.may_contain(&[Component::Variant(1)]));
+        shape.select(&[], 0);
+        assert!(!shape.may_contain(&[Component::Variant(1), Component::Element]));
+        assert!(shape.may_contain(&[
+            Component::Variant(0),
+            Component::Element,
+            Component::Variant(1)
+        ]));
+        assert!(shape.contains_always(&[Component::Variant(0)]));
+        let mut other = Presence::default();
+        other.select(&[], 1);
+        shape.merge(&other);
+        assert!(shape.may_contain(&[Component::Variant(0)]));
+        assert!(!shape.contains_always(&[Component::Variant(0)]));
     }
 
     #[test]

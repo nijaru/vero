@@ -323,13 +323,11 @@ impl FunctionChecker<'_> {
         let mut writes = vec![];
         for store in stored {
             let constant = store.access == Access::Shared && store.origin == Origin::Static;
-            let written_data = store
-                .candidates
-                .data(constant)
-                .qualify(&Proof::fact(Fact::Data(
-                    id,
-                    Port::Slot(store.source.clone()),
-                )));
+            let written_data = store.candidates.data(constant).called(
+                &Proof::fact(Fact::Data(id, Port::Slot(store.source.clone()))),
+                &Proof::fact(Fact::DataWhenPresent(id, Port::Slot(store.source.clone()))),
+                &store.candidates.when_present(),
+            );
             let genuine_constant = constant && store.candidates.supply.is_none();
             let target = store
                 .candidates
@@ -422,9 +420,11 @@ impl FunctionChecker<'_> {
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
             let constant = access == Access::Shared && origin == Origin::Static;
-            let supply = candidates
-                .data(constant)
-                .qualify(&Proof::fact(Fact::Data(id, Port::Result(path.clone()))));
+            let supply = candidates.data(constant).called(
+                &Proof::fact(Fact::Data(id, Port::Result(path.clone()))),
+                &Proof::fact(Fact::DataWhenPresent(id, Port::Result(path.clone()))),
+                &candidates.when_present(),
+            );
             let genuine_constant = constant && candidates.supply.is_none();
             let root = self.loans.issue_output(
                 Site::Output(site.clone(), index),

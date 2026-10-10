@@ -391,7 +391,7 @@ impl Frame {
         }
     }
 
-    pub fn join(paths: &[Self]) -> Self {
+    pub fn join(paths: &[Self], absent: impl Fn(usize, &Position) -> bool) -> Self {
         assert!(!paths.is_empty(), "continuing authority frames");
         let mut result = Self::default();
         for path in paths {
@@ -405,17 +405,27 @@ impl Frame {
                             value.derived.clone()
                         };
                         joined.places.extend(value.places.iter().cloned());
+                        // Authority still folds every possible supplier in this
+                        // pass. Guard-qualified supply is recomputed below.
+                        joined.supply.possible = true;
                     }
-                    joined.supply = Supply::alternatives([&joined.supply, &value.supply]);
                 } else {
                     result.values.insert(position.clone(), value.clone());
                 }
             }
         }
+        let inactive = Supply::absent();
+        let missing = Supply::lifetime();
         for (position, value) in &mut result.values {
-            if paths.iter().any(|path| !path.values.contains_key(position)) {
-                value.supply = value.supply.clone().qualify(&Proof::no());
-            }
+            value.supply = Supply::alternatives(paths.iter().enumerate().map(|(index, path)| {
+                if absent(index, position) {
+                    &inactive
+                } else {
+                    path.values
+                        .get(position)
+                        .map_or(&missing, |value| &value.supply)
+                }
+            }));
         }
         for held in result.values.keys() {
             for exercised in result.values.keys() {
@@ -742,7 +752,7 @@ mod tests {
         ghost.supply = Supply::lifetime();
         lifetime.seed(parent.clone(), ghost);
         for alternative in [lifetime, Frame::default()] {
-            let mut joined = Frame::join(&[real.clone(), alternative]);
+            let mut joined = Frame::join(&[real.clone(), alternative], |_, _| false);
             assert!(joined.value(&parent).supply.possible);
             assert_eq!(joined.value(&parent).supply.guarantee(), &Proof::no());
             let moved = local(1);
@@ -757,8 +767,38 @@ mod tests {
             );
             assert_eq!(joined.value(&child).supply.guarantee(), &Proof::no());
         }
-        let guaranteed = Frame::join(&[real.clone(), real]);
+        let guaranteed = Frame::join(&[real.clone(), real], |_, _| false);
         assert_eq!(guaranteed.value(&parent).supply.guarantee(), &Proof::yes());
+    }
+
+    #[test]
+    fn verified_inactive_roles_do_not_discharge_missing_frozen_roles() {
+        let current = local(0);
+        let frozen = Position::Expression(
+            Span {
+                source: 0,
+                start: 10,
+                end: 11,
+            },
+            vec![],
+        );
+        let mut real = Frame::default();
+        real.seed(current.clone(), value(BTreeSet::from([place(100)])));
+        real.copy(frozen.clone(), &BTreeSet::from([current.clone()]));
+        let joined = Frame::join(&[real, Frame::default()], |index, position| {
+            index == 1 && position == &current
+        });
+        assert!(joined.value(&current).supply.possible);
+        assert_eq!(joined.value(&current).supply.guarantee(), &Proof::no());
+        assert_eq!(joined.value(&current).supply.when_present(), &Proof::yes());
+        assert_eq!(joined.value(&frozen).supply.when_present(), &Proof::no());
+        let mut lifetime = joined.clone();
+        let mut missing = value(BTreeSet::new());
+        missing.supply = Supply::lifetime();
+        lifetime.seed(current.clone(), missing);
+        let mixed = Frame::join(&[joined, lifetime], |_, _| false);
+        assert!(mixed.value(&current).supply.possible);
+        assert_eq!(mixed.value(&current).supply.when_present(), &Proof::no());
     }
 
     #[test]
@@ -773,7 +813,11 @@ mod tests {
             .into_iter()
             .map(|port| {
                 let mut v = value(BTreeSet::from([place(100)]));
-                v.supply = v.supply.qualify(&Proof::fact(Fact::Data(0, port.clone())));
+                v.supply = v.supply.called(
+                    &Proof::fact(Fact::Data(0, port.clone())),
+                    &Proof::fact(Fact::DataWhenPresent(0, port.clone())),
+                    &Proof::yes(),
+                );
                 Outgoing {
                     position: target.clone(),
                     port: Some(port),

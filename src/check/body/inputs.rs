@@ -44,6 +44,14 @@ impl Candidates {
         });
     }
 
+    pub fn when_present(&self) -> crate::check::authority::proof::Proof {
+        self.supply
+            .as_ref()
+            .map_or_else(crate::check::authority::proof::Proof::yes, |supply| {
+                supply.when_present().clone()
+            })
+    }
+
     pub fn data(&self, shared_static: bool) -> Supply {
         self.supply.clone().unwrap_or_else(|| {
             if shared_static {
@@ -63,6 +71,7 @@ pub(super) struct Input {
     pub passing: Passing,
     pub storage: Option<Place>,
     pub supply: Supply,
+    pub present: bool,
 }
 
 impl FunctionChecker<'_> {
@@ -83,8 +92,21 @@ impl FunctionChecker<'_> {
             passing,
             value.place.cloned(),
             Supply::real(),
+            false,
+            true,
         )];
-        while let Some((base, ty, actual, borrowing, passing, storage, ancestor)) = pending.pop() {
+        while let Some((
+            base,
+            ty,
+            actual,
+            borrowing,
+            passing,
+            storage,
+            ancestor,
+            ancestor_absent,
+            ancestor_present,
+        )) = pending.pop()
+        {
             let actual_leaves = self
                 .program
                 .borrow_components(&actual)
@@ -100,14 +122,20 @@ impl FunctionChecker<'_> {
                     .positions_at(&path)
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
-                let mut supply = Supply::alternatives(
-                    positions
-                        .iter()
-                        .map(|position| &self.capabilities.value(position).supply),
-                )
-                .qualify(ancestor.guarantee());
-                if !borrowing.presence.contains_always(&path) {
-                    supply = supply.qualify(&crate::check::authority::proof::Proof::no());
+                let absent = ancestor_absent || !borrowing.presence.may_contain(&path);
+                let present = ancestor_present && borrowing.presence.contains_always(&path);
+                let mut supply = if absent {
+                    Supply::absent()
+                } else {
+                    Supply::alternatives(
+                        positions
+                            .iter()
+                            .map(|position| &self.capabilities.value(position).supply),
+                    )
+                }
+                .within(&ancestor);
+                if !present {
+                    supply = supply.without_universal();
                 }
                 if let Ty::Reference {
                     access, referent, ..
@@ -153,6 +181,8 @@ impl FunctionChecker<'_> {
                         nested_passing,
                         (!roots.is_empty()).then_some(place),
                         supply.clone(),
+                        absent,
+                        present,
                     ));
                 }
                 let storage = storage.as_ref().map(|storage| {
@@ -168,6 +198,7 @@ impl FunctionChecker<'_> {
                     passing,
                     storage,
                     supply,
+                    present,
                 });
             }
         }

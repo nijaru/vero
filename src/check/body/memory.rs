@@ -132,7 +132,11 @@ impl FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 super::capabilities::Value {
-                    supply: super::capabilities::Supply::lifetime(),
+                    supply: if contents.presence.may_contain(&path) {
+                        super::capabilities::Supply::lifetime()
+                    } else {
+                        super::capabilities::Supply::absent()
+                    },
                     access,
                     places: BTreeSet::new(),
                     derived: crate::check::authority::proof::Proof::no(),

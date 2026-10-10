@@ -331,10 +331,17 @@ impl FunctionChecker<'_> {
                 .into_iter()
                 .map(|position| &self.capabilities.value(&position).supply),
         );
-        self.require_supply(supply, span)
+        // A completed standalone reference is initialized whenever this
+        // expression executes; projection does not create possible DATA.
+        self.require_supply(supply, true, span)
     }
 
-    fn require_supply(&mut self, supply: super::capabilities::Supply, span: Span) -> Result<()> {
+    fn require_supply(
+        &mut self,
+        supply: super::capabilities::Supply,
+        present: bool,
+        span: Span,
+    ) -> Result<()> {
         if !supply.possible {
             return Err(Diagnostic::new(
                 span,
@@ -344,7 +351,11 @@ impl FunctionChecker<'_> {
         }
         self.proofs.accesses.push(crate::check::authority::Access {
             kind: crate::check::authority::Requirement::Data,
-            permission: supply.guarantee().clone(),
+            permission: if present {
+                supply.when_present().clone()
+            } else {
+                supply.guarantee().clone()
+            },
             span,
         });
         Ok(())
@@ -411,7 +422,7 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<()> {
         if input.ty.borrow().expect("input descriptor").1 == Access::Exclusive {
-            self.require_supply(input.supply.clone(), span)?;
+            self.require_supply(input.supply.clone(), input.present, span)?;
         }
         let holder = input
             .storage

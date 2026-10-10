@@ -18,20 +18,22 @@ impl FunctionChecker<'_> {
         use ir::capabilities::Port;
         let mut frame = BTreeMap::new();
         let mut present = std::collections::BTreeSet::new();
+        let mut absent = std::collections::BTreeSet::new();
         if let Some(value) = value {
-            for (path, roots) in value.components() {
-                if !roots.is_empty() {
-                    if value.presence.contains_always(path) {
-                        present.insert(Port::Result(path.to_vec()));
-                    }
-                    frame.insert(
-                        Port::Result(path.to_vec()),
-                        value
-                            .positions_at(path)
-                            .cloned()
-                            .collect::<std::collections::BTreeSet<_>>(),
-                    );
+            // Every declared port is an obligation, including sparse payloads
+            // with no role. Only this current value's shape can discharge one.
+            for (path, _) in self
+                .program
+                .borrow_components(&self.program.signatures[self.function].result)
+            {
+                let port = Port::Result(path.clone());
+                if value.presence.contains_always(&path) {
+                    present.insert(port.clone());
                 }
+                if !value.presence.may_contain(&path) {
+                    absent.insert(port.clone());
+                }
+                frame.insert(port, value.positions_at(&path).cloned().collect());
             }
         }
         // Observe the original caller destinations, not the referents of a
@@ -45,6 +47,9 @@ impl FunctionChecker<'_> {
                     .contains_always(&path)
                 {
                     present.insert(Port::Slot(source.clone()));
+                }
+                if !self.incoming_contents[&address].presence.may_contain(&path) {
+                    absent.insert(Port::Slot(source.clone()));
                 }
                 self.incoming_contents[&address]
                     .positions_at(&path)
@@ -66,11 +71,14 @@ impl FunctionChecker<'_> {
                 if state.borrowing.presence.contains_always(&path) {
                     present.insert(Port::Slot(source.clone()));
                 }
+                if !state.borrowing.presence.may_contain(&path) {
+                    absent.insert(Port::Slot(source.clone()));
+                }
                 state.borrowing.positions_at(&path).cloned().collect()
             };
             frame.insert(Port::Slot(source), positions);
         }
-        let outcome = freeze(&self.capabilities, frame, &present);
+        let outcome = freeze(&self.capabilities, frame, &present, &absent);
         self.proofs.outgoing.push(outcome);
     }
 
@@ -108,6 +116,7 @@ fn freeze(
         std::collections::BTreeSet<ir::capabilities::Position>,
     >,
     present: &std::collections::BTreeSet<ir::capabilities::Port>,
+    absent: &std::collections::BTreeSet<ir::capabilities::Port>,
 ) -> crate::check::authority::Outcome {
     use crate::check::authority::{Outcome, proof::Proof};
     let mut outcome = Outcome::default();
@@ -118,11 +127,21 @@ fn freeze(
                 .map(|position| &capabilities.value(position).supply),
         );
         let data = if present.contains(port) {
-            supply.guarantee().clone()
+            // Verified presence discharges the guard of this current role,
+            // not the inactive alternatives of its earlier enclosing value.
+            supply.when_present().clone()
         } else {
             Proof::no()
         };
         outcome.data.insert(port.clone(), data);
+        if port.finite() {
+            let conditional = if absent.contains(port) {
+                Proof::yes()
+            } else {
+                supply.when_present().clone()
+            };
+            outcome.data_when_present.insert(port.clone(), conditional);
+        }
     }
     for positions in ports.values_mut() {
         positions.retain(|position| capabilities.value(position).supply.possible);
@@ -341,7 +360,7 @@ mod tests {
             },
         );
         let present = ports.keys().cloned().collect();
-        let outcome = freeze(&absent, ports.clone(), &present);
+        let outcome = freeze(&absent, ports.clone(), &present, &BTreeSet::new());
         assert!(!outcome.derived.contains_key(&returned));
         assert_eq!(outcome.data[&returned], Proof::no());
         assert!(
@@ -360,10 +379,10 @@ mod tests {
                 derived: Proof::no(),
             },
         );
-        let joined = Frame::join(&[absent, supplied]);
+        let joined = Frame::join(&[absent, supplied], |_, _| false);
         assert!(joined.value(&result).supply.possible);
         assert_eq!(joined.value(&result).supply.guarantee(), &Proof::no());
-        let outcome = freeze(&joined, ports, &present);
+        let outcome = freeze(&joined, ports, &present, &BTreeSet::new());
         assert_eq!(outcome.data[&returned], Proof::no());
         assert_eq!(outcome.data[&slot], Proof::yes());
         assert_eq!(
@@ -390,6 +409,7 @@ mod tests {
             &ghost,
             BTreeMap::from([(returned.clone(), BTreeSet::from([result]))]),
             &present,
+            &BTreeSet::new(),
         );
         assert!(!outcome.derived.contains_key(&returned));
         assert!(outcome.permissions.is_empty());

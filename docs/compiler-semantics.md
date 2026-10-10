@@ -357,34 +357,50 @@ neither infers phantom arguments nor supplies DATA or outgoing peer guarantees.
 Actual static descriptors remain supplied values even without an owned address.
 An empty candidate set alone never proves static data.
 
-Current descriptor state distinguishes possible DATA from an all-alternatives
-supply proof. Relocation preserves both; copies, borrows, weak writes, aliasing
-call effects, and continuing joins intersect supply proofs, including lifetime-only
-or missing roles. Exclusive descriptor exercise requires that proof, even through
-a read-only route. A real branch cannot repair an unverified recursive branch by
-sharing its storage position. Shared lifetime summaries remain conservative.
+Current descriptor state distinguishes possible DATA, universal supply, and
+DATA whenever a particular role physically exists. Lifetime-only or unknown
+missing roles prove neither guarantee. Verified inactive owner payloads prove
+conditional DATA vacuously, but supply no possible DATA. Copies, borrows, weak
+writes, aliasing call effects, and joins intersect the appropriate proofs.
+Each branch qualifies its current storage and result roles before shapes merge;
+missing frozen/prepared/exit roles do not acquire another owner's absence proof.
+Projection that loses the enclosing context remains conservative. Origins and
+retention obligations survive vacuous DATA unchanged.
 
-DATA publication observes ports before dropping absent/lifetime-only authority
-roles. Every continuing exit must prove the port's DATA and unconditional physical
-presence. A finite payload path requires singleton matching tags at every variant
-step; element schemas provide no multiplicity proof. Result and original caller-slot
-snapshots stay independent of later stores. DATA facts join the same grounded,
-positive publication process as authority facts; cycles cannot bootstrap them.
-They do not create loan provenance, derivation, or peer permissions.
+A completed standalone reference is initialized whenever its expression executes;
+its conditional supply proof can then discharge the DATA guard. Calls require the
+actual occurrence's presence before using the same rule. Immediate rejection of
+an exclusive role without any possible DATA remains, including through read-only
+routes. A real branch cannot repair an active lifetime-only or unverified recursive
+alternative. DATA guards do not prove exclusive entitlement or peer independence.
 
-Call DATA substitution intersects every formally eligible supplier occurrence,
-including absent payloads and nested routes behind absent references. Eligibility
-uses the signature's origin, access, passing, and lending rules before filtering
-actual loan roots. An absent occurrence contributes a failed obligation, not a
-fabricated loan. Actual occurrence shape and enclosing reference supply qualify
-these obligations. Shared static data needs no supplier only when no eligible
-formal occurrence exists, not merely when actual candidates disappeared. A weak
-address update also includes the old destination's supply. Exact replacement uses
-the callee's whole-port DATA guarantee; baseline retention is not a new DATA
-alternative. This deliberately conservative substitution does not infer which
-input a private body chooses. Guard-qualified conditional DATA and authority
-certificates remain unfinished; exclusive payload and element admission stays
-rejected.
+Publication observes the complete declared result/caller-slot schema on every
+continuing exit, before filtering absent/lifetime-only authority roles. Conditional
+finite-port facts are true only for verified inactive current shape or supplied
+roles whenever present. Universal DATA additionally requires physical presence:
+singleton matching tags at each payload step, or an initialized root. A selected
+root can therefore discharge its earlier payload guard. Element ports receive no
+conditional certificate. Original caller slots remain distinct from rebound
+pointers. All facts use the same grounded positive publication process; cycles
+cannot bootstrap them. No DATA fact creates provenance, derivation, or permission.
+
+Call substitution includes every eligible supplier occurrence, even absent payloads
+and nested routes behind absent references. Eligibility follows the signature's
+origin, access, passing, and lending rules before filtering actual roots. Universal
+supply still requires every supplier. Conditional DATA instead combines the checked
+callee's when-present guarantee with every eligible input's when-present guarantee:
+well-formed actual inputs justify any output the callee produces. Verified absence
+discharges only that conditional obligation; unknown/lifetime-only evidence remains
+unproved. Descendants require the conditional validity of every reference ancestor.
+The empty conditional conjunction proves no output absence or physical candidate.
+Shared static provenance still requires no eligible formal supplier, not merely
+missing actual candidates. Weak updates also include the old destination's supply;
+exact replacement uses the whole-port guarantee without turning baseline retention
+into a new DATA alternative. No rule predicts an opaque call's selected tag.
+
+These finite conditional DATA facts transport shared payloads and support guarded
+root checking. They do not complete co-presence, lineage, or suspension certificates;
+exclusive payload/element admission and conditional exclusive cleanup stay rejected.
 
 Writable explicit references receive signature-permitted weak referent stores.
 All candidate sets are computed before effects are installed. A referent store

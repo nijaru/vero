@@ -9,6 +9,18 @@ pub enum Port {
     Slot(Incoming),
 }
 
+impl Port {
+    pub fn finite(&self) -> bool {
+        match self {
+            Self::Result(path) => !path.contains(&Component::Element),
+            Self::Slot(source) => !source
+                .route
+                .iter()
+                .any(|step| matches!(step, super::incoming::Step::Component(Component::Element))),
+        }
+    }
+}
+
 // Source, scope cleanup, and replacement have separate finite identities.
 // Cleanup paths are owner-relative; replacement paths are destination-relative.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -55,6 +67,8 @@ pub enum Position {
 pub struct Capabilities {
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
+    // For finite owned payload paths: DATA whenever this port exists.
+    pub data_when_present: BTreeSet<Port>,
     // Qualified exclusive transport from entitled explicit incoming inputs.
     pub derived: BTreeSet<Port>,
     // (Retained port, exercised port): a directed all-exits permission.
@@ -77,6 +91,12 @@ impl Capabilities {
                 leaf.borrow().expect("caller-slot descriptor").1,
             );
         }
+        assert!(
+            self.data_when_present
+                .iter()
+                .all(|port| ports.contains_key(port) && port.finite()),
+            "finite conditional DATA ports"
+        );
         assert!(
             self.data.iter().all(|port| ports.contains_key(port)),
             "unconditional DATA interface ports"

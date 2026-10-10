@@ -21,6 +21,7 @@ pub(super) struct Access {
 #[derive(Default)]
 pub(super) struct Outcome {
     pub data: BTreeMap<Port, proof::Proof>,
+    pub data_when_present: BTreeMap<Port, proof::Proof>,
     pub derived: BTreeMap<Port, proof::Proof>,
     pub permissions: BTreeMap<(Port, Port), proof::Proof>,
 }
@@ -70,6 +71,22 @@ impl Draft {
                 facts.data.insert(port);
             }
         }
+        let conditional_ports = self
+            .proofs
+            .outgoing
+            .iter()
+            .flat_map(|frame| frame.data_when_present.keys().cloned())
+            .collect::<BTreeSet<_>>();
+        for port in conditional_ports {
+            if self.proofs.outgoing.iter().all(|frame| {
+                frame
+                    .data_when_present
+                    .get(&port)
+                    .is_some_and(|proof| proof.evaluate(published))
+            }) {
+                facts.data_when_present.insert(port);
+            }
+        }
         for port in &ports {
             if self
                 .proofs
@@ -115,12 +132,19 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             }
             let facts = draft.guarantees(&published);
             let current = &mut published[id];
-            let before = current.data.len() + current.derived.len() + current.permissions.len();
+            let before = current.data.len()
+                + current.data_when_present.len()
+                + current.derived.len()
+                + current.permissions.len();
             current.data.extend(facts.data);
+            current.data_when_present.extend(facts.data_when_present);
             current.derived.extend(facts.derived);
             current.permissions.extend(facts.permissions);
-            changed |=
-                before != current.data.len() + current.derived.len() + current.permissions.len();
+            changed |= before
+                != current.data.len()
+                    + current.data_when_present.len()
+                    + current.derived.len()
+                    + current.permissions.len();
         }
         if !changed {
             break;
@@ -190,7 +214,7 @@ fn main()->I64{0}
     }
 
     #[test]
-    fn missing_suppliers_are_obligations_not_static_constants() {
+    fn verified_absence_does_not_manufacture_static_provenance() {
         let program = crate::check_source(
             r#"
 enum Opt['a]{None,Some(&'a I64)}
@@ -217,9 +241,124 @@ fn main()->I64{0}
         };
         assert!(data("unwrap").contains(&Port::Result(vec![])));
         assert!(data("nested").contains(&Port::Result(vec![])));
+        // The checked callee plus conditionally well-formed inputs proves
+        // DATA if these initialized root results return. That does not turn
+        // absent suppliers into physical provenance or static storage.
         for name in ["choose", "absent", "deep", "static_select", "static_absent"] {
-            assert!(data(name).is_empty(), "{name}");
+            assert!(data(name).contains(&Port::Result(vec![])), "{name}");
         }
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "static_absent")
+            .unwrap();
+        let value = program.functions[id].body.tail.as_ref().unwrap();
+        assert!(
+            !program.functions[id]
+                .loans
+                .has_data(value.borrowing.roots().iter().copied())
+        );
+    }
+
+    #[test]
+    fn finite_conditional_data_preserves_absence_without_publishing_authority() {
+        let program=crate::check_source(r#"
+enum Opt['a]{None,Some(&'a I64)}
+fn identity['a](v:Opt['a])->Opt['a]{v}
+fn forward['a](v:Opt['a])->Opt['a]{identity(v)}
+fn branch['a](p:&'a I64,flag:Bool)->Opt['a]{if flag{Opt.Some(p)}else{Opt.None}}
+fn stored['a](p:&'a I64,flag:Bool)->Opt['a]{var v:Opt['a]=Opt.None;if flag{v=Opt.Some(p)};v}
+fn empty['a]()->Opt['a]{Opt.None}
+fn empty_forward['a]()->Opt['a]{let v:Opt['a]=Opt.None;identity(v)}
+fn selected['a](v:Opt['a])->&'a I64{match forward(v){Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
+fn early['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{if flag{return Err(IoError.Read)};Ok(forward(v))}
+fn propagate['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{early(v,flag)?;Ok(forward(v))}
+fn clear['a](mut v:Opt['a])->Unit{v=Opt.None}
+fn rebind['r,'a](move mut p:&'r mut Opt['a],move next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{*p=Opt.None;p=move next;result}
+fn ghost()->&'static I64{ghost()}
+fn broken(mut v:Opt['static])->Unit{v=Opt.Some(ghost())}
+fn invalidated()->Opt['static]{var v:Opt['static]=Opt.None;broken(v);v}
+fn loop_value()->Opt['static]{loop_value()}
+fn loop_forward()->Opt['static]{loop_value()}
+fn list_forward['a](move v:List[&'a I64])->List[&'a I64]{move v}
+fn main()->I64{0}
+"#).unwrap();
+        let facts = |name: &str| {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            &program.functions[id].capabilities
+        };
+        let some = Port::Result(vec![crate::ir::borrowing::Component::Variant(1)]);
+        for name in [
+            "identity",
+            "forward",
+            "branch",
+            "stored",
+            "empty",
+            "empty_forward",
+        ] {
+            assert!(facts(name).data_when_present.contains(&some), "{name}");
+            assert!(!facts(name).data.contains(&some), "{name}");
+            assert!(facts(name).derived.is_empty(), "{name}");
+            assert!(facts(name).permissions.is_empty(), "{name}");
+        }
+        assert!(facts("selected").data.contains(&Port::Result(vec![])));
+        let nested = Port::Result(vec![
+            crate::ir::borrowing::Component::Variant(0),
+            crate::ir::borrowing::Component::Variant(1),
+        ]);
+        for name in ["early", "propagate"] {
+            assert!(facts(name).data_when_present.contains(&nested), "{name}");
+            assert!(!facts(name).data.contains(&nested), "{name}");
+        }
+        let slot = Port::Slot(Incoming::new(
+            0,
+            vec![crate::ir::borrowing::Component::Variant(1)],
+        ));
+        assert!(facts("clear").data_when_present.contains(&slot));
+        let original = Port::Slot(
+            Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Variant(1)]),
+        );
+        assert!(facts("rebind").data_when_present.contains(&original));
+        assert!(!facts("rebind").data.contains(&original));
+        for name in [
+            "ghost",
+            "broken",
+            "invalidated",
+            "loop_value",
+            "loop_forward",
+            "list_forward",
+        ] {
+            assert!(facts(name).data_when_present.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn lifetime_first_join_does_not_erase_later_unverified_authority() {
+        let program = crate::check_source(
+            r#"
+enum Side{Missing,Bad,Good}
+fn ghost()->&'static mut I64{ghost()}
+fn cyclic['a](move p:&'a mut I64)->&'a mut I64{cyclic(move p)}
+fn combine(move p:&'static mut I64,side:Side)->&'static mut I64{
+    match side{Side.Missing=>{ghost()},Side.Bad=>{cyclic(move p)},Side.Good=>{move p}}
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "combine")
+            .unwrap();
+        let facts = &program.functions[id].capabilities;
+        assert!(facts.derived.is_empty());
+        assert!(facts.data_when_present.is_empty());
+        assert!(facts.data.is_empty());
     }
 
     #[test]

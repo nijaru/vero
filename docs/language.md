@@ -448,7 +448,11 @@ than fabricating authority. Every continuing alternative must justify DATA;
 joining a real descriptor with lifetime-only evidence does not make the latter
 usable. Calls use checked all-exit DATA guarantees and preserve missing supplier
 obligations instead of treating absent inputs as static values. Unverified recursive
-returns cannot bootstrap those guarantees.
+returns cannot bootstrap those guarantees. Finite shared payloads also carry
+DATA guarantees conditioned on their physical presence. Known inactive payloads
+are distinct from active lifetime-only values; an initialized selected root can
+discharge that guard without inventing a supplier, address, or exclusive permission.
+Opaque calls still discard selected-tag knowledge.
 
 Exclusive descriptor slots can be rebound without retargeting surviving children
 of their old value. A callee may replace a referenced slot and return a child of

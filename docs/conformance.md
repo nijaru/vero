@@ -197,7 +197,7 @@ and error-exit native suites exercise tag-dispatched cleanup, hook-updated paylo
 field/element order, transfers, and frozen exits. Checking now joins finite payload
 cleanup alternatives instead of applying mutually exclusive hooks sequentially.
 These checks ran on macOS arm64; they do not qualify exclusive payloads, conditional
-DATA/call certificates, collection multiplicity, recursive borrowing, Miri, or
+authority/call completion, collection multiplicity, recursive borrowing, Miri, or
 refreshed other-platform behavior.
 
 Checker DATA cases distinguish possible retention from universal supply through
@@ -207,7 +207,13 @@ caller slots, early returns and `?`, missing nested suppliers, static fallback,
 and recursive nonpublication. The former mixed real/recursive lifetime-only Ex
 acceptance now diagnoses `B002`: structural checking does not prove the recursive
 alternative nonreturning or let its peer supply DATA. Shared summary reads remain
-unchanged. These are unconditional guarantees, not qualification for Ex payloads
+unchanged. Finite when-present DATA cases additionally cover optional shared
+forwarding, empty forwarding without manufactured provenance, current storage and
+branch-result joins, selected roots, original slots, opaque invalidation, and absent
+reference ancestors. Missing frozen roles remain unproved. A three-arm lifetime /
+unverified / real join regression protects the unverified Derived obligation;
+the test fails before the running-supplier fix. These are shared conditional DATA
+and guarded-root checks, not qualification for Ex payloads, co-presence authority,
 or element multiplicity.
 
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
