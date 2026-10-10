@@ -227,7 +227,7 @@ and transitive reference paths. Cases require supplied DATA and unsuspended pare
 access at implicit destruction, even when a child's only remaining use is another
 hook. Destructor-written caller slots retain their new dependencies; expired or
 taken owners cannot escape into them. Shared outer references cannot grant mutation,
-and conditional referent schemas still diagnose. Fresh owned operands and field
+and Element-dependent exclusive schemas still diagnose. Fresh owned operands and field
 projections identify their current temporary holders without releasing pending
 cleanup or later-argument reservations. The old temporary identity handling
 rejected those valid reads and taking calls. A separate post-store regression
@@ -252,8 +252,25 @@ destroy displaced Left/Right payloads exactly once, clean up on `?`, and observe
 enclosing hook clearing its field before payload traversal. Certificate inspection
 also confirms that a valid initialized-root promise from empty inputs creates no
 physical DATA. Invalid cases are checker-only. Debug, release, and Rust 1.91 gates
-ran on macOS arm64; referenced Variant routes, collection multiplicity, recursive
-borrowing, Miri, and other hosts remain unqualified.
+ran on macOS arm64; they do not qualify the referenced-payload cases below,
+collection multiplicity, recursive borrowing, Miri, or other hosts.
+
+`tests/referenced_payloads.rs` checks finite Ex payloads behind references: empty
+forwarding, exact installation, original slots after pointer rebinding, displaced
+children, readonly access, and DATA through multiple ancestors. Missing recursive
+suppliers and suspended cleanup dependencies reject. Native cases mutate selected
+payloads through enum and Result references, preserve untouched original slots,
+exercise custom Drop through references, and observe an enclosing hook clearing a
+referenced sum. Mutable arguments with pending cleanup use current caller slots
+rather than readonly snapshots. Multi-owner mutable matching preserves each owner's
+independent descriptors; restoring merged-read writeback rejects that valid case.
+Finite holder choices permit self-exercise but still reject parent/child conflicts
+and overlapping reservations. Ambiguous sum cleanup is checked as alternatives
+without selecting all candidate owners' tags. Weak slot-effect authority remains
+conservative; the full ambiguous clearing/caller scenario is not qualified. These
+cases and full debug/release/Rust 1.91 gates ran on macOS arm64; collection
+multiplicity, recursive borrowing, repeated-site loop precision, Miri, and refreshed
+other-platform behavior remain unqualified.
 
 `tests/exchange.rs` checks initialized exclusive places, invariant origins, explicit
 type arguments, nonoverlap, retention of prepared DATA, and descriptor relocation

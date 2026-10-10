@@ -337,7 +337,9 @@ issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Prepared data and descriptor
 storage retain separate reservations through later operands. Every borrowed leaf,
 including recursively referenced contents, receives its passing-mode DATA check.
-Readonly routes clamp nested grants to Shared. Reservations use these frozen
+Readonly routes clamp nested grants to Shared. Mutable source arguments resolve
+current addressed caller storage before preparation; they do not lend the readonly
+snapshot produced while evaluating an expression. Reservations then use frozen
 values, not later contents of their source slots. Aggregate acquisition cannot
 hide internal suspension by moving the source. Overlapping exclusive leaves require simultaneous
 peer entitlement, including under a shared aggregate call. Constructor prefixes
@@ -458,18 +460,28 @@ success without shortening a rigid Result application. Constructor guidance is
 separate from whole-expression coercion so an impossible success/error alternative
 does not change the operand's representation.
 
-Field-only record schemas support stored exclusive descriptors and nested
-references. Exclusive incoming contents receive qualified derivation only when
+Finite record and enum/Result schemas support stored exclusive descriptors and
+nested references. Exclusive incoming contents receive qualified derivation only when
 their full route belongs to the typed writable-slot schema; readonly edges cannot
 restore exclusivity deeper in that route. Canonical referent contents keep inner
 origins and retention obligations independently of descriptor replacement.
-Finite owned Variant routes admit exclusive descriptors. Collection Element routes
-and new Variant routes inside referenced storage remain guarded, as do recursive
-reference schemas. An owned Variant outside a reference does not turn field-only
-referent contents into a referenced Variant route. Missing Ex components with
+Finite Variant routes admit exclusive descriptors both in owned values and inside
+referenced storage. Exact lending preserves every Variant and dereference step;
+ancestor DATA validity is checked independently at each reference boundary.
+Collection Element routes and recursive reference schemas remain guarded. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
 inactivity instead discharges conditional obligations without physical supply.
+
+Before borrowed matching refines a tag, each canonical owner's missing schema roles
+are completed independently. The checker does not write a merged read back into
+all candidate owners. Borrowed bindings address those current slots; owned/copy
+extraction completes the evaluated sum before projecting its payload.
+
+A finite address choice may certify a set of current descriptor holders only when
+loaded roles exactly match the resolved non-Element storage and physical footprint.
+That evidence waives reflexive held/accessed pairs, never cross-candidate permission,
+children, or independent argument reservations. Frozen bits cannot claim the waiver.
 
 ## Recursive owned data
 
@@ -577,8 +589,8 @@ method origins or bounds. Its body uses the ordinary checker and authority
 publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
 Borrow-containing records and enums admit finite shared dependency schemas,
-including owned Variant/Element paths. Exclusive dependencies admit finite owned
-Variant paths but still reject Element dependencies, including indirect ones.
+including owned Variant/Element paths. Exclusive dependencies admit finite Variant
+paths, including referenced storage, but still reject Element dependencies.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
 custom-hook dependencies independently of explicit-use liveness, intersecting
@@ -592,8 +604,10 @@ header/effect pipeline. Finite canonical enum/Result cleanup reads current shape
 after the enclosing hook, checks each possible active payload in an isolated state,
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.
-Ambiguous addresses and element schemas retain their shared-only conservative
-traversal; exclusive element cleanup remains unsupported.
+Exact finite address choices use the same alternative traversal without refining
+all possible owners to one selected tag. Weak writable-slot effects still lack
+exact-port authority; this traversal does not make every ambiguous caller contract
+provable. Element schemas retain conservative shared-only traversal.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
 

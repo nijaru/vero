@@ -192,7 +192,6 @@ fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
     );
     assert_eq!(kero::check_source(&write).err().unwrap().code, "B004");
     for declarations in [
-        "enum E['a]{Full(&'a mut I64),Empty}\nstruct R['a,'b]{value:&'a mut E['b]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct E['a]{items:List[Edit['a]]}",

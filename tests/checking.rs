@@ -1444,10 +1444,6 @@ fn shared_result_components_preserve_origins_holders_and_preparations() {
             "fn main()->I64{let r:Result[ByteView,Unit]=Ok(bytes().view())\n0}",
             "B003",
         ),
-        (
-            "fn f(r:& Result[&mut I64,Unit])->Unit{()}\nfn main()->I64{0}",
-            "T010",
-        ),
     ] {
         rejects(source, code);
     }
@@ -2252,6 +2248,8 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "fn main()->I64{var x=1;var y=2;var h=Handle{p:&mut x};let child=&mut *h.p;h.p=&mut y;*h.p=3;*child=4;*child+*h.p}",
         "fn nested['a,'r](mut target:&'r mut &'a mut I64,move source:&'r mut &'a mut I64)->Unit{target=move source}\nfn main()->I64{0}",
         "fn readonly['a](slot:& &'a mut I64)->I64{**slot}\nfn main()->I64{0}",
+        "enum Container['a]{Item(&'a Result[Handle['a],Unit]),Empty}\nfn main()->I64{0}",
+        "fn allowed['a](v:& Result[Handle['a],Unit])->Unit{}\nfn main()->I64{0}",
     ] {
         check_source(&format!("{handle}{body}")).unwrap();
     }
@@ -2282,14 +2280,6 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         ),
         (
             "struct Container['a]{items:List[&'a Handle['a]]}\nfn main()->I64{0}",
-            "T010",
-        ),
-        (
-            "enum Container['a]{Item(&'a Result[Handle['a],Unit]),Empty}\nfn main()->I64{0}",
-            "T010",
-        ),
-        (
-            "fn blocked['a](v:& Result[Handle['a],Unit])->Unit{}\nfn main()->I64{0}",
             "T010",
         ),
     ] {

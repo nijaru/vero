@@ -495,26 +495,27 @@ impl super::FunctionChecker<'_> {
             return None;
         }
         let targets = self.loans.resolve(storage);
-        let [target] = targets.as_slice() else {
-            return None;
-        };
-        let incoming_summary = matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
-            if incoming.route.iter().any(|step| matches!(step, crate::ir::incoming::Step::Component(crate::ir::borrowing::Component::Element))));
-        if incoming_summary
-            || target
-                .fields
-                .contains(&crate::ir::borrowing::Component::Element)
-            || self.physical(storage) != BTreeSet::from([target.clone()])
+        if targets.is_empty()
+            || targets.iter().any(|target| {
+                matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
+                    if incoming.route.iter().any(|step| matches!(step, crate::ir::incoming::Step::Component(crate::ir::borrowing::Component::Element))))
+                    || target.fields.contains(&crate::ir::borrowing::Component::Element)
+            })
+            || self.physical(storage) != targets.iter().cloned().collect()
         {
             return None;
         }
-        let position = Self::storage_position(&target.root, target.fields.clone());
-        // A place preserved through coercion is not proof that frozen bits
-        // still describe its current value. Waive only the actual loaded role.
-        if *loaded != BTreeSet::from([position.clone()]) {
+        let positions = targets
+            .iter()
+            .map(|target| Self::storage_position(&target.root, target.fields.clone()))
+            .collect::<BTreeSet<_>>();
+        // Frozen bits cannot waive current storage. A finite choice may load
+        // any one of these exact roles; this certifies only reflexive exercise,
+        // not permission between different possible holders.
+        if *loaded != positions {
             return None;
         }
-        Some(crate::ir::borrowing::Holder(position))
+        Some(crate::ir::borrowing::Holder(positions))
     }
 
     pub(super) fn storage_position(

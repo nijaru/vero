@@ -104,6 +104,14 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
+        if passing == Passing::Exclusive
+            && let Some(place) = &value.place
+        {
+            // Mutable passing lends current caller storage, not the readonly
+            // descriptor snapshot produced while evaluating its expression.
+            // Freeze reservations only after resolving these current roles.
+            value.borrowing = self.contents(place, &value.ty, value.span);
+        }
         if passing != Passing::Exclusive
             && value.place.is_none()
             && self.temporary_contents.contains_key(&value.span)

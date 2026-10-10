@@ -428,12 +428,9 @@ impl<'a> FunctionChecker<'a> {
         }
         let retained = self.held_positions();
         for position in retained {
-            // Traverse the complete retention closure first. Only the direct
-            // current descriptor holder is waived, never its stored contents,
-            // children, or the independent call reservations checked above.
-            if holder.is_some_and(|holder| holder.0 == position) {
-                continue;
-            }
+            // Holder evidence waives only a reflexive pair. With a finite
+            // address choice, every cross-candidate relationship still checks,
+            // as do children and the independent reservations above.
             let value = self.capabilities.value(&position);
             if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
                 continue;
@@ -452,7 +449,13 @@ impl<'a> FunctionChecker<'a> {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
-                    proof.and(&self.capabilities.permission(&position, accessed))
+                    if position == *accessed
+                        && holder.is_some_and(|holder| holder.0.contains(&position))
+                    {
+                        proof
+                    } else {
+                        proof.and(&self.capabilities.permission(&position, accessed))
+                    }
                 })
             };
             if permission == Proof::yes() {

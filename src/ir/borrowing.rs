@@ -193,7 +193,7 @@ impl CheckedProgram {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Holder(pub Position);
+pub(crate) struct Holder(pub BTreeSet<Position>);
 
 #[cfg(test)]
 mod tests {

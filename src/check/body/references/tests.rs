@@ -100,7 +100,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     value.borrowing = checker.states[&0].borrowing.clone();
     assert_eq!(
         checker.descriptor_holder(&value, &[]),
-        Some(Holder(Position::Local(0, vec![])))
+        Some(Holder([Position::Local(0, vec![])].into()))
     );
     // Freezing retains an address for other purposes, not an exemption for
     // whatever descriptor currently occupies that address.
@@ -115,13 +115,15 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     temporary.place = Some(place);
     assert_eq!(
         checker.descriptor_holder(&temporary, &[]),
-        Some(Holder(Position::Temporary(span(3), vec![])))
+        Some(Holder([Position::Temporary(span(3), vec![])].into()))
     );
 
     let loaded = checker.dereference(value, span(4), false).unwrap();
     assert_eq!(
         checker.descriptor_holder(&loaded, &[]),
-        Some(Holder(Position::Incoming(Incoming::new(0, vec![]), vec![])))
+        Some(Holder(
+            [Position::Incoming(Incoming::new(0, vec![]), vec![])].into()
+        ))
     );
     let mut original = checker.expression(outer, ExprKind::Local(0), span(4));
     original.place = Some(Place {
@@ -255,7 +257,12 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let mut selected = checker.expression(inner.clone(), ExprKind::Local(1), span(26));
     selected.borrowing = checker.contents(&slots, &inner, span(26));
     selected.place = Some(slots);
-    assert_eq!(checker.descriptor_holder(&selected, &[]), None);
+    assert_eq!(
+        checker.descriptor_holder(&selected, &[]),
+        Some(Holder(
+            [Position::Local(1, vec![]), Position::Local(2, vec![])].into()
+        ))
+    );
     assert_eq!(
         checker
             .dereference(selected, span(27), true)

@@ -228,7 +228,8 @@ impl FunctionChecker<'_> {
             // sequence of simultaneously existing owned subtrees.
             if matches!(ty, Ty::Enum(..) | Ty::Result(..))
                 && !place.fields.contains(&Component::Element)
-                && self.loans.resolve(&place).len() == 1
+                && self.loans.exact_address(&place)
+                && !self.loans.resolve(&place).is_empty()
             {
                 let contents = self.contents(&place, &ty, destruction.site(path.clone()).span());
                 let tags = contents.presence.tags(&[]).expect("initialized sum shape");

@@ -114,8 +114,18 @@ impl FunctionChecker<'_> {
     pub(super) fn complete_projection(
         &mut self,
         ty: &Ty,
+        contents: Borrowing,
+        span: Span,
+    ) -> Borrowing {
+        self.complete_projection_at(ty, contents, span, None)
+    }
+
+    fn complete_projection_at(
+        &mut self,
+        ty: &Ty,
         mut contents: Borrowing,
         span: Span,
+        storage: Option<&Place>,
     ) -> Borrowing {
         for (path, leaf) in self.program.borrow_components(ty) {
             if !contents.at(&path).is_empty() {
@@ -128,7 +138,14 @@ impl FunctionChecker<'_> {
                 Some(Target::Lifetime(origin)),
                 [],
             );
-            let position = crate::ir::capabilities::Position::Lifetime(span, path.clone(), origin);
+            let position = storage.map_or_else(
+                || crate::ir::capabilities::Position::Lifetime(span, path.clone(), origin),
+                |storage| {
+                    let mut fields = storage.fields.clone();
+                    fields.extend_from_slice(&path);
+                    Self::storage_position(&storage.root, fields)
+                },
+            );
             let inactive = !contents.presence.may_contain(&path);
             let value = super::capabilities::Value {
                 supply: if !inactive {
@@ -149,6 +166,56 @@ impl FunctionChecker<'_> {
             contents.locate(&path, [position]);
         }
         contents
+    }
+
+    // Complete each current owner before selecting a payload. Completing a
+    // merged read and writing it back would assign every candidate owner's
+    // descriptors to all other owners, destroying their independent authority.
+    pub(super) fn complete_storage_projection(&mut self, place: &Place, ty: &Ty, span: Span) {
+        if !self.loans.exact_address(place) {
+            assert!(
+                !self.program.contains_borrow(ty),
+                "borrow-containing addresses require exact lending routes"
+            );
+            return;
+        }
+        for target in self.loans.resolve(place) {
+            let mut contents = match &target.root {
+                PlaceRoot::Local(local) => self.states[local].borrowing.subtree(&target.fields),
+                PlaceRoot::Incoming(incoming) => {
+                    self.seed_incoming(incoming);
+                    self.incoming_contents[incoming].subtree(&target.fields)
+                }
+                PlaceRoot::Temporary(owner) => self.temporary_contents[owner]
+                    .borrowing
+                    .subtree(&target.fields),
+                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
+            };
+            contents.presence.complete(self.program, ty);
+            let contents = self.complete_projection_at(ty, contents, span, Some(&target));
+            let stored = match &target.root {
+                PlaceRoot::Local(local) => {
+                    &mut self
+                        .states
+                        .get_mut(local)
+                        .expect("available owner")
+                        .borrowing
+                }
+                PlaceRoot::Incoming(incoming) => self
+                    .incoming_contents
+                    .get_mut(incoming)
+                    .expect("seeded owner"),
+                PlaceRoot::Temporary(owner) => {
+                    &mut self
+                        .temporary_contents
+                        .get_mut(owner)
+                        .expect("available temporary")
+                        .borrowing
+                }
+                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
+            };
+            stored.replace(&target.fields, &contents);
+        }
     }
 
     pub(super) fn contents(&mut self, place: &Place, ty: &Ty, span: Span) -> Borrowing {

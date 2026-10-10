@@ -464,10 +464,11 @@ Exclusive descriptor slots can be rebound without retargeting surviving children
 of their old value. A callee may replace a referenced slot and return a child of
 its new value; that child suspends conflicting access through the updated parent.
 Rebinding an outer pointer preserves obligations in its original caller storage.
-Exclusive descriptors in finite owned enum/Result payloads are supported. Empty
-forwarding needs no physical supplier; active missing DATA still diagnoses `B002`.
-Exclusive collection elements and Variant routes inside referenced storage remain
-unsupported. Recursive referent schemas remain unsupported. Ordinary type generics and generic slices are not implemented.
+Exclusive descriptors in finite enum/Result payloads are supported, including
+payloads accessed through references. Every reference ancestor must preserve DATA
+validity; a root reference cannot invent its referent's stored descriptors or lineage.
+Empty forwarding needs no physical supplier; active missing DATA diagnoses `B002`.
+Exclusive collection elements and recursive referent schemas remain unsupported. Ordinary type generics and generic slices are not implemented.
 ByteView and TextView use dedicated descriptor types rather than ordinary
 generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
@@ -839,13 +840,13 @@ generated cleanup calls hooks only for actual values, after the enclosing hook,
 and observes any payload changes it made. Checking tracks finite owned enum/Result
 tag possibilities through value flow and joins alternative cleanup effects after
 the enclosing hook. Unknown mutable calls discard prior tag knowledge; borrowed
-and element summaries still do not prove exclusive authority. Signature effects
+and element retention summaries alone do not prove exclusive authority. Signature effects
 may conservatively retain dependencies across possible payload/element schemas; this is not proof
 of active presence, element count, or independent exclusive authority. Conditional
 exclusive cleanup checks finite active alternatives independently, then joins before
 later fields. If any exclusive descriptor is reachable, Element dependencies remain
-unsupported, including through references. Referenced Variant and recursive borrowed
-schemas retain their restrictions. Automatic cleanup does not dereference plain
+unsupported, including through references. Finite referenced payloads use ordinary
+ancestor validity and entitlement checks; recursive borrowed schemas remain restricted. Automatic cleanup does not dereference plain
 borrow descriptors. General traits and user
 type parameters are still unsupported.
 

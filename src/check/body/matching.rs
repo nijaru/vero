@@ -61,6 +61,9 @@ impl FunctionChecker<'_> {
                     self.temporary_place(value.span, &value.ty, &value.borrowing)
                 }))
             };
+        if let Some(place) = &place {
+            self.complete_storage_projection(place, &value.ty, span);
+        }
         let output_region = self.cleanup_regions.len() - 1;
         let output_depth = self.depth;
         let before = self.snapshot();
@@ -85,24 +88,9 @@ impl FunctionChecker<'_> {
             let passing = self.typing.pattern_passing(arm.pattern.span);
             let binding = match (payload, &arm.pattern.binding) {
                 (Some(_), Some(_)) => {
-                    // Complete while the enclosing tag still distinguishes
-                    // verified inactivity from unknown missing DATA. Projecting
-                    // first would erase the guard before the payload is bound.
-                    let contents = self
-                        .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
-                        .project(tag.component());
                     let borrowing = if passing.borrowed() {
                         let mut payload_place = place.clone().expect("nonconsuming match storage");
                         payload_place.fields.push(tag.component());
-                        // Populate only the selected payload. Lifetime-only leaves
-                        // preserve its declaration facts without supplying DATA.
-                        self.store_contents(
-                            &payload_place,
-                            &[],
-                            &contents,
-                            false,
-                            arm.pattern.span,
-                        )?;
                         let access = if passing == Passing::Exclusive {
                             Access::Exclusive
                         } else {
@@ -111,7 +99,14 @@ impl FunctionChecker<'_> {
                         // The binding addresses the payload, not its own descriptor slot.
                         self.borrow_place(&payload_place, access, arm.pattern.span)
                     } else {
-                        contents
+                        // Owned/copy extraction retains the evaluated sum's tag;
+                        // projecting first would lose its inactivity evidence.
+                        self.complete_projection(
+                            &value.ty,
+                            value.borrowing.clone(),
+                            arm.pattern.span,
+                        )
+                        .project(tag.component())
                     };
                     Some(self.bind(self.flow.bindings[&arm.pattern.span], borrowing))
                 }
