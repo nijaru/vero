@@ -53,6 +53,8 @@ pub enum Position {
 
 #[derive(Default)]
 pub struct Capabilities {
+    // Descriptor DATA is supplied at this port on every continuing exit.
+    pub data: BTreeSet<Port>,
     // Qualified exclusive transport from entitled explicit incoming inputs.
     pub derived: BTreeSet<Port>,
     // (Retained port, exercised port): a directed all-exits permission.
@@ -75,6 +77,10 @@ impl Capabilities {
                 leaf.borrow().expect("caller-slot descriptor").1,
             );
         }
+        assert!(
+            self.data.iter().all(|port| ports.contains_key(port)),
+            "unconditional DATA interface ports"
+        );
         assert!(
             self.derived
                 .iter()

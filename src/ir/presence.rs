@@ -11,6 +11,25 @@ pub(crate) struct Presence {
 }
 
 impl Presence {
+    // Universal presence only, not a guard-qualified payload certificate.
+    pub fn contains_always(&self, path: &[Component]) -> bool {
+        for (index, part) in path.iter().enumerate() {
+            match part {
+                Component::Variant(tag) => {
+                    if !self
+                        .tags(&path[..index])
+                        .is_some_and(|tags| tags.len() == 1 && tags.contains(tag))
+                    {
+                        return false;
+                    }
+                }
+                Component::Element => return false,
+                Component::Field(_) => {}
+            }
+        }
+        true
+    }
+
     pub fn select(&mut self, path: &[Component], tag: usize) {
         self.tags.insert(path.to_vec(), BTreeSet::from([tag]));
         self.tags.retain(|nested, _| {

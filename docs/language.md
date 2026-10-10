@@ -444,7 +444,11 @@ field. Readonly parameters can read their referenced data but cannot mutate it.
 Taking or exclusive calls require unsuspended DATA for every referenced leaf,
 including through nested references. Lifetime evidence without actual Ex DATA
 may relocate, but exercising or passing that exclusive component diagnoses rather
-than fabricating authority.
+than fabricating authority. Every continuing alternative must justify DATA;
+joining a real descriptor with lifetime-only evidence does not make the latter
+usable. Calls use checked all-exit DATA guarantees and preserve missing supplier
+obligations instead of treating absent inputs as static values. Unverified recursive
+returns cannot bootstrap those guarantees.
 
 Exclusive descriptor slots can be rebound without retargeting surviving children
 of their old value. A callee may replace a referenced slot and return a child of

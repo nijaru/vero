@@ -323,20 +323,38 @@ impl FunctionChecker<'_> {
         let mut writes = vec![];
         for store in stored {
             let constant = store.access == Access::Shared && store.origin == Origin::Static;
-            let target = store.candidates.roots.is_empty().then_some(if constant {
-                Target::Static
-            } else {
-                Target::Lifetime(store.origin)
-            });
+            let written_data = store
+                .candidates
+                .data(constant)
+                .qualify(&Proof::fact(Fact::Data(
+                    id,
+                    Port::Slot(store.source.clone()),
+                )));
+            let genuine_constant = constant && store.candidates.supply.is_none();
+            let target = store
+                .candidates
+                .roots
+                .is_empty()
+                .then_some(if genuine_constant {
+                    Target::Static
+                } else {
+                    Target::Lifetime(store.origin)
+                });
             let port = Port::Slot(store.source.clone());
             let root = self.loans.issue_output(
-                Site::Stored(site.clone(), store.source),
+                Site::Stored(site.clone(), store.source.clone()),
                 store.access,
                 target,
                 store.candidates.roots,
                 (id, port.clone()),
             );
             let targets = self.physical(&store.destination);
+            let weak = targets.len() != 1
+                || targets.iter().any(|target| {
+                    target
+                        .fields
+                        .contains(&crate::ir::borrowing::Component::Element)
+                });
             let exact = targets.len() == 1
                 && targets.iter().all(|target| {
                     target.fields.iter().chain(&store.path).all(|part| {
@@ -354,6 +372,17 @@ impl FunctionChecker<'_> {
                 let port = exact.then_some(port.clone());
                 let mut sources = store.candidates.positions.clone();
                 let mut places = store.candidates.places.clone();
+                let mut supply = written_data.clone();
+                if weak {
+                    let previous = self
+                        .capabilities
+                        .values
+                        .get(&position)
+                        .map_or_else(super::capabilities::Supply::lifetime, |value| {
+                            value.supply.clone()
+                        });
+                    supply = super::capabilities::Supply::alternatives([&supply, &previous]);
+                }
                 if self.capabilities.values.contains_key(&position) {
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
@@ -363,7 +392,7 @@ impl FunctionChecker<'_> {
                 });
                 for source in sources
                     .iter()
-                    .filter(|source| self.capabilities.value(source).supplied)
+                    .filter(|source| self.capabilities.value(source).supply.possible)
                 {
                     derived = derived.and(&self.capabilities.value(source).derived);
                 }
@@ -371,10 +400,7 @@ impl FunctionChecker<'_> {
                     position: position.clone(),
                     port,
                     value: Value {
-                        supplied: (constant && store.candidates.positions.is_empty())
-                            || sources
-                                .iter()
-                                .any(|source| self.capabilities.value(source).supplied),
+                        supply,
                         access: store.access,
                         places,
                         derived,
@@ -396,10 +422,14 @@ impl FunctionChecker<'_> {
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
             let constant = access == Access::Shared && origin == Origin::Static;
+            let supply = candidates
+                .data(constant)
+                .qualify(&Proof::fact(Fact::Data(id, Port::Result(path.clone()))));
+            let genuine_constant = constant && candidates.supply.is_none();
             let root = self.loans.issue_output(
                 Site::Output(site.clone(), index),
                 access,
-                candidates.roots.is_empty().then_some(if constant {
+                candidates.roots.is_empty().then_some(if genuine_constant {
                     Target::Static
                 } else {
                     Target::Lifetime(origin)
@@ -412,7 +442,7 @@ impl FunctionChecker<'_> {
             for source in candidates
                 .positions
                 .iter()
-                .filter(|source| self.capabilities.value(source).supplied)
+                .filter(|source| self.capabilities.value(source).supply.possible)
             {
                 derived = derived.and(&self.capabilities.value(source).derived);
             }
@@ -420,11 +450,7 @@ impl FunctionChecker<'_> {
                 position: position.clone(),
                 port: Some(port),
                 value: Value {
-                    supplied: (constant && candidates.positions.is_empty())
-                        || candidates
-                            .positions
-                            .iter()
-                            .any(|source| self.capabilities.value(source).supplied),
+                    supply,
                     access,
                     places: candidates.places,
                     derived,

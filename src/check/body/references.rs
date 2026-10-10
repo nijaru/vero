@@ -318,22 +318,35 @@ impl FunctionChecker<'_> {
     }
 
     fn require_descriptor_data(
-        &self,
+        &mut self,
         access: Access,
         positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
         span: Span,
     ) -> Result<()> {
-        if access == Access::Exclusive
-            && !positions
+        if access != Access::Exclusive {
+            return Ok(());
+        }
+        let supply = super::capabilities::Supply::alternatives(
+            positions
                 .into_iter()
-                .any(|position| self.capabilities.value(&position).supplied)
-        {
+                .map(|position| &self.capabilities.value(&position).supply),
+        );
+        self.require_supply(supply, span)
+    }
+
+    fn require_supply(&mut self, supply: super::capabilities::Supply, span: Span) -> Result<()> {
+        if !supply.possible {
             return Err(Diagnostic::new(
                 span,
                 "T010",
                 "exercising an exclusive descriptor without DATA supply is not supported yet",
             ));
         }
+        self.proofs.accesses.push(crate::check::authority::Access {
+            kind: crate::check::authority::Requirement::Data,
+            permission: supply.guarantee().clone(),
+            span,
+        });
         Ok(())
     }
 
@@ -397,11 +410,9 @@ impl FunctionChecker<'_> {
         access: Access,
         span: Span,
     ) -> Result<()> {
-        self.require_descriptor_data(
-            input.ty.borrow().expect("input descriptor").1,
-            input.positions.iter().cloned(),
-            span,
-        )?;
+        if input.ty.borrow().expect("input descriptor").1 == Access::Exclusive {
+            self.require_supply(input.supply.clone(), span)?;
+        }
         let holder = input
             .storage
             .as_ref()

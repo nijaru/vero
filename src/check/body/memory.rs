@@ -98,7 +98,7 @@ impl FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 super::capabilities::Value {
-                    supplied: true,
+                    supply: super::capabilities::Supply::real(),
                     access: leaf.borrow().expect("stored descriptor").1,
                     places: self.loans.places([root]).into_iter().collect(),
                     derived,
@@ -132,7 +132,7 @@ impl FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 super::capabilities::Value {
-                    supplied: false,
+                    supply: super::capabilities::Supply::lifetime(),
                     access,
                     places: BTreeSet::new(),
                     derived: crate::check::authority::proof::Proof::no(),

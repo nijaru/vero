@@ -17,9 +17,13 @@ impl FunctionChecker<'_> {
     pub(super) fn observe_outgoing(&mut self, value: Option<&Borrowing>) {
         use ir::capabilities::Port;
         let mut frame = BTreeMap::new();
+        let mut present = std::collections::BTreeSet::new();
         if let Some(value) = value {
             for (path, roots) in value.components() {
                 if !roots.is_empty() {
+                    if value.presence.contains_always(path) {
+                        present.insert(Port::Result(path.to_vec()));
+                    }
                     frame.insert(
                         Port::Result(path.to_vec()),
                         value
@@ -36,6 +40,12 @@ impl FunctionChecker<'_> {
         for (source, _) in self.program.writable_slots(self.function) {
             let positions = if let Some((address, path)) = source.storage() {
                 self.seed_incoming(&address);
+                if self.incoming_contents[&address]
+                    .presence
+                    .contains_always(&path)
+                {
+                    present.insert(Port::Slot(source.clone()));
+                }
                 self.incoming_contents[&address]
                     .positions_at(&path)
                     .cloned()
@@ -53,11 +63,14 @@ impl FunctionChecker<'_> {
                         component.clone()
                     })
                     .collect::<Vec<_>>();
+                if state.borrowing.presence.contains_always(&path) {
+                    present.insert(Port::Slot(source.clone()));
+                }
                 state.borrowing.positions_at(&path).cloned().collect()
             };
             frame.insert(Port::Slot(source), positions);
         }
-        let outcome = freeze(&self.capabilities, frame);
+        let outcome = freeze(&self.capabilities, frame, &present);
         self.proofs.outgoing.push(outcome);
     }
 
@@ -94,13 +107,27 @@ fn freeze(
         ir::capabilities::Port,
         std::collections::BTreeSet<ir::capabilities::Position>,
     >,
+    present: &std::collections::BTreeSet<ir::capabilities::Port>,
 ) -> crate::check::authority::Outcome {
     use crate::check::authority::{Outcome, proof::Proof};
+    let mut outcome = Outcome::default();
+    for (port, positions) in &ports {
+        let supply = super::capabilities::Supply::alternatives(
+            positions
+                .iter()
+                .map(|position| &capabilities.value(position).supply),
+        );
+        let data = if present.contains(port) {
+            supply.guarantee().clone()
+        } else {
+            Proof::no()
+        };
+        outcome.data.insert(port.clone(), data);
+    }
     for positions in ports.values_mut() {
-        positions.retain(|position| capabilities.value(position).supplied);
+        positions.retain(|position| capabilities.value(position).supply.possible);
     }
     ports.retain(|_, positions| !positions.is_empty());
-    let mut outcome = Outcome::default();
     for (port, positions) in &ports {
         let derived = positions.iter().fold(Proof::yes(), |proof, position| {
             proof.and(&capabilities.value(position).derived)
@@ -130,7 +157,7 @@ mod tests {
     use crate::{
         check::{
             authority::proof::Proof,
-            body::capabilities::{Frame, Outgoing, Value},
+            body::capabilities::{Frame, Outgoing, Supply, Value},
         },
         ir::{
             Place, PlaceRoot,
@@ -295,7 +322,7 @@ mod tests {
         absent.seed(
             parent.clone(),
             Value {
-                supplied: true,
+                supply: Supply::real(),
                 access: Access::Exclusive,
                 places: BTreeSet::from([Place {
                     root: PlaceRoot::Local(10),
@@ -307,14 +334,16 @@ mod tests {
         absent.seed(
             result.clone(),
             Value {
-                supplied: false,
+                supply: Supply::lifetime(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
                 derived: Proof::no(),
             },
         );
-        let outcome = freeze(&absent, ports.clone());
+        let present = ports.keys().cloned().collect();
+        let outcome = freeze(&absent, ports.clone(), &present);
         assert!(!outcome.derived.contains_key(&returned));
+        assert_eq!(outcome.data[&returned], Proof::no());
         assert!(
             !outcome
                 .permissions
@@ -325,15 +354,18 @@ mod tests {
         supplied.seed(
             result.clone(),
             Value {
-                supplied: true,
+                supply: Supply::real(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
                 derived: Proof::no(),
             },
         );
         let joined = Frame::join(&[absent, supplied]);
-        assert!(joined.value(&result).supplied);
-        let outcome = freeze(&joined, ports);
+        assert!(joined.value(&result).supply.possible);
+        assert_eq!(joined.value(&result).supply.guarantee(), &Proof::no());
+        let outcome = freeze(&joined, ports, &present);
+        assert_eq!(outcome.data[&returned], Proof::no());
+        assert_eq!(outcome.data[&slot], Proof::yes());
         assert_eq!(
             outcome.permissions[&(returned.clone(), slot.clone())],
             Proof::yes()
@@ -346,7 +378,7 @@ mod tests {
                 port: Some(returned.clone()),
                 sources: BTreeSet::new(),
                 value: Value {
-                    supplied: false,
+                    supply: Supply::lifetime(),
                     access: Access::Exclusive,
                     places: BTreeSet::new(),
                     derived: Proof::yes(),
@@ -357,6 +389,7 @@ mod tests {
         let outcome = freeze(
             &ghost,
             BTreeMap::from([(returned.clone(), BTreeSet::from([result]))]),
+            &present,
         );
         assert!(!outcome.derived.contains_key(&returned));
         assert!(outcome.permissions.is_empty());

@@ -144,7 +144,7 @@ impl<'a> FunctionChecker<'a> {
                 checker.capabilities.seed(
                     position.clone(),
                     capabilities::Value {
-                        supplied: true,
+                        supply: capabilities::Supply::real(),
                         access: leaf.borrow().expect("input descriptor").1,
                         places: checker.loans.places([loan]).into_iter().collect(),
                         derived: if leaf.borrow().expect("input descriptor").1 == Access::Exclusive
@@ -412,9 +412,11 @@ impl<'a> FunctionChecker<'a> {
                     "overlapping call arguments violate exclusive access",
                 ));
             }
-            self.proofs
-                .accesses
-                .push(authority::Access { permission, span });
+            self.proofs.accesses.push(authority::Access {
+                kind: authority::Requirement::Authority,
+                permission,
+                span,
+            });
         }
         if !exclusive
             && !authorized.is_empty()
@@ -463,9 +465,11 @@ impl<'a> FunctionChecker<'a> {
                     "live loan prevents conflicting storage access",
                 ));
             }
-            self.proofs
-                .accesses
-                .push(authority::Access { permission, span });
+            self.proofs.accesses.push(authority::Access {
+                kind: authority::Requirement::Authority,
+                permission,
+                span,
+            });
         }
         Ok(())
     }

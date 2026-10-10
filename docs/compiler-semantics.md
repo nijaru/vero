@@ -317,8 +317,8 @@ based on private body inspection. Implicit argument-slot loans are call-local
 and cannot escape. Prepared arguments retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Private, body-checked interface facts describe exclusive input derivation and
-directed permissions. Body checking freezes each result together with continuing
+Private, body-checked interface facts describe unconditional descriptor DATA,
+exclusive input derivation, and directed permissions. Body checking freezes each result together with continuing
 caller-slot contents at explicit returns, `?` error exits, and normal
 fallthrough. Only guarantees common to every returning alternative are exported;
 they do not select physical owners.
@@ -356,6 +356,35 @@ origin through copies, descriptor opening, nested loads, and opaque calls; it
 neither infers phantom arguments nor supplies DATA or outgoing peer guarantees.
 Actual static descriptors remain supplied values even without an owned address.
 An empty candidate set alone never proves static data.
+
+Current descriptor state distinguishes possible DATA from an all-alternatives
+supply proof. Relocation preserves both; copies, borrows, weak writes, aliasing
+call effects, and continuing joins intersect supply proofs, including lifetime-only
+or missing roles. Exclusive descriptor exercise requires that proof, even through
+a read-only route. A real branch cannot repair an unverified recursive branch by
+sharing its storage position. Shared lifetime summaries remain conservative.
+
+DATA publication observes ports before dropping absent/lifetime-only authority
+roles. Every continuing exit must prove the port's DATA and unconditional physical
+presence. A finite payload path requires singleton matching tags at every variant
+step; element schemas provide no multiplicity proof. Result and original caller-slot
+snapshots stay independent of later stores. DATA facts join the same grounded,
+positive publication process as authority facts; cycles cannot bootstrap them.
+They do not create loan provenance, derivation, or peer permissions.
+
+Call DATA substitution intersects every formally eligible supplier occurrence,
+including absent payloads and nested routes behind absent references. Eligibility
+uses the signature's origin, access, passing, and lending rules before filtering
+actual loan roots. An absent occurrence contributes a failed obligation, not a
+fabricated loan. Actual occurrence shape and enclosing reference supply qualify
+these obligations. Shared static data needs no supplier only when no eligible
+formal occurrence exists, not merely when actual candidates disappeared. A weak
+address update also includes the old destination's supply. Exact replacement uses
+the callee's whole-port DATA guarantee; baseline retention is not a new DATA
+alternative. This deliberately conservative substitution does not infer which
+input a private body chooses. Guard-qualified conditional DATA and authority
+certificates remain unfinished; exclusive payload and element admission stays
+rejected.
 
 Writable explicit references receive signature-permitted weak referent stores.
 All candidate sets are computed before effects are installed. A referent store

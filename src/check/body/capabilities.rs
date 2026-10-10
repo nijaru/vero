@@ -1,3 +1,6 @@
+mod supply;
+pub(super) use supply::Supply;
+
 use crate::check::authority::proof::{Fact, Proof};
 use crate::ir::{
     Place,
@@ -9,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Value {
     // Lifetime-only schema evidence cannot supply DATA or exported authority.
-    pub supplied: bool,
+    pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,
     pub derived: Proof,
@@ -69,8 +72,8 @@ impl Frame {
     }
 
     fn disjoint(left: &Value, right: &Value) -> bool {
-        left.supplied
-            && right.supplied
+        left.supply.possible
+            && right.supply.possible
             && !left
                 .places
                 .iter()
@@ -83,7 +86,7 @@ impl Frame {
         mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
     ) {
-        if !value.supplied {
+        if !value.supply.possible {
             value.derived = Proof::no();
         }
         self.permissions
@@ -159,7 +162,7 @@ impl Frame {
             .value(sources.first().expect("descriptor source"))
             .access;
         let mut value = Value {
-            supplied: false,
+            supply: Supply::lifetime(),
             access,
             places: BTreeSet::new(),
             derived: Proof::yes(),
@@ -167,30 +170,35 @@ impl Frame {
         for source in sources {
             let incoming = self.value(source);
             assert_eq!(incoming.access, access, "descriptor access class");
-            if incoming.supplied {
-                value.supplied = true;
+            if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
                 value.derived = value.derived.and(&incoming.derived);
             }
         }
-        if !value.supplied {
+        value.supply =
+            Supply::alternatives(sources.iter().map(|source| &self.value(source).supply));
+        if !value.supply.possible {
             value.derived = Proof::no();
         }
         let permissions = self
             .values
             .keys()
             .map(|other| {
-                let mut forward = if value.supplied || value.access == Access::Shared {
+                let mut forward = if value.supply.possible || value.access == Access::Shared {
                     Proof::yes()
                 } else {
                     Proof::no()
                 };
-                let mut reverse = if value.supplied || self.value(other).access == Access::Shared {
-                    Proof::yes()
-                } else {
-                    Proof::no()
-                };
-                for source in sources.iter().filter(|source| self.value(source).supplied) {
+                let mut reverse =
+                    if value.supply.possible || self.value(other).access == Access::Shared {
+                        Proof::yes()
+                    } else {
+                        Proof::no()
+                    };
+                for source in sources
+                    .iter()
+                    .filter(|source| self.value(source).supply.possible)
+                {
                     forward = forward.and(&self.permission(other, source));
                     reverse = reverse.and(&self.permission(source, other));
                 }
@@ -215,13 +223,20 @@ impl Frame {
         for parent in parents {
             derived = derived.and(&self.value(parent).derived);
         }
-        let supplied =
-            parents.is_empty() || parents.iter().any(|parent| self.value(parent).supplied);
+        let supply = if parents.is_empty() {
+            Supply::real()
+        } else {
+            Supply::alternatives(parents.iter().map(|parent| &self.value(parent).supply))
+        };
         let value = Value {
-            supplied,
+            supply: supply.clone(),
             access,
             places,
-            derived: if supplied { derived } else { Proof::no() },
+            derived: if supply.possible {
+                derived
+            } else {
+                Proof::no()
+            },
         };
         let permissions = self
             .values
@@ -264,7 +279,7 @@ impl Frame {
         // candidates. Distinct formal ports cannot certify that merged value.
         let mut positions = BTreeMap::<Position, Outgoing>::new();
         for mut output in outgoing {
-            if !output.value.supplied {
+            if !output.value.supply.possible {
                 output.value.derived = Proof::no();
             }
             match positions.entry(output.position.clone()) {
@@ -277,15 +292,16 @@ impl Frame {
                         current.value.access, output.value.access,
                         "destination descriptor class"
                     );
-                    if output.value.supplied {
-                        current.value.derived = if current.value.supplied {
+                    if output.value.supply.possible {
+                        current.value.derived = if current.value.supply.possible {
                             current.value.derived.and(&output.value.derived)
                         } else {
                             output.value.derived
                         };
-                        current.value.supplied = true;
                         current.value.places.extend(output.value.places);
                     }
+                    current.value.supply =
+                        Supply::alternatives([&current.value.supply, &output.value.supply]);
                     current.sources.extend(output.sources);
                     if current.port != output.port {
                         current.port = None;
@@ -309,7 +325,7 @@ impl Frame {
                 let supplied_sources = output
                     .sources
                     .iter()
-                    .filter(|source| self.value(source).supplied)
+                    .filter(|source| self.value(source).supply.possible)
                     .collect::<Vec<_>>();
                 let mut forward = if supplied_sources.is_empty() {
                     Proof::no()
@@ -354,8 +370,8 @@ impl Frame {
                 } else {
                     Proof::no()
                 };
-                if left.value.supplied
-                    && right.value.supplied
+                if left.value.supply.possible
+                    && right.value.supply.possible
                     && let (Some(held), Some(exercised)) = (&left.port, &right.port)
                 {
                     permission = permission.or(&Proof::fact(Fact::Permission(
@@ -382,18 +398,23 @@ impl Frame {
             for (position, value) in &path.values {
                 if let Some(joined) = result.values.get_mut(position) {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
-                    if value.supplied {
-                        joined.derived = if joined.supplied {
+                    if value.supply.possible {
+                        joined.derived = if joined.supply.possible {
                             joined.derived.and(&value.derived)
                         } else {
                             value.derived.clone()
                         };
-                        joined.supplied = true;
                         joined.places.extend(value.places.iter().cloned());
                     }
+                    joined.supply = Supply::alternatives([&joined.supply, &value.supply]);
                 } else {
                     result.values.insert(position.clone(), value.clone());
                 }
+            }
+        }
+        for (position, value) in &mut result.values {
+            if paths.iter().any(|path| !path.values.contains_key(position)) {
+                value.supply = value.supply.clone().qualify(&Proof::no());
             }
         }
         for held in result.values.keys() {
@@ -404,11 +425,13 @@ impl Frame {
                 let together = paths
                     .iter()
                     .filter(|path| {
-                        path.values.get(held).is_some_and(|value| value.supplied)
+                        path.values
+                            .get(held)
+                            .is_some_and(|value| value.supply.possible)
                             && path
                                 .values
                                 .get(exercised)
-                                .is_some_and(|value| value.supplied)
+                                .is_some_and(|value| value.supply.possible)
                     })
                     .collect::<Vec<_>>();
                 let permission = if together.is_empty() {
@@ -606,7 +629,7 @@ impl super::FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 Value {
-                    supplied: true,
+                    supply: Supply::real(),
                     access: Access::Shared,
                     places: self.loans.places(roots).into_iter().collect(),
                     derived: Proof::no(),
@@ -703,12 +726,72 @@ mod tests {
     }
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
-            supplied: true,
+            supply: Supply::real(),
             access: Access::Exclusive,
             places,
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn data_guarantees_survive_relocation_but_require_all_alternatives() {
+        let parent = local(0);
+        let mut real = Frame::default();
+        real.seed(parent.clone(), value(BTreeSet::from([place(100)])));
+        let mut lifetime = real.clone();
+        let mut ghost = value(BTreeSet::new());
+        ghost.supply = Supply::lifetime();
+        lifetime.seed(parent.clone(), ghost);
+        for alternative in [lifetime, Frame::default()] {
+            let mut joined = Frame::join(&[real.clone(), alternative]);
+            assert!(joined.value(&parent).supply.possible);
+            assert_eq!(joined.value(&parent).supply.guarantee(), &Proof::no());
+            let moved = local(1);
+            joined.copy(moved.clone(), &BTreeSet::from([parent.clone()]));
+            assert_eq!(joined.value(&moved).supply.guarantee(), &Proof::no());
+            let child = local(2);
+            joined.borrow(
+                child.clone(),
+                Access::Exclusive,
+                BTreeSet::from([place(100)]),
+                &BTreeSet::from([moved]),
+            );
+            assert_eq!(joined.value(&child).supply.guarantee(), &Proof::no());
+        }
+        let guaranteed = Frame::join(&[real.clone(), real]);
+        assert_eq!(guaranteed.value(&parent).supply.guarantee(), &Proof::yes());
+    }
+
+    #[test]
+    fn ambiguous_call_writes_conjoin_data_without_inventing_peer_authority() {
+        let mut frame = Frame::default();
+        let source = local(0);
+        let target = local(1);
+        frame.seed(source.clone(), value(BTreeSet::from([place(100)])));
+        let a = Port::Slot(Incoming::new(0, vec![]));
+        let b = Port::Slot(Incoming::new(1, vec![]));
+        let outgoing = [a.clone(), b.clone()]
+            .into_iter()
+            .map(|port| {
+                let mut v = value(BTreeSet::from([place(100)]));
+                v.supply = v.supply.qualify(&Proof::fact(Fact::Data(0, port.clone())));
+                Outgoing {
+                    position: target.clone(),
+                    port: Some(port),
+                    value: v,
+                    sources: BTreeSet::from([source.clone()]),
+                }
+            })
+            .collect();
+        frame.invoke(0, outgoing);
+        let mut published = [Capabilities::default()];
+        assert!(!frame.value(&target).supply.guarantee().evaluate(&published));
+        published[0].data.insert(a);
+        assert!(!frame.value(&target).supply.guarantee().evaluate(&published));
+        published[0].data.insert(b);
+        assert!(frame.value(&target).supply.guarantee().evaluate(&published));
+        assert!(!frame.permission(&source, &target).evaluate(&published));
+    }
+
     #[test]
     fn relocation_preserves_suspension_without_granting_simultaneous_data() {
         let mut frame = Frame::default();

@@ -186,6 +186,7 @@ impl FunctionChecker<'_> {
             }
             if permission != crate::check::authority::proof::Proof::yes() {
                 self.proofs.accesses.push(crate::check::authority::Access {
+                    kind: crate::check::authority::Requirement::Authority,
                     permission,
                     span: value.span,
                 });
@@ -220,7 +221,7 @@ impl FunctionChecker<'_> {
                     self.capabilities.seed(
                         position.clone(),
                         super::capabilities::Value {
-                            supplied: true,
+                            supply: super::capabilities::Supply::real(),
                             access: Access::Shared,
                             places: self.physical(place),
                             derived: crate::check::authority::proof::Proof::no(),
@@ -260,7 +261,7 @@ impl FunctionChecker<'_> {
         self.capabilities.seed(
             position.clone(),
             super::capabilities::Value {
-                supplied: true,
+                supply: super::capabilities::Supply::real(),
                 access: Access::Exclusive,
                 places: self.physical(place),
                 derived: crate::check::authority::proof::Proof::no(),

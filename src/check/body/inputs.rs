@@ -1,4 +1,4 @@
-use super::FunctionChecker;
+use super::{FunctionChecker, capabilities::Supply};
 use crate::ir::{
     Expr, Passing, Place, PlaceRoot, Ty,
     borrowing::Component,
@@ -32,6 +32,27 @@ pub(super) struct Candidates {
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub places: std::collections::BTreeSet<Place>,
+    // None means no eligible formal occurrence, not absent actual DATA.
+    pub supply: Option<Supply>,
+}
+
+impl Candidates {
+    fn include_supply(&mut self, supply: &Supply) {
+        self.supply = Some(match &self.supply {
+            None => supply.clone(),
+            Some(previous) => Supply::alternatives([previous, supply]),
+        });
+    }
+
+    pub fn data(&self, shared_static: bool) -> Supply {
+        self.supply.clone().unwrap_or_else(|| {
+            if shared_static {
+                Supply::real()
+            } else {
+                Supply::lifetime()
+            }
+        })
+    }
 }
 
 pub(super) struct Input {
@@ -41,6 +62,7 @@ pub(super) struct Input {
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub passing: Passing,
     pub storage: Option<Place>,
+    pub supply: Supply,
 }
 
 impl FunctionChecker<'_> {
@@ -60,8 +82,9 @@ impl FunctionChecker<'_> {
             value.borrowing.clone(),
             passing,
             value.place.cloned(),
+            Supply::real(),
         )];
-        while let Some((base, ty, actual, borrowing, passing, storage)) = pending.pop() {
+        while let Some((base, ty, actual, borrowing, passing, storage, ancestor)) = pending.pop() {
             let actual_leaves = self
                 .program
                 .borrow_components(&actual)
@@ -73,10 +96,22 @@ impl FunctionChecker<'_> {
                     .route
                     .extend(path.iter().cloned().map(Step::Component));
                 let roots = borrowing.at(&path).to_vec();
+                let positions = borrowing
+                    .positions_at(&path)
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>();
+                let mut supply = Supply::alternatives(
+                    positions
+                        .iter()
+                        .map(|position| &self.capabilities.value(position).supply),
+                )
+                .qualify(ancestor.guarantee());
+                if !borrowing.presence.contains_always(&path) {
+                    supply = supply.qualify(&crate::check::authority::proof::Proof::no());
+                }
                 if let Ty::Reference {
                     access, referent, ..
                 } = &leaf
-                    && !roots.is_empty()
                     && self.program.contains_borrow(referent)
                 {
                     let place = Place {
@@ -99,7 +134,11 @@ impl FunctionChecker<'_> {
                     else {
                         unreachable!("checked actual reference shape")
                     };
-                    let contents = self.contents(&place, actual_referent, span);
+                    let contents = if roots.is_empty() {
+                        crate::ir::borrowing::Borrowing::default()
+                    } else {
+                        self.contents(&place, actual_referent, span)
+                    };
                     let nested_passing = if *access == Access::Shared || passing == Passing::Shared
                     {
                         Passing::Shared
@@ -112,7 +151,8 @@ impl FunctionChecker<'_> {
                         *actual_referent.clone(),
                         contents,
                         nested_passing,
-                        Some(place),
+                        (!roots.is_empty()).then_some(place),
+                        supply.clone(),
                     ));
                 }
                 let storage = storage.as_ref().map(|storage| {
@@ -124,9 +164,10 @@ impl FunctionChecker<'_> {
                     source,
                     ty: leaf,
                     roots,
-                    positions: borrowing.positions_at(&path).cloned().collect(),
+                    positions,
                     passing,
                     storage,
+                    supply,
                 });
             }
         }
@@ -146,8 +187,7 @@ impl FunctionChecker<'_> {
         let mut parents = Candidates::default();
         for input in inputs {
             let (incoming, capability) = input.ty.borrow().expect("incoming descriptor");
-            if input.roots.is_empty()
-                || !bounds.outlives(incoming, origin)
+            if !bounds.outlives(incoming, origin)
                 || (access == Access::Exclusive
                     && (capability != Access::Exclusive || input.passing == Passing::Shared))
             {
@@ -157,6 +197,7 @@ impl FunctionChecker<'_> {
                 Ty::ByteView(_) | Ty::TextView(_)
                     if matches!(output, Ty::ByteView(_) | Ty::TextView(_)) =>
                 {
+                    parents.include_supply(&input.supply);
                     parents.roots.extend_from_slice(&input.roots);
                     parents.positions.extend(input.positions.iter().cloned());
                     for position in &input.positions {
@@ -175,6 +216,15 @@ impl FunctionChecker<'_> {
                         _ => unreachable!("outgoing storage descriptor"),
                     };
                     for (path, exact) in self.lending_paths(referent, wanted, bounds) {
+                        // The caller must retain missing supplier obligations;
+                        // no loan or address is fabricated for an absent input.
+                        if referent_destination == Some(&input.source) {
+                            continue;
+                        }
+                        parents.include_supply(&input.supply);
+                        if input.roots.is_empty() {
+                            continue;
+                        }
                         let place = Place {
                             root: PlaceRoot::Through {
                                 loans: input.roots.clone(),
@@ -188,9 +238,6 @@ impl FunctionChecker<'_> {
                         // into that referent. Only this SAME formal capability
                         // supplies that guarantee; caller-side owner overlap
                         // across distinct arguments must still diagnose.
-                        if referent_destination == Some(&input.source) {
-                            continue;
-                        }
                         parents.positions.extend(input.positions.iter().cloned());
                         parents.places.extend(self.physical(&place));
                         let root = self.loans.issue(

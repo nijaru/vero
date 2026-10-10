@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 // meaning: transport from entitled explicit incoming inputs.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check) enum Fact {
+    Data(usize, Port),
     Derived(usize, Port),
     Permission(usize, Port, Port),
 }
@@ -56,6 +57,7 @@ impl Proof {
     pub fn evaluate(&self, published: &[Capabilities]) -> bool {
         self.clauses.iter().any(|clause| {
             clause.iter().all(|fact| match fact {
+                Fact::Data(function, port) => published[*function].data.contains(port),
                 Fact::Derived(function, port) => published[*function].derived.contains(port),
                 Fact::Permission(function, held, exercised) => published[*function]
                     .permissions

@@ -200,6 +200,16 @@ These checks ran on macOS arm64; they do not qualify exclusive payloads, conditi
 DATA/call certificates, collection multiplicity, recursive borrowing, Miri, or
 refreshed other-platform behavior.
 
+Checker DATA cases distinguish possible retention from universal supply through
+joins, relocation, reborrowing, and ambiguous call writes. Metadata checks cover
+root/field guarantees, known versus optional payloads, frozen results and original
+caller slots, early returns and `?`, missing nested suppliers, static fallback,
+and recursive nonpublication. The former mixed real/recursive lifetime-only Ex
+acceptance now diagnoses `B002`: structural checking does not prove the recursive
+alternative nonreturning or let its peer supply DATA. Shared summary reads remain
+unchanged. These are unconditional guarantees, not qualification for Ex payloads
+or element multiplicity.
+
 `tests/exclusive_drop.rs` checks field-based borrowed cleanup through both direct
 and transitive reference paths. Cases require supplied DATA and unsuspended parent
 access at implicit destruction, even when a child's only remaining use is another

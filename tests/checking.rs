@@ -2318,7 +2318,14 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "struct Row['a]{v:ByteView['a]}\nfn ghost()->&'static mut Row['static]{ghost()}\nfn main()->I64{I64.from(ghost().v.len())}",
         "T010",
     );
-    check_source(&format!("{handle}{ghost}fn mix(move p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}")).unwrap();
+    // Structural checking does not prove that a recursively typed branch
+    // cannot return. DATA on the other branch cannot supply this alternative.
+    rejects(
+        &format!(
+            "{handle}{ghost}fn mix(move p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}"
+        ),
+        "B002",
+    );
     let replace = "fn rebind['a](move h:&mut Handle['a],move p:&'a mut I64)->&'a mut I64{h.p=move p;&mut *h.p}\n";
     rejects(
         &format!(
