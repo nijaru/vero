@@ -9,6 +9,7 @@ use crate::{
 enum Context {
     Value,
     Argument,
+    WholeArgument,
     Join,
     Match(MatchMode),
 }
@@ -38,7 +39,7 @@ impl Elaborator<'_> {
                 (Some(true), Some(true)) => Some(true),
                 _ => None,
             },
-            ty if ty.is_open() => None,
+            ty if ty.has_variables() => None,
             ty => Some(self.values.program.copyable(&ty)),
         }
     }
@@ -151,6 +152,36 @@ impl Elaborator<'_> {
         }
     }
 
+    pub(super) fn value_argument_type(
+        &mut self,
+        actual: &Ty,
+        expected: &Ty,
+        span: Span,
+    ) -> Result<Ty> {
+        let actual = self.resolved(actual);
+        let expected = self.resolved(expected);
+        if self.inhabited(&actual) == Some(false) {
+            return Ok(actual);
+        }
+        if matches!(actual, Ty::TypeVariable(_)) {
+            self.defer_constraint(actual, expected.clone(), span, Context::WholeArgument);
+            return Ok(expected);
+        }
+        // An inferred whole type includes descriptor shells. Only a written
+        // reference contract may manufacture a descriptor during adjustment.
+        let mut contents = &actual;
+        if !matches!(expected, Ty::TypeVariable(_)) {
+            while contents.reference_depth() > expected.reference_depth() {
+                let Ty::Reference { referent, .. } = contents else {
+                    break;
+                };
+                contents = referent;
+            }
+        }
+        self.constrain_shape(contents, &expected, span)?;
+        Ok(expected)
+    }
+
     pub(super) fn argument_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
         let actual = self.resolved(actual);
         if self.inhabited(&actual) == Some(false) {
@@ -189,7 +220,7 @@ impl Elaborator<'_> {
                 (Some(false), Some(false)) => Some(false),
                 _ => None,
             },
-            ty if ty.is_open() => None,
+            ty if ty.has_variables() => None,
             ty => Some(self.values.program.inhabited(&ty)),
         }
     }
@@ -231,6 +262,19 @@ impl Elaborator<'_> {
                     }
                 }
                 self.constrain_shape(value, &expected, constraint.span)?;
+            } else if matches!(constraint.context, Context::WholeArgument) {
+                if self.inhabited(&actual) != Some(false) {
+                    let mut contents = &actual;
+                    if !matches!(expected, Ty::TypeVariable(_)) {
+                        while let Ty::Reference { referent, .. } = contents {
+                            if contents.reference_depth() <= expected.reference_depth() {
+                                break;
+                            }
+                            contents = referent;
+                        }
+                    }
+                    self.constrain_shape(contents, &expected, constraint.span)?;
+                }
             } else if matches!(constraint.context, Context::Argument)
                 && !matches!(actual, Ty::TypeVariable(_))
                 && !matches!(expected, Ty::TypeVariable(_))
@@ -246,14 +290,26 @@ impl Elaborator<'_> {
 }
 
 fn argument_contents<'a>(mut actual: &'a Ty, expected: &'a Ty) -> (&'a Ty, &'a Ty) {
-    while actual.reference_depth() > expected.reference_depth() {
-        let Ty::Reference { referent, .. } = actual else {
-            unreachable!("reference depth");
-        };
-        actual = referent;
+    let mut tail = expected;
+    while let Ty::Reference { referent, .. } = tail {
+        tail = referent;
+    }
+    // Match the written descriptor shell before inferring its referent. An
+    // unresolved T can itself be a reference: stripping "excess" shells here
+    // would silently choose I64 instead of &mut I64 for reference(&parent).
+    let infer_referent = matches!(tail, Ty::TypeVariable(_));
+    if !infer_referent {
+        while actual.reference_depth() > expected.reference_depth() {
+            let Ty::Reference { referent, .. } = actual else {
+                unreachable!("reference depth");
+            };
+            actual = referent;
+        }
     }
     if let Ty::Reference { referent, .. } = expected {
-        if actual.reference_depth() == expected.reference_depth() {
+        if matches!(actual, Ty::Reference { .. })
+            && (infer_referent || actual.reference_depth() == expected.reference_depth())
+        {
             let Ty::Reference {
                 referent: inner, ..
             } = actual

@@ -76,6 +76,10 @@ impl FunctionChecker<'_> {
             access,
             referent: Box::new(value.ty.clone()),
         };
+        let origin = ty.borrow().expect("new reference").0;
+        self.inference.witness_type(self.program, &value.ty, origin);
+        self.inference
+            .supply(origin, borrowing.roots().iter().copied());
         let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
         borrowed.borrowing = borrowing;
         Ok(borrowed)
@@ -139,7 +143,12 @@ impl FunctionChecker<'_> {
                 ));
             }
         }
-        Ok(())
+        self.inference.validate_types(
+            self.program,
+            &self.program.signatures[self.function],
+            None,
+            false,
+        )
     }
 
     pub(super) fn valid_origin(&self, roots: &[LoanId], required: Origin) -> bool {
@@ -298,6 +307,25 @@ impl FunctionChecker<'_> {
             ));
         }
         self.expect(&value, expected)?;
+        if let Ty::Reference {
+            origin: supplied,
+            referent,
+            ..
+        } = &value.ty
+            && referent.has_parameters()
+            && let Some((required, _)) = expected.borrow()
+            && !self.inference.type_outlives(
+                self.program,
+                referent,
+                required,
+                &self.program.signatures[self.function],
+            )
+        {
+            // Relate the source's checked opaque-type validity region only
+            // when that witness is needed. Concrete descriptor contents may
+            // have stronger lifetimes than their old standalone type spelling.
+            self.inference.require(*supplied, required);
+        }
         // Retain the destination's raw variables before later constraints can
         // resolve them. This does not equate a standalone source descriptor.
         self.retain_origin_evidence(expected, &value.borrowing, true);
@@ -405,7 +433,13 @@ impl FunctionChecker<'_> {
         }
         self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span);
         let holder = self.descriptor_holder(&value, &[]);
-        let access = if *access == Access::Exclusive && self.shared_storage(value.place.as_ref()) {
+        let access = if *access == Access::Exclusive
+            && (self.shared_storage(value.place.as_ref())
+                || value
+                    .borrowing
+                    .positions_at(&[])
+                    .any(|position| self.capabilities.is_readonly(position)))
+        {
             Access::Shared
         } else {
             *access
@@ -431,7 +465,12 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn require_input_data(&mut self, input: &super::inputs::Input, span: Span) {
-        if input.ty.borrow().expect("input descriptor").1 == Access::Exclusive {
+        if input.family_graph.is_some()
+            || input
+                .ty
+                .borrow()
+                .is_some_and(|(_, access)| access == Access::Exclusive)
+        {
             self.require_supply(input.supply.clone(), span);
         }
     }
@@ -449,7 +488,13 @@ impl FunctionChecker<'_> {
         let holder = storage
             .as_ref()
             .and_then(|storage| self.storage_holder(storage, &input.positions));
-        if access == Access::Exclusive && self.shared_storage(storage.as_ref()) {
+        if access == Access::Exclusive
+            && (self.shared_storage(storage.as_ref())
+                || input
+                    .positions
+                    .iter()
+                    .any(|position| self.capabilities.is_readonly(position)))
+        {
             return Err(Diagnostic::new(
                 span,
                 "B004",

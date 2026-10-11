@@ -91,6 +91,7 @@ impl InputStorage {
 pub(super) struct Input {
     pub source: Incoming,
     pub ty: Ty,
+    pub family_graph: Option<crate::ir::borrowing::Borrowing>,
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub passing: Passing,
@@ -143,6 +144,39 @@ impl FunctionChecker<'_> {
                     .expect("checked referent contents")
             });
             let borrowing = &state.borrowing;
+            if matches!(leaf, Ty::Parameter(_)) {
+                let mut graph = borrowing.subtree(&path);
+                if passing == Passing::Shared {
+                    graph = self.readonly_graph(&graph, value.span, &source);
+                }
+                let roots = graph.loans().collect();
+                let positions = graph.positions().cloned().collect();
+                let storage = state.storage.as_ref().map(|destination| InputStorage {
+                    destination: destination.clone(),
+                    component: path.clone(),
+                });
+                let inactive = state.absent || !borrowing.presence.may_contain(&path);
+                let supply = if inactive {
+                    Supply::absent()
+                } else {
+                    state.ancestor.clone()
+                };
+                referents.push(None);
+                inputs.push(Input {
+                    source,
+                    ty: leaf,
+                    roots,
+                    positions,
+                    passing,
+                    writable,
+                    storage,
+                    family_graph: Some(graph),
+                    supply,
+                    inactive,
+                    derived: crate::check::authority::proof::Proof::no(),
+                });
+                continue;
+            }
             let roots = borrowing.at(&path).to_vec();
             let positions = borrowing
                 .positions_at(&path)
@@ -218,6 +252,7 @@ impl FunctionChecker<'_> {
             inputs.push(Input {
                 source,
                 ty: leaf,
+                family_graph: None,
                 roots,
                 positions,
                 passing,
@@ -243,10 +278,17 @@ impl FunctionChecker<'_> {
         let (origin, access) = output.borrow().expect("outgoing descriptor");
         let mut parents = Candidates::default();
         for input in inputs {
-            let (incoming, capability) = input.ty.borrow().expect("incoming descriptor");
+            let Some((incoming, capability)) = input.ty.borrow() else {
+                continue;
+            };
             if !bounds.outlives(incoming, origin)
                 || (access == Access::Exclusive
-                    && (capability != Access::Exclusive || input.passing == Passing::Shared))
+                    && (capability != Access::Exclusive
+                        || input.passing == Passing::Shared
+                        || input
+                            .positions
+                            .iter()
+                            .any(|position| self.capabilities.is_readonly(position))))
             {
                 continue;
             }

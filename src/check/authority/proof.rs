@@ -10,6 +10,7 @@ pub(in crate::check) enum Fact {
     DataWhenPresent(usize, Port),
     Derived(usize, Port),
     Permission(usize, Port, Port),
+    Family(crate::ir::borrowing::Transport),
 }
 
 // An OR of minimal AND clauses. The finite function/port fact universe and
@@ -63,6 +64,19 @@ impl Proof {
                 }
                 Fact::Data(function, port) => published[*function].data.contains(port),
                 Fact::Derived(function, port) => published[*function].derived.contains(port),
+                Fact::Family(transport) => {
+                    use crate::ir::borrowing::Exposure;
+                    published[transport.function].families.contains(&(
+                        transport.port.clone(),
+                        transport.source.clone(),
+                        transport.exposure,
+                    )) || (transport.exposure == Exposure::Readonly
+                        && published[transport.function].families.contains(&(
+                            transport.port.clone(),
+                            transport.source.clone(),
+                            Exposure::Full,
+                        )))
+                }
                 Fact::Permission(function, held, exercised) => published[*function]
                     .permissions
                     .contains(&(held.clone(), exercised.clone())),

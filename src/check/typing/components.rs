@@ -30,7 +30,7 @@ impl Components {
             match ty {
                 Ty::TypeVariable(variable) => {
                     self.variable(*variable);
-                    alias |= matches!(variable, TypeVariable::Alias(..));
+                    alias |= matches!(variable, TypeVariable::Alias(..) | TypeVariable::Call(..));
                 }
                 _ => pending.extend(ty.terms()),
             }
@@ -184,6 +184,7 @@ impl Components {
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",
                     TypeVariable::Alias(_, _) => "alias argument",
+                    TypeVariable::Call(_, _) => "function type argument",
                 };
                 return Err(Diagnostic::new(
                     variable.span(),

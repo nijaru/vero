@@ -2,7 +2,7 @@
 //!
 //! Numeric constraints remain lexical; this resolver never prepares storage,
 //! issues loans, or publishes invocation effects.
-use super::{inference::Numbers, passing, result};
+use super::{headers::passing, inference::Numbers, result};
 use crate::{
     ast::Mode,
     ir::{self, Builtin, CheckedProgram, Passing, Ty, origins::Origin},

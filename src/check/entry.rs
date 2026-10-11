@@ -12,6 +12,13 @@ pub(super) fn check(
     span: Span,
 ) -> Result<Entry> {
     let signature = &program.signatures[function];
+    if !signature.parameters.types.is_empty() {
+        return Err(Diagnostic::new(
+            span,
+            "T001",
+            "main cannot have type parameters",
+        ));
+    }
     let success = |ty: &Ty| match ty {
         Ty::Unit => Some(EntrySuccess::Unit),
         Ty::Integer(IntegerType::I64) => Some(EntrySuccess::Integer),

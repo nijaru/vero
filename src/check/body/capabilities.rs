@@ -25,6 +25,9 @@ pub(super) struct Value {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Frame {
     pub values: BTreeMap<Position, Value>,
+    // Usable exposure is independent of the underlying loan access class.
+    // A readonly view still retains an exclusive child's original suspension.
+    readonly: BTreeSet<Position>,
     // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
     // Current-address views retain only reflexive holder identity. Replacing a
@@ -44,7 +47,7 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
+            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span))
             .cloned()
             .collect::<BTreeSet<_>>();
         self.forget(&removed);
@@ -53,6 +56,7 @@ impl Frame {
     pub fn forget(&mut self, removed: &BTreeSet<Position>) {
         self.values
             .retain(|position, _| !removed.contains(position));
+        self.readonly.retain(|position| !removed.contains(position));
         self.permissions
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
         self.selected_roles.retain(|view, source| {
@@ -75,6 +79,10 @@ impl Frame {
 
     pub fn value(&self, position: &Position) -> &Value {
         self.values.get(position).expect("current descriptor value")
+    }
+
+    pub fn is_readonly(&self, position: &Position) -> bool {
+        self.readonly.contains(position)
     }
 
     pub fn permission(&self, held: &Position, exercised: &Position) -> Proof {
@@ -124,6 +132,7 @@ impl Frame {
                 self.permissions.insert((position.clone(), other), reverse);
             }
         }
+        self.readonly.remove(&position);
         self.values.insert(position, value);
     }
 
@@ -247,7 +256,11 @@ impl Frame {
                 (other.clone(), (forward, reverse))
             })
             .collect();
-        self.replace(position, value, permissions);
+        let readonly = sources.iter().any(|source| self.is_readonly(source));
+        self.replace(position.clone(), value, permissions);
+        if readonly {
+            self.readonly.insert(position);
+        }
     }
 
     pub fn load_qualified(
@@ -453,6 +466,7 @@ impl Frame {
             .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
         self.permissions.extend(pairs);
         for output in outgoing {
+            self.readonly.remove(&output.position);
             self.values.insert(output.position, output.value);
         }
     }
@@ -468,7 +482,13 @@ impl Frame {
                 result.selected_roles.insert(view.clone(), source.clone());
             }
         }
-        for path in paths {
+        for (index, path) in paths.iter().enumerate() {
+            result.readonly.extend(
+                path.readonly
+                    .iter()
+                    .filter(|position| !absent(index, position))
+                    .cloned(),
+            );
             for (position, value) in &path.values {
                 if let Some(joined) = result.values.get_mut(position) {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
@@ -629,6 +649,11 @@ impl super::FunctionChecker<'_> {
         weak: bool,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        for (path, _) in borrowing.families() {
+            let mut destination = prefix.to_vec();
+            destination.extend_from_slice(path);
+            located.locate_family(path, [Self::storage_position(root, destination)]);
+        }
         for (path, _) in borrowing.components() {
             let mut destination = prefix.to_vec();
             destination.extend_from_slice(path);
@@ -673,6 +698,39 @@ impl super::FunctionChecker<'_> {
         self.freeze_positions(borrowing, |path| Position::Expression(span, path))
     }
 
+    pub(super) fn readonly_graph(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+        source: &crate::ir::incoming::Incoming,
+    ) -> crate::ir::borrowing::Borrowing {
+        let mut readonly = self.freeze_positions(borrowing, |path| {
+            Position::FamilyInput(span, source.clone(), path)
+        });
+        readonly.readonly_families();
+        for position in readonly.positions() {
+            let value = self
+                .capabilities
+                .values
+                .get_mut(position)
+                .expect("frozen descriptor");
+            value.derived = Proof::no();
+            self.capabilities.readonly.insert(position.clone());
+        }
+        readonly
+    }
+
+    pub(super) fn freeze_family_output(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+        port: &Port,
+    ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| {
+            Position::FamilyOutput(span, port.clone(), path)
+        })
+    }
+
     pub(super) fn freeze_exit(
         &mut self,
         borrowing: &crate::ir::borrowing::Borrowing,
@@ -687,6 +745,9 @@ impl super::FunctionChecker<'_> {
         position: impl Fn(Vec<crate::ir::borrowing::Component>) -> Position,
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
+        for (path, _) in borrowing.families() {
+            located.locate_family(path, [position(path.to_vec())]);
+        }
         for (path, _) in borrowing.components() {
             let position = position(path.to_vec());
             let sources = borrowing

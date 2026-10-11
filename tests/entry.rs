@@ -24,6 +24,8 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     }
     for (source, code) in [
         ("fn main(n:I64)->I64{n}", "T001"),
+        ("fn main[T]()->I64{0}", "T001"),
+        ("fn main['a,T]()->I64{0}", "T001"),
         (
             "struct Phantom['a]{}\nfn main['a]()->Result[I64,Phantom['a]]{Err(Phantom{})}",
             "T001",

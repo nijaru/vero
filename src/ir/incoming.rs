@@ -104,7 +104,8 @@ impl CheckedProgram {
             if writable_only && !entitled && !writable {
                 continue;
             }
-            for (component, leaf) in self.borrow_components(&ty) {
+            for (component, leaf) in self.borrow_leaves(&ty) {
+                let leaf = leaf.ty();
                 let mut source = base.clone();
                 source
                     .route
@@ -113,7 +114,8 @@ impl CheckedProgram {
                 if let Ty::Reference {
                     access, referent, ..
                 } = &leaf
-                    && self.contains_borrow(referent)
+                    && (matches!(referent.as_ref(), Ty::Parameter(_))
+                        || self.contains_borrow(referent))
                 {
                     contents = true;
                     let nested_passing = if *access == Access::Shared || passing == Passing::Shared
@@ -175,7 +177,10 @@ impl CheckedProgram {
                 _ => panic!("incoming route must follow its checked parameter type"),
             };
         }
-        assert!(ty.borrow().is_some(), "incoming source is a descriptor");
+        assert!(
+            ty.borrow().is_some() || matches!(ty, Ty::Parameter(_)),
+            "incoming source ends at a descriptor or whole family"
+        );
         ty
     }
 }
@@ -236,12 +241,19 @@ mod tests {
             signatures: vec![Signature {
                 implementation: None,
                 name: "f".into(),
-                origins: vec!["outer".into(), "middle".into(), "inner".into()],
-                explicit_origins: 0..3,
+                parameters: crate::ir::parameters::Parameters {
+                    types: vec![],
+                    origins: vec!["outer".into(), "middle".into(), "inner".into()],
+                    order: (0..3)
+                        .map(crate::ir::parameters::Parameter::Origin)
+                        .collect(),
+                },
+                type_requirements: vec![],
                 bounds,
                 params: vec![Param {
                     name: "row".into(),
                     passing: Passing::ReadCopy,
+                    adjustment: crate::ir::ArgumentAdjustment::Reference,
                     mutable: false,
                     ty: Ty::Reference {
                         origin: outer,

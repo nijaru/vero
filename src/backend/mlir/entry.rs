@@ -42,10 +42,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
     pub(super) fn main(module: &'m mut Module<'p>) -> String {
         let program = module.program;
         let entry = program.entry.as_ref().expect("checked hosted entry");
-        let id = entry.function;
-        let result_ty = program.signatures[id].result.clone();
+        let id = module.instances.root(entry.function);
+        let instance = &module.instances.functions[id];
+        let result_ty = instance.signature.result.clone();
+        let span = instance.body.span;
         let mut this = Self::new(module, Ty::Integer(crate::ir::IntegerType::I64));
-        this.span = Some(program.functions[id].body.span);
+        this.span = Some(span);
         this.rt("k_rt_init", &[], None);
         let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
         this.context = ctx.clone();

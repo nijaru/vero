@@ -1,0 +1,231 @@
+use super::{Builder, Instance};
+use crate::ir::{
+    Arm, Block, Call, CheckedProgram, Expr, ExprKind, Local, Stmt, Ty,
+    origins::Owner,
+    parameters::{TypeParameter, TypeRequirement},
+};
+
+pub(super) fn instance(
+    program: &CheckedProgram,
+    declaration: usize,
+    arguments: Vec<Ty>,
+    builder: &mut Builder,
+) -> Instance {
+    let template = &program.functions[declaration];
+    let mut signature = program.signatures[declaration].clone();
+    assert_eq!(
+        signature.parameters.types.len(),
+        arguments.len(),
+        "checked type argument arity"
+    );
+    let mut substitution = Substitute {
+        declaration,
+        arguments: &arguments,
+        builder,
+    };
+    for parameter in &mut signature.params {
+        parameter.ty = substitution.ty(&parameter.ty);
+    }
+    signature.result = substitution.ty(&signature.result);
+    for requirement in &mut signature.type_requirements {
+        match requirement {
+            TypeRequirement::Copy(ty) | TypeRequirement::Outlives { ty, .. } => {
+                *ty = substitution.ty(ty)
+            }
+        }
+    }
+    let locals = template
+        .locals
+        .iter()
+        .map(|local| Local {
+            name: local.name.clone(),
+            ty: substitution.ty(&local.ty),
+            mutable: local.mutable,
+            parameter: local.parameter,
+            depth: local.depth,
+        })
+        .collect();
+    let body = substitution.block(&template.body);
+    Instance {
+        declaration,
+        arguments,
+        signature,
+        locals,
+        body,
+    }
+}
+
+struct Substitute<'a> {
+    declaration: usize,
+    arguments: &'a [Ty],
+    builder: &'a mut Builder,
+}
+
+impl Substitute<'_> {
+    fn ty(&self, ty: &Ty) -> Ty {
+        let concrete = ty.substitute_parameters(&|origin| origin, &|parameter: TypeParameter| {
+            assert_eq!(
+                parameter.owner,
+                Owner::Function(self.declaration),
+                "function-scoped checked type binder"
+            );
+            self.arguments[parameter.index].clone()
+        });
+        assert!(!concrete.is_open(), "closed checked instance type");
+        concrete
+    }
+
+    fn block(&mut self, block: &Block) -> Block {
+        Block {
+            span: block.span,
+            ty: self.ty(&block.ty),
+            statements: block
+                .statements
+                .iter()
+                .map(|statement| self.statement(statement))
+                .collect(),
+            tail: block.tail.as_ref().map(|tail| Box::new(self.expr(tail))),
+        }
+    }
+
+    fn statement(&mut self, statement: &Stmt) -> Stmt {
+        match statement {
+            Stmt::Let { local, value } => Stmt::Let {
+                local: *local,
+                value: self.expr(value),
+            },
+            Stmt::Destructure { bindings, value } => Stmt::Destructure {
+                bindings: bindings.clone(),
+                value: self.expr(value),
+            },
+            Stmt::Assign { target, value } => Stmt::Assign {
+                target: Box::new(self.expr(target)),
+                value: self.expr(value),
+            },
+            Stmt::Return(value) => Stmt::Return(self.expr(value)),
+            Stmt::Break { target, value } => Stmt::Break {
+                target: *target,
+                value: value.as_ref().map(|value| self.expr(value)),
+            },
+            Stmt::Continue { target } => Stmt::Continue { target: *target },
+            Stmt::While {
+                target,
+                condition,
+                body,
+                continuing,
+            } => Stmt::While {
+                target: *target,
+                condition: self.expr(condition),
+                body: self.block(body),
+                continuing: *continuing,
+            },
+            Stmt::Expr(value) => Stmt::Expr(self.expr(value)),
+        }
+    }
+
+    fn expr(&mut self, expression: &Expr) -> Expr {
+        let kind = match &expression.kind {
+            ExprKind::Sequence {
+                prefix,
+                passes,
+                terminal,
+            } => ExprKind::Sequence {
+                prefix: prefix.iter().map(|expr| self.expr(expr)).collect(),
+                passes: passes.clone(),
+                terminal: Box::new(self.expr(terminal)),
+            },
+            ExprKind::NumericLiteral => unreachable!("numeric inference finished before instances"),
+            ExprKind::Float(value) => ExprKind::Float(*value),
+            ExprKind::Int(value) => ExprKind::Int(*value),
+            ExprKind::Bool(value) => ExprKind::Bool(*value),
+            ExprKind::Bytes(value) => ExprKind::Bytes(value.clone()),
+            ExprKind::Unit => ExprKind::Unit,
+            ExprKind::Local(id) => ExprKind::Local(*id),
+            ExprKind::Copy(value) => ExprKind::Copy(Box::new(self.expr(value))),
+            ExprKind::Move(value) => ExprKind::Move(Box::new(self.expr(value))),
+            ExprKind::Coerce(value) => ExprKind::Coerce(Box::new(self.expr(value))),
+            ExprKind::Borrow(value) => ExprKind::Borrow(Box::new(self.expr(value))),
+            ExprKind::Deref(value) => ExprKind::Deref(Box::new(self.expr(value))),
+            ExprKind::Unary(operation, value) => {
+                ExprKind::Unary(*operation, Box::new(self.expr(value)))
+            }
+            ExprKind::Binary(operation, left, right) => ExprKind::Binary(
+                *operation,
+                Box::new(self.expr(left)),
+                Box::new(self.expr(right)),
+            ),
+            ExprKind::Field(value, field) => ExprKind::Field(Box::new(self.expr(value)), *field),
+            ExprKind::Call {
+                target,
+                types,
+                origins,
+                args,
+                passes,
+            } => {
+                let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
+                let target = match target {
+                    Call::Function(id) => Call::Function(self.builder.intern(*id, types.clone())),
+                    Call::Builtin(builtin) => Call::Builtin(*builtin),
+                };
+                ExprKind::Call {
+                    target,
+                    types,
+                    origins: origins.clone(),
+                    args: args.iter().map(|arg| self.expr(arg)).collect(),
+                    passes: passes.clone(),
+                }
+            }
+            ExprKind::Record { fields } => ExprKind::Record {
+                fields: fields
+                    .iter()
+                    .map(|(field, expr)| (*field, self.expr(expr)))
+                    .collect(),
+            },
+            ExprKind::Construct { tag, payload } => ExprKind::Construct {
+                tag: *tag,
+                payload: payload.as_ref().map(|value| Box::new(self.expr(value))),
+            },
+            ExprKind::Try(value) => ExprKind::Try(Box::new(self.expr(value))),
+            ExprKind::If {
+                condition,
+                then_block,
+                else_block,
+            } => ExprKind::If {
+                condition: Box::new(self.expr(condition)),
+                then_block: self.block(then_block),
+                else_block: else_block.as_ref().map(|block| self.block(block)),
+            },
+            ExprKind::Match {
+                value,
+                consuming,
+                arms,
+            } => ExprKind::Match {
+                value: Box::new(self.expr(value)),
+                consuming: *consuming,
+                arms: arms
+                    .iter()
+                    .map(|arm| Arm {
+                        tag: arm.tag,
+                        reachable: arm.reachable,
+                        bindings: arm.bindings.clone(),
+                        body: self.block(&arm.body),
+                    })
+                    .collect(),
+            },
+            ExprKind::Loop { body } => ExprKind::Loop {
+                body: self.block(body),
+            },
+            ExprKind::Block(block) => ExprKind::Block(self.block(block)),
+        };
+        // Source facts refer to the authoritative template's loans/capabilities.
+        // They are carried unchanged, never reinterpreted using concrete Copy
+        // knowledge. Native lowering consumes types and frozen operations only.
+        Expr {
+            ty: self.ty(&expression.ty),
+            kind,
+            span: expression.span,
+            place: expression.place.clone(),
+            borrowing: expression.borrowing.clone(),
+        }
+    }
+}

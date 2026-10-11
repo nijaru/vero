@@ -43,6 +43,7 @@ impl CheckedProgram {
         let requirements = match parameter.owner {
             Owner::Record(id) => &self.records[id].type_requirements,
             Owner::Enum(id) => &self.enums[id].type_requirements,
+            Owner::Function(id) => &self.signatures[id].type_requirements,
             _ => return false,
         };
         requirements

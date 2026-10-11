@@ -1,5 +1,6 @@
 mod aliases;
 mod authority;
+mod bodies;
 mod body;
 mod builtin_header;
 mod call_header;
@@ -7,6 +8,7 @@ mod classify;
 mod drop;
 mod entry;
 mod flow;
+mod headers;
 mod inference;
 mod methods;
 mod parameters;
@@ -15,17 +17,13 @@ mod types;
 mod typing;
 mod value_types;
 mod well_formed;
-use body::FunctionChecker;
 use parameters::Scope;
 use types::Position;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{self, Mode};
-use crate::ir::{
-    self, CheckedProgram, Ty,
-    origins::{Origin, Owner},
-};
+use crate::ast;
+use crate::ir::{self, CheckedProgram, Ty, origins::Owner};
 use crate::source::{Diagnostic, Result, Span};
 
 pub(crate) struct Input {
@@ -313,102 +311,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     for site in implementation_requirements {
         parameters::validate_copy(&program, &site.requirements, site.span)?;
     }
-    for (function_id, definition) in functions.iter().enumerate() {
-        let FunctionDefinition {
-            module,
-            syntax: function,
-            implementation,
-        } = definition;
-        let inherited = implementation.map(|id| &program.implementations[id]);
-        let mut origins = Scope::function(
-            function_id,
-            inherited.map_or(&[], |header| &header.origins),
-            &function.origins,
-        )?;
-        let mut bounds = origins.bounds(&function.bounds)?;
-        if let Some(id) = implementation {
-            for (longer, shorter) in program.implementations[*id].bounds.iter() {
-                let reparent = |origin: Origin| {
-                    origin.reparent(Owner::Implementation(*id), Owner::Function(function_id))
-                };
-                bounds.require(reparent(longer), reparent(shorter));
-            }
-        }
-        let mut params = Vec::new();
-        let mut seen = BTreeSet::new();
-        for parameter in &function.params {
-            if parameter.name == "_" || !seen.insert(&parameter.name) {
-                return Err(Diagnostic::new(
-                    parameter.span,
-                    "N001",
-                    "duplicate or unnamed parameter",
-                ));
-            }
-            let ty = names.type_in(
-                &program,
-                *module,
-                &parameter.ty,
-                &mut origins,
-                Position::Input,
-            )?;
-            if function.public {
-                names.public_type(&program, &ty, parameter.ty.span)?;
-                for argument in &origins.type_arguments {
-                    names.public_type(&program, argument, parameter.ty.span)?;
-                }
-            }
-            for argument in &origins.type_arguments {
-                types::supported(&program, argument, parameter.ty.span)?;
-            }
-            types::supported(&program, &ty, parameter.ty.span)?;
-            well_formed::check_bounds(&origins.requirements, &mut bounds, true, parameter.span)?;
-            origins.requirements = ir::origins::Bounds::default();
-            well_formed::check(&program, &ty, &mut bounds, true, parameter.span)?;
-            params.push(ir::Param {
-                name: parameter.name.clone(),
-                passing: passing(&program, parameter.mode, &ty),
-                mutable: parameter.mutable,
-                ty,
-            });
-        }
-        let result = names.type_in(
-            &program,
-            *module,
-            &function.result,
-            &mut origins,
-            Position::Output,
-        )?;
-        if function.public {
-            names.public_type(&program, &result, function.result.span)?;
-            for argument in &origins.type_arguments {
-                names.public_type(&program, argument, function.result.span)?;
-            }
-        }
-        for argument in &origins.type_arguments {
-            types::supported(&program, argument, function.result.span)?;
-        }
-        types::supported(&program, &result, function.result.span)?;
-        well_formed::check_bounds(
-            &origins.requirements,
-            &mut bounds,
-            false,
-            function.result.span,
-        )?;
-        well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
-        let type_requirements = origins.type_requirements;
-        program.signatures.push(ir::Signature {
-            implementation: *implementation,
-            name: function.name.clone(),
-            origins: origins.labels,
-            explicit_origins: inherited.map_or(0, |header| header.origins.len())
-                ..inherited.map_or(0, |header| header.origins.len()) + function.origins.len(),
-            bounds,
-            params,
-            result,
-        });
-        // Rendering a failed requirement needs this header's origin labels.
-        parameters::validate_copy(&program, &type_requirements, function.span)?;
-    }
+    headers::check(&mut program, &names, &functions)?;
     names.check_receivers(&program, &functions)?;
     let entry = match names.symbol(
         0,
@@ -441,14 +344,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         entry,
         functions[entry].syntax.span,
     )?);
-    let mut drafts = Vec::with_capacity(functions.len());
-    for (id, definition) in functions.iter().enumerate() {
-        let function = definition.syntax;
-        let mut checker = FunctionChecker::new(&program, &names, definition.module, id, function)?;
-        let body = checker.block(&function.body, Some(&program.signatures[id].result))?;
-        drafts.push(checker.finish(body, function.span)?);
-    }
-    program.functions = authority::publish(drafts)?;
+    program.functions = bodies::check(&program, &names, &functions)?;
+    ir::instances::validate_recursion(&program)?;
     Ok(program)
 }
 
@@ -474,18 +371,6 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "Err"
         )
 }
-
-// Freeze access under the declaration's known Copy facts. Call checking uses
-// the signature's result; it does not resolve a new pass kind from the argument.
-fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
-    match mode {
-        Mode::Read if program.copyable(ty) => ir::Passing::ReadCopy,
-        Mode::Read => ir::Passing::Shared,
-        Mode::Mut => ir::Passing::Exclusive,
-        Mode::Take => ir::Passing::Take,
-    }
-}
-
 struct Names<'a> {
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,

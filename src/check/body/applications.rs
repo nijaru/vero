@@ -45,6 +45,9 @@ impl FunctionChecker<'_> {
         for (longer, shorter) in obligations.requirements.iter() {
             self.inference.require(longer, shorter);
         }
+        for required in &obligations.type_requirements {
+            self.inference.require_type(required, span);
+        }
         self.inferred_applications.extend(
             obligations
                 .applications

@@ -120,7 +120,7 @@ pub(super) fn signature(
         || signature.params[0].passing != Passing::Exclusive
         || signature.params[0].ty != target
         || signature.result != Ty::Unit
-        || !syntax.origins.is_empty()
+        || !syntax.parameters.is_empty()
         || !syntax.bounds.is_empty()
     {
         return Err(Diagnostic::new(

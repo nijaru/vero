@@ -78,8 +78,26 @@ impl FunctionChecker<'_> {
         };
         let mut contents = Borrowing::default();
         let writable = self.program.writable_slots(self.function);
-        for (path, leaf) in self.program.borrow_components(&referent) {
+        for (path, leaf) in self.program.borrow_leaves(&referent) {
+            let leaf = leaf.ty();
             let source = incoming.contents(&path);
+            if let Ty::Parameter(parameter) = leaf {
+                let exposure = if writable.contains_key(&source) {
+                    crate::ir::borrowing::Exposure::Full
+                } else {
+                    crate::ir::borrowing::Exposure::Readonly
+                };
+                contents.insert_family(
+                    path.clone(),
+                    crate::ir::borrowing::Family::incoming(
+                        parameter,
+                        source,
+                        exposure,
+                        crate::ir::capabilities::Position::Incoming(incoming.clone(), path),
+                    ),
+                );
+                continue;
+            }
             let derived = if leaf.borrow().expect("stored descriptor").1 == Access::Exclusive
                 && writable.contains_key(&source)
             {
@@ -127,6 +145,8 @@ impl FunctionChecker<'_> {
         span: Span,
         storage: Option<&Place>,
     ) -> Borrowing {
+        // Missing family evidence cannot be fabricated from a type or origin.
+        // Its consumers diagnose missing whole-graph transport.
         for (path, leaf) in self.program.borrow_components(ty) {
             if !contents.at(&path).is_empty() {
                 continue;
@@ -272,6 +292,16 @@ impl FunctionChecker<'_> {
                 }
                 contents = loaded;
             }
+        }
+        if matches!(
+            &place.root,
+            PlaceRoot::Through {
+                access: Access::Shared,
+                ..
+            }
+        ) || matches!(&place.root, PlaceRoot::Local(local) if self.locals[*local].parameter == Some(crate::ir::Passing::Shared))
+        {
+            contents.readonly_families();
         }
         contents
     }
@@ -496,6 +526,11 @@ impl FunctionChecker<'_> {
                     path.extend_from_slice(suffix);
                     stored.insert(path.clone(), roots.iter().copied());
                     stored.locate(&path, value.positions_at(suffix).cloned());
+                }
+                for (suffix, family) in value.families() {
+                    let mut path = prefix.clone();
+                    path.extend_from_slice(suffix);
+                    stored.insert_family(path, family.clone());
                 }
             }
         }

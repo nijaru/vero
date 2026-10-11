@@ -83,6 +83,14 @@ impl<'a> Substitution<'a> {
         }
     }
 
+    pub fn function(function: usize, types: &'a [Ty], origins: &[Origin]) -> Self {
+        Self {
+            owner: Owner::Function(function),
+            types: types.iter().collect(),
+            origins: origins.to_vec(),
+        }
+    }
+
     // Check the substituted tree before cloning any argument occurrences.
     // Arguments are simultaneous substitutions, not recursively substituted.
     pub fn node_count(&self, ty: &Ty, limit: usize) -> Option<usize> {

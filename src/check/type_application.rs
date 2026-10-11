@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Default)]
 pub(super) struct Obligations {
     pub requirements: Bounds,
+    pub type_requirements: Vec<TypeRequirement>,
     pub applications: BTreeSet<Origin>,
 }
 
@@ -25,6 +26,11 @@ impl Obligations {
         for (longer, shorter) in other.requirements.iter() {
             self.requirements.require(longer, shorter);
         }
+        for required in other.type_requirements {
+            if !self.type_requirements.contains(&required) {
+                self.type_requirements.push(required);
+            }
+        }
         self.applications.extend(other.applications);
     }
 
@@ -32,6 +38,7 @@ impl Obligations {
         super::types::supported(program, ty, span)?;
         let mut obligations = Self::default();
         super::well_formed::requirements(program, ty, &mut obligations.requirements);
+        let mut typed = program.type_requirements(ty);
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
             match ty {
@@ -50,10 +57,28 @@ impl Obligations {
                 }
                 Ty::List(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                Ty::Reference { referent, .. } => pending.push(referent),
+                Ty::Reference {
+                    origin, referent, ..
+                } => {
+                    typed.push(TypeRequirement::Outlives {
+                        ty: *referent.clone(),
+                        origin: *origin,
+                    });
+                    pending.push(referent);
+                }
                 _ => {}
             }
         }
+        let mut scope = Scope::body(0, &[]);
+        for required in super::parameters::expand_requirements(program, &typed) {
+            if matches!(required, TypeRequirement::Outlives { .. }) {
+                scope.require(required);
+            }
+        }
+        for (longer, shorter) in scope.requirements.iter() {
+            obligations.requirements.require(longer, shorter);
+        }
+        obligations.type_requirements = scope.type_requirements;
         Ok(obligations)
     }
 }
@@ -76,45 +101,28 @@ impl TypeApplication {
         resolve: &impl Fn(&Ty) -> Ty,
         span: Span,
     ) -> Result<()> {
-        let mut pending = std::iter::once(&self.ty)
-            .chain(&self.arguments)
-            .chain(self.type_requirements.iter().map(TypeRequirement::ty))
-            .collect::<Vec<_>>();
-        let mut flexible = false;
-        while let Some(ty) = pending.pop() {
-            match ty {
-                Ty::TypeVariable(crate::ir::TypeVariable::Alias(..)) => {
-                    flexible = true;
-                    break;
-                }
-                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                    pending.extend(arguments.iter().filter_map(|argument| match argument {
-                        Argument::Type(ty) => Some(ty),
-                        _ => None,
-                    }))
-                }
-                _ => {}
-            }
-        }
         self.ty = resolve(&self.ty);
-        let mut obligations = Obligations::default();
-        if flexible {
-            obligations.extend(Obligations::for_type(program, &self.ty, span)?);
-            for argument in &mut self.arguments {
-                *argument = resolve(argument);
-                obligations.extend(Obligations::for_type(program, argument, span)?);
-            }
+        for required in &mut self.obligations.type_requirements {
+            *required = match required {
+                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
+                    ty: resolve(ty),
+                    origin: *origin,
+                },
+                TypeRequirement::Copy(_) => unreachable!("only outlives is deferred"),
+            };
         }
-        let mut scope = Scope::body(function, &program.signatures[function].origins);
-        for ty in std::iter::once(&self.ty).chain(&self.arguments) {
-            for required in program.type_requirements(ty) {
-                scope.require(required);
-            }
+        let mut obligations = Obligations::for_type(program, &self.ty, span)?;
+        for argument in &mut self.arguments {
+            *argument = resolve(argument);
+            obligations.extend(Obligations::for_type(program, argument, span)?);
         }
+        let mut scope = Scope::body(function, &program.signatures[function].parameters.origins);
+        let mut requirements = std::iter::once(&self.ty)
+            .chain(&self.arguments)
+            .flat_map(|ty| program.type_requirements(ty))
+            .collect::<Vec<_>>();
         for required in std::mem::take(&mut self.type_requirements) {
-            scope.require(match required {
+            requirements.push(match required {
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
                     ty: resolve(&ty),
                     origin,
@@ -122,13 +130,18 @@ impl TypeApplication {
                 TypeRequirement::Copy(ty) => TypeRequirement::Copy(resolve(&ty)),
             });
         }
+        for required in super::parameters::expand_requirements(program, &requirements) {
+            scope.require(required);
+        }
         scope.validate_copy(program, span)?;
-        assert!(
+        // Copy is a lexical declaration fact. Type-outlives needs the
+        // operational source region, including checked local borrows, and is
+        // retained independently of erased arguments until that phase.
+        obligations.type_requirements.extend(
             scope
                 .type_requirements
-                .iter()
-                .all(|required| matches!(required, TypeRequirement::Copy(_))),
-            "closed local type requirements"
+                .into_iter()
+                .filter(|required| matches!(required, TypeRequirement::Outlives { .. })),
         );
         for (longer, shorter) in scope.requirements.iter() {
             obligations.requirements.require(longer, shorter);
@@ -144,7 +157,7 @@ impl TypeApplication {
         function: usize,
         syntax: &ast::TypeExpr,
     ) -> Result<Self> {
-        let mut origins = Scope::body(function, &program.signatures[function].origins);
+        let mut origins = Scope::checked_body(program, function);
         let ty = names.type_in(program, module, syntax, &mut origins, Position::Local)?;
         let mut obligations = Obligations::for_type(program, &ty, syntax.span)?;
         for argument in &origins.type_arguments {
@@ -176,7 +189,7 @@ impl TypeApplication {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Self> {
-        let mut scope = Scope::body(function, &program.signatures[function].origins);
+        let mut scope = Scope::checked_body(program, function);
         let contextual = explicit.is_none().then_some(expected).flatten().filter(|ty| matches!((owner, ty),
             (Owner::Record(id), Ty::Record(other, _)) | (Owner::Enum(id), Ty::Enum(other, _)) if id == *other));
         let ty = if let Some(ty) = contextual {
@@ -251,7 +264,7 @@ impl TypeApplication {
         span: Span,
     ) -> Result<Self> {
         let template = names.alias_template(program, id, span)?;
-        let mut scope = Scope::body(function, &program.signatures[function].origins);
+        let mut scope = Scope::checked_body(program, function);
         if explicit.is_some_and(|arguments| arguments.is_empty())
             && !program.alias_parameters[id].order.is_empty()
         {
@@ -298,6 +311,7 @@ impl TypeApplication {
             type_requirements: scope.type_requirements,
             obligations: Obligations {
                 requirements: scope.requirements,
+                type_requirements: vec![],
                 // Alias binders may disappear from the expanded type. Their
                 // complete vector still needs resolution, including phantoms.
                 applications: applications

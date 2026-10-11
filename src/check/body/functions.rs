@@ -5,16 +5,21 @@ use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "checked call vectors and source operands"
+    )]
     pub(super) fn function_call(
         &mut self,
         id: usize,
+        types: Vec<Ty>,
         origins: Vec<Origin>,
         prefix: Option<Ty>,
         mut receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
-        let mut header = CallHeader::new(self.program, id, origins);
+        let mut header = CallHeader::new(self.program, id, types, origins);
         let signature = header.signature;
         for (longer, shorter) in header.requirements() {
             self.inference.require(longer, shorter);
@@ -55,8 +60,13 @@ impl FunctionChecker<'_> {
                 let syntax = syntax_args.next().expect("checked call arity");
                 (self.expr(syntax, None)?, syntax.span)
             };
-            let value =
-                self.adjust_argument(value, &contextual, parameter.passing, adjustment_span)?;
+            let value = self.adjust_declared_argument(
+                value,
+                &contextual,
+                parameter.passing,
+                parameter.adjustment,
+                adjustment_span,
+            )?;
             if self.program.inhabited(&value.ty)
                 && !self.inference.numeric_compatible(&value.ty, &contextual)
             {
@@ -106,14 +116,13 @@ impl FunctionChecker<'_> {
                     &parameter.ty,
                     (&value).into(),
                 ) {
-                    self.inference.supply(
-                        header.origin(input.ty.borrow().expect("incoming descriptor").0),
-                        input.roots,
-                    );
+                    if let Some((origin, _)) = input.ty.borrow() {
+                        self.inference.supply(header.origin(origin), input.roots);
+                    }
                 }
             }
             self.validate_inference(value.span)?;
-            let value = self.argument(value, parameter.passing)?;
+            let value = self.argument_for(value, parameter.passing, &parameter.ty)?;
             stopped |= !self.program.inhabited(&value.ty);
             values.push(value);
             passes.push(parameter.passing);
@@ -142,10 +151,13 @@ impl FunctionChecker<'_> {
             let mut invocation =
                 self.invocation(Call::Function(id), values, passes, output_ty, span);
             if let ExprKind::Call {
-                origins: actual, ..
+                origins: actual,
+                types,
+                ..
             } = &mut invocation.kind
             {
                 *actual = header.origins;
+                *types = header.types;
             }
             return Ok(invocation);
         }
@@ -161,10 +173,13 @@ impl FunctionChecker<'_> {
         self.active_arguments.truncate(base);
         let mut invocation = self.invocation(Call::Function(id), values, passes, output_ty, span);
         if let ExprKind::Call {
-            origins: actual, ..
+            origins: actual,
+            types,
+            ..
         } = &mut invocation.kind
         {
             *actual = header.origins;
+            *types = header.types;
         }
         invocation.borrowing = result;
         Ok(invocation)

@@ -43,8 +43,39 @@ struct State {
     borrowing: Borrowing,
 }
 
+pub(super) struct Prepared {
+    flow: Flow,
+    typing: Typing,
+    numbers: super::inference::Numbers,
+}
+
+impl Prepared {
+    pub fn resolve(
+        program: &CheckedProgram,
+        names: &Names<'_>,
+        module: usize,
+        function: usize,
+        syntax: &ast::Function,
+    ) -> Result<Self> {
+        let mut flow = Flow::resolve(syntax)?;
+        let (typing, numbers) =
+            Typing::resolve(program, names, module, function, syntax, &mut flow)?;
+        flow.liveness(&syntax.body, typing.uninhabited_sites(program));
+        Ok(Self {
+            flow,
+            typing,
+            numbers,
+        })
+    }
+
+    pub fn dependencies(&self) -> impl Iterator<Item = usize> + '_ {
+        self.typing.function_calls()
+    }
+}
+
 pub(super) struct FunctionChecker<'a> {
     program: &'a CheckedProgram,
+    family_routes: &'a BTreeMap<usize, authority::FamilyRoutes>,
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
@@ -69,15 +100,15 @@ pub(super) struct FunctionChecker<'a> {
 impl<'a> FunctionChecker<'a> {
     pub(super) fn new(
         program: &'a CheckedProgram,
-        names: &'a Names<'a>,
-        module: usize,
+        family_routes: &'a BTreeMap<usize, authority::FamilyRoutes>,
         function: usize,
-        syntax: &ast::Function,
-    ) -> Result<Self> {
-        let mut flow = Flow::resolve(syntax)?;
-        let (typing, numbers) =
-            Typing::resolve(program, names, module, function, syntax, &mut flow)?;
-        flow.liveness(&syntax.body, typing.uninhabited_sites(program));
+        prepared: Prepared,
+    ) -> Self {
+        let Prepared {
+            flow,
+            typing,
+            numbers,
+        } = prepared;
         // Lexical metadata exists independently of storage activation. A
         // nonreturning RHS skips its target's declarations, not their IDs.
         let locals = program.signatures[function]
@@ -105,6 +136,7 @@ impl<'a> FunctionChecker<'a> {
             .collect();
         let mut checker = Self {
             program,
+            family_routes,
             function,
             locals,
             depth: 0,
@@ -132,7 +164,30 @@ impl<'a> FunctionChecker<'a> {
                     .cleanup_regions
                     .register_parameter(cleanup::Owner::Local(id));
             }
-            for (component, leaf) in program.borrow_components(&parameter.ty) {
+            for (component, leaf) in program.borrow_leaves(&parameter.ty) {
+                let leaf = leaf.ty();
+                if let Ty::Parameter(type_parameter) = leaf {
+                    let exposure = if parameter.passing == Passing::Shared {
+                        ir::borrowing::Exposure::Readonly
+                    } else {
+                        ir::borrowing::Exposure::Full
+                    };
+                    checker
+                        .states
+                        .get_mut(&id)
+                        .expect("new binding")
+                        .borrowing
+                        .insert_family(
+                            component.clone(),
+                            ir::borrowing::Family::incoming(
+                                type_parameter,
+                                Incoming::new(id, component.clone()),
+                                exposure,
+                                ir::capabilities::Position::Local(id, component),
+                            ),
+                        );
+                    continue;
+                }
                 let incoming = Incoming::new(id, component.clone());
                 let loan = checker.loans.issue(
                     Site::Incoming(incoming.clone()),
@@ -164,7 +219,7 @@ impl<'a> FunctionChecker<'a> {
                 borrowing.locate(&component, [position]);
             }
         }
-        Ok(checker)
+        checker
     }
 
     pub(super) fn finish(
@@ -182,6 +237,12 @@ impl<'a> FunctionChecker<'a> {
         }
         self.validate_inference(span)?;
         self.resolve_applications(None)?;
+        self.inference.validate_types(
+            self.program,
+            &self.program.signatures[self.function],
+            None,
+            true,
+        )?;
         self.inference.finish(&mut self.locals, &mut body);
         Ok(authority::Draft {
             function: crate::ir::Function {

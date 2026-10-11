@@ -149,6 +149,35 @@ impl FunctionChecker<'_> {
             },
         }
         let ty = self.inference.ty(ty);
+        // Unknown owned destruction may run custom hooks and mutate original
+        // caller-reachable slots. Never turn it into an uneffectful Drop.
+        let family_paths = self
+            .program
+            .borrow_leaves(&ty)
+            .into_iter()
+            .filter_map(|(path, leaf)| match leaf {
+                crate::ir::borrowing::Leaf::Family(parameter)
+                    if !self.program.parameter_copyable(parameter) =>
+                {
+                    Some(path)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if !family_paths.is_empty() {
+            let span = destruction.site(vec![]).span();
+            let contents = self.contents(destination, &ty, span);
+            if family_paths
+                .iter()
+                .any(|path| contents.presence.may_contain(path))
+            {
+                return Err(crate::source::Diagnostic::new(
+                    span,
+                    "T010",
+                    "cleanup or replacement of an owned unknown family requires checked destruction effects",
+                ));
+            }
+        }
         if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
             return Ok(());
         }
@@ -205,6 +234,15 @@ impl FunctionChecker<'_> {
                     continue;
                 }
             };
+            if let Ty::Parameter(parameter) = &ty
+                && !self.program.parameter_copyable(*parameter)
+            {
+                return Err(crate::source::Diagnostic::new(
+                    destruction.site(path).span(),
+                    "T010",
+                    "unknown family destruction effects are not yet supported",
+                ));
+            }
             if !self.program.has_drop_hook(&ty) || !self.program.inhabited(&ty) {
                 continue;
             }

@@ -30,6 +30,7 @@ use std::collections::BTreeMap;
 pub(super) enum Call {
     Function {
         function: usize,
+        types: Vec<Ty>,
         origins: Vec<Origin>,
         prefix: Option<Ty>,
         receiver: Option<Span>,
@@ -154,6 +155,13 @@ impl Typing {
         Ok((elaborator.facts, elaborator.numbers))
     }
 
+    pub fn function_calls(&self) -> impl Iterator<Item = usize> + '_ {
+        self.calls.values().filter_map(|call| match call {
+            Call::Function { function, .. } => Some(*function),
+            _ => None,
+        })
+    }
+
     pub fn uninhabited_sites(&self, program: &CheckedProgram) -> std::collections::BTreeSet<Span> {
         self.types
             .iter()
@@ -239,7 +247,10 @@ impl Typing {
                         *ty = resolve(ty);
                     }
                 }
-                Call::Function { prefix, .. } => {
+                Call::Function { types, prefix, .. } => {
+                    for ty in types {
+                        *ty = resolve(ty);
+                    }
                     if let Some(ty) = prefix {
                         *ty = resolve(ty);
                     }

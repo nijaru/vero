@@ -163,6 +163,11 @@ impl FunctionChecker<'_> {
         // Inactive payloads and empty lists have no stored descriptor at some
         // schema paths. Retain actual evidence, not fabricated schema values.
         // Hooks still undergo implicit call checking independently of this map.
+        for (path, family) in contents.families() {
+            if uses.contains(path) {
+                retained.insert_family(path.to_vec(), family.clone());
+            }
+        }
         for (path, loans) in contents.components() {
             if uses.contains(path) && !loans.is_empty() {
                 retained.insert(path.to_vec(), loans.iter().copied());

@@ -47,6 +47,12 @@ impl FunctionChecker<'_> {
         self.validate_inference(span)?;
         // Validate new applications without prematurely finalizing outer ones.
         self.resolve_applications(Some(&scope.applications))?;
+        self.inference.validate_types(
+            self.program,
+            &self.program.signatures[self.function],
+            Some(&scope.inference),
+            true,
+        )?;
         self.finish_hypothetical_locals(&scope);
         self.inference.finish(&mut [], body);
         self.restore_hypothetical(scope);
@@ -61,6 +67,12 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         self.validate_inference(span)?;
         self.resolve_applications(Some(&scope.applications))?;
+        self.inference.validate_types(
+            self.program,
+            &self.program.signatures[self.function],
+            Some(&scope.inference),
+            true,
+        )?;
         self.finish_hypothetical_locals(&scope);
         self.inference.finish_operands(&mut [], values);
         self.restore_hypothetical(scope);

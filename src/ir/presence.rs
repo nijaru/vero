@@ -148,6 +148,11 @@ impl Presence {
     pub fn complete(&mut self, program: &CheckedProgram, ty: &Ty) {
         let mut pending = vec![(vec![], ty.clone())];
         while let Some((path, ty)) = pending.pop() {
+            // A family is one opaque graph occurrence. Its internal tags and
+            // populations come from whole-graph substitution, not a schema walk.
+            if matches!(ty, Ty::Parameter(_)) {
+                continue;
+            }
             if !program.contains_borrow(&ty) && !program.has_drop_hook(&ty) {
                 continue;
             }

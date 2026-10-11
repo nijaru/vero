@@ -105,6 +105,10 @@ pub enum Position {
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),
     Argument(CallSite),
+    // Concrete graph substitution is qualified by the whole opaque port; its
+    // inner coordinates belong to the actual type, never a projected T route.
+    FamilyInput(Span, Incoming, Vec<Component>),
+    FamilyOutput(Span, Port, Vec<Component>),
 }
 
 impl Position {
@@ -133,6 +137,14 @@ impl Position {
                     }) =>
             {
                 Some((a, b))
+            }
+            (Self::FamilyInput(x, a, left), Self::FamilyInput(y, b, right)) if x == y && a == b => {
+                Some((left, right))
+            }
+            (Self::FamilyOutput(x, a, left), Self::FamilyOutput(y, b, right))
+                if x == y && a == b =>
+            {
+                Some((left, right))
             }
             // Lifetime summaries and prepared addresses do not identify an
             // enclosing owned occurrence, even when their source spans agree.
@@ -198,6 +210,8 @@ mod tests {
 
 #[derive(Default)]
 pub struct Capabilities {
+    // Exact whole-graph identity, separate from descriptor DATA and peer authority.
+    pub families: BTreeSet<(Port, Incoming, super::borrowing::Exposure)>,
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
     // DATA whenever each port instance exists; Shared Element roles quantify
@@ -220,11 +234,39 @@ impl Capabilities {
             );
         }
         for (source, leaf) in program.writable_slots(function) {
+            if matches!(leaf, super::Ty::Parameter(_)) {
+                continue;
+            }
             ports.insert(
                 Port::Slot(source),
                 leaf.borrow().expect("caller-slot descriptor").1,
             );
         }
+        let family_ports = program
+            .borrow_leaves(&signature.result)
+            .into_iter()
+            .filter_map(|(path, leaf)| {
+                matches!(leaf, super::borrowing::Leaf::Family(_)).then_some(Port::Result(path))
+            })
+            .chain(
+                program
+                    .writable_slots(function)
+                    .into_iter()
+                    .filter_map(|(source, leaf)| {
+                        matches!(leaf, super::Ty::Parameter(_)).then_some(Port::Slot(source))
+                    }),
+            )
+            .collect::<BTreeSet<_>>();
+        assert!(
+            self.families
+                .iter()
+                .all(|(port, source, _)| family_ports.contains(port)
+                    && matches!(
+                        program.incoming_type(function, source),
+                        super::Ty::Parameter(_)
+                    )),
+            "whole-family interface graph routes"
+        );
         assert!(
             self.data_when_present
                 .iter()

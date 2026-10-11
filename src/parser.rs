@@ -388,8 +388,9 @@ impl<'a> Parser<'a> {
         self.bump(); // fn
         self.newlines();
         let (name, _) = self.name()?;
-        let origins = self.origin_binders()?;
-        self.expect(&Kind::LParen, "'(' after function name or origins")?;
+        let (parameters, mut bounds) = self.generic_binders()?;
+        self.newlines();
+        self.expect(&Kind::LParen, "'(' after function name or parameters")?;
         self.newlines();
         let mut params = Vec::new();
         while !self.at(&Kind::RParen) {
@@ -433,14 +434,14 @@ impl<'a> Parser<'a> {
         self.expect(&Kind::Arrow, "'->' and an explicit return type")?;
         self.newlines();
         let result = self.ty(true)?;
-        let bounds = self.origin_bounds()?;
+        bounds.extend(self.outlives_bounds(true)?);
         self.newlines();
         let body = self.block()?;
         let span = start.join(body.span);
         Ok(Function {
             name,
             public,
-            origins,
+            parameters,
             bounds,
             params,
             result,
@@ -1312,7 +1313,7 @@ mod tests {
         assert!(functions[0].public);
         assert_eq!(functions[0].params[0].name, "self");
         assert_eq!(functions[0].params[0].mode, Mode::Take);
-        assert_eq!(functions[0].origins[0].name, "a");
+        assert_eq!(functions[0].parameters[0].origin().unwrap().name, "a");
         assert!(source[functions[0].span.start..functions[0].span.end].starts_with("pub fn"));
         assert!(!functions[1].public);
         assert!(functions[1].params.is_empty());
@@ -1354,7 +1355,7 @@ mod tests {
         assert!(
             matches!(&ty.kind, TypeExprKind::Named { args, .. } if matches!(&args[0], TypeArg::Origin(origin) if origin.name == "data"))
         );
-        assert_eq!(functions[0].origins[0].name, "out");
+        assert_eq!(functions[0].parameters[0].origin().unwrap().name, "out");
         assert!(functions[0].public);
         assert_eq!((span.start, span.end), (0, source.len()));
         for source in ["impl[T] Row[T] {}", "impl[] Row {}"] {
@@ -1780,7 +1781,7 @@ pub fn handle(mut
                 .collect::<Vec<_>>(),
             [true, false, false, true]
         );
-        assert!(function.origins.is_empty());
+        assert!(function.parameters.is_empty());
         assert!(function.bounds.is_empty());
         assert_eq!(named(&function.result).1.len(), 2);
         let StmtKind::Let {
@@ -1958,9 +1959,9 @@ pub fn handle(mut
         assert_eq!(function.name, "choose");
         assert_eq!(
             function
-                .origins
+                .parameters
                 .iter()
-                .map(|o| o.name.as_str())
+                .map(|o| o.origin().unwrap().name.as_str())
                 .collect::<Vec<_>>(),
             ["a", "b", "out"]
         );
@@ -1968,7 +1969,10 @@ pub fn handle(mut
             function
                 .bounds
                 .iter()
-                .map(|b| (b.longer.name.as_str(), b.shorter.name.as_str()))
+                .map(|b| (
+                    b.subject.origin().unwrap().name.as_str(),
+                    b.requirement.origin().unwrap().name.as_str()
+                ))
                 .collect::<Vec<_>>(),
             [("a", "out"), ("b", "out")]
         );
@@ -2315,10 +2319,6 @@ pub fn handle(mut
     fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
         for text in [
             "fn f[]() -> Unit {}",
-            "fn f['a, T]() -> Unit {}",
-            "fn f['a: 'b]() -> Unit {}",
-            "fn f() -> Unit where T: 'a {}",
-            "fn f() -> Unit where 'a: T {}",
             "fn f() -> Unit where {}",
             "fn f() -> Unit where 'a {}",
             "fn f() -> Unit where 'a: {}",
@@ -2441,7 +2441,6 @@ pub fn handle(mut
             "enum E { A(Int, Int) }",
             "fn f() -> Int { match x { Ok(x,y) => { 1 } } }",
             "fn f() -> Int { match x { Ok(x) => 1 } }",
-            "fn f[T]() -> Int {}",
             "fn f() -> Int { 1 = 2 }",
             "fn f() -> Int { 1 2 }",
             "fn f() -> Int { if X{value: true} { 1 } }",

@@ -99,6 +99,7 @@ impl Elaborator<'_> {
                     None,
                     args,
                     span,
+                    expected,
                     admitted,
                 );
             }
@@ -177,6 +178,7 @@ impl Elaborator<'_> {
                     None,
                     args,
                     span,
+                    expected,
                     admitted,
                 );
             }
@@ -219,6 +221,7 @@ impl Elaborator<'_> {
                     Some((receiver_ty, method_callee.span)),
                     args,
                     span,
+                    expected,
                     admitted,
                 );
             }
@@ -261,10 +264,13 @@ impl Elaborator<'_> {
         receiver: Option<(Ty, Span)>,
         args: &[ast::Expr],
         span: Span,
+        expected_result: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        let header = CallHeader::source(
+        let (header, mut application) = CallHeader::source(
             self.values.program,
+            self.values.names,
+            self.values.module,
             self.values.function,
             function,
             explicit,
@@ -272,6 +278,45 @@ impl Elaborator<'_> {
             receiver.is_some(),
             span,
         )?;
+        if prefix.is_some()
+            && let Some(prefix_use) = self.facts.uses.remove(&span)
+        {
+            application.arguments.push(prefix_use.application.ty);
+            application
+                .arguments
+                .extend(prefix_use.application.arguments);
+            application
+                .type_requirements
+                .extend(prefix_use.application.type_requirements);
+            application
+                .obligations
+                .extend(prefix_use.application.obligations);
+        }
+        let application = crate::check::value_types::TypeUse {
+            span,
+            application,
+            context: None,
+        };
+        self.prepare_use(&application)?;
+        // Inference may multiply an actual type in INPUT templates too, even
+        // when the result erases it. Charge all instantiated validation terms.
+        let terms = header
+            .signature
+            .params
+            .iter()
+            .map(|p| header.ty(&p.ty))
+            .chain(std::iter::once(application.application.ty.clone()))
+            .chain(application.application.arguments.iter().cloned())
+            .chain(
+                application
+                    .application
+                    .type_requirements
+                    .iter()
+                    .map(|r| r.ty().clone()),
+            )
+            .collect();
+        self.components.application(span, terms)?;
+        self.facts.uses.insert(span, application);
         if let Some(prefix) = &prefix {
             let target = header.ty(&self
                 .values
@@ -290,16 +335,23 @@ impl Elaborator<'_> {
                 ty.clone()
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                let context = if let Ty::Reference { referent, .. } = &expected {
-                    referent.as_ref()
-                } else {
-                    &expected
+                // A reference argument may already be a descriptor or may need
+                // a borrow of its value. Infer the expression first, then match
+                // the declared shell: its referent is not an unconditional
+                // expected result for a nested call.
+                let context = match (&expected, parameter.adjustment) {
+                    (Ty::Reference { .. }, crate::ir::ArgumentAdjustment::Reference) => None,
+                    _ => Some(&expected),
                 };
-                self.expr(syntax, Some(context), false, admitted && continuing)?
+                self.expr(syntax, context, false, admitted && continuing)?
             };
             // Adjustment resolves only descriptor shells here; operational
             // checking must still prove the required storage and authority.
-            let actual = self.argument_type(&actual, &expected, span)?;
+            let actual = if parameter.adjustment == crate::ir::ArgumentAdjustment::Reference {
+                self.argument_type(&actual, &expected, span)?
+            } else {
+                self.value_argument_type(&actual, &expected, span)?
+            };
             self.constrain(&actual, &expected, span)?;
             continuing &= self.inhabited(&actual) != Some(false);
         }
@@ -308,10 +360,17 @@ impl Elaborator<'_> {
         } else {
             Ty::Never
         };
+        if continuing
+            && output.has_variables()
+            && let Some(expected) = expected_result
+        {
+            self.constrain(&output, expected, span)?;
+        }
         self.facts.calls.insert(
             span,
             Call::Function {
                 function,
+                types: header.types,
                 origins: header.origins,
                 prefix,
                 receiver: receiver.map(|(_, span)| span),

@@ -6,7 +6,9 @@ use crate::ir::{
     self, Ty,
     loans::LoanId,
     origins::{Bounds, Origin},
+    parameters::TypeRequirement,
 };
+use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 // Equality of application arguments is distinct from outlives and from the
@@ -15,6 +17,8 @@ pub(super) struct OriginCheckpoint {
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
     outlives: BTreeSet<(Origin, Origin)>,
+    type_demands: BTreeMap<(Ty, Origin), Span>,
+    type_witnesses: BTreeSet<(Ty, Origin)>,
     revision: usize,
 }
 
@@ -23,6 +27,8 @@ pub(super) struct Inference {
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
     outlives: BTreeSet<(Origin, Origin)>,
+    type_demands: BTreeMap<(Ty, Origin), Span>,
+    type_witnesses: BTreeSet<(Ty, Origin)>,
     revision: usize,
     // Lexical numeric facts are independent of conditional origin evidence.
     pub numbers: Numbers,
@@ -83,6 +89,8 @@ impl Inference {
             links: self.links.clone(),
             suppliers: self.suppliers.clone(),
             outlives: self.outlives.clone(),
+            type_demands: self.type_demands.clone(),
+            type_witnesses: self.type_witnesses.clone(),
             revision: self.revision,
         }
     }
@@ -93,6 +101,8 @@ impl Inference {
         self.links = previous.links;
         self.suppliers = previous.suppliers;
         self.outlives = previous.outlives;
+        self.type_demands = previous.type_demands;
+        self.type_witnesses = previous.type_witnesses;
         self.revision = previous.revision;
     }
 
@@ -201,6 +211,99 @@ impl Inference {
 
     pub fn require(&mut self, longer: Origin, shorter: Origin) {
         self.revision += usize::from(self.outlives.insert((longer, shorter)));
+    }
+
+    pub fn require_type(&mut self, required: &TypeRequirement, span: Span) {
+        let TypeRequirement::Outlives { ty, origin } = required else {
+            unreachable!("Copy is proved during lexical closing")
+        };
+        let key = (ty.clone(), *origin);
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.type_demands.entry(key) {
+            entry.insert(span);
+            self.revision += 1;
+        }
+    }
+
+    // This is validity of an already checked borrow, not a representative
+    // origin, loan DATA, or permission for an opaque family.
+    pub fn witness_type(&mut self, program: &ir::CheckedProgram, ty: &Ty, origin: Origin) {
+        let required = TypeRequirement::Outlives {
+            ty: ty.clone(),
+            origin,
+        };
+        let mut scope = super::parameters::Scope::body(0, &[]);
+        for required in super::parameters::expand_requirements(program, &[required]) {
+            scope.require(required);
+        }
+        for required in scope.type_requirements {
+            if let TypeRequirement::Outlives { ty, origin } = required {
+                self.revision += usize::from(self.type_witnesses.insert((ty, origin)));
+            }
+        }
+    }
+
+    pub fn type_outlives(
+        &self,
+        program: &ir::CheckedProgram,
+        ty: &Ty,
+        origin: Origin,
+        signature: &ir::Signature,
+    ) -> bool {
+        super::parameters::type_outlives(
+            program,
+            &self.ty(ty),
+            self.resolve(origin),
+            &self.type_assumptions(signature),
+            &self.constraints(&signature.bounds),
+        )
+    }
+
+    fn type_assumptions(&self, signature: &ir::Signature) -> Vec<TypeRequirement> {
+        let mut assumptions = signature.type_requirements.clone();
+        assumptions.extend(self.type_witnesses.iter().map(|(ty, origin)| {
+            TypeRequirement::Outlives {
+                ty: self.ty(ty),
+                origin: self.resolve(*origin),
+            }
+        }));
+        assumptions
+    }
+
+    // Call only after relation and supplier validation. Requested shortening
+    // edges then relate a checked witness region to the demanded region; they
+    // do not become new exported declaration assumptions.
+    pub fn validate_types(
+        &self,
+        program: &ir::CheckedProgram,
+        signature: &ir::Signature,
+        deferred: Option<&OriginCheckpoint>,
+        finalize: bool,
+    ) -> crate::source::Result<()> {
+        let bounds = self.constraints(&signature.bounds);
+        let assumptions = self.type_assumptions(signature);
+        for ((ty, origin), &span) in &self.type_demands {
+            if deferred
+                .is_some_and(|previous| previous.type_demands.contains_key(&(ty.clone(), *origin)))
+            {
+                continue;
+            }
+            let origin = self.resolve(*origin);
+            if !finalize && matches!(origin, Origin::Inferred { .. }) {
+                continue;
+            }
+            let required = TypeRequirement::Outlives {
+                ty: self.ty(ty),
+                origin,
+            };
+            super::parameters::prove_requirements(
+                program,
+                &[required],
+                &assumptions,
+                &bounds,
+                span,
+            )?;
+        }
+        Ok(())
     }
 
     fn constraints(&self, header: &Bounds) -> Bounds {
@@ -359,7 +462,15 @@ impl Inference {
                 self.expression(left);
                 self.expression(right);
             }
-            ir::ExprKind::Call { origins, args, .. } => {
+            ir::ExprKind::Call {
+                types,
+                origins,
+                args,
+                ..
+            } => {
+                for ty in types {
+                    *ty = self.ty(ty);
+                }
                 for origin in origins {
                     *origin = self.resolve(*origin);
                 }

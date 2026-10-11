@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod families_tests;
+
 use super::FunctionChecker;
 use crate::{
     check::call_header::CallHeader,
@@ -32,6 +35,7 @@ impl FunctionChecker<'_> {
             let choice = if let Some(choices) = storage {
                 Some((Selection::Storage, choices))
             } else if matches!(parameter.passing, Passing::Take | Passing::Exclusive)
+                && matches!(parameter.ty, Ty::Reference { .. })
                 && matches!(
                     value.ty,
                     Ty::Reference {
@@ -129,9 +133,50 @@ impl FunctionChecker<'_> {
             origin: Origin,
             candidates: super::inputs::Candidates,
         }
+        let mut family_writes = vec![];
+        let mut family_result = Borrowing::default();
+        for input in &inputs {
+            if input.writable && input.family_graph.is_some() {
+                let storage = input.storage.as_ref().ok_or_else(|| {
+                    Diagnostic::new(
+                        span,
+                        "T010",
+                        "whole-family slot has no exact caller destination",
+                    )
+                })?;
+                let targets = self.physical(&storage.destination);
+                if targets.len() != 1
+                    || targets.iter().any(|target| {
+                        target
+                            .fields
+                            .iter()
+                            .chain(&storage.component)
+                            .any(|part| *part == crate::ir::borrowing::Component::Element)
+                    })
+                {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "family slot transport needs one exact whole occurrence",
+                    ));
+                }
+                let graph = self.family_transport(
+                    &inputs,
+                    &input.ty,
+                    id,
+                    Port::Slot(input.source.clone()),
+                    span,
+                )?;
+                family_writes.push((
+                    storage.destination.clone(),
+                    storage.component.clone(),
+                    graph,
+                ));
+            }
+        }
         let mut stored = vec![];
         for input in &inputs {
-            if !input.writable {
+            if !input.writable || input.family_graph.is_some() {
                 continue;
             }
             let Some(storage) = &input.storage else {
@@ -157,7 +202,19 @@ impl FunctionChecker<'_> {
             });
         }
         let mut output = vec![];
-        for (path, leaf) in self.program.borrow_components(&signature.result) {
+        for (path, leaf) in self.program.borrow_leaves(&signature.result) {
+            if let crate::ir::borrowing::Leaf::Family(parameter) = leaf {
+                let graph = self.family_transport(
+                    &inputs,
+                    &Ty::Parameter(parameter),
+                    id,
+                    Port::Result(path.clone()),
+                    span,
+                )?;
+                family_result.replace(&path, &graph);
+                continue;
+            }
+            let leaf = leaf.ty();
             let candidates = self.candidate_parents(
                 &inputs,
                 &signature.bounds,
@@ -294,7 +351,7 @@ impl FunctionChecker<'_> {
                 ));
             }
         }
-        let mut result = crate::ir::borrowing::Borrowing::default();
+        let mut result = family_result;
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
             let constant = access == Access::Shared && origin == Origin::Static;
@@ -364,9 +421,115 @@ impl FunctionChecker<'_> {
             }
         }
         self.capabilities.invoke(id, outgoing);
+        for (target, path, graph) in family_writes {
+            self.store_contents(&target, &path, &graph, false, span)?;
+        }
         for (target, path, borrowing, weak) in writes {
             self.store_contents(&target, &path, &borrowing, weak, span)?;
         }
         Ok(result)
+    }
+
+    fn family_transport(
+        &mut self,
+        inputs: &[super::inputs::Input],
+        ty: &Ty,
+        function: usize,
+        port: crate::ir::capabilities::Port,
+        span: crate::source::Span,
+    ) -> Result<Borrowing> {
+        use crate::check::authority::{
+            Access as Requirement,
+            proof::{Fact, Proof},
+        };
+        use crate::ir::borrowing::{Exposure, Transport};
+        let proposed = self.family_routes.get(&function).and_then(|routes| {
+            let sources = routes
+                .iter()
+                .filter(|(outgoing, _, _)| *outgoing == port)
+                .fold(
+                    std::collections::BTreeMap::new(),
+                    |mut sources, (_, source, exposure)| {
+                        sources
+                            .entry(source.clone())
+                            .and_modify(|previous: &mut Exposure| {
+                                *previous = (*previous).min(*exposure)
+                            })
+                            .or_insert(*exposure);
+                        sources
+                    },
+                );
+            (sources.len() == 1).then(|| sources.into_iter().next().expect("one checked source"))
+        });
+        if self.family_routes.contains_key(&function) && proposed.is_none() {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "whole-family output has no single declaration-checked route",
+            ));
+        }
+        // Within an unresolved recursive component, only an unambiguous route
+        // can be proposed. The Family proof gate still prevents cycle bootstrap.
+        let mut candidates = inputs.iter().filter(|input| {
+            input.ty == *ty
+                && input.family_graph.is_some()
+                && proposed
+                    .as_ref()
+                    .is_none_or(|(source, _)| input.source == *source)
+        });
+        let input = candidates.next().ok_or_else(|| {
+            Diagnostic::new(
+                span,
+                "T010",
+                "whole-family output needs an exact incoming graph source",
+            )
+        })?;
+        if candidates.next().is_some()
+            || !port.finite()
+            || matches!(&port, crate::ir::capabilities::Port::Result(path) if path.iter().any(|part| matches!(part, crate::ir::borrowing::Component::Variant(_))))
+            || input.source.route.iter().any(|step| {
+                matches!(
+                    step,
+                    crate::ir::incoming::Step::Component(
+                        crate::ir::borrowing::Component::Element
+                            | crate::ir::borrowing::Component::Variant(_)
+                    )
+                )
+            })
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "alternative or repeated family call lineage is not yet supported",
+            ));
+        }
+        let transport = Transport {
+            function,
+            port,
+            source: input.source.clone(),
+            exposure: proposed.map_or_else(
+                || {
+                    if input.passing == Passing::Shared {
+                        Exposure::Readonly
+                    } else {
+                        Exposure::Full
+                    }
+                },
+                |(_, exposure)| exposure,
+            ),
+        };
+        self.proofs.accesses.push(Requirement {
+            kind: crate::check::authority::Requirement::Family,
+            permission: Proof::fact(Fact::Family(transport.clone())),
+            span,
+        });
+        // Substitute the captured graph, not a fresh output capability. This
+        // retains concrete parent/child loans, suspension and external edges.
+        let mut graph = input.family_graph.as_ref().expect("family input").clone();
+        graph.called(transport.clone());
+        if transport.exposure == Exposure::Readonly {
+            graph = self.readonly_graph(&graph, span, &input.source);
+        }
+        Ok(self.freeze_family_output(&graph, span, &transport.port))
     }
 }

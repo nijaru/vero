@@ -147,8 +147,8 @@ pub struct Variant {
 pub struct Function {
     pub name: String,
     pub public: bool,
-    pub origins: Vec<OriginExpr>,
-    pub bounds: Vec<OriginBound>,
+    pub parameters: Vec<TypeArg>,
+    pub bounds: Vec<GenericBound>,
     pub params: Vec<Param>,
     pub result: TypeExpr,
     pub body: Block,

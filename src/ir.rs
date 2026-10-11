@@ -4,9 +4,10 @@ pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
 pub(crate) mod cleanup;
 mod floats;
+pub(crate) use floats::FloatType;
 pub(crate) mod incoming;
 mod inhabitation;
-pub(crate) use floats::FloatType;
+pub(crate) mod instances;
 mod integers;
 pub(crate) use integers::IntegerType;
 pub(crate) mod loans;
@@ -23,6 +24,7 @@ use origins::{Origin, Owner};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TypeVariable {
     Alias(Span, usize),
+    Call(Span, usize),
     List(Span),
     Result(Span, bool),
     Expression(Span),
@@ -36,12 +38,16 @@ impl TypeVariable {
             | Self::Result(span, _)
             | Self::Expression(span)
             | Self::Pattern(span, _)
-            | Self::Alias(span, _) => span,
+            | Self::Alias(span, _)
+            | Self::Call(span, _) => span,
         }
     }
 
     pub fn component(self) -> bool {
-        matches!(self, Self::List(_) | Self::Result(..) | Self::Alias(..))
+        matches!(
+            self,
+            Self::List(_) | Self::Result(..) | Self::Alias(..) | Self::Call(..)
+        )
     }
 }
 
@@ -130,10 +136,18 @@ impl Passing {
     }
 }
 
+// Frozen from the declaration, never reconstructed from an actual type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArgumentAdjustment {
+    Value,
+    Reference,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
     pub passing: Passing,
+    pub adjustment: ArgumentAdjustment,
     pub mutable: bool,
     pub ty: Ty,
 }
@@ -142,10 +156,10 @@ pub(crate) struct Param {
 pub(crate) struct Signature {
     pub implementation: Option<usize>,
     pub name: String,
-    pub origins: Vec<String>,
-    // Only written function binders are exposed by a call application. The
-    // remaining terms belong to the implementation or elided input types.
-    pub explicit_origins: std::ops::Range<usize>,
+    // Written slots retain declaration order; origins also include inherited
+    // and elided binders, which are never additional explicit call slots.
+    pub parameters: parameters::Parameters,
+    pub type_requirements: Vec<parameters::TypeRequirement>,
     pub bounds: origins::Bounds,
     pub params: Vec<Param>,
     pub result: Ty,
@@ -195,9 +209,7 @@ pub struct CheckedProgram {
 impl CheckedProgram {
     pub(crate) fn destructor(&self, ty: &Ty) -> Option<usize> {
         match ty {
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value schemas")
-            }
+            Ty::Parameter(_) => None,
             Ty::Record(id, _) => self.records[*id].destructor,
             Ty::Enum(id, _) => self.enums[*id].destructor,
             _ => None,
@@ -215,9 +227,7 @@ impl CheckedProgram {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
+            Ty::Parameter(parameter) => self.parameter_copyable(*parameter),
             Ty::Reference { access, .. } => *access == Access::Shared,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
@@ -227,9 +237,7 @@ impl CheckedProgram {
 
     pub(crate) fn must_use(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
+            Ty::Parameter(_) => true,
             Ty::Result(..) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).must_use,
             _ => false,
@@ -238,9 +246,7 @@ impl CheckedProgram {
 
     pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
+            Ty::Parameter(_) => true,
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
@@ -251,9 +257,7 @@ impl CheckedProgram {
 
     pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
+            Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Bytes | Ty::List(_) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).needs_drop,
             Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
@@ -264,9 +268,7 @@ impl CheckedProgram {
     // Transitive owned hooks, unlike builtin cleanup or borrowed referents.
     pub(crate) fn has_drop_hook(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
+            Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).has_drop_hook,
             Ty::List(item) => self.has_drop_hook(item),
             Ty::Result(ok, error) => self.has_drop_hook(ok) || self.has_drop_hook(error),
@@ -333,7 +335,7 @@ impl CheckedProgram {
         match owner {
             Owner::Alias(id) => &self.alias_parameters[id].origins,
             Owner::Implementation(id) => &self.implementations[id].origins,
-            Owner::Function(id) => &self.signatures[id].origins,
+            Owner::Function(id) => &self.signatures[id].parameters.origins,
             Owner::Record(id) => &self.records[id].parameters.origins,
             Owner::Enum(id) => &self.enums[id].parameters.origins,
         }
@@ -344,7 +346,8 @@ impl CheckedProgram {
             Owner::Alias(id) => &self.alias_parameters[id],
             Owner::Record(id) => &self.records[id].parameters,
             Owner::Enum(id) => &self.enums[id].parameters,
-            _ => unreachable!("type declaration parameters"),
+            Owner::Function(id) => &self.signatures[id].parameters,
+            Owner::Implementation(_) => unreachable!("implementation type parameters"),
         }
     }
 
@@ -480,6 +483,17 @@ impl Ty {
         let mut pending = vec![self];
         while let Some(ty) = pending.pop() {
             if matches!(ty, Ty::Parameter(_) | Ty::TypeVariable(_)) {
+                return true;
+            }
+            pending.extend(ty.terms());
+        }
+        false
+    }
+
+    pub fn has_variables(&self) -> bool {
+        let mut pending = vec![self];
+        while let Some(ty) = pending.pop() {
+            if matches!(ty, Self::TypeVariable(_)) {
                 return true;
             }
             pending.extend(ty.terms());
@@ -777,6 +791,7 @@ pub(crate) enum ExprKind {
     Field(Box<Expr>, usize),
     Call {
         target: Call,
+        types: Vec<Ty>,
         origins: Vec<Origin>,
         args: Vec<Expr>,
         passes: Vec<Passing>,

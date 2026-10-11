@@ -31,6 +31,7 @@ impl FunctionChecker<'_> {
             } => self.exchange(builtin, annotation, args, span),
             typing::Call::Function {
                 function,
+                types,
                 origins,
                 prefix,
                 receiver,
@@ -38,7 +39,7 @@ impl FunctionChecker<'_> {
                 let receiver = receiver
                     .map(|site| self.call_receiver(callee).map(|value| (value, site)))
                     .transpose()?;
-                self.function_call(function, origins, prefix, receiver, args, span)
+                self.function_call(function, types, origins, prefix, receiver, args, span)
             }
             typing::Call::Builtin {
                 builtin,
@@ -100,7 +101,17 @@ impl FunctionChecker<'_> {
         self.expr_access(receiver, None, false)
     }
 
-    pub(super) fn argument(&mut self, mut value: Expr, passing: Passing) -> Result<Expr> {
+    pub(super) fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
+        let formal = value.ty.clone();
+        self.argument_for(value, passing, &formal)
+    }
+
+    pub(super) fn argument_for(
+        &mut self,
+        mut value: Expr,
+        passing: Passing,
+        formal: &Ty,
+    ) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
@@ -129,9 +140,10 @@ impl FunctionChecker<'_> {
                 fields: vec![],
             });
         }
-        self.prepare_argument(
+        self.prepare_argument_for(
             (&value).into(),
             passing,
+            formal,
             &crate::ir::capabilities::CallSite::Source(value.span),
         )?;
         // ReadCopy ABI values are evaluated now, not from the mutable source
@@ -153,6 +165,16 @@ impl FunctionChecker<'_> {
         passing: Passing,
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
+        self.prepare_argument_for(value, passing, value.ty, site)
+    }
+
+    pub(super) fn prepare_argument_for(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        passing: Passing,
+        formal: &Ty,
+        site: &crate::ir::capabilities::CallSite,
+    ) -> Result<()> {
         if let Some(place) = value.place {
             self.available(place, value.span)?;
             if passing == Passing::ReadCopy {
@@ -163,9 +185,22 @@ impl FunctionChecker<'_> {
         }
         // Check every declared occurrence before removing inactive or
         // physically empty roles from storage access and reservations.
-        let inputs = self.input_descriptors(0, passing, value.ty, value);
+        let inputs = self.input_descriptors(0, passing, formal, value);
         for input in &inputs {
-            self.require_input_data(input, value.span);
+            if let Some(graph) = &input.family_graph {
+                self.require_input_data(input, value.span);
+                // Whole graph relocation is NOT exercise of every hidden root.
+                // Preserve its original graph and suspension while later operands
+                // run. Known descriptor leaves below explicit shells still exercise.
+                let frozen = self.freeze_family_output(
+                    graph,
+                    value.span,
+                    &crate::ir::capabilities::Port::Slot(input.source.clone()),
+                );
+                self.active_arguments.extend(frozen.positions().cloned());
+            } else {
+                self.require_input_data(input, value.span);
+            }
         }
         for place in self.loans.places(
             self.retained_loans(
@@ -179,7 +214,9 @@ impl FunctionChecker<'_> {
         }
         let leaves = inputs
             .into_iter()
-            .filter(|input| !input.inactive && !input.roots.is_empty())
+            .filter(|input| {
+                input.family_graph.is_none() && !input.inactive && !input.roots.is_empty()
+            })
             .map(|input| {
                 let (_, capability) = input.ty.borrow().expect("argument descriptor");
                 let access = if capability == Access::Exclusive
@@ -321,6 +358,7 @@ impl FunctionChecker<'_> {
                 output,
                 ExprKind::Call {
                     target,
+                    types: vec![],
                     origins: vec![],
                     args,
                     passes,

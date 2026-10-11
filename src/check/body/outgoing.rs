@@ -14,9 +14,14 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    pub(super) fn observe_outgoing(&mut self, value: Option<&Borrowing>) {
+    pub(super) fn observe_outgoing(
+        &mut self,
+        value: Option<&Borrowing>,
+        span: crate::source::Span,
+    ) {
         use ir::capabilities::Port;
         let mut frame = BTreeMap::new();
+        let mut families = vec![];
         let mut exclusive = std::collections::BTreeSet::new();
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
@@ -25,9 +30,14 @@ impl FunctionChecker<'_> {
             // with no role. Only this current value's shape can discharge one.
             for (path, leaf) in self
                 .program
-                .borrow_components(&self.program.signatures[self.function].result)
+                .borrow_leaves(&self.program.signatures[self.function].result)
             {
                 let port = Port::Result(path.clone());
+                if matches!(leaf, ir::borrowing::Leaf::Family(_)) {
+                    families.push((port, value.family(&path).cloned()));
+                    continue;
+                }
+                let leaf = leaf.ty();
                 if leaf.borrow().expect("declared result descriptor").1
                     == ir::loans::Access::Exclusive
                 {
@@ -46,6 +56,29 @@ impl FunctionChecker<'_> {
         // parameter's current pointer. Taking or rebinding that pointer cannot
         // erase obligations in the storage supplied on entry.
         for (source, leaf) in self.program.writable_slots(self.function) {
+            if matches!(leaf, ir::Ty::Parameter(_)) {
+                let family = if let Some((address, path)) = source.storage() {
+                    self.seed_incoming(&address);
+                    self.incoming_contents[&address].family(&path).cloned()
+                } else {
+                    let path = source
+                        .route
+                        .iter()
+                        .map(|step| {
+                            let ir::incoming::Step::Component(component) = step else {
+                                unreachable!("family slot")
+                            };
+                            component.clone()
+                        })
+                        .collect::<Vec<_>>();
+                    self.states[&source.parameter]
+                        .borrowing
+                        .family(&path)
+                        .cloned()
+                };
+                families.push((Port::Slot(source), family));
+                continue;
+            }
             if leaf.borrow().expect("declared caller descriptor").1 == ir::loans::Access::Exclusive
             {
                 exclusive.insert(Port::Slot(source.clone()));
@@ -88,7 +121,44 @@ impl FunctionChecker<'_> {
             };
             frame.insert(Port::Slot(source), positions);
         }
-        let outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
+        let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
+        for (port, family) in families {
+            use crate::check::authority::{
+                Access, Requirement,
+                proof::{Fact, Proof},
+            };
+            let mut valid = Proof::no();
+            if let Some(family) = family {
+                let sources = family
+                    .alternatives
+                    .iter()
+                    .map(|alternative| &alternative.source)
+                    .collect::<std::collections::BTreeSet<_>>();
+                if sources.len() == 1 {
+                    valid = family
+                        .alternatives
+                        .iter()
+                        .fold(Proof::yes(), |proof, alternative| {
+                            alternative.calls.iter().fold(proof, |proof, call| {
+                                proof.and(&Proof::fact(Fact::Family(call.clone())))
+                            })
+                        });
+                    outcome.families.insert(
+                        (
+                            port,
+                            (*sources.first().expect("one source")).clone(),
+                            family.exposure,
+                        ),
+                        valid.clone(),
+                    );
+                }
+            }
+            self.proofs.accesses.push(Access {
+                kind: Requirement::Family,
+                permission: valid,
+                span,
+            });
+        }
         self.proofs.outgoing.push(outcome);
     }
 

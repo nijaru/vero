@@ -1,6 +1,6 @@
 //! Hosted 64-bit layouts and whole-program layout qualification.
 //! Child aliases are emitted before their users; shared graphs stay shared.
-use crate::ir::{Block, CheckedProgram, Expr, ExprKind, Stmt, Ty};
+use crate::ir::{Block, CheckedProgram, Expr, ExprKind, Stmt, Ty, instances::Instances};
 use std::fmt::Write;
 
 pub(super) struct Layout {
@@ -19,7 +19,7 @@ pub(super) struct Types {
 }
 
 impl Types {
-    pub fn checked(program: &CheckedProgram) -> Result<Self, String> {
+    pub fn checked(program: &CheckedProgram, instances: &Instances) -> Result<Self, String> {
         let mut types = Self::default();
         // Lowering also creates implicit Unit block values and entry I64 values.
         types.intern(program, &Ty::Unit)?;
@@ -54,13 +54,11 @@ impl Types {
                 ),
             )?;
         }
-        for signature in &program.signatures {
-            for parameter in &signature.params {
+        for function in &instances.functions {
+            for parameter in &function.signature.params {
                 types.intern(program, &parameter.ty)?;
             }
-            types.intern(program, &signature.result)?;
-        }
-        for function in &program.functions {
+            types.intern(program, &function.signature.result)?;
             for local in &function.locals {
                 types.intern(program, &local.ty)?;
             }
@@ -408,7 +406,8 @@ mod tests {
 
     #[test]
     fn oversized_checked_graphs_diagnose_before_emission() {
-        let error = match Types::checked(&graph(64)) {
+        let program = graph(64);
+        let error = match Types::checked(&program, &Instances::build(&program)) {
             Ok(_) => panic!("unaddressable types must fail target qualification"),
             Err(error) => error,
         };

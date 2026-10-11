@@ -74,6 +74,158 @@ pub(super) fn validate_copy(
     Ok(())
 }
 
+// Expand structural declaration facts without inventing origin terms for an
+// unknown family. Phantom nominal arguments do not themselves contain borrows.
+pub(super) fn expand_requirements(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+) -> Vec<TypeRequirement> {
+    let mut pending = requirements.to_vec();
+    let mut seen = BTreeSet::new();
+    let mut result = vec![];
+    while let Some(required) = pending.pop() {
+        let (ty, origin) = match &required {
+            TypeRequirement::Copy(ty) => (ty, None),
+            TypeRequirement::Outlives { ty, origin } => (ty, Some(*origin)),
+        };
+        if !seen.insert((ty.clone(), origin)) {
+            continue;
+        }
+        let children = match ty {
+            Ty::Record(id, _) if origin.is_some() || program.records[*id].destructor.is_none() => {
+                (0..program.records[*id].fields.len())
+                    .map(|id| program.field_type(ty, id))
+                    .collect::<Vec<_>>()
+            }
+            Ty::Enum(id, _) if origin.is_some() || program.enums[*id].destructor.is_none() => (0
+                ..program.enums[*id].variants.len())
+                .filter_map(|id| program.variant_type(ty, id))
+                .collect(),
+            Ty::Result(ok, error) => vec![*ok.clone(), *error.clone()],
+            Ty::List(item) if origin.is_some() => vec![*item.clone()],
+            Ty::Reference { referent, .. } if origin.is_some() => vec![*referent.clone()],
+            _ => vec![],
+        };
+        // Copy keeps the enclosing obligation, including intrinsically affine
+        // or Drop types. Outlives of nominal storage reduces to actual fields.
+        if origin.is_none()
+            || !matches!(
+                ty,
+                Ty::Record(..) | Ty::Enum(..) | Ty::Result(..) | Ty::List(_)
+            )
+        {
+            result.push(required.clone());
+        }
+        for ty in children {
+            pending.push(match origin {
+                Some(origin) => TypeRequirement::Outlives { ty, origin },
+                None => TypeRequirement::Copy(ty),
+            });
+        }
+    }
+    result
+}
+
+pub(super) fn type_outlives(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    origin: Origin,
+    assumptions: &[TypeRequirement],
+    bounds: &Bounds,
+) -> bool {
+    fn outlives(
+        program: &crate::ir::CheckedProgram,
+        ty: &Ty,
+        origin: Origin,
+        assumptions: &[TypeRequirement],
+        bounds: &Bounds,
+        seen: &mut BTreeSet<Ty>,
+    ) -> bool {
+        if assumptions.iter().any(|fact| {
+            matches!(fact,
+            TypeRequirement::Outlives { ty: known, origin: longer }
+                if known == ty && bounds.outlives(*longer, origin))
+        }) {
+            return true;
+        }
+        if !seen.insert(ty.clone()) {
+            return true;
+        }
+        match ty {
+            Ty::Parameter(_) | Ty::TypeVariable(_) => false,
+            Ty::ByteView(nested) | Ty::TextView(nested) => bounds.outlives(*nested, origin),
+            Ty::Reference {
+                origin: nested,
+                referent,
+                ..
+            } => {
+                bounds.outlives(*nested, origin)
+                    && outlives(program, referent, origin, assumptions, bounds, seen)
+            }
+            Ty::Record(id, _) => (0..program.records[*id].fields.len()).all(|field| {
+                outlives(
+                    program,
+                    &program.field_type(ty, field),
+                    origin,
+                    assumptions,
+                    bounds,
+                    seen,
+                )
+            }),
+            Ty::Enum(id, _) => (0..program.enums[*id].variants.len()).all(|variant| {
+                program
+                    .variant_type(ty, variant)
+                    .is_none_or(|ty| outlives(program, &ty, origin, assumptions, bounds, seen))
+            }),
+            _ => ty
+                .terms()
+                .all(|ty| outlives(program, ty, origin, assumptions, bounds, seen)),
+        }
+    }
+    outlives(
+        program,
+        ty,
+        origin,
+        assumptions,
+        bounds,
+        &mut BTreeSet::new(),
+    )
+}
+
+// Prove symbolic requirements from the independently checked declaration.
+// Closed origin edges remain ordinary operational obligations at local uses.
+pub(super) fn prove_requirements(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+    assumptions: &[TypeRequirement],
+    bounds: &Bounds,
+    span: Span,
+) -> Result<()> {
+    for required in requirements {
+        let proved = match required {
+            TypeRequirement::Copy(ty) => program.copyable(ty),
+            TypeRequirement::Outlives { ty, origin } => {
+                type_outlives(program, ty, *origin, assumptions, bounds)
+            }
+        };
+        if !proved {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!(
+                    "{} does not satisfy the declaration's {} requirement",
+                    program.type_name(required.ty()),
+                    match required {
+                        TypeRequirement::Copy(_) => "Copy".into(),
+                        TypeRequirement::Outlives { origin, .. } => program.origin_name(*origin),
+                    },
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) struct RequiredTypes {
     pub span: Span,
     pub requirements: Vec<TypeRequirement>,
@@ -144,6 +296,12 @@ impl Scope {
 
     pub fn generic(owner: Owner, declared: &[ast::TypeArg]) -> Result<(Self, Parameters)> {
         let mut scope = Self::declaration(owner, &[])?;
+        let parameters = scope.binders(declared)?;
+        Ok((scope, parameters))
+    }
+
+    fn binders(&mut self, declared: &[ast::TypeArg]) -> Result<Parameters> {
+        let scope = self;
         let mut parameters = Parameters::default();
         for argument in declared {
             match argument {
@@ -181,14 +339,18 @@ impl Scope {
                     let index = parameters.types.len();
                     parameters.types.push(name.clone());
                     parameters.order.push(Parameter::Type(index));
-                    scope
-                        .types
-                        .insert(name.clone(), TypeParameter { owner, index });
+                    scope.types.insert(
+                        name.clone(),
+                        TypeParameter {
+                            owner: scope.owner,
+                            index,
+                        },
+                    );
                 }
             }
         }
         parameters.origins = scope.labels.clone();
-        Ok((scope, parameters))
+        Ok(parameters)
     }
 
     pub fn require(&mut self, required: TypeRequirement) {
@@ -252,11 +414,33 @@ impl Scope {
     pub fn function(
         function: usize,
         inherited: &[String],
-        declared: &[ast::OriginExpr],
-    ) -> Result<Self> {
-        let mut origins = Self::body(function, inherited);
-        origins.extend(declared)?;
-        Ok(origins)
+        declared: &[ast::TypeArg],
+    ) -> Result<(Self, Parameters)> {
+        let mut scope = Self::body(function, inherited);
+        let parameters = scope.binders(declared)?;
+        Ok((scope, parameters))
+    }
+
+    pub fn checked_body(program: &crate::ir::CheckedProgram, function: usize) -> Self {
+        let signature = &program.signatures[function];
+        let mut scope = Self::body(function, &signature.parameters.origins);
+        scope.types = signature
+            .parameters
+            .types
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                (
+                    name.clone(),
+                    TypeParameter {
+                        owner: Owner::Function(function),
+                        index,
+                    },
+                )
+            })
+            .collect();
+        scope.type_requirements = signature.type_requirements.clone();
+        scope
     }
 
     fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {

@@ -13,8 +13,9 @@ mod views;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
-    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Function, Passing, Stmt, Tag, Ty,
+    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Passing, Stmt, Tag, Ty,
     cleanup::Contents as DestructionContents,
+    instances::{Instance, Instances},
 };
 use layout::Types;
 use std::fmt::Write;
@@ -27,16 +28,18 @@ pub(crate) fn emit(
     triple: &str,
     data_layout: &str,
 ) -> Result<String, String> {
+    let instances = Instances::build(program);
     let mut module = Module {
         program,
+        instances: &instances,
         sources,
         locations: std::collections::BTreeMap::new(),
-        types: Types::checked(program)?,
+        types: Types::checked(program, &instances)?,
         globals: String::new(),
         literals: 0,
     };
     let mut functions = String::new();
-    for (id, function) in program.functions.iter().enumerate() {
+    for (id, function) in instances.functions.iter().enumerate() {
         functions.push_str(&Emitter::source(&mut module, id, function));
     }
     functions.push_str(&Emitter::main(&mut module));
@@ -59,6 +62,7 @@ pub(crate) fn emit(
 
 struct Module<'a> {
     program: &'a CheckedProgram,
+    instances: &'a Instances,
     sources: &'a [crate::source::Source],
     locations: std::collections::BTreeMap<crate::source::Span, (String, usize)>,
     types: Types,
@@ -194,13 +198,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
             span: None,
         }
     }
-    fn source(module: &'m mut Module<'p>, id: usize, function: &Function) -> String {
-        let signature = &module.program.signatures[id];
+    fn source(module: &'m mut Module<'p>, id: usize, function: &Instance) -> String {
+        let signature = &function.signature;
         let result = signature.result.clone();
         let params = signature.params.clone();
-        function
+        module.program.functions[function.declaration]
             .loans
-            .check_roots(function.locals.len(), module.program, id);
+            .check_roots(function.locals.len(), module.program, function.declaration);
         let mut this = Self::new(module, result.clone());
         let mut header = format!("  llvm.func internal @k_fn_{id}(%ctx: {PTR}");
         let mut param = 0;
@@ -865,6 +869,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 args,
                 passes,
                 origins: _,
+                types: _,
             } => return self.invocation(*target, args, passes, &expr.ty),
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
@@ -1190,10 +1195,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         assert_eq!(args.len(), passes.len());
         if let Call::Function(id) = target {
             assert!(
-                passes.iter().copied().eq(self.module.program.signatures[id]
-                    .params
+                passes
                     .iter()
-                    .map(|parameter| parameter.passing)),
+                    .copied()
+                    .eq(self.module.instances.functions[id]
+                        .signature
+                        .params
+                        .iter()
+                        .map(|parameter| parameter.passing)),
                 "call passing must match its checked signature"
             );
         }
@@ -1597,7 +1606,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return;
         }
         let schema = self.module.program.destruction(ty);
-        if let Some(function) = schema.hook {
+        if let Some(declaration) = schema.hook {
+            let function = self.module.instances.root(declaration);
             let unit = self.module.llvm(&Ty::Unit);
             self.rt(
                 &format!("k_fn_{function}"),

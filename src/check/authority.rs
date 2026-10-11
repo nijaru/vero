@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) enum Requirement {
     Authority,
     Data,
+    Family,
 }
 
 pub(super) struct Access {
@@ -18,8 +19,16 @@ pub(super) struct Access {
     pub span: Span,
 }
 
+pub(super) type FamilyRoute = (
+    Port,
+    crate::ir::incoming::Incoming,
+    crate::ir::borrowing::Exposure,
+);
+pub(super) type FamilyRoutes = BTreeSet<FamilyRoute>;
+
 #[derive(Default)]
 pub(super) struct Outcome {
+    pub families: BTreeMap<FamilyRoute, proof::Proof>,
     pub data: BTreeMap<Port, proof::Proof>,
     pub data_when_present: BTreeMap<Port, proof::Proof>,
     pub derived: BTreeMap<Port, proof::Proof>,
@@ -40,6 +49,36 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    // A routing proposal selects an already checked graph, not a guarantee.
+    // Callers still require its Family fact; publication validates every proof
+    // dependency before any checked program can reach lowering.
+    pub fn family_routes(&self) -> FamilyRoutes {
+        let candidates = self
+            .proofs
+            .outgoing
+            .iter()
+            .flat_map(|frame| frame.families.keys().cloned())
+            .flat_map(|(port, source, exposure)| {
+                [
+                    (port.clone(), source.clone(), exposure),
+                    (port, source, crate::ir::borrowing::Exposure::Readonly),
+                ]
+            });
+        candidates
+            .filter(|family| {
+                self.proofs.outgoing.iter().all(|frame| {
+                    frame.families.contains_key(family)
+                        || (family.2 == crate::ir::borrowing::Exposure::Readonly
+                            && frame.families.contains_key(&(
+                                family.0.clone(),
+                                family.1.clone(),
+                                crate::ir::borrowing::Exposure::Full,
+                            )))
+                })
+            })
+            .collect()
+    }
+
     fn accesses_valid(&self, published: &[Capabilities]) -> bool {
         self.proofs
             .accesses
@@ -55,6 +94,27 @@ impl Draft {
             .flat_map(|frame| frame.derived.keys().cloned())
             .collect::<BTreeSet<_>>();
         let mut facts = Capabilities::default();
+        for family in self.family_routes() {
+            if self.proofs.outgoing.iter().all(|frame| {
+                frame
+                    .families
+                    .get(&family)
+                    .or_else(|| {
+                        (family.2 == crate::ir::borrowing::Exposure::Readonly)
+                            .then(|| {
+                                frame.families.get(&(
+                                    family.0.clone(),
+                                    family.1.clone(),
+                                    crate::ir::borrowing::Exposure::Full,
+                                ))
+                            })
+                            .flatten()
+                    })
+                    .is_some_and(|proof| proof.evaluate(published))
+            }) {
+                facts.families.insert(family);
+            }
+        }
         let data_ports = self
             .proofs
             .outgoing
@@ -131,16 +191,19 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             }
             let facts = draft.guarantees(&published);
             let current = &mut published[id];
-            let before = current.data.len()
+            let before = current.families.len()
+                + current.data.len()
                 + current.data_when_present.len()
                 + current.derived.len()
                 + current.permissions.len();
+            current.families.extend(facts.families);
             current.data.extend(facts.data);
             current.data_when_present.extend(facts.data_when_present);
             current.derived.extend(facts.derived);
             current.permissions.extend(facts.permissions);
             changed |= before
-                != current.data.len()
+                != current.families.len()
+                    + current.data.len()
                     + current.data_when_present.len()
                     + current.derived.len()
                     + current.permissions.len();
@@ -154,8 +217,15 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             if !access.permission.evaluate(&published) {
                 return Err(Diagnostic::new(
                     access.span,
-                    "B002",
+                    if matches!(access.kind, Requirement::Family) {
+                        "T010"
+                    } else {
+                        "B002"
+                    },
                     match access.kind {
+                        Requirement::Family => {
+                            "whole-family transport or outgoing lineage is not established on every exit"
+                        }
                         Requirement::Authority => {
                             "live loan prevents conflicting storage access; outgoing authority is unverified"
                         }
@@ -177,6 +247,109 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
 mod tests {
     use super::*;
     use crate::ir::incoming::Incoming;
+
+    #[test]
+    fn family_transport_publication_requires_exact_all_exit_graphs() {
+        use crate::ir::borrowing::{Exposure, Transport};
+        use proof::{Fact, Proof};
+        let port = Port::Result(vec![]);
+        let source = Incoming::new(0, vec![]);
+        let key = (port.clone(), source.clone(), Exposure::Full);
+        let base = || Outcome {
+            families: BTreeMap::from([(key.clone(), Proof::yes())]),
+            ..Outcome::default()
+        };
+        let gate = Transport {
+            function: 1,
+            port: port.clone(),
+            source: source.clone(),
+            exposure: Exposure::Full,
+        };
+        let required = Proof::fact(Fact::Family(gate));
+        let mut functions = crate::check_source("fn f(value:I64)->I64{value}\nfn main()->I64{0}")
+            .unwrap()
+            .functions;
+        let caller = Draft {
+            function: functions.remove(0),
+            proofs: Proofs {
+                outgoing: vec![Outcome {
+                    families: BTreeMap::from([(key.clone(), required.clone())]),
+                    ..Outcome::default()
+                }],
+                accesses: vec![Access {
+                    kind: Requirement::Family,
+                    permission: required,
+                    span: Span {
+                        source: 0,
+                        start: 0,
+                        end: 1,
+                    },
+                }],
+            },
+        };
+        let callee = Draft {
+            function: functions.remove(0),
+            proofs: Proofs {
+                outgoing: vec![base(), base()],
+                accesses: vec![],
+            },
+        };
+        let result = publish(vec![caller, callee]).unwrap();
+        assert!(
+            result
+                .iter()
+                .all(|function| function.capabilities.families.contains(&key))
+        );
+        assert!(
+            result
+                .iter()
+                .all(|function| function.capabilities.derived.is_empty()
+                    && function.capabilities.permissions.is_empty()),
+            "whole graph identity is not independent peer authority"
+        );
+        let readonly = (port.clone(), source.clone(), Exposure::Readonly);
+        for other in [
+            readonly.clone(),
+            (port, Incoming::new(1, vec![]), Exposure::Full),
+        ] {
+            let mut function = crate::check_source("fn main()->I64{0}").unwrap().functions;
+            let draft = Draft {
+                function: function.remove(0),
+                proofs: Proofs {
+                    outgoing: vec![
+                        base(),
+                        Outcome {
+                            families: BTreeMap::from([(other, Proof::yes())]),
+                            ..Outcome::default()
+                        },
+                    ],
+                    accesses: vec![],
+                },
+            };
+            let facts = draft.guarantees(&[]);
+            assert!(
+                !facts.families.contains(&key),
+                "disagreeing exits cannot promise Full identity"
+            );
+            assert_eq!(
+                facts.families.contains(&readonly),
+                draft.proofs.outgoing[1].families.contains_key(&readonly),
+                "only matching graph identities may meet at Readonly"
+            );
+        }
+        let transport = |exposure| {
+            Proof::fact(Fact::Family(Transport {
+                function: 0,
+                port: readonly.0.clone(),
+                source: readonly.1.clone(),
+                exposure,
+            }))
+        };
+        let mut published = [Capabilities::default()];
+        published[0].families.insert(readonly.clone());
+        assert!(transport(Exposure::Readonly).evaluate(&published));
+        assert!(!transport(Exposure::Full).evaluate(&published));
+    }
 
     #[test]
     fn shared_element_data_covers_every_member_without_presence_or_peer_authority() {
