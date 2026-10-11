@@ -205,8 +205,28 @@ DATA; nested inactive Result roles remain lifetime-only. The new empty-flow case
 fails against the previous checker. Existing borrowed-Drop native cases exercise
 initially empty collections populated by parent hooks before child traversal.
 Debug/release/MSRV gates and the records CLI passed on macOS arm64. This is an
-empty-state foundation, not qualification of Element DATA certificates, distinct
-exclusive instances, recursive borrowed schemas, Miri, or other hosts.
+empty-state foundation; distinct exclusive instances, recursive borrowed schemas,
+Miri, and other hosts remain unqualified.
+
+Shared Element DATA cases inspect all-member when-present certificates for empty
+forwarding, mixed coexistent enum payloads, nested calls, whole-list mutable
+parameters, and explicit-reference original caller slots. Universal Element DATA,
+exclusive derivation, and peer authority remain absent. Recursive, zero-outcome,
+and mixed missing eligible suppliers stay unproved; a real member cannot repair a
+hypothetical recursive one. The obsolete finite-only rejection of shared list
+forwarding is replaced by positive all-member assertions.
+
+Anchored-ghost load cases check that retained canonical addresses cannot discharge
+unproved reference DATA, including field loads and copied empty values. Independent
+canonical reads remain proved. Matching through an unproved reference cannot refine
+that independent owner's tags to create vacuous DATA. Both load and tag-refinement
+regressions fail when their respective fixes are removed; these hypothetical
+programs are checker-only. A readonly route to an exclusive field diagnoses `B002`
+without ancestor DATA. Valid native CLI probes produce `7/0/9` for a forwarded
+mixed-payload list and `10/10/10` for a qualified mutable field holder plus ordinary
+shared recursion. Debug/release/MSRV, formatter, Clippy, standalone runtime gates,
+and the records CLI passed on macOS arm64; this does not qualify exclusive Element
+instances, recursive borrowed schemas, Miri, or other platforms.
 
 Checker DATA cases distinguish possible retention from universal supply through
 joins, relocation, reborrowing, and ambiguous call writes. Metadata checks cover

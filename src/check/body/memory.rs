@@ -245,10 +245,35 @@ impl FunctionChecker<'_> {
         if targets.is_empty() || ty.borrow().is_some() {
             // Explicit lifetime-only descriptors have no canonical address;
             // sparse standalone loads likewise preserve their declared origin.
-            self.complete_projection(ty, contents, span)
-        } else {
-            contents
+            contents = self.complete_projection(ty, contents, span);
         }
+        if let PlaceRoot::Through { positions, .. } = &place.root {
+            let ancestor = super::capabilities::Supply::alternatives(
+                positions
+                    .iter()
+                    .map(|position| &self.capabilities.value(position).supply),
+            );
+            if ancestor.when_present() != &crate::check::authority::proof::Proof::yes() {
+                // Candidate addresses retain genuine storage, not proof that
+                // this reference supplied a readable pointer. Qualify a view,
+                // never write those obligations back into the independent owner.
+                // Complete absent leaves before discarding unqualified shape so
+                // their vacuity retains the ancestor's conditional obligation.
+                contents = self.complete_projection(ty, contents, span);
+                let mut loaded = contents.clone();
+                loaded.presence = Default::default();
+                loaded.presence.complete(self.program, ty);
+                for (path, _) in contents.components() {
+                    let mut qualified = BTreeSet::new();
+                    for source in contents.positions_at(path) {
+                        qualified.insert(self.capabilities.load_qualified(span, source, &ancestor));
+                    }
+                    loaded.locate(path, qualified);
+                }
+                contents = loaded;
+            }
+        }
+        contents
     }
 
     // Reachability retains dependencies, not authority lineage. Loading an
@@ -305,6 +330,20 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {
+        if let PlaceRoot::Through { positions, .. } = &place.root
+            && super::capabilities::Supply::alternatives(
+                positions
+                    .iter()
+                    .map(|position| &self.capabilities.value(position).supply),
+            )
+            .when_present()
+                != &crate::check::authority::proof::Proof::yes()
+        {
+            // Observing a tag through an unproved pointer cannot refine or
+            // discharge obligations in its independent retained owner. Payload
+            // views still carry the lending descriptor's conditional evidence.
+            return;
+        }
         let targets = self.loans.resolve(place);
         if !self.loans.exact_address(place) || targets.len() != 1 {
             return;

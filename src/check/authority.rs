@@ -179,6 +179,220 @@ mod tests {
     use crate::ir::incoming::Incoming;
 
     #[test]
+    fn shared_element_data_covers_every_member_without_presence_or_peer_authority() {
+        use crate::ir::borrowing::Component::{Element, Variant};
+        let program = crate::check_source(r#"
+enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
+fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
+fn forward['a](move input:List[&'a I64])->List[&'a I64]{move input}
+fn empty_forward['a](anchor:&'a I64)->List[&'a I64]{forward(empty(anchor))}
+fn append['a](mut target:List[&'a I64],value:&'a I64)->Unit{target.push(value)}
+fn install['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append(target,value);target}
+fn append_ref['a,'slot](move target:&'slot mut List[&'a I64],value:&'a I64)->Unit
+where 'a:'slot{target.push(value)}
+fn install_ref['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append_ref(&mut target,value);target}
+fn make['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{
+    var values:List[Choice['a]]=list()
+    values.push(Choice.A(a));values.push(Choice.Empty);values.push(Choice.B(b))
+    values
+}
+fn pass['a](move values:List[Choice['a]])->List[Choice['a]]{move values}
+fn round['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{pass(make(a,b))}
+fn main()->I64{0}
+"#).unwrap();
+        for (name, paths) in [
+            ("empty", vec![vec![Element]]),
+            ("forward", vec![vec![Element]]),
+            ("empty_forward", vec![vec![Element]]),
+            ("install", vec![vec![Element]]),
+            ("install_ref", vec![vec![Element]]),
+            (
+                "make",
+                vec![vec![Element, Variant(1)], vec![Element, Variant(2)]],
+            ),
+            (
+                "pass",
+                vec![vec![Element, Variant(1)], vec![Element, Variant(2)]],
+            ),
+            (
+                "round",
+                vec![vec![Element, Variant(1)], vec![Element, Variant(2)]],
+            ),
+        ] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            facts.check_schema(&program, id);
+            for path in paths {
+                let port = Port::Result(path);
+                assert!(facts.data_when_present.contains(&port), "{name}: {port:?}");
+                assert!(
+                    !facts.data.contains(&port),
+                    "a repeated role does not prove physical presence"
+                );
+            }
+            assert!(
+                facts.derived.is_empty(),
+                "Shared validity grants no exclusive lineage"
+            );
+            assert!(
+                facts.permissions.is_empty(),
+                "validity grants no distinct-instance entitlement"
+            );
+        }
+        for (name, port) in [
+            ("append", Port::Slot(Incoming::new(0, vec![Element]))),
+            (
+                "append_ref",
+                Port::Slot(Incoming::new(0, vec![]).contents(&[Element])),
+            ),
+        ] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            facts.check_schema(&program, id);
+            assert!(
+                facts.data_when_present.contains(&port),
+                "{name}: original caller slot"
+            );
+            assert!(!facts.data.contains(&port));
+        }
+    }
+
+    #[test]
+    fn repeated_data_neither_bootstraps_nor_hides_missing_eligible_suppliers() {
+        use crate::ir::borrowing::Component::{Element, Variant};
+        // These hypothetical recursive producers are checker-only.
+        let program = crate::check_source(r#"
+enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
+fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
+fn unknown['a](anchor:&'a I64)->List[&'a I64]{unknown(anchor)}
+fn never['a](anchor:&'a I64)->List[&'a I64]{loop{}}
+fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
+fn select['a](move left:List[&'a I64],move right:List[&'a I64],flag:Bool)->List[&'a I64]{if flag{left}else{right}}
+fn mixed['a](anchor:&'a I64)->List[&'a I64]{select(empty(anchor),unknown(anchor),true)}
+fn clear['a](mut target:List[&'a I64])->Unit{target=list()}
+fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(target);target}
+fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
+    var values:List[Choice['a]]=list()
+    values.push(Choice.A(anchor));values.push(ghost(anchor))
+    values
+}
+fn main()->I64{0}
+"#).unwrap();
+        for name in ["unknown", "never", "mixed", "cleared_unknown"] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            assert!(
+                !program.functions[id]
+                    .capabilities
+                    .data_when_present
+                    .contains(&Port::Result(vec![Element])),
+                "{name}"
+            );
+        }
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "poisoned")
+            .unwrap();
+        for tag in [1, 2] {
+            assert!(
+                !program.functions[id]
+                    .capabilities
+                    .data_when_present
+                    .contains(&Port::Result(vec![Element, Variant(tag)]))
+            );
+        }
+    }
+
+    #[test]
+    fn retained_addresses_do_not_discharge_loaded_ancestor_data() {
+        use crate::ir::borrowing::Component::{Element, Variant};
+        // Anchored ghosts are checker-only: retained address candidates are not
+        // initialized pointer evidence, and must not poison independent storage.
+        let program = crate::check_source(r#"
+struct Row['a]{values:List[&'a I64]}
+enum Opt['a]{None,Some(&'a I64)}
+fn ghost['a](v:&'a List[&'a I64])->&'a List[&'a I64]{ghost(v)}
+fn ghost_row['a](v:&'a Row['a])->&'a Row['a]{ghost_row(v)}
+fn ghost_opt['a,'slot](v:&'slot Opt['a])->&'slot Opt['a] where 'a:'slot{ghost_opt(v)}
+fn ghost_value['a](a:&'a I64)->Opt['a]{ghost_value(a)}
+fn copy_after_match['a](a:&'a I64)->Opt['a]{
+    let value=ghost_value(a)
+    match ghost_opt(&value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
+}
+fn collect['a](v:&'a List[&'a I64])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost(v).at(0));out}
+fn field['a](v:&'a Row['a])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost_row(v).values.at(0));out}
+fn independent['a](v:&'a List[&'a I64])->List[&'a I64]{let ignored=ghost(v).at(0);var out:List[&'a I64]=list();out.push(v.at(0));out}
+fn copied_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*ghost_opt(&value)}
+fn direct_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*(&value)}
+struct Edit['a]{value:&'a mut I64}
+fn id['a,'slot](move p:&'slot mut Edit['a])->&'slot mut Edit['a] where 'a:'slot{move p}
+fn current['a,'slot](move p:&'slot mut Edit['a])->I64 where 'a:'slot{
+    let chosen=id(move p)
+    *chosen.value=*chosen.value+1
+    *chosen.value
+}
+fn main()->I64{0}
+"#).unwrap();
+        for name in ["collect", "field"] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            assert!(
+                !program.functions[id]
+                    .capabilities
+                    .data_when_present
+                    .contains(&Port::Result(vec![Element])),
+                "{name}"
+            );
+        }
+        for (name, path, expected) in [
+            ("independent", vec![Element], true),
+            ("copied_empty", vec![Variant(1)], false),
+            ("copy_after_match", vec![Variant(1)], false),
+            ("direct_empty", vec![Variant(1)], true),
+        ] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            assert_eq!(
+                program.functions[id]
+                    .capabilities
+                    .data_when_present
+                    .contains(&Port::Result(path)),
+                expected,
+                "{name}"
+            );
+        }
+        let error = crate::check_source(
+            r#"
+struct Edit['a]{value:&'a mut I64}
+fn ghost['a,'slot](p:&'slot Edit['a])->&'slot Edit['a] where 'a:'slot{ghost(p)}
+fn read['a,'slot](p:&'slot Edit['a])->I64 where 'a:'slot{*ghost(p).value}
+fn main()->I64{0}
+"#,
+        )
+        .err()
+        .expect("readonly loading cannot launder an exclusive field's DATA");
+        assert_eq!(error.code, "B002");
+    }
+
+    #[test]
     fn unconditional_data_requires_every_exit_and_current_payload_presence() {
         let program=crate::check_source(r#"
 fn same['a](move p:&'a mut I64)->&'a mut I64{move p}
@@ -306,7 +520,6 @@ fn broken(mut v:Opt['static])->Unit{v=Opt.Some(ghost())}
 fn invalidated()->Opt['static]{var v:Opt['static]=Opt.None;broken(v);v}
 fn loop_value()->Opt['static]{loop_value()}
 fn loop_forward()->Opt['static]{loop_value()}
-fn list_forward['a](move v:List[&'a I64])->List[&'a I64]{move v}
 fn main()->I64{0}
 "#).unwrap();
         let facts = |name: &str| {
@@ -356,7 +569,6 @@ fn main()->I64{0}
             "invalidated",
             "loop_value",
             "loop_forward",
-            "list_forward",
         ] {
             assert!(facts(name).data_when_present.is_empty(), "{name}");
         }

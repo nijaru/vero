@@ -91,6 +91,9 @@ pub enum Position {
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
     Expression(Span, Vec<Component>),
+    // A current storage view qualified by the lending descriptor's DATA.
+    // Acquisition/preparation freezes it into a separate ordinary position.
+    Loaded(Span, Box<Position>),
     Exit(Span, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),
@@ -98,6 +101,13 @@ pub enum Position {
 }
 
 impl Position {
+    pub(crate) fn storage_role(&self) -> &Self {
+        match self {
+            Self::Loaded(_, source) => source,
+            _ => self,
+        }
+    }
+
     pub(crate) fn incompatible(&self, other: &Self) -> bool {
         let paths = match (self, other) {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
@@ -182,7 +192,8 @@ mod tests {
 pub struct Capabilities {
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
-    // For finite owned payload paths: DATA whenever this port exists.
+    // DATA whenever each port instance exists; Shared Element roles quantify
+    // over every coexistent member, including vacuity for verified empty owners.
     pub data_when_present: BTreeSet<Port>,
     // Whenever present: qualified exclusive transport from entitled inputs.
     pub derived: BTreeSet<Port>,
@@ -209,8 +220,9 @@ impl Capabilities {
         assert!(
             self.data_when_present
                 .iter()
-                .all(|port| ports.contains_key(port) && port.finite()),
-            "finite conditional DATA ports"
+                .all(|port| ports.contains_key(port)
+                    && (port.finite() || ports.get(port) == Some(&Access::Shared))),
+            "finite or shared all-instance conditional DATA ports"
         );
         assert!(
             self.data.iter().all(|port| ports.contains_key(port)),

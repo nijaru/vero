@@ -386,11 +386,13 @@ alternative. DATA guards do not prove exclusive entitlement or peer independence
 
 Publication observes the complete declared result/caller-slot schema on every
 continuing exit, before filtering absent/lifetime-only authority roles. Conditional
-finite-port facts are true only for verified inactive current shape or supplied
-roles whenever present. Universal DATA additionally requires physical presence:
+facts are true only for verified inactive current shape or supplied roles whenever
+present. Shared Element facts require DATA for every coexistent member instance;
+alternative and member obligations both conjoin, never choose one valid supplier. Universal DATA additionally requires physical presence:
 singleton matching tags at each payload step, or an initialized root. A selected
-root can therefore discharge its earlier payload guard. Element ports receive no
-conditional certificate. Original caller slots remain distinct from rebound
+root can therefore discharge its earlier payload guard. Element facts prove neither
+physical presence nor distinct-instance authority: exclusive derivation and directed
+permissions remain finite-port-only. Original caller slots remain distinct from rebound
 pointers. All facts use the same grounded positive publication process; cycles
 cannot bootstrap them. No DATA fact creates provenance, derivation, or permission.
 
@@ -474,15 +476,27 @@ unknown presence carry declared lifetime evidence with no DATA or exclusive line
 dereference and call preparation reject them even through readonly routes. Verified
 inactivity instead discharges conditional obligations without physical supply.
 
+Loads through reference ancestors with pending DATA obligations create qualified
+views of canonical descriptor state. Every loaded role retains all ancestor
+conditional proofs; missing leaves are completed before discarding unqualified
+shape, so even vacuous absence cannot hide a missing pointer supplier. Independent
+canonical owner evidence is unchanged. Shared reads remain supported without
+requiring all shared recursive producers to publish DATA. Copying/preparing a view
+freezes separate positions; an unfrozen loaded view still identifies its one
+current descriptor slot for exact-holder checks.
+
 Before borrowed matching refines a tag, each canonical owner's missing schema roles
-are completed independently. The checker does not write a merged read back into
+are completed independently. A Through route whose ancestor DATA is unproved
+cannot refine canonical tags or erase independent owner roles; payload views retain
+their conditional obligations instead. The checker does not write a merged read back into
 all candidate owners. Borrowed bindings address those current slots; owned/copy
 extraction completes the evaluated sum before projecting its payload.
 
 A finite address choice may certify a set of current descriptor holders only when
 loaded roles exactly match the resolved non-Element storage and physical footprint.
-That evidence waives reflexive held/accessed pairs, never cross-candidate permission,
-children, or independent argument reservations. Frozen bits cannot claim the waiver.
+That evidence waives only the same current storage role, including its unfrozen
+DATA-qualified view, never cross-candidate permission, children, or independent
+argument reservations. Frozen bits cannot claim the waiver.
 
 ## Recursive owned data
 

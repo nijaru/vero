@@ -428,9 +428,10 @@ impl<'a> FunctionChecker<'a> {
         }
         let retained = self.held_positions();
         for position in retained {
-            // Holder evidence waives only a reflexive pair. With a finite
-            // address choice, every cross-candidate relationship still checks,
-            // as do children and the independent reservations above.
+            // Holder evidence waives only one identical current storage role,
+            // including its DATA-qualified unfrozen load. With a finite address
+            // choice, cross-candidate relationships, children and reservations
+            // still check; acquired/prepared snapshots have separate identities.
             let value = self.capabilities.value(&position);
             if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
                 continue;
@@ -449,8 +450,8 @@ impl<'a> FunctionChecker<'a> {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
-                    if position == *accessed
-                        && holder.is_some_and(|holder| holder.0.contains(&position))
+                    if position.storage_role() == accessed.storage_role()
+                        && holder.is_some_and(|holder| holder.0.contains(position.storage_role()))
                     {
                         proof
                     } else {

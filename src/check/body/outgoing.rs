@@ -142,7 +142,10 @@ fn freeze(
             Proof::no()
         };
         outcome.data.insert(port.clone(), data);
-        if port.finite() {
+        // Shared repeated roles need validity for ALL coexistent instances.
+        // Conjunction serves both alternative suppliers and repeated members;
+        // unlike D/Q, this grants no per-instance exclusive relationship.
+        if port.finite() || !exclusive.contains(port) {
             let conditional = if absent.contains(port) {
                 Proof::yes()
             } else {

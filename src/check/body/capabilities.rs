@@ -41,7 +41,7 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
+            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
             .cloned()
             .collect::<BTreeSet<_>>();
         self.forget(&removed);
@@ -226,6 +226,23 @@ impl Frame {
             })
             .collect();
         self.replace(position, value, permissions);
+    }
+
+    pub fn load_qualified(
+        &mut self,
+        span: crate::source::Span,
+        source: &Position,
+        ancestor: &Supply,
+    ) -> Position {
+        let position = Position::Loaded(span, Box::new(source.clone()));
+        self.copy(position.clone(), &BTreeSet::from([source.clone()]));
+        let value = self
+            .values
+            .get_mut(&position)
+            .expect("loaded descriptor view");
+        value.supply = value.supply.clone().within(ancestor);
+        value.derived = value.derived.and(value.supply.when_present());
+        position
     }
 
     pub fn borrow(
@@ -526,7 +543,13 @@ impl super::FunctionChecker<'_> {
         // Frozen bits cannot waive current storage. A finite choice may load
         // any one of these exact roles; this certifies only reflexive exercise,
         // not permission between different possible holders.
-        if *loaded != positions {
+        if loaded
+            .iter()
+            .map(Position::storage_role)
+            .cloned()
+            .collect::<BTreeSet<_>>()
+            != positions
+        {
             return None;
         }
         Some(crate::ir::borrowing::Holder(positions))
