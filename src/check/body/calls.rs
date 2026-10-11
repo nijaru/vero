@@ -363,6 +363,9 @@ impl FunctionChecker<'_> {
             if matches!(builtin, Builtin::Push) && matches!(args[0].ty, Ty::List(_)) {
                 let value = &args[1];
                 let place = args[0].place.as_ref().expect("writable list storage");
+                // Old and new members coexist. Their envelope unions possible
+                // shapes without selecting one tag for all instances.
+                self.insert_member_presence(place, &args[0].ty, &value.borrowing);
                 if !value.borrowing.is_empty() {
                     if self
                         .loans
@@ -384,9 +387,6 @@ impl FunctionChecker<'_> {
                         value.span,
                     )?;
                 }
-                // Insertion can populate even a descriptor-free payload. Its
-                // elements coexist; their tags are not alternative owner shape.
-                self.unknown_presence(place, &args[0].ty);
             }
             if matches!(
                 builtin,

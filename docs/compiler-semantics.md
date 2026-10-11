@@ -587,19 +587,33 @@ selected shape independently of the success edge.
 The same typed shape map records verified empty collections where borrowing or
 custom cleanup makes their contents relevant. The checked empty constructor
 establishes emptiness; moves, fields, exchange, and alternative joins preserve it.
-Unknown contents dominate empty contents at a join, including untouched lazy
-incoming storage. Every List push invalidates collection shape, even when inserting
-an empty descriptor-free payload. Per-element tags are discarded, not merged as
-alternatives of one owner. Opaque mutable calls likewise replace shape with typed
-unknown contents; private callee bodies do not establish caller emptiness.
+Unknown contents dominate at a join, including untouched lazy incoming storage.
+Insertion into a known population records a bounded all-member shape envelope,
+including descriptor-free members. Its tags union every possible member's tags:
+an A member and a B member coexist, rather than contradict each other. Alternative
+flow joins also union possible member shapes, but neither operation establishes
+population, member identity, or distinct-instance entitlement. Inserting into an
+unknown population cannot exclude any old member shape. Selected-member writes
+union old and new shape, preserving unselected members.
+
+Envelopes retain nested emptiness but widen nested nonempty member details to
+unknown. This bounds shape growth through recursive owned graphs and loops;
+it is not a recursive borrowing or occurrence-identity analysis. Opaque mutable
+calls replace destination shape with typed unknown contents; private callee bodies
+do not establish caller emptiness or member tags.
 
 Presence is not DATA or authority. Verified emptiness excludes every Element
 instance in that current owned collection, qualifying missing roles vacuously
-without supplying DATA or addresses. Missing shape stays unknown. Element selection
-that loses its enclosing context does not turn vacuity into a real supplier, and
-`contains_always` still excludes Element. Source reachability remains structural.
+without supplying DATA or addresses. An all-member envelope can similarly exclude
+a payload from every member. A copied member may retain the envelope's tag bound:
+if every possible member is B, a returning copy has B's present descriptor under
+its ordinary DATA checks. This does not establish universal Element DATA.
+Missing shape stays unknown; losing enclosing context does not turn vacuity into
+a real supplier, and `contains_always` still excludes Element. Unproved ancestor
+loads discard member envelopes alongside ordinary tags; retained canonical storage
+cannot supply their missing pointer evidence. Source reachability remains structural.
 Collection element schemas do not represent one selected tag or independent
-instances. Exclusive Element dependencies and recursive borrowed schemas remain
+instances; matching one indexed member never refines the whole collection. Exclusive Element dependencies and recursive borrowed schemas remain
 rejected pending their validity, entitlement, effect, and cleanup contracts.
 
 ## Custom Drop

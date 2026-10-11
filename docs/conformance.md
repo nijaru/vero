@@ -380,6 +380,18 @@ and cleanup versus non-unwinding traps. Standalone runtime tests exercise
 zero-sized logical counts across 2^63 without a large allocation or push loop;
 they do not qualify physically enormous collections.
 
+All-member shape cases cover same-site repeated insertion, coexistent A/B tags,
+alternative joins, nested empty members, opaque mutation, weak selected-member
+replacement retaining old members, and bounded recursive owned-loop state. The
+metadata regression checks that a copied member from an all-B population publishes
+B's universal DATA while repeated ports still publish neither universal DATA nor
+D/Q. It fails on the prior shape-invalidating implementation. Checker-only ghost
+producers verify that qualified loads cannot launder member absence and leave
+independent canonical reads intact. A terminating native probe copies a B member
+and cleans up shared-borrowed enum members in insertion order. Debug/release/Rust
+1.91 workspace and standalone runtime gates passed on macOS arm64; other hosts,
+Miri, exclusive member identity, and repeated exclusive cleanup remain unqualified.
+
 The standalone runtime's thread-local allocator counter checks zero allocation
 for empty Bytes/List construction, empty byte copy/append, views, and destruction.
 Restoring allocating empty Bytes construction fails that cost assertion under

@@ -352,27 +352,7 @@ impl FunctionChecker<'_> {
         if target.fields.contains(&Component::Element) {
             return;
         }
-        let stored = match &target.root {
-            PlaceRoot::Local(local) => {
-                &mut self
-                    .states
-                    .get_mut(local)
-                    .expect("available owner")
-                    .borrowing
-            }
-            PlaceRoot::Incoming(incoming) => {
-                self.seed_incoming(incoming);
-                self.incoming_contents
-                    .get_mut(incoming)
-                    .expect("seeded owner")
-            }
-            PlaceRoot::Temporary(owner) => self
-                .temporary_contents
-                .get_mut(owner)
-                .map(|state| &mut state.borrowing)
-                .expect("temporary owner"),
-            PlaceRoot::Through { .. } => unreachable!("canonical variant storage"),
-        };
+        let stored = self.storage_mut(&target.root);
         let contents = stored.subtree(&target.fields);
         let removed = contents
             .components()
@@ -389,6 +369,53 @@ impl FunctionChecker<'_> {
         // Inactive descriptors are absent, not alternative current values at a join.
         // Earlier relocated descriptors and their children have separate positions.
         self.capabilities.forget(&removed);
+    }
+
+    fn storage_mut(&mut self, root: &PlaceRoot) -> &mut Borrowing {
+        match root {
+            PlaceRoot::Local(local) => {
+                &mut self
+                    .states
+                    .get_mut(local)
+                    .expect("initialized storage")
+                    .borrowing
+            }
+            PlaceRoot::Incoming(incoming) => {
+                self.seed_incoming(incoming);
+                self.incoming_contents
+                    .get_mut(incoming)
+                    .expect("seeded storage")
+            }
+            PlaceRoot::Temporary(owner) => {
+                &mut self
+                    .temporary_contents
+                    .get_mut(owner)
+                    .expect("initialized temporary")
+                    .borrowing
+            }
+            PlaceRoot::Through { .. } => unreachable!("canonical storage"),
+        }
+    }
+
+    pub(super) fn insert_member_presence(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        value: &Borrowing,
+    ) {
+        if !self.program.contains_borrow(ty) && !self.program.has_drop_hook(ty) {
+            return;
+        }
+        if !self.loans.exact_address(destination) {
+            self.unknown_presence(destination, ty);
+            return;
+        }
+        for target in self.loans.resolve(destination) {
+            let stored = self.storage_mut(&target.root);
+            stored
+                .presence
+                .insert_member(&target.fields, &value.presence);
+        }
     }
 
     pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
@@ -420,29 +447,7 @@ impl FunctionChecker<'_> {
                 unknown.presence.complete(self.program, &owner_ty);
                 &unknown.presence
             };
-            let stored = match target.root {
-                PlaceRoot::Local(local) => {
-                    &mut self
-                        .states
-                        .get_mut(&local)
-                        .expect("initialized storage")
-                        .borrowing
-                }
-                PlaceRoot::Incoming(incoming) => {
-                    self.seed_incoming(&incoming);
-                    self.incoming_contents
-                        .get_mut(&incoming)
-                        .expect("seeded storage")
-                }
-                PlaceRoot::Temporary(span) => {
-                    &mut self
-                        .temporary_contents
-                        .get_mut(&span)
-                        .expect("initialized temporary")
-                        .borrowing
-                }
-                PlaceRoot::Through { .. } => unreachable!("canonical storage"),
-            };
+            let stored = self.storage_mut(&target.root);
             stored.presence.replace(&target.fields, replacement);
         }
     }
@@ -475,31 +480,12 @@ impl FunctionChecker<'_> {
             let strong =
                 !uncertain && !prefix.iter().any(|part| matches!(part, Component::Element));
             let value = self.locate_storage(&target.root, &prefix, value, !strong);
-            let stored = match target.root {
-                PlaceRoot::Local(local) => {
-                    changed.insert(local);
-                    &mut self
-                        .states
-                        .get_mut(&local)
-                        .expect("available storage")
-                        .borrowing
-                }
-                PlaceRoot::Incoming(incoming) => {
-                    self.seed_incoming(&incoming);
-                    // A checked write to one exact referent replaces its
-                    // contents, even though the storage belongs to the caller.
-                    // Opaque calls and uncertain projections remain weak.
-                    self.incoming_contents
-                        .get_mut(&incoming)
-                        .expect("seeded storage")
-                }
-                PlaceRoot::Temporary(owner) => self
-                    .temporary_contents
-                    .get_mut(&owner)
-                    .map(|state| &mut state.borrowing)
-                    .expect("seeded temporary storage"),
-                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
-            };
+            if let PlaceRoot::Local(local) = &target.root {
+                changed.insert(*local);
+            }
+            // Exact caller referents obey the same replacement rule as locals;
+            // uncertainty and Element keep every unselected old value.
+            let stored = self.storage_mut(&target.root);
             if strong {
                 stored.replace(&prefix, &value);
             } else {

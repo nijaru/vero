@@ -266,6 +266,92 @@ fn main()->I64{0}
     }
 
     #[test]
+    fn all_member_absence_qualifies_shared_data_but_not_ghost_loaded_shape() {
+        use crate::ir::borrowing::Component::{Element, Variant};
+        // Ghost producers are checker-only: no nonreturning program is executed.
+        let program = crate::check_source(
+            r#"
+enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
+struct Rows['a]{values:List[Choice['a]]}
+fn none['a](anchor:&'a I64)->List[Choice['a]]{
+    var values:List[Choice['a]]=list();values.push(Choice.Empty);values
+}
+fn only_b['a](anchor:&'a I64)->List[Choice['a]]{
+    var values:List[Choice['a]]=list();values.push(Choice.B(anchor));values
+}
+fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
+fn poison['a](anchor:&'a I64)->List[Choice['a]]{
+    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(ghost(anchor));values
+}
+fn ghost_rows['a,'slot](rows:&'slot Rows['a])->&'slot Rows['a]
+where 'a:'slot{ghost_rows(rows)}
+fn read_ghost['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
+where 'a:'slot{
+    var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
+    let rows=Rows{values:move values}
+    let selected=ghost_rows(&rows)
+    selected.values.at(0)
+}
+fn independent['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
+where 'a:'slot{
+    var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
+    let rows=Rows{values:move values}
+    let selected=ghost_rows(&rows)
+    let ignored=selected.values.at(0)
+    rows.values.at(0)
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        for (name, repeated, proved) in [
+            ("none", true, true),
+            ("only_b", true, true),
+            ("poison", true, false),
+            ("read_ghost", false, false),
+            ("independent", false, true),
+        ] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            facts.check_schema(&program, id);
+            for tag in [1, 2] {
+                let path = if repeated {
+                    vec![Element, Variant(tag)]
+                } else {
+                    vec![Variant(tag)]
+                };
+                let port = Port::Result(path);
+                assert_eq!(
+                    facts.data_when_present.contains(&port),
+                    proved,
+                    "{name}: {port:?}"
+                );
+                if repeated {
+                    assert!(!facts.data.contains(&port), "absence is not physical DATA");
+                }
+            }
+            assert!(facts.derived.is_empty());
+            if name == "independent" {
+                assert!(
+                    facts.data.contains(&Port::Result(vec![Variant(2)])),
+                    "every member is B, so a returned copied member has a present B descriptor"
+                );
+                assert!(!facts.data.contains(&Port::Result(vec![Variant(1)])));
+            }
+            if repeated {
+                assert!(
+                    facts.permissions.is_empty(),
+                    "all-member absence grants no distinct-instance permission"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn repeated_data_neither_bootstraps_nor_hides_missing_eligible_suppliers() {
         use crate::ir::borrowing::Component::{Element, Variant};
         // These hypothetical recursive producers are checker-only.

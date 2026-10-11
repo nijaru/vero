@@ -1,4 +1,4 @@
-//! Current owned shape: finite tags and verified empty collections.
+//! Current owned shape and bounded all-member collection envelopes.
 //!
 //! Shape supplies neither DATA, provenance nor authority. An Element still
 //! summarizes coexistent instances, not one tag choice or one writable slot.
@@ -8,21 +8,35 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Shape {
     Tags(BTreeSet<usize>),
-    Collection { may_have_elements: bool },
+    Collection(Members),
+}
+
+// A summary bounds the shape of EVERY possible member, not one selected member
+// or an alternative owner. It proves no population, identity, DATA or Q. Nested
+// nonempty member summaries widen to Unknown, keeping recursive owned graphs and
+// loop state finite while retaining nested emptiness.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Members {
+    Empty,
+    Summary(Box<Presence>),
+    Unknown,
+}
+
+impl Members {
+    fn merge(&mut self, other: &Self) {
+        match (&mut *self, other) {
+            (_, Self::Empty) | (Self::Unknown, _) => {}
+            (Self::Empty, _) | (_, Self::Unknown) => *self = other.clone(),
+            (Self::Summary(left), Self::Summary(right)) => left.merge(right),
+        }
+    }
 }
 
 impl Shape {
     fn merge(&mut self, other: &Self) {
         match (self, other) {
             (Self::Tags(left), Self::Tags(right)) => left.extend(right),
-            (
-                Self::Collection {
-                    may_have_elements: left,
-                },
-                Self::Collection {
-                    may_have_elements: right,
-                },
-            ) => *left |= right,
+            (Self::Collection(left), Self::Collection(right)) => left.merge(right),
             _ => panic!("shape nodes at one typed path must agree"),
         }
     }
@@ -67,8 +81,8 @@ impl Presence {
         true
     }
 
-    // Missing shape stays unknown. Only this owned collection's verified
-    // emptiness excludes Element; tags inside different elements do not.
+    // An envelope excludes a role only when EVERY possible member excludes it.
+    // This never makes incompatible tags from different members contradictory.
     pub fn may_contain(&self, path: &[Component]) -> bool {
         for (index, part) in path.iter().enumerate() {
             match part {
@@ -81,12 +95,13 @@ impl Presence {
                     }
                 }
                 Component::Element => {
-                    return !matches!(
-                        self.nodes.get(&path[..index]),
-                        Some(Shape::Collection {
-                            may_have_elements: false
-                        })
-                    );
+                    return match self.nodes.get(&path[..index]) {
+                        Some(Shape::Collection(Members::Empty)) => false,
+                        Some(Shape::Collection(Members::Summary(members))) => {
+                            members.may_contain(&path[index + 1..])
+                        }
+                        _ => true,
+                    };
                 }
                 Component::Field(_) => {}
             }
@@ -95,15 +110,14 @@ impl Presence {
     }
 
     pub fn empty_collection(&mut self) {
-        self.nodes.insert(
-            vec![],
-            Shape::Collection {
-                may_have_elements: false,
-            },
-        );
+        self.nodes.insert(vec![], Shape::Collection(Members::Empty));
     }
 
     pub fn select(&mut self, path: &[Component], tag: usize) {
+        assert!(
+            !path.contains(&Component::Element),
+            "one tag cannot select all members"
+        );
         self.nodes
             .insert(path.to_vec(), Shape::Tags(BTreeSet::from([tag])));
         self.nodes.retain(|nested, _| {
@@ -114,6 +128,14 @@ impl Presence {
     }
 
     pub fn tags(&self, path: &[Component]) -> Option<&BTreeSet<usize>> {
+        if let Some(index) = path.iter().position(|part| *part == Component::Element) {
+            return match self.nodes.get(&path[..index]) {
+                Some(Shape::Collection(Members::Summary(members))) => {
+                    members.tags(&path[index + 1..])
+                }
+                _ => None,
+            };
+        }
         match self.nodes.get(path) {
             Some(Shape::Tags(tags)) => Some(tags),
             _ => None,
@@ -169,9 +191,9 @@ impl Presence {
                         .collect()
                 }
                 Ty::List(_) => {
-                    self.nodes.entry(path.clone()).or_insert(Shape::Collection {
-                        may_have_elements: true,
-                    });
+                    self.nodes
+                        .entry(path.clone())
+                        .or_insert(Shape::Collection(Members::Unknown));
                     vec![]
                 }
                 // References address separate current storage; collection
@@ -195,6 +217,15 @@ impl Presence {
     }
 
     pub fn embed_at(&mut self, prefix: &[Component], other: &Self) {
+        if let Some(index) = prefix.iter().position(|part| *part == Component::Element) {
+            if let Some(Shape::Collection(Members::Summary(members))) =
+                self.nodes.get_mut(&prefix[..index])
+            {
+                members.embed_at(&prefix[index + 1..], other);
+                members.widen_nested_members();
+            }
+            return;
+        }
         for (path, shape) in &other.nodes {
             let mut nested = prefix.to_vec();
             nested.extend_from_slice(path);
@@ -206,6 +237,14 @@ impl Presence {
     }
 
     pub fn subtree(&self, prefix: &[Component]) -> Self {
+        if let Some(index) = prefix.iter().position(|part| *part == Component::Element) {
+            return match self.nodes.get(&prefix[..index]) {
+                Some(Shape::Collection(Members::Summary(members))) => {
+                    members.subtree(&prefix[index + 1..])
+                }
+                _ => Self::default(),
+            };
+        }
         Self {
             nodes: self
                 .nodes
@@ -217,8 +256,50 @@ impl Presence {
     }
 
     pub fn replace(&mut self, prefix: &[Component], value: &Self) {
+        if prefix.contains(&Component::Element) {
+            // One selected write cannot replace the unselected members' shape.
+            self.embed_at(prefix, value);
+            return;
+        }
         self.nodes.retain(|path, _| !path.starts_with(prefix));
         self.embed_at(prefix, value);
+    }
+
+    pub fn insert_member(&mut self, collection: &[Component], value: &Self) {
+        if let Some(index) = collection
+            .iter()
+            .position(|part| *part == Component::Element)
+        {
+            if let Some(Shape::Collection(Members::Summary(members))) =
+                self.nodes.get_mut(&collection[..index])
+            {
+                members.insert_member(&collection[index + 1..], value);
+                members.widen_nested_members();
+            }
+            return;
+        }
+        let mut member = value.clone();
+        member.widen_nested_members();
+        match self
+            .nodes
+            .entry(collection.to_vec())
+            .or_insert(Shape::Collection(Members::Unknown))
+        {
+            shape @ Shape::Collection(Members::Empty) => {
+                *shape = Shape::Collection(Members::Summary(Box::new(member)));
+            }
+            Shape::Collection(Members::Summary(members)) => members.merge(&member),
+            Shape::Collection(Members::Unknown) => {}
+            _ => panic!("typed collection shape"),
+        }
+    }
+
+    fn widen_nested_members(&mut self) {
+        for shape in self.nodes.values_mut() {
+            if let Shape::Collection(members @ Members::Summary(_)) = shape {
+                *members = Members::Unknown;
+            }
+        }
     }
 }
 
@@ -360,6 +441,115 @@ fn main()->I64{0}
         assert!(
             !function.loans.has_data(choice.borrowing.loans()),
             "vacuity is not physical DATA"
+        );
+    }
+
+    #[test]
+    fn member_envelopes_cover_coexistence_joins_loops_and_bounded_nesting() {
+        use Component::{Element, Variant};
+        let program = crate::check_source(
+            r#"
+enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
+fn change['a](mut values:List[Choice['a]],anchor:&'a I64)->Unit{values.push(Choice.A(anchor))}
+fn probe['a](anchor:&'a I64,flag:Bool)->Unit{
+    var one:List[Choice['a]]=list()
+    one.push(Choice.Empty)
+    while flag{one.push(Choice.B(anchor))}
+    let repeated=move one
+    var two:List[Choice['a]]=list()
+    two.push(Choice.A(anchor));two.push(Choice.B(anchor))
+    let mixed=move two
+    let joined=if flag{move repeated}else{move mixed}
+    var nested:List[List[Choice['a]]]=list()
+    nested.push(list())
+    let empty_members=move nested
+    var unknown:List[Choice['a]]=list()
+    unknown.push(Choice.B(anchor))
+    change(unknown,anchor)
+    let opaque=move unknown
+}
+struct Leaf{n:I64}
+impl Drop for Leaf{fn drop(mut self:Leaf)->Unit{}}
+enum Node{Empty,Many(List[Node]),Full(Leaf)}
+fn recursive(flag:Bool)->Unit{
+    var forest:List[Node]=list()
+    while flag{let previous=move forest;forest=list();forest.push(Node.Many(move previous))}
+    let bounded=move forest
+}
+fn main()->I64{0}
+"#,
+        )
+        .unwrap();
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "probe")
+            .unwrap();
+        let function = &program.functions[id];
+        let values = function
+            .body
+            .statements
+            .iter()
+            .filter_map(|stmt| {
+                if let Stmt::Let { local, value } = stmt {
+                    Some((
+                        function.locals[*local].name.as_str(),
+                        &value.borrowing.presence,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert!(!values["repeated"].may_contain(&[Element, Variant(1)]));
+        assert!(values["repeated"].may_contain(&[Element, Variant(2)]));
+        for name in ["mixed", "joined", "opaque"] {
+            for tag in [1, 2] {
+                assert!(values[name].may_contain(&[Element, Variant(tag)]), "{name}");
+            }
+        }
+        assert!(!values["empty_members"].may_contain(&[Element, Element]));
+        assert!(!values["repeated"].contains_always(&[Element, Variant(2)]));
+        assert!(!incompatible(
+            &[Element, Variant(1)],
+            &[Element, Variant(2)]
+        ));
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "recursive")
+            .unwrap();
+        let Stmt::Let { value, .. } = program.functions[id].body.statements.last().unwrap() else {
+            panic!("bounded binding")
+        };
+        assert!(
+            value
+                .borrowing
+                .presence
+                .may_contain(&[Element, Variant(1), Element, Variant(2)]),
+            "recursive member details widen rather than grow each loop iteration"
+        );
+    }
+
+    #[test]
+    fn member_replacement_preserves_unselected_shapes_and_unknown_population() {
+        use Component::{Element, Variant};
+        let mut a = Presence::default();
+        a.select(&[], 1);
+        let mut b = Presence::default();
+        b.select(&[], 2);
+        let mut members = Presence::default();
+        members.empty_collection();
+        members.insert_member(&[], &a);
+        members.replace(&[Element], &b);
+        assert!(members.may_contain(&[Element, Variant(1)]));
+        assert!(members.may_contain(&[Element, Variant(2)]));
+        let mut unknown = Presence::default();
+        unknown.insert_member(&[], &a);
+        members.merge(&unknown);
+        assert!(
+            members.may_contain(&[Element, Variant(0)]),
+            "one insertion into an unknown population cannot exclude old members"
         );
     }
 
