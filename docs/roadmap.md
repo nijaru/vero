@@ -41,9 +41,9 @@ Ownership, errors, cleanup, and numeric rules develop together; unsupported
 forms are rejected explicitly. The compiler host, backend, and internal runtime
 are implementation choices, not interoperability promises.
 
-The current subset through declaration-scoped origin applications passed full
-gates and the parser CLI on macOS arm64 and Debian 13 Linux arm64 in an OrbStack
-container. Translated x86-64 has an unresolved runner failure.
+The current subset passed full gates and the parser CLI on macOS arm64 and
+native Debian 13 Linux arm64/x86-64 in containers. Translated x86-64 still has
+an unresolved runner failure.
 See [verification](conformance.md) for evidence and platform limits.
 
 **Exit evidence:** the real CLI succeeds and reports malformed input correctly;
