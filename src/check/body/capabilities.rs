@@ -69,9 +69,8 @@ impl Frame {
             .map_or(role, |source| self.storage_role(source))
     }
 
-    pub fn finish_selection(&mut self, span: crate::source::Span) {
-        self.selected_roles
-            .retain(|view, _| !matches!(view, Position::Selected(owner, ..) if *owner == span));
+    pub fn finish_selection(&mut self, view: &Position) {
+        self.selected_roles.remove(view);
     }
 
     pub fn value(&self, position: &Position) -> &Value {
@@ -657,10 +656,7 @@ impl super::FunctionChecker<'_> {
             ..
         }) = &mut value.place
         {
-            let prepared = Position::Prepared(
-                crate::ir::capabilities::CallSite::Source(value.span),
-                vec![],
-            );
+            let prepared = Position::Address(value.span);
             self.capabilities
                 .copy(prepared.clone(), &positions.iter().cloned().collect());
             *positions = vec![prepared];
@@ -849,7 +845,11 @@ mod tests {
         );
 
         let mut finished = frame.clone();
-        finished.finish_selection(span);
+        let nested = finished.select_address(span, &selected, &place(100));
+        finished.finish_selection(&nested);
+        assert_eq!(finished.storage_role(&selected), &source);
+        assert_eq!(finished.storage_role(&nested), &nested);
+        finished.finish_selection(&selected);
         assert_eq!(finished.storage_role(&selected), &selected);
         let mut written = frame.clone();
         // Equal metadata does not identify the same current runtime value.

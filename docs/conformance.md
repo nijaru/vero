@@ -312,7 +312,21 @@ before native emission. Same-site loops and still-current descriptor holders che
 while ghost suppliers, live aliases, and suspended children reject. A frame test
 checks holder revocation on equal-metadata source writes, opaque effects, joins,
 and transaction completion; identity does not become peer Q or repair DATA.
-General across-statement selection correlation and already-ambiguous loan roots
+The same finite choice now spans an entire invocation with one implicit mutable
+argument. Native helper calls clear or extract an owner through a projected field,
+cover both choices and different payloads, and preserve untouched incoming owners.
+Another helper exchanges two exclusive descriptor fields; subsequent writes prove
+continuing peer authority for both the selected and unselected aggregates.
+The prior checker rejects the helper regression before native emission. Same-site
+calls retaining an older extracted owner check; retaining an older child instead
+rejects conflicting parent reuse. Checker-only cases also reject ghost DATA,
+live aliases, conflicting second arguments, and later operand effects against the
+original reservations. Ending a nested selection with the same source span does
+not revoke its enclosing holder. A loan regression grows the original roots after
+selection and checks that canonical loads and retained field projections keep the
+captured address, without narrowing parent retention. A native reference-valued
+mutable argument keeps its original slot across later cursor rebinding, separately
+from its prepared referent descriptors. General across-statement selection correlation and already-ambiguous loan roots
 remain conservative. These cases and full stable Rust 1.99 debug/release gates ran
 on macOS arm64; collection
 multiplicity, recursive borrowing, repeated-site loop precision, Miri, and refreshed

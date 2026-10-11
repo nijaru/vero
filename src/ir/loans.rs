@@ -135,6 +135,11 @@ impl Loans {
     }
 
     pub fn resolve(&self, place: &Place) -> Vec<Place> {
+        // A checked transaction captures one address, not one immutable global
+        // loan graph. Replayed issuance may grow those roots' retention.
+        if let Some(target) = place.selected_target() {
+            return vec![target];
+        }
         match &place.root {
             PlaceRoot::Through { loans, .. } => {
                 let mut places = BTreeSet::new();
@@ -173,6 +178,8 @@ impl Loans {
         for target in &loan.targets {
             match target {
                 Target::Storage(place) => {
+                    let selected = place.selected_target();
+                    let place = selected.as_ref().unwrap_or(place);
                     let mut fields = place.fields.clone();
                     fields.extend_from_slice(suffix);
                     if let PlaceRoot::Through { loans, .. } = &place.root {
@@ -187,6 +194,8 @@ impl Loans {
                     }
                 }
                 Target::Enclosing(place) => {
+                    let selected = place.selected_target();
+                    let place = selected.as_ref().unwrap_or(place);
                     // A subobject address is unknown. Reserve/retain its whole
                     // owner, rather than append a suffix of another type.
                     if let PlaceRoot::Through { loans, .. } = &place.root {
@@ -210,6 +219,9 @@ impl Loans {
     }
 
     pub fn exact_address(&self, place: &Place) -> bool {
+        if place.selected_target().is_some() {
+            return true;
+        }
         match &place.root {
             PlaceRoot::Through { loans, .. } => !self
                 .targets(loans.iter().copied())
@@ -285,5 +297,87 @@ impl Loans {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::capabilities::Position;
+
+    #[test]
+    fn selected_projection_survives_root_growth_without_narrowing_retention() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let base = |local| Place {
+            root: PlaceRoot::Local(local),
+            fields: vec![Component::Field(0)],
+        };
+        let mut loans = Loans::default();
+        let parent = loans.issue(
+            Site::Borrow(span),
+            Access::Exclusive,
+            Some(Target::Storage(base(0))),
+            [],
+        );
+        let selected = Place {
+            root: PlaceRoot::Through {
+                loans: vec![parent],
+                positions: vec![Position::Selected(
+                    span,
+                    Box::new(Position::Local(2, vec![])),
+                    base(0),
+                )],
+                access: Access::Exclusive,
+                holder: None,
+            },
+            fields: vec![Component::Field(1)],
+        };
+        let child = loans.issue(
+            Site::Descriptor(span),
+            Access::Exclusive,
+            Some(Target::Storage(selected.clone())),
+            [parent],
+        );
+        loans.issue(
+            Site::Borrow(span),
+            Access::Exclusive,
+            Some(Target::Storage(base(1))),
+            [],
+        );
+        assert_eq!(loans.places([parent]), vec![base(0), base(1)]);
+        let expected = Place {
+            root: PlaceRoot::Local(0),
+            fields: vec![Component::Field(0), Component::Field(1)],
+        };
+        assert_eq!(loans.resolve(&selected), vec![expected.clone()]);
+        assert_eq!(loans.places([child]), vec![expected]);
+        let nested = Place {
+            root: PlaceRoot::Through {
+                loans: vec![child],
+                positions: vec![],
+                access: Access::Exclusive,
+                holder: None,
+            },
+            fields: vec![Component::Field(2)],
+        };
+        assert_eq!(
+            loans.resolve(&nested),
+            vec![Place {
+                root: PlaceRoot::Local(0),
+                fields: vec![
+                    Component::Field(0),
+                    Component::Field(1),
+                    Component::Field(2)
+                ],
+            }]
+        );
+        assert!(
+            loans.targets([child]).contains(&&Target::Storage(base(1))),
+            "the original parent's retention remains conservative"
+        );
     }
 }

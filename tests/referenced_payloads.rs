@@ -219,6 +219,136 @@ fn chosen_replacement_does_not_repair_ghost_data_or_waive_live_aliases() {
     }
 }
 
+#[test]
+fn selected_mutable_calls_correlate_original_slots_and_returned_owners() {
+    let directory = Directory::new();
+    let binary = directory.build(&format!(r#"
+{CHOSEN_REPLACEMENT}
+struct Envelope['a]{{item:Work['a]}}
+fn clear_one['a](mut value:Work['a])->Unit{{value=Work.Empty}}
+fn take_one['a](mut value:Work['a])->Work['a]{{replace(value,Work.Empty)}}
+fn exercise(first:Bool,take:Bool)->Unit{{
+    var n=0;var m=10
+    {{
+        var left=Envelope{{item:Work.Left(Edit{{value:&mut n}})}}
+        var right=Envelope{{item:Work.Right(Edit{{value:&mut m}})}}
+        let selected=if first{{&mut left}}else{{&mut right}}
+        if take{{let removed=take_one(selected.item);let _=move removed}}else{{clear_one(selected.item)}}
+    }}
+    let _=print_i64(n);let _=print_i64(m)
+}}
+fn via_refs['slot,'data](first:Bool,move left:&'slot mut Work['data],move right:&'slot mut Work['data])->Unit{{
+    let selected=if first{{move left}}else{{move right}}
+    clear_one(*selected)
+}}
+fn exercise_refs(first:Bool)->Unit{{
+    var n=0;var m=10
+    {{var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}});via_refs(first,&mut left,&mut right)}}
+    let _=print_i64(n);let _=print_i64(m)
+}}
+fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);exercise_refs(true);exercise_refs(false);0}}
+"#), "selected-mutable-calls");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n11\n1\n11\n11\n1\n1\n11\n1\n11\n1\n11\n11\n1\n1\n11\n1\n11\n1\n11\n11\n1\n1\n11\n",
+        b"",
+    );
+    let peers = directory.build(
+        r#"
+struct Pair['a]{first:&'a mut I64,second:&'a mut I64}
+fn swap_pair['a](mut value:Pair['a])->Unit{swap(value.first,value.second)}
+fn exercise(first:Bool)->Unit{
+    var n1=1;var n2=2;var m1=10;var m2=20
+    {
+        var left=Pair{first:&mut n1,second:&mut n2};var right=Pair{first:&mut m1,second:&mut m2}
+        let selected=if first{&mut left}else{&mut right}
+        swap_pair(*selected)
+        *left.first=*left.first+1;*left.second=*left.second+2
+        *right.first=*right.first+1;*right.second=*right.second+2
+    }
+    let _=print_i64(n1);let _=print_i64(n2);let _=print_i64(m1);let _=print_i64(m2)
+}
+fn main()->I64{exercise(true);exercise(false);0}
+"#,
+        "selected-call-peer-slots",
+    );
+    expect(
+        &Command::new(peers).output().unwrap(),
+        0,
+        b"3\n3\n11\n22\n2\n4\n12\n21\n",
+        b"",
+    );
+    let rebound = directory.build(r#"
+fn install['a](mut value:&'a mut I64,move replacement:&'a mut I64,ignored:I64)->Unit{value=move replacement}
+fn main()->I64{
+    var n=0;var m=10;var k=20
+    {
+        var left=&mut n;var right=&mut m;var cursor=&mut left
+        install(*cursor,&mut k,{cursor=&mut right;0})
+        *left=*left+1;*right=*right+2
+    }
+    let _=print_i64(n);let _=print_i64(m);let _=print_i64(k);0
+}
+"#, "mutable-call-frozen-address");
+    expect(
+        &Command::new(rebound).output().unwrap(),
+        0,
+        b"0\n12\n21\n",
+        b"",
+    );
+    // Reusing one call site must not reinterpret accumulated output loan roots
+    // as singleton addresses or manufacture a fresh authority epoch.
+    kero::check_source(&format!(
+        r#"
+{CHOSEN_REPLACEMENT}
+fn take_one['a](mut value:Work['a])->Work['a]{{replace(value,Work.Empty)}}
+fn main()->I64{{
+    var n=0;var m=10
+    {{
+        var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}})
+        var saved=Work.Empty;var count=0
+        while count<2{{
+            let selected=if true{{&mut left}}else{{&mut right}}
+            let current=take_one(*selected)
+            if count==0{{saved=move current}}else{{let _=move current}}
+            count=count+1
+        }}
+        let _=move saved
+    }}
+    n+m
+}}
+"#
+    ))
+    .unwrap();
+}
+
+#[test]
+fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
+    for body in [
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_one(*selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};clear_one(*selected);0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};both(*selected,right);0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};later(*selected,{clear(false,left,right);0});0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var saved=Work.Empty;var count=0;while count<2{let selected=if true{&mut left}else{&mut right};let current=child(*selected);if count==0{saved=move current}else{let _=move current};count=count+1};let _=move saved;0",
+    ] {
+        let error = kero::check_source(&format!(
+            r#"
+{CHOSEN_REPLACEMENT}
+fn clear_one['a](mut value:Work['a])->Unit{{value=Work.Empty}}
+fn both['a](mut left:Work['a],mut right:Work['a])->Unit{{left=Work.Empty;right=Work.Empty}}
+fn later['a](mut value:Work['a],n:I64)->Unit{{value=Work.Empty}}
+fn child['a](mut value:Work['a])->Work['a]{{match mut value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
+fn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
+fn main()->I64{{{body}}}
+"#
+        ))
+        .err()
+        .expect("selection cannot waive original preparation or DATA obligations");
+        assert_eq!(error.code, "B002", "{}", error.message);
+    }
+}
+
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Watch['slot,'data]{fn drop(mut self:Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}

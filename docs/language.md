@@ -199,7 +199,11 @@ Checking also supports assignment through direct finite reference choices such
 as `if first { &mut left } else { &mut right }`: cleanup and installation use
 one chosen destination, leaving the other owner unchanged. Every choice must
 satisfy the original pointer's DATA, exclusive-access, and lifetime obligations.
-This does not establish which destination later uses of that pointer select;
+An ordinary call with one implicit mutable argument through such a choice also
+keeps its effects and result on one chosen destination. Argument preparation
+still checks every alternative, and other arguments retain their original
+reservations. Neither operation establishes which destination later uses of that
+pointer select; explicit reference arguments, independent multiple choices, and
 opaque or repeated-address summaries may still diagnose conservatively.
 
 Whole-record bindings acquire every field:

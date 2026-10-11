@@ -91,11 +91,13 @@ pub enum Position {
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
     Expression(Span, Vec<Component>),
+    // An evaluated borrowed operand address, separate from its descriptors.
+    Address(Span),
     // A current storage view qualified by the lending descriptor's DATA.
     // Acquisition/preparation freezes it into a separate ordinary position.
     Loaded(Span, Box<Position>),
-    // A transaction-local address alternative. DATA and entitlement still come
-    // from the original descriptor; this only restricts its current footprint.
+    // A checked transaction's captured canonical address alternative. DATA and
+    // entitlement still come from the original descriptor, not this coordinate.
     Selected(Span, Box<Position>, super::Place),
     Exit(Span, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),

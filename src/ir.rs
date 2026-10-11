@@ -429,6 +429,22 @@ pub(crate) enum PlaceRoot {
 }
 
 impl Place {
+    pub fn selected_target(&self) -> Option<Self> {
+        let PlaceRoot::Through { positions, .. } = &self.root else {
+            return None;
+        };
+        let [capabilities::Position::Selected(_, _, target)] = positions.as_slice() else {
+            return None;
+        };
+        assert!(
+            !matches!(target.root, PlaceRoot::Through { .. }),
+            "canonical selected base"
+        );
+        let mut target = target.clone();
+        target.fields.extend_from_slice(&self.fields);
+        Some(target)
+    }
+
     pub fn local(&self) -> Option<usize> {
         match self.root {
             PlaceRoot::Local(id) => Some(id),

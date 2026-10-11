@@ -17,6 +17,7 @@ mod operators;
 mod outgoing;
 mod reachability;
 mod references;
+mod selection;
 
 use super::{
     Names,

@@ -497,7 +497,7 @@ loaded roles exactly match the resolved non-Element storage and physical footpri
 That evidence waives only the same current storage role, including its unfrozen
 DATA-qualified view, never cross-candidate permission, children, or independent
 argument reservations. Frozen bits cannot claim the waiver. An address view used
-inside one replacement transaction retains its source's current-holder identity
+inside one replacement or invocation transaction retains its source's current-holder identity
 only while that source is unchanged. Writes, forgetting, or transaction completion
 revoke that identity; joins retain it only when every path agrees. This transports
 reflexive holder evidence, not a peer permission.
@@ -663,10 +663,28 @@ It joins complete resulting states, rather than independently choosing a target
 for each slot write. Original pointer DATA and exclusive entitlement remain
 required, and the prepared RHS stays held throughout.
 
-This transaction does not preserve a pointer's selection across later statements
-or calls. Multiple loaded supplier roles, roots that already summarize several
-addresses, enclosing-owner routes, and Element paths retain conservative weak
-effects; no global loan restriction,
+The same bounded selection applies to a call with one implicit mutable argument
+through such a choice. Argument evaluation, DATA, simultaneous entitlement, and
+reservations cover every alternative before the split. Each world reloads only
+its chosen argument's current contents; frozen reservations and other operands
+remain unchanged. All stored and returned candidates come from one before-call
+input graph, followed by one complete invocation and its queued writes. Complete
+storage states and results join together. The checked selected view captures a
+canonical base address; storage resolution and retained projections append their
+suffixes to that base even if replay grows the original loan roots. Those roots
+and dependencies still accumulate conservatively, and the captured address grants
+no DATA or peer authority. Multiple independently selectable arguments retain the
+ordinary conservative effect path.
+
+Borrowed operand addresses freeze after preparation, before later operands can
+rebind their source descriptors. Address positions are separate from recursively
+prepared descriptor roles: capturing an address cannot overwrite a reference-valued
+argument's referent reservation or regain current-holder identity.
+
+These transactions do not preserve a pointer's selection across later statements
+or invocations. Explicit reference-argument choices, multiple loaded supplier
+roles, roots that already summarize several addresses, enclosing-owner routes,
+and Element paths retain conservative weak effects; no global loan restriction,
 candidate-set alias equivalence, or same-port peer guarantee narrows them. General
 ambiguous caller effects therefore remain unfinished. Element schemas retain
 conservative shared-only traversal.

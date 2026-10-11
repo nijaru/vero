@@ -184,6 +184,42 @@ impl FunctionChecker<'_> {
         values: &[super::inputs::Operand<'_>],
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<crate::ir::borrowing::Borrowing> {
+        // Select one implicit mutable argument's address for the entire call.
+        // Preparation and reservations have already covered every alternative.
+        // Independent argument choices need their own value correlation.
+        let mut selected = None;
+        for (index, (parameter, value)) in header.signature.params.iter().zip(values).enumerate() {
+            if parameter.passing == Passing::Exclusive
+                && let Some(place) = value.place
+                && let Some(choices) = self.address_choices(place)
+            {
+                if selected.is_some() {
+                    return self.function_effects_once(header, values, site);
+                }
+                selected = Some((index, choices));
+            }
+        }
+        let Some((index, choices)) = selected else {
+            return self.function_effects_once(header, values, site);
+        };
+        self.selected_address_effects(choices, site.span(), |checker, place| {
+            // The original acquisition merged candidate owners. Reload only
+            // this world's current contents, preserving ancestor DATA checks.
+            // Frozen argument reservations remain unchanged.
+            let mut operands = values.to_vec();
+            let borrowing = checker.contents(place, operands[index].ty, operands[index].span);
+            operands[index].borrowing = &borrowing;
+            operands[index].place = Some(place);
+            checker.function_effects_once(header, &operands, site)
+        })
+    }
+
+    fn function_effects_once(
+        &mut self,
+        header: &CallHeader<'_>,
+        values: &[super::inputs::Operand<'_>],
+        site: &crate::ir::capabilities::CallSite,
+    ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
         let id = header.function;
         let signature = header.signature;

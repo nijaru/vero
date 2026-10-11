@@ -137,6 +137,11 @@ impl FunctionChecker<'_> {
         if passing == Passing::Take {
             self.own(value)
         } else {
+            if passing.borrowed() {
+                // Later operands may rebind the descriptor which supplied this
+                // already-evaluated address. Keep reservations unchanged.
+                self.freeze_address(&mut value);
+            }
             Ok(value)
         }
     }
