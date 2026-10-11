@@ -9,6 +9,15 @@ checker. Lowering neither reparses source nor supplies missing semantics. The
 compilation's source table maps checked spans to static trap-location labels;
 source text is not used to recover operations or ownership facts.
 
+Native function instances come from checked templates in `src/ir/instances.rs`.
+Their machine identity uses the declaration and concrete physical type arguments;
+origins erase only after checking. Calls, entry, and Drop hooks use remapped
+instance IDs, while source identities and proof ownership stay with declarations.
+Concrete field/payload types determine layout and destruction. Instance generation
+does not rerun type/access checking or rederive parameter modes, argument
+adjustment, pattern acquisition, or reachability. The supported generic contracts
+and remaining restrictions are in the [language reference](language.md#generic-functions).
+
 `src/backend.rs` owns tool invocation. It compiles the standalone Rust runtime
 in `src/runtime.rs`, links its LLVM IR with the program, optimizes the combined
 module, and links a native executable.
@@ -28,7 +37,8 @@ an exclusive private staging directory in the output parent. The pipeline is:
 
 1. Compile the embedded runtime to LLVM IR and a static archive, using one
    code-generation unit, optimization level 2, and panic abort.
-2. Take the target triple and data layout from that runtime IR, then emit MLIR.
+2. Take the target triple and data layout from that runtime IR, instantiate
+   checked function templates with concrete types, then emit MLIR.
 3. Verify and lower MLIR, then translate it to LLVM IR.
 4. Link program and runtime IR and optimize with `opt -O2`. Runtime helper
    bodies remain available for optimization, rather than opaque external calls.
@@ -229,8 +239,8 @@ still terminates with 70; Unit success returns zero.
 
 [Verification](conformance.md#platform-evidence) owns source checkpoints,
 tool versions, qualified routes, and runner failures. Native macOS and Linux
-routes have different refresh checkpoints; container evidence is not a claim
-about other distributions, libcs, or bare-metal environments.
+routes are qualified only at those recorded checkpoints; container evidence is
+not a claim about other distributions, libcs, or bare-metal environments.
 
 Windows and 32-bit runtimes are unsupported. The CLI exposes no cross-target
 flag, source FFI, freestanding route, or device runtime.

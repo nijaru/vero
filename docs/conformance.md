@@ -57,6 +57,7 @@ workspace/platform checkpoints below supersede older per-feature delivery notes.
 | Acquisition and assignment | `tests/acquisition.rs`, `tests/assignment.rs` | Signature-directed transfer/reborrow, readonly clamps, borrowed-storage extraction, suspended parents, RHS-first assignment, retained prepared operands, skipped targets, and displaced cleanup |
 | Methods, origins, and applications | `tests/methods.rs`, `tests/origin_methods.rs`, `tests/checking.rs` | Defining-module ownership, collisions/privacy, separate implementation/member vectors, explicit named versus inferred elided origins, invariant applications, phantom bounds, all suppliers, and original caller slots |
 | Generic aliases and nominal DATA | `tests/generic_aliases.rs`, `tests/generic_data.rs` | Rigid mixed binders, Copy/type-outlives requirements, erased/phantom obligations, local inference, forward classification, actual Copy/Drop/MustUse/Never properties, concrete layouts, hidden recursion rejection, size preflight, and shared-DAG scaling |
+| Generic function templates and instances | `tests/generic_functions.rs`; unit tests in `src/check/headers/`, `src/check/body/effects/`, `src/ir/instances/` | Unused bodies, frozen Passing/adjustment, mixed-call inference, checked validity versus unproved static/erased bounds, suspension/readonly transport, same-T routes and original slots, unknown cleanup rejection, finite recursive instances, concrete widths, and transferred custom Drop |
 | Patterns and branching | `tests/patterns.rs`, `tests/branching.rs` | Complete nested patterns, duplicate bindings, field privacy, anonymous/remainder lifetime and cleanup, consuming custom-Drop restrictions, whole-value catchall discard, impossible-arm isolation, and normal/early-error ordering |
 | Borrowing, DATA, and authority | Unit tests in `src/check/authority/`, `src/check/body/`, `src/ir/borrowing.rs`, `src/ir/incoming.rs`, `src/ir/presence.rs`; `tests/checking.rs`, `tests/native.rs` | Retention is not DATA or permission; missing/ghost/recursive suppliers cannot bootstrap guarantees; origin/access roles remain separate; joins, repeated invocations, and loops do not manufacture peer independence |
 | Finite exclusive payloads and caller-slot effects | `tests/exclusive_payloads.rs`, `tests/referenced_payloads.rs`, `tests/exclusive_drop.rs` | Guarded presence, ancestor validity, readonly routes, original slots after pointer rebinding, displaced children, prepared reservations, finite owner choices, continuing peers, suspended cleanup, and post-hook slot mutations |
@@ -83,9 +84,11 @@ entitlement, lineage, or disjointness. Implementation rationale belongs in
 
 ### Material gaps
 
-- Generic executable bodies and symbolic family use/effect/cleanup semantics are
-  not qualified. Delivered generic aliases and finite nominal DATA do not prove
-  them. Other incomplete contracts are listed in the [language reference](language.md#accepted-core-work-not-yet-implemented),
+- Generic function checking and native instances are qualified within the
+  [delivered limits](language.md#generic-functions), not complete symbolic family
+  semantics. Unknown non-Copy cleanup, Variant/Element output lineage, and
+  changing-source family alternatives remain unsupported. Other incomplete
+  contracts are listed in the [language reference](language.md#accepted-core-work-not-yet-implemented),
   with accepted intent in the core design.
 - Exclusive collection-element identities/multiplicity and recursive borrowed
   schemas remain restricted. General across-statement owner-selection correlation
@@ -108,14 +111,14 @@ entitlement, lineage, or disjointness. Implementation rationale belongs in
 
 Checkpoints describe frozen committed source, not whatever happens to be in a
 working tree. All required debug/release, formatting, strict workspace/standalone
-runtime Clippy, and records CLI gates passed without skips on the two current
-ARM routes. Native x86-64 retains the earlier nominal-DATA checkpoint.
+runtime Clippy, and records CLI gates passed without skips on all three native
+routes below, including generic template checking and native instances.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | `188b97e` | Stable 1.99 / 23.1.3 | Full required gates and records CLI, including branching/parser audit |
-| Linux arm64 | `188b97e` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | `b301cf8` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 under Podman on Fedora 44 x86-64; branching/parser audit not refreshed |
+| macOS arm64 | `5b706fb` | Stable 1.99 / 23.1.3 | Full required gates and records CLI |
+| Linux arm64 | `5b706fb` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Native Linux x86-64 | `5b706fb` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace gates fail at the missing-runtime-compiler assertion |
 
 The native Linux routes used the signed `llvm-toolchain-trixie-23` repository at

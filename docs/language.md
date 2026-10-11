@@ -120,9 +120,9 @@ type Ref['a, T] = &'a T where T: 'a
 fn read['a](value: Ref['a, I64]) -> I64 { *value }
 ```
 
-Declarations and function headers require explicit type arguments. Local alias
-annotations, constructors, and patterns can omit the vector or use `_` in a type
-slot and `'_` in an origin slot. Initializers, later uses, and expected constructor
+Alias applications in declaration types and function signatures require explicit
+type arguments. Local alias annotations, constructors, and patterns can omit the
+vector or use `_` in a type slot and `'_` in an origin slot. Initializers, later uses, and expected constructor
 results constrain these arguments, for example `let n: Identity[_] = 7` or
 `var items: Identity = list(); items.push(7)`. Repeated parameters must agree;
 unused or otherwise ambiguous arguments diagnose. Member lookup still needs a
@@ -141,8 +141,8 @@ argument non-Copy. A Copy bound does not discard MustUse: an alias of a Copy
 `Result` still requires handling or explicit discard.
 
 Alias declarations cannot capture function origins or infer `'_`; targets must
-use declared parameters or `'static`. Generic functions, parameterized
-implementations, and arbitrary trait requirements remain unimplemented.
+use declared parameters or `'static`. Parameterized implementations and arbitrary
+trait requirements remain unimplemented.
 The compiler limits expanded types and their retained argument/bound terms to
 65,536 nodes, checked before written or inferred argument duplication.
 
@@ -171,8 +171,54 @@ vectors. Concrete borrowing arguments retain their actual loans and authority.
 Native layouts use the actual field/payload types, not a shared erased layout.
 
 Recursively parameterized data and implementations on parameterized records or
-enums still diagnose as unsupported. These data declarations do not establish
-generic executable-body checking or symbolic loan/cleanup families.
+enums still diagnose as unsupported.
+
+### Generic functions
+
+Functions accept rigid type parameters, mixed type/origin binders in written
+order, and `Copy` or type-outlives requirements:
+
+```vero
+fn identity[T](move value: T) -> T { value }
+fn reference[T](value: &T) -> &T { value }
+fn copied[T: Copy](value: &T) -> T { *value }
+fn main() -> I64 {
+    let n: U8 = identity(7)
+    I64.from(copied(reference(&n)))
+}
+```
+
+Calls can omit the argument vector, provide a complete vector such as
+`identity[U8](7)`, or infer a type slot with `identity[_](7)`. Arguments and expected
+results constrain types; erased arguments still must resolve and obey their
+bounds. Origin slots use `'_`, not `_`. Inherent methods and associated functions
+can declare their own type binders on a supported implementation target.
+
+Every declaration is checked independently, including unused bodies. An
+unconstrained T grants no arithmetic, copying, equality, or arbitrary member
+lookup. A `Copy` bound permits copying but does not erase MustUse. Inputs supply
+their declared well-formedness facts; outputs must prove their requirements
+without new caller bounds. Local borrowing may justify a call or application
+for that checked region, not an unproved `T: 'static` requirement.
+
+Passing, reference adjustment, pattern acquisition, and reachability are frozen
+at declaration checking. An unconstrained read remains borrowed even when T
+specializes to I64. A taking T specialized to an exclusive reference transports
+its whole descriptor rather than gaining an implicit reborrow. Copy or Never
+substitution cannot rescue an invalid body or incomplete match. Native code
+substitutes concrete types into checked operations; it does not recheck source.
+
+Whole-value transfer preserves actual embedded borrows, readonly exposure,
+suspended parents, cleanup dependencies, and original caller slots. Fixed
+field/output routes can distinguish multiple occurrences of the same T, including
+whole-value exchange. This does not grant access inside unknown T. Dropping or
+overwriting unknown non-Copy T remains unsupported because cleanup may mutate
+caller-reachable storage. Whole-family output through enum payload or collection
+element roles, and outputs choosing different input families on different paths,
+also diagnose `T010`. These limits do not restrict whole transfer to Copy or
+borrow-free arguments; the contents of a transferred opaque T retain their graph.
+Recursive calls must preserve type instantiations around each cycle; changing,
+growing, dropping, or duplicating type coordinates is unsupported.
 
 `import "rows.vro"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses
@@ -225,6 +271,8 @@ fn extend(move mut input: Bytes) -> Bytes {
 ```
 
 An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
+In a generic declaration, that decision uses declared bounds and stays frozen
+through specialization, as described [above](#generic-functions).
 `mut` borrows writable storage exclusively. `move` takes ownership of an affine
 argument into an immutable binding; `move mut` takes it into writable storage.
 Copyable arguments still copy in either taking form. Use canonical `move mut`,
@@ -269,7 +317,8 @@ use whole assignment to reinitialize it first. Replacement values acquire
 ownership whether existing or fresh; explicit `move` is optional. Borrow-containing values retain
 both their dependencies and suspension through exchange. Moving a suspended
 exclusive descriptor does not grant access to its referent. These checked
-primitives do not make user type-generic declarations available.
+primitives also work in generic functions within the supported
+[whole-family relationships](#generic-functions).
 
 Checking also supports assignment through direct finite reference choices such
 as `if first { &mut left } else { &mut right }`: cleanup and installation use
@@ -393,9 +442,8 @@ belongs to the type or alias; the second belongs to the function.
 receiver and the same signature-directed adjustment as dot syntax.
 
 Taking a method as a value requires an explicit closure, which is not implemented.
-Type-parameterized implementations, generic functions, and general trait
-implementations remain unsupported; the compiler-known Drop hook is described
-below. See [core design §6](core-design.md#6-generics-methods-and-requirements)
+Type-parameterized implementations and general trait implementations remain
+unsupported; the compiler-known Drop hook is described below. See [core design §6](core-design.md#6-generics-methods-and-requirements)
 for the accepted generic and trait application contract.
 
 ### References and function origins
@@ -443,9 +491,9 @@ and one elided input takes a one-origin vector. Omitting the vector infers all
 its arguments. Caller-bound names and `'static` fix an argument; `'_` retains
 ordinary call inference. Supplied origins still require all signature bounds
 and actual borrow suppliers to hold; they grant no DATA or access authority.
-Type arguments in value applications are supported by transparent aliases and
-the checked `replace`/`swap` primitives and parameterized records/enums.
-Generic executable bodies remain unsupported.
+Type arguments use the same declaration-scoped application syntax for
+[generic functions](#generic-functions), transparent aliases, checked
+`replace`/`swap` primitives, and parameterized records/enums.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
@@ -581,8 +629,9 @@ payloads accessed through references. Every reference ancestor must preserve DAT
 validity; a root reference cannot invent its referent's stored descriptors or lineage.
 Empty forwarding needs no physical supplier; active missing DATA diagnoses `B002`.
 Exclusive collection elements and recursive referent schemas remain unsupported.
-Generic executable bodies, recursively parameterized data, parameterized
-implementations, and generic slices are not implemented.
+Recursively parameterized data, parameterized implementations, and generic
+slices are not implemented. Generic functions retain the
+[family relationship and cleanup limits](#generic-functions) above.
 ByteView and TextView use dedicated descriptor types rather than ordinary
 generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
@@ -1030,12 +1079,13 @@ exclusive cleanup checks finite active alternatives independently, then joins be
 later fields. If any exclusive descriptor is reachable, Element dependencies remain
 unsupported, including through references. Finite referenced payloads use ordinary
 ancestor validity and entitlement checks; recursive borrowed schemas remain restricted. Automatic cleanup does not dereference plain
-borrow descriptors. General traits and generic executable bodies remain
-unsupported; type parameters currently scope over transparent aliases and
-finite parameterized records/enums, not executable bodies.
+borrow descriptors. General traits and parameterized Drop implementations remain
+unsupported. Generic functions can transfer unknown affine owners without
+invoking their cleanup; [unknown cleanup effects](#generic-functions) remain a
+restriction on their bodies.
 
-`main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or
-`Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
+`main()` has no value or type parameters and returns `Unit`, `I64`,
+`Result[Unit, E]`, or `Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
 E may be any supported closed, sized value other than a reference or view;
 embedded borrows must be static, including inside inactive enum payloads. An
 origin argument cannot remain a function parameter even when it is phantom.
@@ -1058,8 +1108,8 @@ abort, and process termination have no cleanup guarantee.
 
 ## Accepted core work not yet implemented
 
-Generic executable bodies, parameterized implementations, recursively
-parameterized data, and general traits with qualified member composition,
+Full generic family relationship/cleanup support, parameterized implementations,
+recursively parameterized data, and general traits with qualified member composition,
 contextual closures/read captures, concrete opaque callable returns,
 constructor callable values, `map_err`, and scoped resource-completion helpers
 are unimplemented. Their accepted

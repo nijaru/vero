@@ -24,13 +24,14 @@ inputs when parsing or staging fails.
 |---|---|---|
 | Loading | `src/load.rs`, `src/stdlib.rs` | Complete file/embedded source graph, byte spans, canonical path and standard-module identity deduplication, header-first import cycles |
 | Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
-| Declarations | `src/check/mod.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, signatures, nominal templates and requirements |
+| Declarations | `src/check/mod.rs`, `headers.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, mixed binders, frozen signatures, nominal templates and requirements |
 | Lexical resolution | `src/check/flow.rs` | Binding IDs, declaration metadata, and jump targets |
 | Function typing | `src/check/typing.rs`, `typing/`, `value_types.rs` | Expression contexts, resolved headers/members, raw origin terms, and numeric selection |
-| Access and bodies | `src/check/body.rs`, `body/`, `flow.rs` | Type-informed liveness, initialization, loans, cleanup uses, calls, and storage effects |
+| Access and bodies | `src/check/bodies.rs`, `body.rs`, `body/`, `flow.rs` | Declaration-once scheduling, type-informed liveness, initialization, loans, cleanup uses, calls, and storage effects |
 | Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
 | Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
+| Native instances | `src/ir/instances.rs`, `instances/` | Closed checked-template substitution, finite recursion validation, physical instance identities |
 | Native emission | `src/backend/mlir.rs`, `src/backend.rs`, `src/runtime.rs` | MLIR lowering, runtime compilation, verification, linking, optimization, and installation |
 
 Only the checker constructs the opaque public `CheckedProgram`. Lowering
@@ -107,21 +108,21 @@ Erased argument terms still undergo admissibility, visibility, and well-formedne
 checks, including nominal requirement closure. Declaration/header type arguments
 are explicit; local omitted vectors and `_` slots join the lexical component
 solver. Alias holes have source-site identities, distinct from rigid parameters.
-Erased holes remain registered and must resolve too. Inferred argument terms and
-Copy/type-outlives facts close before access checking, where their admissibility,
-nominal requirements, origins, and actual suppliers are validated. The alias size
-preflight follows component links without materializing repeated replacements.
-Rigid parameters currently belong to alias and nominal data templates, never
-executable bodies or concrete loan/destruction schemas. Generic record/enum
-fields and payloads instantiate through the same typed substitution. Their value
-properties follow actual owned children; phantom arguments do not add storage,
+Erased holes remain registered and must resolve too. Inferred type terms close
+before access checking, and Copy requirements use lexical declaration facts.
+Type-outlives requirements survive closing, including erased arguments; the
+access walk discharges them with checked region evidence and actual suppliers.
+The alias size preflight follows component links without materializing repeated replacements.
+Rigid parameters belong to alias, nominal data, and function templates.
+Generic record/enum fields and payloads instantiate through the same typed
+substitution. Their value properties follow actual owned children; phantom arguments do not add storage,
 borrowing descriptors, or destruction. Declaration requirement closure remains
 independent of source order and is validated after final Drop classification.
 Dependency/property and template-admissibility traversal preserve shared instance
 DAGs. Recursion through type arguments is included in the explicit unsupported
 parameterized-data recursion check before schema expansion. Parameterized nominal
-implementations still require unimplemented generic-body checking.
-Every use substitutes those parameters before consuming the underlying type;
+implementations remain unsupported.
+Alias expansion substitutes its parameters before consuming the underlying type;
 checked operations, loan schemas, and native layouts have no alias identity.
 Nested expansion carries extra origin bounds even when a parameter disappears
 from the canonical type. Field declarations inherit them, input headers assume them,
@@ -140,6 +141,28 @@ A type-expression size guard bounds exponential expansion of compact alias
 DAGs and nominal argument applications, including retained argument/bound terms. Instantiation counts substituted
 nodes before duplicating arguments; it does not impose an alias-chain or
 nominal-recursion depth limit.
+
+Function templates resolve once under rigid parameters and complete input facts.
+Headers freeze Passing and value-versus-written-reference adjustment only after
+input well-formedness and final Copy classification. `src/check/bodies.rs`
+elaborates every declaration before its access walk, then uses typed call
+postorder to expose checked callee route proposals. Each original body is checked
+once, including unused source; declaration IDs are restored before global
+publication. Specialization does not revisit syntax, infer stronger bounds, or
+reclassify patterns, adjustments, acquisition, or structural reachability.
+
+Borrow schemas stop at opaque T leaves rather than inventing representative
+references, presence, or invocation DATA. A call transports the actual family
+graph, preserving external/caller-slot anchors, suspension, and relationships.
+Readonly exposure clamps usable authority without changing descriptor identity.
+An all-exit route proposal chooses a fixed source and port, including distinct
+same-T occurrences; it still depends on grounded `Fact::Family` publication.
+Neither scheduling nor recursive proposals can establish their own authority.
+Weak stores preserve family subtree evidence along with concrete descriptors.
+Variant/Element output lineage and changing-source alternatives remain unsupported.
+Unknown non-Copy destruction also rejects: cleanup can write caller-reachable
+slots, so a uses-only summary or an unchanged-permission assumption would be
+unsound. Whole transfer does not invoke that cleanup.
 
 Inherent members register before function headers and bodies. Each implementation
 owns its origin template and bounds in the checked program; it does not borrow a
@@ -346,16 +369,16 @@ Function origins are rigid. Declared bounds justify shortening; omitted input
 origins are distinct, and output elision requires one incoming origin. Local
 inference checks actual suppliers and uses rather than extending every loan to
 its binding's lexical scope. Matching type spellings alone does not prove a
-rigid validity requirement. Each signature records the range of written
-function-origin binders separately from inherited implementation and elided
-input origins. Explicit call vectors populate only that range. Type-prefix
-applications constrain the implementation target independently, including
+rigid validity requirement. Each signature records written type/origin slot order
+separately from its type and origin namespaces, inherited implementation origins,
+and elided input origins. Explicit call vectors populate only the written slots.
+Type-prefix applications constrain the implementation target independently, including
 permuted origin parameters; receiver types supply the same constraints for
 dot calls. Named arguments resolve in the caller's scope; `'_` uses the same
 fresh argument or required static anchor as an omitted vector. All origins
 instantiate the existing signature bounds, input/output types, and checked-call
-origin map. Specialization neither inspects the callee body nor manufactures
-borrow suppliers or permissions.
+origin map. Call instantiation consumes checked contracts and published facts;
+it neither rechecks source nor manufactures borrow suppliers or permissions.
 
 List, Result, nominal, and reference-referent applications are invariant,
 including phantom arguments. Invariant constraints can equate inferred
@@ -370,6 +393,19 @@ endpoints are inferred. Transitive demands validate every supplier when a
 region becomes rigid. Requested relations cannot supply missing header bounds;
 a static demand needs static provenance. Unresolved phantom arguments diagnose.
 
+Typed outlives demands remain separate from validity witnesses. A successfully
+checked borrow records its referent type's validity for that region, only after
+availability, storage, and access checks. It supplies actual roots, not a fabricated
+T origin or family authority. Reference coercion relates a source validity region
+to a destination only when opaque-type proof needs that relationship; current
+concrete descriptor contents may outlive their old standalone type spelling.
+Relation consistency and supplier demands validate before typed proof uses the
+constraints. Rigid typed demands are checked during the walk; inferred targets
+remain pending until strict finalization. Hypothetical exits finalize their new
+demands and restore both demands and witnesses. Declaration output well-formedness
+still uses only its independently checked input/header facts, never later body
+witnesses or newly inferred exported bounds.
+
 ## Call contracts
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
@@ -377,9 +413,11 @@ incoming descriptors and current referenced contents. Each component keeps its
 own origin. `&'slot Row['data]` does not make a stored `ByteView['data]` depend on the
 slot's lifetime, nor permit a reference to that slot to escape for `'data`.
 
-Returns and stores retain all signature-compatible candidates, not a selection
-based on private body inspection. Implicit argument-slot loans are call-local
-and cannot escape. Prepared arguments retain embedded loans through later
+Concrete descriptor returns and stores retain all signature-compatible candidates,
+not a selection based on private body inspection. Opaque families use the fixed,
+declaration-checked routes above while retaining their publication dependencies.
+Implicit argument-slot loans are call-local and cannot escape. Prepared arguments
+retain embedded loans through later
 operands, including after their source wrapper has moved.
 
 Private, body-checked interface facts separate DATA from qualified exclusive
@@ -834,6 +872,17 @@ continuing error branch. Reporting failure preserves status 1; a destructor trap
 does not unwind.
 
 ## Lowering boundary
+
+`src/ir/instances.rs` constructs closed instances of checked function templates.
+Machine identity is a declaration ID plus its physical type arguments; origins
+erase from that key only after source obligations have been checked. Substitution
+updates checked signatures, locals, expressions, and call IDs while declaration
+proof tables retain their source owner. Nongeneric functions, entry, and Drop
+hooks remain emission roots. A checked-call SCC must transport bijective type
+coordinates whose composition around every cycle is identity; growth, concrete
+resets, dropped coordinates, and duplication reject without an expansion-depth
+budget. Unused declarations and preserved dead checked calls participate too.
+No instance performs source checking or operation selection.
 
 Native storage distinguishes owned slots from borrowed addresses. Initialization
 flags control cleanup, not transfer authority. Installing a prepared value

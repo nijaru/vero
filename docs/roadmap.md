@@ -42,8 +42,8 @@ forms are rejected explicitly. The compiler host, backend, and internal runtime
 are implementation choices, not interoperability promises.
 
 [Verification](conformance.md#platform-evidence) owns native route checkpoints
-and gaps. They differ by source revision; a passed earlier subset does not
-qualify later work or resolve the translated x86-64 runner failure.
+and gaps. A passed earlier subset does not qualify later work or resolve the
+translated x86-64 runner failure.
 
 **Exit evidence:** the real CLI succeeds and reports malformed input correctly;
 important illegal programs are rejected; normal/error cleanup is exercised;
