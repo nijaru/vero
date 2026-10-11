@@ -511,6 +511,18 @@ execute signed boundary values and runtime arguments without changing their
 values; typed success, single operand effects, imported aliases, private-prefix
 rejection, and enum variants named `from` have distinct coverage.
 
+`tests/inference.rs` qualifies later-use List/Result component inference through
+insertions, assignments, nested collections, deferred field/reference access,
+and declared contracts. Checker cases reject unresolved/conflicting/infinite
+components, moved owners, temporary/escaped views, and mutation under retained
+views. Delayed matching, break results, and numeric operands preserve later Never
+constraints rather than treating nonreturning edges as type suppliers. Native
+annotated/inferred counterparts have the same independently specified output,
+including once-only replacement/consuming cleanup and borrowed-view contents.
+The positive checker test fails against the preceding compiler's mandatory
+collection/Result context restriction. These checks ran on macOS arm64; other
+platforms were not requalified for this change.
+
 `tests/integers.rs` qualifies all eight integer types. Checker cases constrain
 literal bindings through later calls, assignments, references, loops, nominal
 fields, and lists; selected-range failures, inconsistent uses, and unsigned unary

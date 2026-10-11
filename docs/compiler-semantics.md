@@ -63,13 +63,24 @@ are obligations, not new assumptions for callers. Local annotations and nominal
 or alias applications elaborate type terms without reading operand storage.
 Their collected bounds and unresolved application origins are admitted at the
 actual use site; they are not unconditional origin facts or loan suppliers.
-Each function elaborates its original AST before access checking. Private facts
-retain lexical declaration types, expression contexts, resolved members and call
-contracts, and scoped origin obligations. They contain no storage state, DATA,
+Each function elaborates its original AST before access checking. Local component
+holes resolve through structural equations and deferred contextual demands in
+`typing/components.rs` and `typing/constraints.rs`. Revisit lexical types while
+constraints refine, delaying member lookup, Copy-sensitive bindings, and uncertain
+continuing edges. Concrete aggregate contracts precede contextual scalar/argument
+selection; a later Never component cannot be prematurely fixed by a branch or
+numeric operand. Occurs checks reject infinite inferred types; unresolved
+components require annotations. Numeric defaults apply only after this resolution.
+Private facts retain lexical declaration types, expression contexts, resolved
+members and call contracts, and scoped origin obligations. They contain no storage state, DATA,
 loans, or supplier evidence, and have no execution or lowering route. The access
 walk consumes those facts in evaluation order. Lexical metadata exists even for
 declarations whose initializers or enclosing operands never execute; only
-returning initializers activate storage and register cleanup owners.
+returning initializers activate storage and register cleanup owners. Component
+origins have distinct semantic sites; fresh inferred shapes still require all
+operational supplier, outlives, and invariant-application checks. Remainder leaves
+reuse their `(source span, field index)` local identities across lexical passes.
+No unresolved component or numeric variable enters the executable checked program.
 
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles

@@ -14,6 +14,7 @@ pub(crate) enum Owner {
 pub(crate) enum Site {
     Source(Span),
     Adjustment(Span),
+    Component(super::TypeVariable),
 }
 
 // Declaration parameters are rigid. Inferred origins identify a semantic use
@@ -47,6 +48,14 @@ impl Origin {
         Self::Inferred {
             function,
             site: Site::Source(site),
+            index,
+        }
+    }
+
+    pub fn component(function: usize, variable: super::TypeVariable, index: usize) -> Self {
+        Self::Inferred {
+            function,
+            site: Site::Component(variable),
             index,
         }
     }

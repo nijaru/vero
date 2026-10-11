@@ -214,7 +214,9 @@ impl Types {
                     )
                 }
             }
-            Ty::NumericVariable(_) => unreachable!("unresolved numeric type in checked program"),
+            Ty::NumericVariable(_) | Ty::TypeVariable(_) => {
+                unreachable!("unresolved type in checked program")
+            }
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),
             Ty::List(item) => {
                 self.indirect.push(*item.clone());

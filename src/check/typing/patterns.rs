@@ -1,7 +1,7 @@
 use super::{Destructure, Elaborator, ResolvedPattern, Symbol};
 use crate::{
     ast::{self, BindingPatternKind, MatchMode, RecordPatternField},
-    ir::{Passing, PatternBinding, Ty, loans::Access, origins::Origin},
+    ir::{Passing, PatternBinding, Ty, TypeVariable, loans::Access, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
@@ -70,7 +70,7 @@ impl Elaborator<'_> {
     ) -> Result<()> {
         let BindingPatternKind::Record { path, fields } = &pattern.kind else {
             let local = self.flow.bindings[&pattern.span];
-            self.pattern_leaf(local, pattern.span, ty, mode, projection, resolved);
+            self.pattern_leaf(local, pattern.span, ty, mode, projection, resolved)?;
             return Ok(());
         };
         let nominal = self.nominal(
@@ -138,14 +138,14 @@ impl Elaborator<'_> {
                 }
                 RecordPatternField::Remainder(span) => {
                     for index in (0..count).filter(|index| !seen.contains(index)) {
-                        let local = self.flow.anonymous(*span);
+                        let local = self.flow.anonymous(*span, index);
                         let field_ty = if ty == &Ty::Never {
                             Ty::Never
                         } else {
                             self.values.program.field_type(&nominal, index)
                         };
                         projection.push(index);
-                        self.pattern_leaf(local, *span, &field_ty, mode, projection, resolved);
+                        self.pattern_leaf(local, *span, &field_ty, mode, projection, resolved)?;
                         projection.pop();
                     }
                 }
@@ -162,12 +162,22 @@ impl Elaborator<'_> {
         mode: MatchMode,
         projection: &[usize],
         resolved: &mut ResolvedPattern,
-    ) {
+    ) -> Result<()> {
+        let ty = self.resolved(ty);
+        let variable = TypeVariable::Pattern(span, local);
         let passing = match mode {
             MatchMode::Move => Passing::Take,
             MatchMode::Mut => Passing::Exclusive,
-            MatchMode::Read if self.values.program.copyable(ty) => Passing::ReadCopy,
-            MatchMode::Read => Passing::Shared,
+            MatchMode::Read => match self.copyable(&ty) {
+                Some(true) => Passing::ReadCopy,
+                Some(false) => Passing::Shared,
+                None => {
+                    self.pending = true;
+                    let binding = self.components.pattern(variable, ty);
+                    self.facts.locals.insert(local, binding);
+                    return Ok(());
+                }
+            },
         };
         let binding_ty = if passing.borrowed() {
             Ty::Reference {
@@ -182,10 +192,14 @@ impl Elaborator<'_> {
                 referent: Box::new(ty.clone()),
             }
         } else if ty.borrow().is_some() && mode == MatchMode::Move {
-            self.open_descriptor(ty, span, local)
+            self.open_descriptor(&ty, span, local)
         } else {
             ty.clone()
         };
+        if self.components.has(variable) {
+            let previous = self.components.ty(&Ty::TypeVariable(variable));
+            self.constrain_shape(&binding_ty, &previous, span)?;
+        }
         self.facts.locals.insert(local, binding_ty);
         resolved.bindings.push(PatternBinding {
             fields: projection.to_vec(),
@@ -193,5 +207,6 @@ impl Elaborator<'_> {
             passing,
             span,
         });
+        Ok(())
     }
 }

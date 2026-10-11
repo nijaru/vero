@@ -6,10 +6,15 @@ use crate::{
 };
 
 impl Elaborator<'_> {
-    fn equality_operand(&self, ty: &Ty, span: Span) -> Result<()> {
-        if self.values.program.inhabited(ty)
+    fn equality_operand(&mut self, ty: &Ty, span: Span) -> Result<()> {
+        let ty = self.resolved(ty);
+        if matches!(ty, Ty::TypeVariable(_)) {
+            self.pending = true;
+            return Ok(());
+        }
+        if self.values.program.inhabited(&ty)
             && !matches!(
-                self.numbers.ty(ty),
+                ty,
                 Ty::Bool | Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
             )
         {
@@ -48,6 +53,7 @@ impl Elaborator<'_> {
         let inner = self.expr(syntax, Some(&wanted), true, admitted)?;
         if operator == Unary::Neg
             && self.values.program.inhabited(&inner)
+            && !matches!(inner, Ty::TypeVariable(_))
             && !self.numbers.negatable(&inner)
         {
             return Err(Diagnostic::new(

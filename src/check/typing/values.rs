@@ -1,7 +1,7 @@
 use super::{Elaborator, Field, Symbol};
 use crate::{
     ast::{self, MatchMode},
-    ir::{Tag, Ty, origins::Owner},
+    ir::{Tag, Ty, TypeVariable, origins::Owner},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
@@ -123,6 +123,14 @@ impl Elaborator<'_> {
             }
         }
         let mut ty = self.expr(base, None, true, admitted)?;
+        ty = self.resolved(&ty);
+        let mut root = &ty;
+        while let Ty::Reference { referent, .. } = root {
+            root = referent;
+        }
+        if matches!(root, Ty::TypeVariable(_)) {
+            return Ok(self.deferred(span));
+        }
         if self.values.member(&ty, name, span)?.is_some() {
             return Err(Diagnostic::new(
                 span,
@@ -205,8 +213,49 @@ impl Elaborator<'_> {
                 "match move and match mut require a nominal value; dereference explicitly to access its referent",
             ));
         }
+        let unresolved = matches!(value_ty, Ty::TypeVariable(_));
+        if unresolved {
+            let Some(arm) = arms.first() else {
+                return Ok(self.deferred(span));
+            };
+            let shape = if let Some(shape) = self.match_shapes.get(&span) {
+                self.resolved(shape)
+            } else {
+                let path = arm.pattern.path.path().expect("parsed pattern path");
+                let shape = if path.names.len() == 1
+                    && matches!(path.names[0].as_str(), "Ok" | "Err")
+                {
+                    Ty::Result(
+                        Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                        Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                    )
+                } else {
+                    self.values
+                        .constructor(&path, arm.pattern.span, None)?
+                        .ok_or_else(|| {
+                            Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
+                        })?
+                        .owner
+                        .application
+                        .ty
+                };
+                self.match_shapes.insert(span, shape.clone());
+                shape
+            };
+            self.defer_match(value_ty, shape.clone(), mode, span);
+            value_ty = shape;
+        } else if let Some(shape) = self.match_shapes.get(&span).cloned() {
+            self.constrain(&value_ty, &shape, span)?;
+        }
         let tags = self.tags(&value_ty, span)?;
         self.facts.match_tags.insert(span, tags.clone());
+        let mut uncertain = unresolved
+            || match &value_ty {
+                Ty::Result(ok, error) => {
+                    self.inhabited(ok).is_none() || self.inhabited(error).is_none()
+                }
+                _ => false,
+            };
         let mut seen = Vec::new();
         let mut ty = Ty::Never;
         for arm in arms {
@@ -233,8 +282,18 @@ impl Elaborator<'_> {
                 ));
             }
             seen.push(constructor.tag);
-            let reachable =
-                self.values.program.inhabited(&value_ty) && tags.contains(&constructor.tag);
+            let readiness = if unresolved {
+                None
+            } else {
+                constructor
+                    .payload
+                    .as_ref()
+                    .map_or(Some(true), |ty| self.inhabited(ty))
+            };
+            uncertain |= readiness.is_none();
+            let reachable = readiness == Some(true)
+                && self.values.program.inhabited(&value_ty)
+                && tags.contains(&constructor.tag);
             let pattern = match (&constructor.payload, &arm.pattern.payload) {
                 (Some(payload), Some(pattern)) => self.resolve_pattern(pattern, payload, mode)?,
                 (None, None) => super::ResolvedPattern::default(),
@@ -262,16 +321,16 @@ impl Elaborator<'_> {
                 admitted && reachable,
             )?;
             if reachable {
-                ty = self.joined(&ty, &body, arm.pattern.span)?;
+                ty = self.joined(&ty, &body, span)?;
             }
         }
-        if tags.iter().any(|tag| !seen.contains(tag)) {
+        if !uncertain && tags.iter().any(|tag| !seen.contains(tag)) {
             return Err(Diagnostic::new(
                 span,
                 "T004",
                 "match must handle every variant",
             ));
         }
-        Ok(ty)
+        Ok(if uncertain { self.deferred(span) } else { ty })
     }
 }

@@ -1,10 +1,12 @@
 //! Lexical value types, resolved before any operational access checking.
 //!
 //! Facts are keyed by original source sites and Flow's binding identities, not
-//! by the order in which storage happens to be visited. Only numeric equations
-//! are solved here. Raw origin terms and scoped TypeUse obligations are retained
+//! by the order in which storage happens to be visited. Local type components
+//! and numeric equations are solved here. Raw origin terms and scoped TypeUse obligations are retained
 //! for admission on the actual operational path.
 mod calls;
+mod components;
+mod constraints;
 mod operators;
 mod patterns;
 mod values;
@@ -19,7 +21,7 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{Builtin, CheckedProgram, Tag, Ty, loans::Access, origins::Origin},
+    ir::{Builtin, CheckedProgram, Tag, Ty, TypeVariable, loans::Access, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeMap;
@@ -98,6 +100,10 @@ impl Typing {
             flow,
             facts: Self::default(),
             numbers: Numbers::default(),
+            components: components::Components::default(),
+            pending: false,
+            constraints: Vec::new(),
+            match_shapes: BTreeMap::new(),
             loops: BTreeMap::new(),
             constraint_scope: 0,
             deferred_results: Vec::new(),
@@ -113,14 +119,35 @@ impl Typing {
             };
             elaborator.facts.locals.insert(id, ty);
         }
-        elaborator.block(
-            &syntax.body,
-            Some(&program.signatures[function].result),
-            true,
-            true,
-        )?;
+        loop {
+            let revision = elaborator.components.revision;
+            let numeric_revision = elaborator.numbers.revision;
+            elaborator.pending = false;
+            elaborator.constraints.clear();
+            elaborator.block(
+                &syntax.body,
+                Some(&program.signatures[function].result),
+                true,
+                true,
+            )?;
+            if elaborator.components.revision == revision {
+                if !elaborator.pending {
+                    break;
+                }
+                if elaborator.numbers.revision == numeric_revision {
+                    if elaborator.solve_contexts()? {
+                        continue;
+                    }
+                    elaborator.components.finalize()?;
+                    unreachable!("pending typing has an unresolved component");
+                }
+            }
+        }
+        elaborator.components.finalize()?;
         elaborator.numbers.finalize()?;
-        elaborator.facts.canonicalize(&elaborator.numbers);
+        elaborator
+            .facts
+            .canonicalize(&elaborator.numbers, &elaborator.components);
         Ok((elaborator.facts, elaborator.numbers))
     }
 
@@ -168,41 +195,42 @@ impl Typing {
         &self.operands[&span]
     }
 
-    fn canonicalize(&mut self, numbers: &Numbers) {
+    fn canonicalize(&mut self, numbers: &Numbers, components: &components::Components) {
+        let resolve = |ty: &Ty| numbers.ty(&components.ty(ty));
         for ty in self.types.values_mut().chain(self.locals.values_mut()) {
-            *ty = numbers.ty(ty);
+            *ty = resolve(ty);
         }
         for facts in self.uses.values_mut() {
-            facts.application.ty = numbers.ty(&facts.application.ty);
+            facts.application.ty = resolve(&facts.application.ty);
             if let Some(context) = &mut facts.context {
-                context.expected = numbers.ty(&context.expected);
+                context.expected = resolve(&context.expected);
             }
         }
         for constructor in self.constructors.values_mut() {
-            constructor.owner.application.ty = numbers.ty(&constructor.owner.application.ty);
+            constructor.owner.application.ty = resolve(&constructor.owner.application.ty);
             if let Some(context) = &mut constructor.owner.context {
-                context.expected = numbers.ty(&context.expected);
+                context.expected = resolve(&context.expected);
             }
             if let Some(ty) = &mut constructor.payload {
-                *ty = numbers.ty(ty);
+                *ty = resolve(ty);
             }
         }
         for call in self.calls.values_mut() {
             match call {
                 Call::Builtin { header, .. } => {
-                    header.output = numbers.ty(&header.output);
+                    header.output = resolve(&header.output);
                     for (_, ty) in &mut header.parameters {
-                        *ty = numbers.ty(ty);
+                        *ty = resolve(ty);
                     }
                 }
                 Call::Function { prefix, .. } => {
                     if let Some(ty) = prefix {
-                        *ty = numbers.ty(ty);
+                        *ty = resolve(ty);
                     }
                 }
                 Call::Exchange { annotation, .. } => {
                     if let Some(ty) = annotation {
-                        *ty = numbers.ty(ty);
+                        *ty = resolve(ty);
                     }
                 }
                 Call::Constructor => {}
@@ -210,7 +238,7 @@ impl Typing {
         }
         for facts in self.destructures.values_mut() {
             if let Some(ty) = &mut facts.expected {
-                *ty = numbers.ty(ty);
+                *ty = resolve(ty);
             }
         }
         for pattern in self.patterns.values_mut().chain(
@@ -219,12 +247,12 @@ impl Typing {
                 .map(|facts| &mut facts.pattern),
         ) {
             for (_, ty) in &mut pattern.records {
-                *ty = numbers.ty(ty);
+                *ty = resolve(ty);
             }
         }
         for (left, right) in self.operands.values_mut() {
             for ty in left.iter_mut().chain(right.iter_mut()) {
-                *ty = numbers.ty(ty);
+                *ty = resolve(ty);
             }
         }
     }
@@ -236,6 +264,7 @@ struct Loop {
     expected: Option<Ty>,
     required: bool,
     ty: Option<Ty>,
+    pending: bool,
 }
 
 struct BreakConstraint {
@@ -255,84 +284,16 @@ struct Elaborator<'a> {
     flow: &'a mut Flow,
     facts: Typing,
     numbers: Numbers,
+    components: components::Components,
+    pending: bool,
+    constraints: Vec<constraints::Constraint>,
+    match_shapes: BTreeMap<Span, Ty>,
     loops: BTreeMap<Span, Loop>,
     constraint_scope: usize,
     deferred_results: Vec<DeferredResults>,
 }
 
 impl Elaborator<'_> {
-    fn mismatch(&self, span: Span, actual: &Ty, expected: &Ty) -> Diagnostic {
-        Diagnostic::new(
-            span,
-            "T001",
-            format!(
-                "expected {}, found {}",
-                self.values.program.type_name(&self.numbers.ty(expected)),
-                self.values.program.type_name(&self.numbers.ty(actual))
-            ),
-        )
-    }
-
-    // Origins have no unconditional equality here. Only shape and numeric
-    // equations constrain the lexical owner; lifetime evidence is path-local.
-    fn constrain(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
-        if !self.values.program.inhabited(actual) {
-            return Ok(());
-        }
-        self.constrain_shape(actual, expected, span)
-    }
-
-    fn constrain_shape(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
-        let compatible = match (actual, expected) {
-            (
-                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-            ) => self.numbers.equate(actual, expected),
-            (Ty::ByteView(_), Ty::ByteView(_)) | (Ty::TextView(_), Ty::TextView(_)) => true,
-            (
-                Ty::Reference {
-                    access: a,
-                    referent: t,
-                    ..
-                },
-                Ty::Reference {
-                    access: b,
-                    referent: u,
-                    ..
-                },
-            ) if a == b => {
-                self.constrain_shape(t, u, span)?;
-                true
-            }
-            (Ty::List(t), Ty::List(u)) => {
-                self.constrain_shape(t, u, span)?;
-                true
-            }
-            (Ty::Result(a, b), Ty::Result(c, d)) => {
-                self.constrain_shape(a, c, span)?;
-                self.constrain_shape(b, d, span)?;
-                true
-            }
-            (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
-                a == b && x.len() == y.len()
-            }
-            _ => actual == expected,
-        };
-        if compatible {
-            Ok(())
-        } else {
-            Err(self.mismatch(span, actual, expected))
-        }
-    }
-
-    fn joined(&mut self, left: &Ty, right: &Ty, span: Span) -> Result<Ty> {
-        if left == &Ty::Never {
-            return Ok(right.clone());
-        }
-        self.constrain(right, left, span)?;
-        Ok(left.clone())
-    }
-
     fn open_descriptor(&self, ty: &Ty, span: Span, index: usize) -> Ty {
         let origin = Origin::inferred(self.values.function, span, index);
         match ty {
@@ -379,7 +340,7 @@ impl Elaborator<'_> {
         let admitted = true;
         let mut terminated = false;
         for statement in &syntax.statements {
-            if terminated {
+            if terminated && !self.pending {
                 return Err(Diagnostic::new(
                     statement.span,
                     "T002",
@@ -395,6 +356,11 @@ impl Elaborator<'_> {
                         .map(|syntax| self.local_type(syntax))
                         .transpose()?;
                     let mut ty = self.expr(value, annotation.as_ref(), true, admitted)?;
+                    if self.values.program.inhabited(&ty)
+                        && let Some(annotation) = &annotation
+                    {
+                        ty = annotation.clone();
+                    }
                     if annotation.is_none() && ty.borrow().is_some() {
                         ty = self.open_descriptor(&ty, statement.span, 0);
                     }
@@ -483,7 +449,7 @@ impl Elaborator<'_> {
             terminated = !self.values.program.inhabited(&ty);
         }
         let ty = match &syntax.tail {
-            Some(tail) if terminated => {
+            Some(tail) if terminated && !self.pending => {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
             Some(tail) => self.expr(tail, expected, required, admitted)?,
@@ -513,6 +479,12 @@ impl Elaborator<'_> {
                     .iter()
                     .rposition(|deferred| deferred.source_scope == scope)
                 else {
+                    if self.pending {
+                        self.loops
+                            .get_mut(&constraint.target)
+                            .expect("lexical loop")
+                            .pending = true;
+                    }
                     return Ok(());
                 };
                 recipient.get_or_insert(index);
@@ -528,6 +500,11 @@ impl Elaborator<'_> {
             mut value,
             span,
         } = constraint;
+        if self.inhabited(&value).is_none() {
+            self.pending = true;
+            self.loops.get_mut(&target).expect("lexical loop").pending = true;
+            return Ok(());
+        }
         let control = &self.loops[&target];
         let expected = control.ty.as_ref().or(control.expected.as_ref()).cloned();
         if (control.required || control.ty.is_some())
@@ -565,6 +542,7 @@ impl Elaborator<'_> {
                 expected: expected.cloned(),
                 required,
                 ty: None,
+                pending: false,
             },
         );
         let condition_ty = condition
@@ -573,9 +551,19 @@ impl Elaborator<'_> {
         let continuing = condition_ty
             .as_ref()
             .is_none_or(|ty| self.values.program.inhabited(ty));
-        self.block(body, Some(&Ty::Unit), true, admitted && continuing)?;
+        let unknown = condition_ty
+            .as_ref()
+            .is_some_and(|ty| matches!(ty, Ty::TypeVariable(_)));
+        self.block(
+            body,
+            Some(&Ty::Unit),
+            true,
+            admitted && continuing && !unknown,
+        )?;
         let control = self.loops.remove(&span).expect("lexical loop");
-        Ok(if condition.is_some() && continuing {
+        Ok(if unknown || control.pending {
+            self.deferred(span)
+        } else if condition.is_some() && continuing {
             Ty::Unit
         } else {
             control.ty.unwrap_or(Ty::Never)
@@ -607,6 +595,8 @@ impl Elaborator<'_> {
     ) -> Result<Ty> {
         let admitted = true;
         let span = syntax.span;
+        let expected = expected.map(|ty| self.resolved(ty));
+        let expected = expected.as_ref();
         let ty = match &syntax.kind {
             ast::ExprKind::Number(literal) => {
                 self.numbers
@@ -643,6 +633,8 @@ impl Elaborator<'_> {
                 let ty = self.expr(inner, None, true, admitted)?;
                 if !self.values.program.inhabited(&ty) {
                     ty
+                } else if matches!(ty, Ty::TypeVariable(_)) {
+                    self.deferred(span)
                 } else if let Ty::Reference { referent, .. } = ty {
                     *referent
                 } else {
@@ -684,6 +676,16 @@ impl Elaborator<'_> {
                     _ => Ty::Unit,
                 });
                 let inner = self.expr(inner, contextual.as_ref(), false, admitted)?;
+                let inner = if matches!(inner, Ty::TypeVariable(_)) {
+                    let shape = Ty::Result(
+                        Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                        Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                    );
+                    self.constrain_shape(&inner, &shape, span)?;
+                    self.resolved(&inner)
+                } else {
+                    inner
+                };
                 if !self.values.program.inhabited(&inner) {
                     inner
                 } else {
@@ -708,20 +710,32 @@ impl Elaborator<'_> {
             } => {
                 let condition = self.expr(condition, Some(&Ty::Bool), true, admitted)?;
                 let continuing = self.values.program.inhabited(&condition);
+                let unknown = matches!(condition, Ty::TypeVariable(_));
+                let branch_expected = if unknown { None } else { expected };
                 let then_ty = self.block(
                     then_block,
-                    expected,
-                    required && continuing,
-                    admitted && continuing,
+                    branch_expected,
+                    required && continuing && !unknown,
+                    admitted && continuing && !unknown,
                 )?;
-                let second = expected.or_else(|| (then_ty != Ty::Never).then_some(&then_ty));
+                let second = if unknown {
+                    None
+                } else {
+                    expected
+                        .or_else(|| (self.inhabited(&then_ty) == Some(true)).then_some(&then_ty))
+                };
                 let else_ty = match else_block {
-                    Some(body) => {
-                        self.block(body, second, required && continuing, admitted && continuing)?
-                    }
+                    Some(body) => self.block(
+                        body,
+                        second,
+                        required && continuing && !unknown,
+                        admitted && continuing && !unknown,
+                    )?,
                     None => Ty::Unit,
                 };
-                if continuing {
+                if unknown {
+                    self.deferred(span)
+                } else if continuing {
                     self.joined(&then_ty, &else_ty, span)?
                 } else {
                     Ty::Never
@@ -735,12 +749,26 @@ impl Elaborator<'_> {
             }
             ast::ExprKind::Block(body) => self.block(body, expected, required, admitted)?,
         };
+        let ty = self.resolved(&ty);
+        let output = TypeVariable::Expression(span);
+        if self.components.has(output) {
+            let deferred = self.components.ty(&Ty::TypeVariable(output));
+            if !self.values.program.inhabited(&ty) && matches!(deferred, Ty::TypeVariable(_)) {
+                self.constrain_shape(&ty, &deferred, span)?;
+            } else {
+                self.constrain(&ty, &deferred, span)?;
+            }
+        }
         let ty = if required
             && self.values.program.inhabited(&ty)
             && let Some(expected) = expected
         {
             self.constrain(&ty, expected, span)?;
-            expected.clone()
+            if matches!(self.resolved(&ty), Ty::TypeVariable(_)) {
+                ty
+            } else {
+                expected.clone()
+            }
         } else {
             ty
         };

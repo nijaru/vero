@@ -18,6 +18,29 @@ use crate::source::Span;
 use loans::Access;
 use origins::{Origin, Owner};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TypeVariable {
+    List(Span),
+    Result(Span, bool),
+    Expression(Span),
+    Pattern(Span, usize),
+}
+
+impl TypeVariable {
+    pub fn span(self) -> Span {
+        match self {
+            Self::List(span)
+            | Self::Result(span, _)
+            | Self::Expression(span)
+            | Self::Pattern(span, _) => span,
+        }
+    }
+
+    pub fn component(self) -> bool {
+        matches!(self, Self::List(_) | Self::Result(..))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ty {
     Unit,
@@ -25,6 +48,7 @@ pub(crate) enum Ty {
     Integer(IntegerType),
     Float(FloatType),
     NumericVariable(Span),
+    TypeVariable(TypeVariable),
     Bool,
     Bytes,
     ByteView(Origin),
@@ -175,6 +199,7 @@ impl CheckedProgram {
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
+            Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
             Ty::Reference { access, .. } => *access == Access::Shared,
             Ty::Record(id, _) => self.records[*id].copyable,
             Ty::Enum(id, _) => self.enums[*id].copyable,
@@ -231,6 +256,7 @@ impl CheckedProgram {
             Ty::Integer(kind) => kind.name().into(),
             Ty::Float(kind) => kind.name().into(),
             Ty::NumericVariable(_) => "number".into(),
+            Ty::TypeVariable(_) => "_".into(),
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::ByteView(origin) => format!("ByteView[{}]", self.origin_name(*origin)),

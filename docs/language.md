@@ -45,9 +45,13 @@ fn main() -> Result[I64, IoError] {
 Functions have explicit parameter and return types. Declaration headers allow
 newlines through their types and `where` bounds, up to the body. `let` binds
 immutable storage; `var` permits assignment and exclusive mutation. Type annotations
-are optional when the initializer or supported numeric/origin constraints supply
-an unambiguous type. `return value`
-exits early; `return` returns `Unit`. `()` is the unit value.
+are optional when the initializer or local type/origin constraints supply
+an unambiguous type. Missing List/Result components may resolve from later local
+insertions, assignments, or declared call contracts. Each binding keeps one type;
+conflicting or recursively infinite constraints diagnose, and unresolved components
+require an annotation. Only numeric literals have default types. Named interfaces
+remain explicit. `return value` exits early; `return` returns `Unit`.
+`()` is the unit value.
 
 Sequential declarations may shadow a name in the same block, including with a
 different type. The initializer sees the previous binding: `let n = n + 1`
@@ -766,7 +770,7 @@ loan. Byte slicing cannot report Boundary.
 | Operation | Result/contract |
 |---|---|
 | `bytes()` | Empty owned `Bytes` |
-| `list()` | Empty owned `List[T]`, requiring a contextual element type |
+| `list()` | Empty owned `List[T]`; infer T from context or later local constraints |
 | `argument(index)` | `Result[Bytes, IoError]`; U64 index, native executable is argument 0 |
 | `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only ByteView path and U64 byte limit |
 | `print_view(view)` | `Result[Unit, IoError]`; exact bytes, flushed |
@@ -933,11 +937,10 @@ abort, and process termination have no cleanup guarantee.
 
 ## Accepted core work not yet implemented
 
-Local numeric and origin inference does not yet provide general later-use
-inference for missing List/Result type components. User type generics, general
-traits with qualified member composition, contextual closures/read captures,
-concrete opaque callable returns, constructor callable values, `map_err`, and
-scoped resource-completion helpers are also unimplemented. Their accepted
+User type generics, general traits with qualified member composition,
+contextual closures/read captures, concrete opaque callable returns,
+constructor callable values, `map_err`, and scoped resource-completion helpers
+are unimplemented. Their accepted
 contracts belong to [core design](core-design.md), not to restrictions preserved
 for compatibility with this compiler.
 

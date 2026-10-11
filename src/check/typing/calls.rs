@@ -1,7 +1,7 @@
 use super::{BuiltinHeader, Call, CallHeader, Elaborator, Symbol};
 use crate::{
     ast,
-    ir::{Builtin, Ty},
+    ir::{Builtin, Ty, TypeVariable},
     source::{Diagnostic, Result, Span},
 };
 
@@ -107,7 +107,25 @@ impl Elaborator<'_> {
                     admitted,
                 );
             }
-            if let Some(constructor) = self.values.constructor(&path, span, expected)? {
+            let inferred_result = if path.names.len() == 1
+                && matches!(path.names[0].as_str(), "Ok" | "Err")
+                && (expected.is_none_or(|ty| matches!(ty, Ty::TypeVariable(_)))
+                    || self.components.has(TypeVariable::Result(span, false)))
+            {
+                Some(Ty::Result(
+                    Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                    Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                ))
+            } else {
+                None
+            };
+            if let (Some(inferred), Some(expected)) = (&inferred_result, expected) {
+                self.constrain_shape(inferred, expected, span)?;
+            }
+            if let Some(constructor) =
+                self.values
+                    .constructor(&path, span, inferred_result.as_ref().or(expected))?
+            {
                 let mut ty = constructor.owner.application.ty.clone();
                 let payload = match (&constructor.payload, args) {
                     (Some(expected), [syntax]) => {
@@ -193,6 +211,17 @@ impl Elaborator<'_> {
         };
         if let ast::ExprKind::Field(receiver, method) = &method_callee.kind {
             let receiver_ty = self.expr(receiver, None, true, admitted)?;
+            let receiver_ty = self.resolved(&receiver_ty);
+            let mut base_ty = &receiver_ty;
+            while let Ty::Reference { referent, .. } = base_ty {
+                base_ty = referent;
+            }
+            if matches!(base_ty, Ty::TypeVariable(_)) {
+                for argument in args {
+                    self.expr(argument, None, true, admitted)?;
+                }
+                return Ok(self.deferred(span));
+            }
             if let Some(member) = self.values.member(&receiver_ty, method, span)? {
                 return self.function_call(
                     member.function,
@@ -300,34 +329,6 @@ impl Elaborator<'_> {
         Ok(output)
     }
 
-    fn argument_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
-        if !self.values.program.inhabited(actual) {
-            return Ok(actual.clone());
-        }
-        let mut actual = actual;
-        while actual.reference_depth() > expected.reference_depth() {
-            let Ty::Reference { referent, .. } = actual else {
-                unreachable!("reference depth");
-            };
-            actual = referent;
-        }
-        if let Ty::Reference { referent, .. } = expected {
-            if actual.reference_depth() == expected.reference_depth() {
-                let Ty::Reference {
-                    referent: inner, ..
-                } = actual
-                else {
-                    unreachable!("reference argument shell");
-                };
-                actual = inner;
-            }
-            self.constrain(actual, referent, span)?;
-        } else {
-            self.constrain(actual, expected, span)?;
-        }
-        Ok(expected.clone())
-    }
-
     fn builtin(
         &mut self,
         builtin: Builtin,
@@ -337,13 +338,33 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        let list_context = if matches!(builtin, Builtin::List) {
+            let inferred = if self.components.has(TypeVariable::List(span))
+                || !matches!(expected, Some(Ty::List(_)))
+            {
+                Some(Ty::List(Box::new(
+                    self.components.variable(TypeVariable::List(span)),
+                )))
+            } else {
+                None
+            };
+            if let (Some(inferred), Some(expected @ Ty::List(_))) = (&inferred, expected) {
+                self.constrain_shape(inferred, expected, span)?;
+            }
+            Some(match expected {
+                Some(ty @ Ty::List(_)) => ty.clone(),
+                _ => inferred.expect("missing List context has a component hole"),
+            })
+        } else {
+            None
+        };
         let header = BuiltinHeader::new(
             self.values.program,
             &mut self.numbers,
             self.values.function,
             builtin,
             receiver.as_ref(),
-            expected,
+            list_context.as_ref().or(expected),
             span,
         )?;
         if header.parameters.len() != args.len() {

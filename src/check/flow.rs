@@ -17,6 +17,7 @@ pub(super) struct Flow {
     stopped: BTreeSet<Span>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
+    anonymous: BTreeMap<(Span, usize), usize>,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
@@ -44,10 +45,14 @@ impl Flow {
 
     // Remainder arity is known only after nominal field resolution. These
     // anonymous identities have no source uses, but own ordinary lexical slots.
-    pub fn anonymous(&mut self, span: Span) -> usize {
+    pub fn anonymous(&mut self, span: Span, field: usize) -> usize {
+        if let Some(&id) = self.anonymous.get(&(span, field)) {
+            return id;
+        }
         let (mutable, depth) = self.remainders[&span];
         let id = self.next;
         self.next += 1;
+        self.anonymous.insert((span, field), id);
         self.declarations.insert(
             id,
             Declaration {

@@ -20,7 +20,7 @@ fn key_byte(byte: U8) -> Bool {
 }
 
 pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
-    var rows: List[Row] = list()
+    var rows = list()
     var start = 0
     var cursor = 0
     var equals = 0

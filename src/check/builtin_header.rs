@@ -152,13 +152,7 @@ impl BuiltinHeader {
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),
-                _ => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "list() requires an explicit List[T] type",
-                    ));
-                }
+                _ => unreachable!("lexical elaboration supplies the List component"),
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
