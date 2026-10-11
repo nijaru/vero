@@ -130,72 +130,31 @@ impl FunctionChecker<'_> {
             candidates: super::inputs::Candidates,
         }
         let mut stored = vec![];
-        for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
-            if parameter.passing != Passing::Exclusive {
-                continue;
-            }
-            let Some(destination) = value.place else {
-                continue;
-            };
-            for (path, leaf) in self.program.borrow_components(&parameter.ty) {
-                let access = leaf.borrow().expect("caller-slot descriptor").1;
-                let candidates = self.candidate_parents(
-                    &inputs,
-                    &signature.bounds,
-                    &leaf,
-                    site,
-                    stored.len(),
-                    None,
-                );
-                stored.push(Store {
-                    destination: destination.clone(),
-                    source: crate::ir::incoming::Incoming::new(parameter_id, path.clone()),
-                    path,
-                    access,
-                    origin: header.origin(leaf.borrow().expect("caller-slot descriptor").0),
-                    candidates,
-                });
-            }
-        }
         for input in &inputs {
-            let Ty::Reference {
-                access: Access::Exclusive,
-                referent,
-                ..
-            } = &input.ty
-            else {
-                continue;
-            };
-            if input.passing == Passing::Shared || input.roots.is_empty() {
+            if !input.writable {
                 continue;
             }
-            let destination = crate::ir::Place {
-                root: crate::ir::PlaceRoot::Through {
-                    loans: input.roots.clone(),
-                    positions: input.positions.iter().cloned().collect(),
-                    access: Access::Exclusive,
-                    holder: None,
-                },
-                fields: vec![],
+            let Some(storage) = &input.storage else {
+                continue;
             };
-            for (path, leaf) in self.program.borrow_components(referent) {
-                let candidates = self.candidate_parents(
-                    &inputs,
-                    &signature.bounds,
-                    &leaf,
-                    site,
-                    stored.len(),
-                    Some(&input.source),
-                );
-                stored.push(Store {
-                    destination: destination.clone(),
-                    source: input.source.contents(&path),
-                    path,
-                    access: leaf.borrow().expect("referent descriptor").1,
-                    origin: header.origin(leaf.borrow().expect("referent descriptor").0),
-                    candidates,
-                });
-            }
+            let (origin, access) = input.ty.borrow().expect("caller-slot descriptor");
+            let referent_destination = input.source.storage().map(|(source, _)| source);
+            let candidates = self.candidate_parents(
+                &inputs,
+                &signature.bounds,
+                &input.ty,
+                site,
+                stored.len(),
+                referent_destination.as_ref(),
+            );
+            stored.push(Store {
+                destination: storage.destination.clone(),
+                source: input.source.clone(),
+                path: storage.component.clone(),
+                access,
+                origin: header.origin(origin),
+                candidates,
+            });
         }
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_components(&signature.result) {

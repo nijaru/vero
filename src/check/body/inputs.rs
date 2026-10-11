@@ -2,7 +2,7 @@ use super::{FunctionChecker, capabilities::Supply};
 use crate::ir::{
     Expr, Passing, Place, PlaceRoot, Ty,
     borrowing::Component,
-    incoming::{Incoming, Step},
+    incoming::{Incoming, InputDescriptor},
     loans::{Access, LoanId, Site, Target},
     origins::{Bounds, Owner},
 };
@@ -75,13 +75,27 @@ impl Candidates {
     }
 }
 
+pub(super) struct InputStorage {
+    pub destination: Place,
+    pub component: Vec<Component>,
+}
+
+impl InputStorage {
+    pub fn descriptor(&self) -> Place {
+        let mut place = self.destination.clone();
+        place.fields.extend_from_slice(&self.component);
+        place
+    }
+}
+
 pub(super) struct Input {
     pub source: Incoming,
     pub ty: Ty,
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub passing: Passing,
-    pub storage: Option<Place>,
+    pub writable: bool,
+    pub storage: Option<InputStorage>,
     pub supply: Supply,
     pub inactive: bool,
     pub derived: crate::check::authority::proof::Proof,
@@ -95,137 +109,124 @@ impl FunctionChecker<'_> {
         formal: &Ty,
         value: Operand<'_>,
     ) -> Vec<Input> {
-        let span = value.span;
+        struct Contents {
+            actual: Ty,
+            borrowing: crate::ir::borrowing::Borrowing,
+            storage: Option<Place>,
+            ancestor: Supply,
+            absent: bool,
+            present: bool,
+        }
+        let root = Contents {
+            actual: value.ty.clone(),
+            borrowing: value.borrowing.clone(),
+            storage: value.place.cloned(),
+            ancestor: Supply::real(),
+            absent: false,
+            present: true,
+        };
         let mut inputs = vec![];
-        let mut pending = vec![(
-            Incoming::new(parameter, vec![]),
-            formal.clone(),
-            value.ty.clone(),
-            value.borrowing.clone(),
+        let mut referents: Vec<Option<Contents>> = vec![];
+        for InputDescriptor {
+            source,
+            ty: leaf,
+            component: path,
+            parent,
+            contents,
             passing,
-            value.place.cloned(),
-            Supply::real(),
-            false,
-            true,
-        )];
-        while let Some((
-            base,
-            ty,
-            actual,
-            borrowing,
-            passing,
-            storage,
-            ancestor,
-            ancestor_absent,
-            ancestor_present,
-        )) = pending.pop()
+            writable,
+        } in self.program.input_schema(parameter, passing, formal)
         {
-            let actual_leaves = self
-                .program
-                .borrow_components(&actual)
-                .into_iter()
-                .collect::<std::collections::BTreeMap<_, _>>();
-            for (path, leaf) in self.program.borrow_components(&ty) {
-                let mut source = base.clone();
-                source
-                    .route
-                    .extend(path.iter().cloned().map(Step::Component));
-                let roots = borrowing.at(&path).to_vec();
-                let positions = borrowing
-                    .positions_at(&path)
-                    .cloned()
-                    .collect::<std::collections::BTreeSet<_>>();
-                let absent = ancestor_absent || !borrowing.presence.may_contain(&path);
-                let present = ancestor_present && borrowing.presence.contains_always(&path);
-                let mut supply = if absent {
-                    Supply::absent()
-                } else {
-                    Supply::alternatives(
-                        positions
-                            .iter()
-                            .map(|position| &self.capabilities.value(position).supply),
-                    )
-                }
-                .within(&ancestor);
-                if !present {
-                    supply = supply.without_universal();
-                }
-                use crate::check::authority::proof::Proof;
-                let derived = if absent {
-                    Proof::yes()
-                } else if positions.is_empty() {
-                    Proof::no()
-                } else {
-                    positions.iter().fold(Proof::yes(), |proof, position| {
-                        proof.and(&self.capabilities.value(position).derived)
-                    })
-                }
-                .and(supply.when_present());
-                if let Ty::Reference {
-                    access, referent, ..
-                } = &leaf
-                    && self.program.contains_borrow(referent)
-                {
-                    let place = Place {
-                        root: PlaceRoot::Through {
-                            loans: roots.clone(),
-                            positions: borrowing.positions_at(&path).cloned().collect(),
-                            access: if passing == Passing::Shared {
-                                Access::Shared
-                            } else {
-                                *access
-                            },
-                            holder: None,
-                        },
-                        fields: vec![],
-                    };
-                    let Ty::Reference {
-                        referent: actual_referent,
-                        ..
-                    } = &actual_leaves[&path]
-                    else {
-                        unreachable!("checked actual reference shape")
-                    };
-                    let contents = if roots.is_empty() {
-                        crate::ir::borrowing::Borrowing::default()
-                    } else {
-                        self.contents(&place, actual_referent, span)
-                    };
-                    let nested_passing = if *access == Access::Shared || passing == Passing::Shared
-                    {
-                        Passing::Shared
-                    } else {
-                        passing
-                    };
-                    pending.push((
-                        source.contents(&[]),
-                        *referent.clone(),
-                        *actual_referent.clone(),
-                        contents,
-                        nested_passing,
-                        (!roots.is_empty()).then_some(place),
-                        supply.clone(),
-                        absent,
-                        present,
-                    ));
-                }
-                let storage = storage.as_ref().map(|storage| {
-                    let mut storage = storage.clone();
-                    storage.fields.extend_from_slice(&path);
-                    storage
-                });
-                inputs.push(Input {
-                    source,
-                    ty: leaf,
-                    roots,
-                    positions,
-                    passing,
-                    storage,
-                    supply,
-                    inactive: absent,
-                    derived,
-                });
+            let state = parent.map_or(&root, |index| {
+                referents[index]
+                    .as_ref()
+                    .expect("checked referent contents")
+            });
+            let borrowing = &state.borrowing;
+            let roots = borrowing.at(&path).to_vec();
+            let positions = borrowing
+                .positions_at(&path)
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>();
+            let absent = state.absent || !borrowing.presence.may_contain(&path);
+            let present = state.present && borrowing.presence.contains_always(&path);
+            let mut supply = if absent {
+                Supply::absent()
+            } else {
+                Supply::alternatives(
+                    positions
+                        .iter()
+                        .map(|position| &self.capabilities.value(position).supply),
+                )
             }
+            .within(&state.ancestor);
+            if !present {
+                supply = supply.without_universal();
+            }
+            use crate::check::authority::proof::Proof;
+            let derived = if absent {
+                Proof::yes()
+            } else if positions.is_empty() {
+                Proof::no()
+            } else {
+                positions.iter().fold(Proof::yes(), |proof, position| {
+                    proof.and(&self.capabilities.value(position).derived)
+                })
+            }
+            .and(supply.when_present());
+            let referent = if contents {
+                let place = Place {
+                    root: PlaceRoot::Through {
+                        loans: roots.clone(),
+                        positions: positions.iter().cloned().collect(),
+                        access: if passing == Passing::Shared {
+                            Access::Shared
+                        } else {
+                            leaf.borrow().expect("input descriptor").1
+                        },
+                        holder: None,
+                    },
+                    fields: vec![],
+                };
+                let Ty::Reference {
+                    referent: actual, ..
+                } = self.program.component_type(&state.actual, &path)
+                else {
+                    unreachable!("checked actual reference shape")
+                };
+                let borrowing = if roots.is_empty() {
+                    crate::ir::borrowing::Borrowing::default()
+                } else {
+                    self.contents(&place, &actual, value.span)
+                };
+                Some(Contents {
+                    actual: *actual,
+                    borrowing,
+                    storage: (!roots.is_empty()).then_some(place),
+                    ancestor: supply.clone(),
+                    absent,
+                    present,
+                })
+            } else {
+                None
+            };
+            let storage = state.storage.as_ref().map(|destination| InputStorage {
+                destination: destination.clone(),
+                component: path,
+            });
+            referents.push(referent);
+            inputs.push(Input {
+                source,
+                ty: leaf,
+                roots,
+                positions,
+                passing,
+                writable,
+                storage,
+                supply,
+                inactive: absent,
+                derived,
+            });
         }
         inputs
     }

@@ -127,6 +127,23 @@ impl Borrowing {
 }
 
 impl CheckedProgram {
+    pub(crate) fn component_type(&self, ty: &Ty, path: &[Component]) -> Ty {
+        let mut ty = ty.clone();
+        for component in path {
+            ty = match (component, &ty) {
+                (Component::Field(field), Ty::Record(..)) => self.field_type(&ty, *field),
+                (Component::Variant(variant), Ty::Enum(..)) => self
+                    .variant_type(&ty, *variant)
+                    .expect("checked component selects a payload"),
+                (Component::Variant(0), Ty::Result(ok, _)) => *ok.clone(),
+                (Component::Variant(1), Ty::Result(_, error)) => *error.clone(),
+                (Component::Element, Ty::List(item)) => *item.clone(),
+                _ => panic!("component must follow its checked storage type"),
+            };
+        }
+        ty
+    }
+
     pub(crate) fn borrow_components(&self, ty: &Ty) -> Vec<(Vec<Component>, Ty)> {
         self.components(ty, false)
     }

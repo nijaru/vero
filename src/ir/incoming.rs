@@ -1,4 +1,4 @@
-use super::{CheckedProgram, Ty, borrowing::Component};
+use super::{CheckedProgram, Passing, Ty, borrowing::Component, loans::Access};
 
 // A source route identifies an explicit incoming descriptor. Dereferencing a
 // descriptor enters its referent's values; it is not a stored-value component.
@@ -58,50 +58,108 @@ impl Incoming {
     }
 }
 
+// The declaration's descriptor roles, independent of any invocation's DATA,
+// loans, presence or storage. Parent indices precede their referent contents.
+// Shared routes still expose readable descriptors, but never writable slots.
+pub(crate) struct InputDescriptor {
+    pub source: Incoming,
+    pub ty: Ty,
+    pub component: Vec<Component>,
+    pub parent: Option<usize>,
+    pub contents: bool,
+    pub passing: Passing,
+    pub writable: bool,
+}
+
 impl CheckedProgram {
-    // One typed schema for continuing caller slots, including storage reached
-    // through entitled exclusive descriptors. A readonly route never becomes
-    // writable merely because a deeper descriptor has exclusive access.
+    pub(crate) fn input_schema(
+        &self,
+        parameter: usize,
+        passing: Passing,
+        ty: &Ty,
+    ) -> Vec<InputDescriptor> {
+        self.input_schema_for(parameter, passing, ty, false)
+    }
+
+    fn input_schema_for(
+        &self,
+        parameter: usize,
+        passing: Passing,
+        ty: &Ty,
+        writable_only: bool,
+    ) -> Vec<InputDescriptor> {
+        let mut descriptors = vec![];
+        let mut pending = vec![(
+            Incoming::new(parameter, vec![]),
+            None,
+            ty.clone(),
+            passing,
+            matches!(passing, Passing::Take | Passing::Exclusive),
+            passing == Passing::Exclusive,
+        )];
+        while let Some((base, parent, ty, passing, entitled, writable)) = pending.pop() {
+            // Slot queries must not expand read-only referent graphs. In
+            // particular, a shared DAG need not become an exponential tree
+            // just to establish that none of its descendants is writable.
+            if writable_only && !entitled && !writable {
+                continue;
+            }
+            for (component, leaf) in self.borrow_components(&ty) {
+                let mut source = base.clone();
+                source
+                    .route
+                    .extend(component.iter().cloned().map(Step::Component));
+                let mut contents = false;
+                if let Ty::Reference {
+                    access, referent, ..
+                } = &leaf
+                    && self.contains_borrow(referent)
+                {
+                    contents = true;
+                    let nested_passing = if *access == Access::Shared || passing == Passing::Shared
+                    {
+                        Passing::Shared
+                    } else {
+                        passing
+                    };
+                    let entitled = entitled && *access == Access::Exclusive;
+                    pending.push((
+                        source.contents(&[]),
+                        Some(descriptors.len()),
+                        *referent.clone(),
+                        nested_passing,
+                        entitled,
+                        entitled,
+                    ));
+                }
+                descriptors.push(InputDescriptor {
+                    source,
+                    ty: leaf,
+                    component,
+                    parent,
+                    contents,
+                    passing,
+                    writable,
+                });
+            }
+        }
+        descriptors
+    }
+
     pub(crate) fn writable_slots(
         &self,
         function: usize,
     ) -> std::collections::BTreeMap<Incoming, Ty> {
-        let mut slots = std::collections::BTreeMap::new();
-        let mut pending = self.signatures[function]
+        self.signatures[function]
             .params
             .iter()
             .enumerate()
-            .map(|(parameter, declaration)| {
-                (
-                    Incoming::new(parameter, vec![]),
-                    declaration.ty.clone(),
-                    matches!(
-                        declaration.passing,
-                        super::Passing::Take | super::Passing::Exclusive
-                    ),
-                    declaration.passing == super::Passing::Exclusive,
-                )
+            .flat_map(|(parameter, declaration)| {
+                self.input_schema_for(parameter, declaration.passing, &declaration.ty, true)
             })
-            .collect::<Vec<_>>();
-        while let Some((base, ty, entitled, writable)) = pending.pop() {
-            for (path, leaf) in self.borrow_components(&ty) {
-                let mut source = base.clone();
-                source.route.extend(path.into_iter().map(Step::Component));
-                if writable {
-                    slots.insert(source.clone(), leaf.clone());
-                }
-                if entitled
-                    && let Ty::Reference {
-                        access: super::loans::Access::Exclusive,
-                        referent,
-                        ..
-                    } = leaf
-                {
-                    pending.push((source.contents(&[]), *referent, true, true));
-                }
-            }
-        }
-        slots
+            .filter(|descriptor| descriptor.writable)
+            .map(|descriptor| (descriptor.source, descriptor.ty))
+            .collect()
     }
 
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
@@ -111,15 +169,9 @@ impl CheckedProgram {
         for step in &incoming.route {
             ty = match (step, &ty) {
                 (Step::Dereference, Ty::Reference { referent, .. }) => *referent.clone(),
-                (Step::Component(Component::Field(field)), Ty::Record(..)) => {
-                    self.field_type(&ty, *field)
+                (Step::Component(component), _) => {
+                    self.component_type(&ty, std::slice::from_ref(component))
                 }
-                (Step::Component(Component::Variant(variant)), Ty::Enum(..)) => self
-                    .variant_type(&ty, *variant)
-                    .expect("incoming route selects a payload"),
-                (Step::Component(Component::Variant(0)), Ty::Result(ok, _)) => *ok.clone(),
-                (Step::Component(Component::Variant(1)), Ty::Result(_, error)) => *error.clone(),
-                (Step::Component(Component::Element), Ty::List(item)) => *item.clone(),
                 _ => panic!("incoming route must follow its checked parameter type"),
             };
         }

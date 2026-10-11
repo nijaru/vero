@@ -434,11 +434,14 @@ impl FunctionChecker<'_> {
         access: Access,
         span: Span,
     ) -> Result<()> {
-        let holder = input
+        let storage = input
             .storage
             .as_ref()
+            .map(super::inputs::InputStorage::descriptor);
+        let holder = storage
+            .as_ref()
             .and_then(|storage| self.storage_holder(storage, &input.positions));
-        if access == Access::Exclusive && self.shared_storage(input.storage.as_ref()) {
+        if access == Access::Exclusive && self.shared_storage(storage.as_ref()) {
             return Err(Diagnostic::new(
                 span,
                 "B004",
