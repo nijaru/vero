@@ -45,6 +45,8 @@ exchange, targeted loops, and reverse-lexical custom Drop order. These checks ra
 on macOS arm64; source formatting has not been freshly qualified on other hosts.
 
 Tests use source checking, native execution, and independent expected results.
+Per-suite platform notes below record each feature's delivery checks. The latest
+whole-workspace qualification is listed under [platform evidence](#platform-evidence).
 
 `tests/acquisition.rs` checks signature-directed ownership transfer and argument
 borrowing/reborrowing, including nested descriptors, slot rebinding, child
@@ -592,16 +594,19 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | 1.91, 1.98.1 | Backend baseline at `39bb3c4`: full gates and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Linux arm64 | Stable 1.99 | Subset at `8fa0330`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
 Linux arm64 tools came from the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), using `clang-23`, `llvm-23`, and
 `mlir-23-tools` with `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. Source was mounted
 read-only, with build artifacts separate from the host's Cargo target.
-Later ownership, origin, stored-borrowing, alias, and bit-operator changes have fresh macOS
-evidence only; Linux and Miri have not been rerun for them. Container evidence
-does not qualify bare-metal Linux, other distributions, or other libcs.
+The Linux refresh at `8fa0330` includes the ownership, origin, stored-borrowing,
+alias, numeric, formatting, local-inference, and declaration-scoped application
+changes since the backend baseline. It used stable Rust 1.99 and LLVM 23.1.2;
+source was read-only and the complete debug/release suites passed without skips.
+Miri was not rerun. Container evidence does not qualify bare-metal Linux, other
+distributions, or other libcs.
 
 The translated x86-64 runner reports a missing executable as child exit 127
 with empty output rather than a `NotFound` spawn error. A standalone Rust
