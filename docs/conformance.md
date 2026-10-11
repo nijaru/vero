@@ -623,8 +623,8 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | Stable 1.99 | Subset at `92910c5`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | Stable 1.99 | Subset at `92910c5`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
+| Linux arm64 | Stable 1.99 | Subset at `e415347`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Native Linux x86-64 | Stable 1.99 | Subset at `e415347`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
 Both native Linux routes used tools from the signed `llvm-toolchain-trixie-23` repository at
@@ -635,14 +635,18 @@ The native Linux refreshes include the ownership, origin, stored-borrowing,
 alias, numeric, formatting, local-inference, and declaration-scoped application
 changes since the backend baseline, plus the shared incoming and destruction
 schemas, consolidated descriptor occurrences, checked-library fallible Bytes
-reservation, rigid generic alias substitution, and local alias argument inference.
-The complete debug/release
-suites passed without skips on
-both routes. Native
-x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
+reservation, rigid generic alias substitution, local alias argument inference,
+and Copy requirements. The complete debug/release suites passed without skips on
+both routes. Native x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
 not resolve or qualify the translated runner below. Miri was not rerun.
 Container evidence does not qualify bare-metal Linux, other distributions,
 or other libcs.
+
+During Copy-requirement qualification, native x86-64's LLVM optimizer segfaulted
+in SROA while building the release float-to-integer conversion case. That case
+then passed three focused runs, followed by a complete unchanged-source gate run.
+The crash cause was not isolated; no execution fallback or weakened assertion
+was introduced.
 
 The translated x86-64 runner reports a missing executable as child exit 127
 with empty output rather than a `NotFound` spawn error. A standalone Rust
