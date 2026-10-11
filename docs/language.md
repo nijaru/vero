@@ -636,9 +636,11 @@ converts an I64 literal and returns an error rather than rejecting a U8 literal.
 Each takes one read-copy argument; Bool and references are not numeric inputs.
 
 Indexing, slicing, and byte writes check their storage bounds. Byte elements
-are U8; collection lengths and offsets are U64. Decimal printing, argument
-indexes, file limits, and hosted exit statuses retain their explicit I64
-contracts. Use explicit conversions at these boundaries.
+are U8; collection lengths, offsets, argument indexes, and file limits are U64.
+`print_u64` prints unsigned counts without narrowing; `print_i64` prints signed
+values. Hosted exit statuses remain I64. Signed inputs to nonnegative APIs
+require an explicit checked conversion, such as `U64.from(value)` (trapping)
+or `U64.try_from(value)` (typed NumericError).
 
 Floating literals contain decimal digits with a fractional part or exponent:
 `0.1`, `1.0`, `1e3`, and `1.5e-2`. Decimal points require digits on both sides;
@@ -738,14 +740,20 @@ loan. Byte slicing cannot report Boundary.
 |---|---|
 | `bytes()` | Empty owned `Bytes` |
 | `list()` | Empty owned `List[T]`, requiring a contextual element type |
-| `argument(index)` | `Result[Bytes, IoError]`; native executable is argument 0 |
-| `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only ByteView path and nonnegative I64 byte limit |
+| `argument(index)` | `Result[Bytes, IoError]`; U64 index, native executable is argument 0 |
+| `read_file(path, limit)` | `Result[Bytes, IoError]`; read-only ByteView path and U64 byte limit |
 | `print_view(view)` | `Result[Unit, IoError]`; exact bytes, flushed |
-| `print_i64(value)` | `Result[Unit, IoError]`; decimal plus LF, flushed |
+| `print_i64(value)` | `Result[Unit, IoError]`; I64 decimal plus LF, flushed |
+| `print_u64(value)` | `Result[Unit, IoError]`; full-range U64 decimal plus LF, flushed |
 
 `IoError` variants are `Argument`, `Open`, `Read`, `TooLarge`, and `Write`.
-Negative/unaddressable file limits return `TooLarge`; a read detects a byte
-beyond the cap rather than silently truncating. Unix arguments and paths
+Out-of-range argument indexes return `Argument`, including high U64 values.
+A file limit whose detection byte (`limit + 1`) overflows U64 or exceeds the
+target's addressable storage returns `TooLarge` before opening the path. A read
+detects a byte beyond the cap rather than silently truncating; an empty file
+succeeds with limit zero. The cap bounds accepted bytes, not peak allocation.
+Negative source inputs diagnose unless explicitly checked-converted; a failed
+conversion is a numeric trap/error, not an IoError. Unix arguments and paths
 preserve bytes.
 
 | Method | Receivers | Contract |
@@ -764,15 +772,16 @@ preserve bytes.
 Byte reads and writes use the ordinary U8 type and its arithmetic/conversion
 rules. Out-of-range literals diagnose; wider or signed values require an
 explicit conversion such as `U8.from(value)` or `U8.try_from(value)` before a
-write. Use `I64.from(byte)` for decimal printing. `Bytes` still has a dedicated
-owned representation; it is not yet a transparent alias of `List[U8]`.
+write. Use `print_u64(U64.from(byte))` or `print_i64(I64.from(byte))` for decimal
+printing. `Bytes` still has a dedicated owned representation; it is not yet a
+transparent alias of `List[U8]`.
 
 Collection indexes and slice endpoints are U64, including `.set`'s index.
 Integer literals infer that type from the operation; signed values need an
 explicit checked conversion. Bounds checks use the complete unsigned value
-before computing an address. Use `I64.from(length)` when passing a count to
-`print_i64`; there is no implicit signed conversion. Nonzero element storage
-must fit the target's addressable allocation limit. Zero-sized list counts
+before computing an address. Use `print_u64(length)` for counts without a
+signed conversion. Nonzero element storage must fit the target's addressable
+allocation limit. Zero-sized list counts
 retain their full U64 range and trap rather than wrap at the maximum.
 
 Mutable list-element access is not implemented. Shared descriptors in nominal

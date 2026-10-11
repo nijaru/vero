@@ -45,7 +45,10 @@ limit
 ```
 
 Reads are bounded to 1 MiB. Malformed data returns a typed parse error with a
-byte offset. See [the example](examples/README.md) for its format and behavior.
+byte offset. Argument indexes and file limits use U64, as do collection lengths
+and offsets. The example prints counts and offsets with `print_u64`; `print_i64`
+is available for signed values. Both print exact decimal plus LF and flush.
+See [the example](examples/README.md) for its format and behavior.
 
 ## CLI
 

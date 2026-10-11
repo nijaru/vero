@@ -2,8 +2,9 @@
 //! this file is not a compiler-crate module and has no source-language entry point.
 //!
 //! LLVM sees only opaque pointers and signless 64-bit integers. Collection
-//! counts/offsets are unsigned; status, layout, I/O limits and argument indexes
-//! retain their signed ABI contracts. Context is stack-owned by
+//! counts/offsets, I/O limits and argument indexes are unsigned; status, layout
+//! parameters and Context.argc are signed. Decimal output has distinct i64/u64
+//! entry points. Context is stack-owned by
 //! native main; argv and its C strings remain borrowed until main returns. Main
 //! calls k_rt_init before source execution to establish the process signal policy. Bytes
 //! unallocated empty handles are null; other handles own Box<Vec<u8>> or Box<RawList>.
@@ -142,12 +143,15 @@ unsafe fn view<'a>(data: *const c_void, len: u64) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) }
 }
 
-fn read_file(path: &[u8], limit: i64) -> Result<Vec<u8>, IoError> {
-    // Validate the detection byte before opening, including I64::MAX + 1.
+fn read_file(path: &[u8], limit: u64) -> Result<Vec<u8>, IoError> {
+    // Validate addressable storage for the detection byte before opening. The
+    // cap bounds accepted bytes, not Vec capacity or peak allocation.
     let detection_limit = limit.checked_add(1).ok_or(IoError::TooLarge)?;
+    let detection_size = usize::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
+    if detection_size > isize::MAX as usize {
+        return Err(IoError::TooLarge);
+    }
     let limit = usize::try_from(limit).map_err(|_| IoError::TooLarge)?;
-    let detection_limit = u64::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
-    usize::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
     let file = std::fs::File::open(std::path::Path::new(OsStr::from_bytes(path)))
         .map_err(|_| IoError::Open)?;
     let mut bytes = Vec::new();
@@ -210,7 +214,7 @@ fn stdout() -> Result<std::fs::File, IoError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_argument(
     ctx: *const c_void,
-    argument_index: i64,
+    argument_index: u64,
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() || ctx.is_null() {
@@ -220,17 +224,16 @@ pub unsafe extern "C" fn k_rt_argument(
     unsafe { out.write(ptr::null_mut()) };
     // SAFETY: ctx is a live, properly aligned Context borrowed from native main.
     let ctx = unsafe { &*ctx.cast::<Context>() };
-    if ctx.argc < 0 {
-        trap(6);
-    }
-    if argument_index < 0 || argument_index >= ctx.argc {
+    let argc = u64::try_from(ctx.argc).unwrap_or_else(|_| trap(6));
+    if argument_index >= argc {
         return IoError::Argument.status();
     }
+    let argument_index = usize::try_from(argument_index).unwrap_or_else(|_| trap(6));
     if ctx.argv.is_null() {
         trap(6);
     }
     // SAFETY: the bounds above establish a valid argv slot, borrowed from main.
-    let argument = unsafe { *ctx.argv.add(argument_index as usize) };
+    let argument = unsafe { *ctx.argv.add(argument_index) };
     if argument.is_null() {
         trap(6);
     }
@@ -249,7 +252,7 @@ pub unsafe extern "C" fn k_rt_argument(
 pub unsafe extern "C" fn k_rt_read_file(
     data: *const c_void,
     len: u64,
-    limit: i64,
+    limit: u64,
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() {
@@ -286,6 +289,15 @@ pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: u64) -> i64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_print_i64(value: i64) -> i64 {
+    print_decimal(value)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_print_u64(value: u64) -> i64 {
+    print_decimal(value)
+}
+
+fn print_decimal(value: impl std::fmt::Display) -> i64 {
     let result = (|| {
         let mut stdout = stdout()?;
         writeln!(stdout, "{value}").map_err(|_| IoError::Write)?;
@@ -1089,7 +1101,7 @@ mod tests {
             for (index, expected) in args.iter().enumerate() {
                 let mut out = ptr::null_mut();
                 assert_eq!(
-                    k_rt_argument(ptr::from_ref(&ctx).cast(), index as i64, &mut out),
+                    k_rt_argument(ptr::from_ref(&ctx).cast(), length(index), &mut out),
                     0
                 );
                 let copied = view(k_rt_bytes_data(out), k_rt_bytes_len(out));
@@ -1097,7 +1109,7 @@ mod tests {
                 assert_ne!(copied.as_ptr(), expected.as_ptr().cast::<u8>());
                 k_rt_bytes_drop(out);
             }
-            for index in [-1, 2, i64::MAX] {
+            for index in [2, 1 << 63, u64::MAX] {
                 let mut out = ptr::dangling_mut::<c_void>();
                 assert_eq!(
                     k_rt_argument(ptr::from_ref(&ctx).cast(), index, &mut out),
@@ -1150,21 +1162,25 @@ mod tests {
         // disjoint. Successful Bytes ownership is consumed before the next call.
         unsafe {
             let mut out = ptr::null_mut();
-            assert_eq!(
-                k_rt_read_file(
-                    path_bytes.as_ptr().cast(),
-                    length(path_bytes.len()),
-                    3,
-                    &mut out
-                ),
-                0
-            );
-            assert_eq!(
-                view(k_rt_bytes_data(out), k_rt_bytes_len(out)),
-                &[0, 255, 10]
-            );
-            k_rt_bytes_drop(out);
-            for limit in [0, 2, -1, i64::MAX] {
+            // The largest addressable detection bound still permits a small
+            // read; accepting a cap does not allocate the cap's size upfront.
+            for limit in [3, i64::MAX as u64 - 1] {
+                assert_eq!(
+                    k_rt_read_file(
+                        path_bytes.as_ptr().cast(),
+                        length(path_bytes.len()),
+                        limit,
+                        &mut out
+                    ),
+                    0
+                );
+                assert_eq!(
+                    view(k_rt_bytes_data(out), k_rt_bytes_len(out)),
+                    &[0, 255, 10]
+                );
+                k_rt_bytes_drop(out);
+            }
+            for limit in [0, 2, i64::MAX as u64, 1 << 63, u64::MAX] {
                 out = ptr::dangling_mut::<c_void>();
                 assert_eq!(
                     k_rt_read_file(
@@ -1193,8 +1209,9 @@ mod tests {
             for (path, limit, status) in [
                 (path_bytes, 10, 2),
                 (b"invalid\0path".as_slice(), 10, 2),
-                (path_bytes, -1, 4),
-                (path_bytes, i64::MAX, 4),
+                (path_bytes, i64::MAX as u64, 4),
+                (path_bytes, 1 << 63, 4),
+                (path_bytes, u64::MAX, 4),
                 (dir.0.as_os_str().as_bytes(), 10, 3),
             ] {
                 out = ptr::dangling_mut::<c_void>();
@@ -1283,6 +1300,9 @@ mod tests {
                     assert_eq!(k_rt_print_view(b"raw\0\xff".as_ptr().cast(), 5), 0);
                     assert_eq!(k_rt_print_i64(i64::MIN), 0);
                     assert_eq!(k_rt_print_i64(i64::MAX), 0);
+                    assert_eq!(k_rt_print_u64(0), 0);
+                    assert_eq!(k_rt_print_u64(1 << 63), 0);
+                    assert_eq!(k_rt_print_u64(u64::MAX), 0);
                 }
                 "stdout_closed" => {
                     unsafe extern "C" {
@@ -1291,6 +1311,7 @@ mod tests {
                     assert_eq!(close(1), 0);
                     assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
                     assert_eq!(k_rt_print_i64(42), 5);
+                    assert_eq!(k_rt_print_u64(u64::MAX), 5);
                 }
                 "stdout_broken_pipe" => {
                     break_pipe(1);
@@ -1298,6 +1319,7 @@ mod tests {
                     // Native main establishes SIGPIPE policy before source I/O.
                     assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
                     assert_eq!(k_rt_print_i64(42), 5);
+                    assert_eq!(k_rt_print_u64(u64::MAX), 5);
                 }
                 "stderr_broken_pipe_trap" => {
                     break_pipe(2);
@@ -1344,7 +1366,7 @@ mod tests {
         assert!(
             printed
                 .stdout
-                .ends_with(b"raw\0\xff-9223372036854775808\n9223372036854775807\n")
+                .ends_with(b"raw\0\xff-9223372036854775808\n9223372036854775807\n0\n9223372036854775808\n18446744073709551615\n")
         );
         let closed = probe("stdout_closed");
         assert!(closed.status.success(), "{closed:?}");

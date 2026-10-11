@@ -1371,7 +1371,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.runtime_result(&status, Some(&out), ty)
             }
-            Builtin::PrintView | Builtin::PrintI64 => {
+            Builtin::PrintView | Builtin::PrintI64 | Builtin::PrintU64 => {
                 let status = if matches!(builtin, Builtin::PrintView) {
                     let (data, length) = self.descriptor(&args[0]);
                     self.rt(
@@ -1382,8 +1382,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap()
                 } else {
                     let value = self.load(&args[0]);
-                    self.rt("k_rt_print_i64", &[(&value, "i64")], Some("i64"))
-                        .unwrap()
+                    let name = if matches!(builtin, Builtin::PrintI64) {
+                        "k_rt_print_i64"
+                    } else {
+                        "k_rt_print_u64"
+                    };
+                    self.rt(name, &[(&value, "i64")], Some("i64")).unwrap()
                 };
                 self.runtime_result(&status, None, ty)
             }
@@ -1652,6 +1656,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_print_i64(i64) -> i64
+  llvm.func @k_rt_print_u64(i64) -> i64
   llvm.func @k_rt_entry_error(!llvm.ptr, i64)
   llvm.func @k_rt_trap(i64, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_new() -> !llvm.ptr

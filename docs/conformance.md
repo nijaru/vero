@@ -62,7 +62,20 @@ rejected programs.
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
 | Primitive operators | Eight integer widths/signs, whole-function literal constraints and range selection, checked/wrapping/saturating/fallible arithmetic, cross-width conversions, bit patterns, signed/unsigned shifts and comparisons, independent count types, Bool equality, and operator precedence |
 | Layout and runtime | Padding, aligned variant payloads, shared schema DAGs, layout overflow, contiguous growth, nested destruction callbacks, zero-sized elements, and byte views |
-| CLI and I/O | Module loading, bounded reads, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
+| CLI and I/O | Module loading, U64 argument indexes/file limits, bounded reads, full-range signed/unsigned decimal output, Unix argument bytes, typed failures, trap/exit status, failed-tool diagnostics, source protection, and atomic installation |
+
+`tests/io.rs` checks U64 argument/limit signatures, signed-input rejection,
+explicit checked conversion, and distinct signed/unsigned printing contracts.
+Native cases pass dynamic high-bit/max U64 indexes and limits through the scalar
+ABI, reject unaddressable detection bytes before opening, print the full U64
+range exactly, preserve once-only operand effects, and return Write on a broken
+pipe. Dynamic negative inputs report NumericError.OutOfRange at the explicit
+conversion rather than reaching I/O. Standalone runtime cases preserve Unix
+argument bytes, null error outputs, exact/zero/oversize file caps, and closed or
+broken stdout errors for both numeric printers. The records CLI retains its
+valid/malformed/bounded-file protections while printing U64 lengths and offsets.
+These cases ran on macOS arm64; other hosts have not been retested for this API
+alignment.
 
 `tests/static_views.rs` checks distinct text/byte literal types, explicit borrowed
 byte conversion, rejected malformed/invalid UTF-8 escapes, and byte-preserving

@@ -557,6 +557,7 @@ impl Expr {
                     | Builtin::ReadFile
                     | Builtin::PrintView
                     | Builtin::PrintI64
+                    | Builtin::PrintU64
                     | Builtin::Len
                     | Builtin::ByteAt
                     | Builtin::AsBytes
@@ -667,6 +668,7 @@ pub(crate) enum Builtin {
     ReadFile,
     PrintView,
     PrintI64,
+    PrintU64,
     Len,
     ByteAt,
     AsBytes,

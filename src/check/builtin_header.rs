@@ -162,7 +162,7 @@ impl BuiltinHeader {
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
             ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
@@ -171,7 +171,7 @@ impl BuiltinHeader {
                         Mode::Read,
                         Ty::ByteView(Origin::inferred(function, span, 0)),
                     ),
-                    (Mode::Read, Ty::Integer(crate::ir::IntegerType::I64)),
+                    (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
                 ],
             ),
             Builtin::PrintView => (
@@ -181,9 +181,16 @@ impl BuiltinHeader {
                     Ty::ByteView(Origin::inferred(function, span, 0)),
                 )],
             ),
-            Builtin::PrintI64 => (
+            Builtin::PrintI64 | Builtin::PrintU64 => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::I64))],
+                vec![(
+                    Mode::Read,
+                    Ty::Integer(if matches!(builtin, Builtin::PrintI64) {
+                        ir::IntegerType::I64
+                    } else {
+                        ir::IntegerType::U64
+                    }),
+                )],
             ),
             _ => {
                 let receiver = receiver.expect("method receiver");

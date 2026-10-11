@@ -16,7 +16,9 @@ cargo run --locked -- run examples/records/main.kero -- examples/records/input.t
 Each record is `key=value` terminated by LF. Keys are nonempty ASCII letters,
 digits, or underscores. Values contain printable ASCII and may be empty or
 contain additional `=` bytes. Empty input is valid; blank records and CRLF are
-not. Input is at most 1 MiB.
+not. Input is at most 1 MiB. `argument` takes a U64 index; `read_file` takes a
+U64 byte limit. The example prints U64 lengths and offsets directly with
+`print_u64`, without converting to I64.
 
 Success prints the record count followed by one key per line, and exits 0.
 Malformed input prints a reason and zero-based byte offset, then exits 2:

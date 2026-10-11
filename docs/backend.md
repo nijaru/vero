@@ -61,11 +61,15 @@ reference pointees. Recursive owned trees therefore share finite layouts and
 destructor callbacks; no incomplete layout or per-element boxing is introduced.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
-for owned results. The LLVM i64 ABI carries unsigned collection lengths and
-offsets without narrowing or signed reinterpretation. Byte writes pass LLVM
+for owned results. Signless LLVM i64 carries collection lengths, offsets,
+argument indexes, and file limits as Rust u64 without narrowing or signed
+reinterpretation. `k_rt_argument(ctx, index: u64, out)` and
+`k_rt_read_file(data, len: u64, limit: u64, out)` return signed i64 statuses.
+`k_rt_print_i64(value: i64)` and `k_rt_print_u64(value: u64)` likewise return
+i64 statuses; both print exact decimal plus LF and flush. Byte writes pass LLVM
 i8 values to Rust u8 parameters; byte reads retain that width until an explicit
-numeric conversion. I/O limits, argument indexes, status codes, and layout
-parameters retain their signed contracts.
+numeric conversion. Status codes, layout parameters, and the context's native
+argc retain signed contracts.
 Nonzero list allocations are bounded by addressable size; zero-sized lists
 preserve full unsigned logical counts without allocating payload storage. Status zero means success; statuses 1–5 map to `IoError`
 variants Argument, Open, Read, TooLarge, and Write. A stack context carries
@@ -196,9 +200,13 @@ initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
 cleanup guarantee. Allocation failure is not a typed Kero error.
 
-File reads detect a byte beyond their bound. Arguments and paths preserve Unix
-bytes. Output uses a temporary owned duplicate of stdout, preserving typed
-write and flush failures even when stdout is invalid. Flushing is not disk
+File reads check `limit + 1` for U64 overflow and addressable storage before
+opening, returning TooLarge on failure. They detect a byte beyond the cap,
+which bounds accepted bytes rather than peak allocation. Argument access compares
+the full U64 index with validated native argc before computing an argv address.
+Arguments and paths preserve Unix bytes. Output uses a temporary owned duplicate
+of stdout, preserving typed write and flush failures even when stdout is invalid.
+Flushing is not disk
 synchronization, and destruction is not successful finalization. Hosted entry
 accepts Unit/I64 success and closed application errors. The checked entry policy
 selects status; reporting lends a static qualified type/outer-variant byte label

@@ -186,6 +186,14 @@ conversions return ordinary Results with a distinct NumericError type. Builtin e
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.
 
+I/O builtin headers constrain argument indexes and file limits to U64.
+`print_u64` accepts U64; `print_i64` accepts I64. Signed inputs to nonnegative
+contracts must use an explicit numeric conversion; no call adjustment or native
+cast supplies one. These resolved builtins lower to distinct scalar runtime
+entry points, retaining full unsigned values even though LLVM i64 is signless.
+Native lowering builds typed IoError results from runtime status and opaque
+owned output; numeric conversion failure remains a numeric error or trap.
+
 Float arithmetic lowers with no fast-math flags; comparisons distinguish ordered
 equality/order from unordered inequality. `mul_add` has a distinct resolved
 Builtin and uses LLVM fma, not optional contraction of ordinary multiply/add.
