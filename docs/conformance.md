@@ -607,8 +607,8 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | Stable 1.99 | Subset at `e578d96`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | Stable 1.99 | Subset at `59ac54b`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
+| Linux arm64 | Stable 1.99 | Subset at `0be8b7a`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Native Linux x86-64 | Stable 1.99 | Subset at `0be8b7a`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
 Both native Linux routes used tools from the signed `llvm-toolchain-trixie-23` repository at
@@ -618,8 +618,9 @@ read-only, with build artifacts separate from the host's Cargo target.
 The native Linux refreshes include the ownership, origin, stored-borrowing,
 alias, numeric, formatting, local-inference, and declaration-scoped application
 changes since the backend baseline, plus the shared incoming and destruction
-schemas. The x86-64 refresh also includes consolidated descriptor occurrences.
-The complete debug/release suites passed without skips on both routes. Native
+schemas, consolidated descriptor occurrences, and checked-library fallible
+Bytes reservation. The complete debug/release suites passed without skips on
+both routes. Native
 x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
 not resolve or qualify the translated runner below. Miri was not rerun.
 Container evidence does not qualify bare-metal Linux, other distributions,
