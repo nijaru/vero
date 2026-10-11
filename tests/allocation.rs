@@ -1,0 +1,131 @@
+mod support;
+use std::process::Command;
+use support::{Directory, expect};
+
+#[test]
+fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
+    for source in [
+        "fn main()->I64{var b=bytes();let _=b.try_reserve(8);0}",
+        "import std.alloc\nfn grow['a](move b:&'a mut Bytes)->Result[Unit,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow(&mut b)}",
+        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(b,0)}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    // Reservation requires exclusive access even when it would do no work or
+    // fail at runtime. A body/constant-specific exception must not bypass loans.
+    for (source, code) in [
+        (
+            "fn main()->I64{let b=bytes();let _=b.try_reserve(0);0}",
+            "B",
+        ),
+        (
+            "fn main()->I64{var b=bytes();let v=b.view();let _=b.try_reserve(18446744073709551615);I64.from(v.len())}",
+            "B",
+        ),
+        (
+            "fn main()->I64{var b=bytes();let r=&b;let _=r.try_reserve(0);0}",
+            "B",
+        ),
+        (
+            "fn main()->I64{var b=bytes();let n:I64=8;let _=b.try_reserve(n);0}",
+            "T",
+        ),
+        ("fn main()->I64{var b=bytes();b.try_reserve(0);0}", "T003"),
+        (
+            "fn main()->I64{var b=bytes();let _=Bytes['static].try_reserve(b,0);0}",
+            "T",
+        ),
+        (
+            "fn main()->I64{var b=bytes();let _=_bytes_try_reserve(b,8);0}",
+            "N",
+        ),
+        (
+            "import std.alloc\nfn main()->I64{var b=bytes();let _=alloc._bytes_try_reserve(b,8);0}",
+            "N",
+        ),
+        (
+            "impl Bytes{fn try_reserve(mut self:Bytes,n:U64)->Unit{let _=n}}\nfn main()->I64{0}",
+            "T",
+        ),
+        (
+            "type Buffer=Bytes\nimpl Buffer{fn extra(self:Buffer)->Unit{}}\nfn main()->I64{0}",
+            "N",
+        ),
+    ] {
+        let error = vero::check_source(source).err().expect(source);
+        assert!(error.code.starts_with(code), "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn native_bytes_reservation_preserves_contents_and_propagates_structured_errors() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+import std.alloc
+struct Guard{number:I64}
+impl Drop for Guard{fn drop(mut self:Guard)->Unit{let _=print_i64(self.number)}}
+fn fail()->Result[Unit,alloc.AllocationError]{
+    let _guard=Guard{number:99}
+    var b=bytes()
+    b.push(90)
+    b.try_reserve(18446744073709551615)?
+    Ok(())
+}
+fn main()->Result[Unit,alloc.AllocationError]{
+    var b=bytes()
+    Bytes.try_reserve(b,0)?
+    b.try_reserve(3)?
+    let _=print_u64(b.len())
+    b.push(65);b.push(66);b.push(67)
+    match b.try_reserve(9223372036854775807){
+        Ok(_)=>{return Err(alloc.AllocationError.OutOfMemory)},
+        Err(error)=>{match error{
+            alloc.AllocationError.OutOfMemory=>{return Err(error)},
+            alloc.AllocationError.CapacityOverflow=>{}
+        }}
+    }
+    let _=print_view(b.view())
+    let _=print_u64(b.len())
+    b.try_reserve(32)?
+    b.push(68)
+    let _=print_view(b.view())
+    fail()
+}
+"#,
+        "bytes-reservation",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        1,
+        b"0\nABC3\nABCD99\n",
+        b"std::alloc.AllocationError.CapacityOverflow\n",
+    );
+}
+
+#[test]
+fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
+    let directory = Directory::new();
+    directory.write(
+        "grow.vro",
+        "import std.alloc as memory\npub fn grow(mut b:Bytes)->Result[Unit,memory.AllocationError]{b.try_reserve(1)}",
+    );
+    let binary = directory.build(
+        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow.grow(b)}",
+        "allocation-identity",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    directory.write(
+        "std/alloc.vro",
+        "pub fn reserve(mut b:Bytes,n:U64)->I64{_bytes_try_reserve(b,n)}",
+    );
+    let main = directory.write(
+        "forged.vro",
+        "import \"std/alloc.vro\" as alloc\nfn main()->I64{0}",
+    );
+    let error = vero::compile(&main)
+        .err()
+        .expect("file names cannot grant trust");
+    assert!(error.contains("N002"), "{error}");
+    assert!(error.contains("_bytes_try_reserve"), "{error}");
+}

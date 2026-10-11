@@ -3,7 +3,7 @@ use super::{
     types::{Origins, Position},
 };
 use crate::ast;
-use crate::ir::{CheckedProgram, Ty, origins::Owner};
+use crate::ir::{CheckedProgram, Ty, origins::Owner as OriginOwner};
 use crate::source::{Diagnostic, Result, Span};
 
 #[derive(Clone, Copy)]
@@ -15,10 +15,20 @@ pub(super) struct Member {
     destructor: bool,
 }
 
+// Member namespaces are distinct from origin-binder namespaces: primitive
+// Bytes has a defining library but no nominal origin parameters.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Owner {
+    Record(usize),
+    Enum(usize),
+    Bytes,
+}
+
 pub(super) fn owner(ty: &Ty) -> Option<Owner> {
     match ty {
         Ty::Record(id, _) => Some(Owner::Record(*id)),
         Ty::Enum(id, _) => Some(Owner::Enum(*id)),
+        Ty::Bytes => Some(Owner::Bytes),
         _ => None,
     }
 }
@@ -49,27 +59,32 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     ));
                 };
-                if path.len() == 1 && super::reserved_name(&path[0]) {
+                let primitive = path.as_slice() == ["Bytes"]
+                    && self.inputs[module].standard == Some(crate::stdlib::Module::Alloc);
+                if !primitive && path.len() == 1 && super::reserved_name(&path[0]) {
                     return Err(Diagnostic::new(
                         *span,
                         "T001",
                         "inherent implementation requires a nominal type",
                     ));
                 }
-                match self.symbol(module, path, ty.span)? {
-                    super::Symbol::Record(_) | super::Symbol::Enum(_) | super::Symbol::Alias(_) => {
+                if !primitive {
+                    match self.symbol(module, path, ty.span)? {
+                        super::Symbol::Record(_)
+                        | super::Symbol::Enum(_)
+                        | super::Symbol::Alias(_) => {}
+                        super::Symbol::Function(_) => {
+                            return Err(Diagnostic::new(
+                                *span,
+                                "T001",
+                                "inherent implementation requires a nominal type",
+                            ));
+                        }
                     }
-                    super::Symbol::Function(_) => {
-                        return Err(Diagnostic::new(
-                            *span,
-                            "T001",
-                            "inherent implementation requires a nominal type",
-                        ));
-                    }
-                };
+                }
                 let implementation = program.implementations.len();
                 let mut origins =
-                    Origins::declaration(Owner::Implementation(implementation), binders)?;
+                    Origins::declaration(OriginOwner::Implementation(implementation), binders)?;
                 let mut bounds = origins.bounds(declared_bounds)?;
                 let ty = self.type_in(program, module, ty, &mut origins, Position::Declaration)?;
                 let owner = owner(&ty).ok_or_else(|| {
@@ -82,13 +97,24 @@ impl<'a> Names<'a> {
                 let defining_module = match owner {
                     Owner::Record(id) => program.records[id].module,
                     Owner::Enum(id) => program.enums[id].module,
-                    _ => unreachable!("nominal owner"),
+                    Owner::Bytes => self
+                        .inputs
+                        .iter()
+                        .position(|input| input.standard == Some(crate::stdlib::Module::Alloc))
+                        .expect("prelude Bytes defining module"),
                 };
                 if defining_module != module {
                     return Err(Diagnostic::new(
                         *span,
                         "N003",
                         "inherent implementation must be in the type's defining module",
+                    ));
+                }
+                if owner == Owner::Bytes && (*destructor || !binders.is_empty()) {
+                    return Err(Diagnostic::new(
+                        *span,
+                        "T001",
+                        "primitive Bytes implementation has no origin binders or custom Drop",
                     ));
                 }
                 if *destructor {
@@ -138,7 +164,7 @@ impl<'a> Names<'a> {
                             .variants
                             .iter()
                             .any(|(name, _)| name == &function.name),
-                        _ => unreachable!("nominal owner"),
+                        Owner::Bytes => false,
                     };
                     let receiver = function
                         .params

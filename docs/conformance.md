@@ -474,8 +474,21 @@ the writable-slot insertion ABI. The native empty-owner case in
 record fields/mutable parameters/references, replacement, and transfer into an
 outer list. NULL success is distinguished by status and initialized ownership,
 not mistaken for a missing owner. Debug/release/Rust 1.91 gates and the records CLI
-passed on macOS arm64. Recoverable allocation, other hosts, and Miri remain
-unqualified for this slice.
+passed on macOS arm64. Fallible Bytes reservation has separate evidence below;
+fallible List growth and Miri remain unqualified.
+
+`tests/allocation.rs` qualifies ordinary mutable receiver access, U64 counts,
+Result obligations, allocation-error identity across imports, and private
+intrinsic isolation. Native cases preserve existing bytes after capacity failure,
+reserve then insert, propagate a structured error, and run early-error cleanup.
+The runtime allocator tests independently refuse the empty buffer's payload and
+metadata allocations and an existing owner's reallocation. They check unchanged
+owners, capacity, and contents, release of unpublished payload storage, and no
+allocations during the promised additional insertions. Zero reservation and
+impossible capacity requests allocate nothing. Full debug/release gates and the
+records CLI passed on macOS arm64 and native Debian 13 Linux arm64/x86-64.
+Allocator refusal is injected in standalone Rust tests, not through the native
+library error-conversion branch. Miri and OS-termination recovery are unqualified.
 
 Trap cases now require exact source locations as well as reason, status 70, operand
 effects, and absence of unwind. Numeric, conversion, bounds, slicing, Drop, and

@@ -124,10 +124,12 @@ build script.
 
 `import std.text` loads the embedded text library with alias `text`;
 `import std.text as words` chooses another alias. It is parsed and checked as
-ordinary source in the same program, once per source graph. Only `std.text` is
-currently shipped; unknown standard modules diagnose. A quoted file path, even
-one named `std/text.vro`, remains an ordinary user module and gains no trusted
-operations. In-memory `check_source` supports standard imports without a project
+ordinary source in the same program, once per source graph. `std.alloc` is also
+shipped and loaded as part of the prelude to define `Bytes.try_reserve`;
+`import std.alloc` makes its error names available through alias `alloc`.
+Unknown standard modules diagnose. A quoted file path, even one named
+`std/text.vro` or `std/alloc.vro`, remains an ordinary user module and gains no
+trusted operations. In-memory `check_source` supports standard imports without a project
 path; relative file imports still require one.
 
 Builtin type names (including reserved `Never`), `Ok`/`Err`, and free builtin
@@ -420,8 +422,9 @@ fn save['a](mut target: Result[ByteView['a], Unit], input: ByteView['a]) -> Unit
 ```
 
 Constructing empty `Bytes` or `List[T]` allocates no payload or owner metadata.
-First insertion may allocate; allocation failure remains fatal in the implemented
-subset. Empty byte copying and empty text append also need no allocation.
+First insertion may allocate; `push` remains a fatal-allocation convenience.
+`Bytes.try_reserve` provides explicit fallible reservation, including owner
+metadata. Empty byte copying and empty text append also need no allocation.
 
 A list owns its allocation and stored descriptors, not their referents. `push`
 retains the inserted value's loans; moving a list retains its obligations.
@@ -801,6 +804,7 @@ preserve bytes.
 | `.slice(start, end)` | Bytes, ByteView, TextView | Borrowed ByteView or TextView; trap on invalid bounds/text boundaries |
 | `.try_slice(start, end)` | Bytes, ByteView, TextView | `Result[ByteView/TextView, SliceError]` with the same source origin |
 | `.push(value)` | Mutable Bytes, List | U8 byte or transferred item; may grow storage |
+| `.try_reserve(additional)` | Mutable Bytes | `Result[Unit, alloc.AllocationError]`; U64 additional byte count |
 | `.set(index, byte)` | Mutable Bytes | Bounds-checked replacement with a U8 byte |
 
 Byte reads and writes use the ordinary U8 type and its arithmetic/conversion
@@ -820,7 +824,33 @@ retain their full U64 range and trap rather than wrap at the maximum.
 
 Mutable list-element access is not implemented. Shared descriptors in nominal
 values and containers retain their referent loans. Owning collections use the
-hosted allocator; allocation failure is not a typed error.
+hosted allocator. List growth and infallible byte operations still terminate on
+allocation failure.
+
+`Bytes.try_reserve(additional)` is an ordinary checked library method. Import
+`std.alloc` to name `alloc.AllocationError.OutOfMemory` or
+`alloc.AllocationError.CapacityOverflow`. On failure, the owner, capacity, and
+contents remain unchanged. On success, the current length is unchanged and
+there is space for that many additional byte insertions without another
+allocation. Reserving zero does not allocate. Impossible capacities return an
+error rather than wrapping or trapping; allocator refusal is recoverable, OS
+termination is not. Reservation requires exclusive receiver access even for
+zero or a request that will fail, so live views still prevent the call.
+
+```vero
+import std.alloc
+fn main() -> Result[Unit, alloc.AllocationError] {
+    var buffer = bytes()
+    buffer.try_reserve(3)?
+    buffer.push(65)
+    buffer.push(66)
+    buffer.push(67)
+    Ok(())
+}
+```
+
+Fallible List growth, `try_push`, and other fallible allocating constructors are
+not implemented.
 
 ### Owning text
 

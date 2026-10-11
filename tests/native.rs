@@ -54,7 +54,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/main.vro");
     let checked = cli().arg("check").arg(&source).output().unwrap();
-    expect(&checked, 0, b"checked 2 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 3 source file(s)\n", b"");
     let binary = directory.build(&source, "records");
     for (name, input, status, expected) in [
         (
@@ -1093,7 +1093,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
     expect(
         &cli().arg("check").arg(&source).output().unwrap(),
         0,
-        b"checked 2 source file(s)\n",
+        b"checked 3 source file(s)\n",
         b"",
     );
     let binary = directory.build(&source, "origin-aliases");
@@ -1169,7 +1169,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     expect(
         &cli().arg("check").arg(&source).output().unwrap(),
         0,
-        b"checked 2 source file(s)\n",
+        b"checked 3 source file(s)\n",
         b"",
     );
     let binary = directory.build(&source, "aliases");
@@ -2298,7 +2298,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         .arg(&source)
         .output()
         .unwrap();
-    expect(&output, 0, b"checked 1 source file(s)\n", b"");
+    expect(&output, 0, b"checked 2 source file(s)\n", b"");
     for invalid in [false, true] {
         fs::write(
             &source,
@@ -2339,7 +2339,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
             .output()
             .unwrap(),
         0,
-        b"checked 1 source file(s)\n",
+        b"checked 2 source file(s)\n",
         b"",
     );
     let failed = cli()
@@ -2379,7 +2379,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         "import \"./shared.vro\"\npub fn value() -> I64 { shared.value() }",
     );
     let main = directory.write("main.vro", "import \"left.vro\"\nimport \"right.vro\"\nfn main() -> I64 { left.value() + right.value() }");
-    assert_eq!(vero::compile(&main).unwrap().source_count(), 4);
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 5);
     fs::write(
         &main,
         "import \"shared.vro\"\nimport \"./shared.vro\"\nfn main() -> I64 { 0 }",
@@ -2420,7 +2420,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         "import \"main.vro\" as root\npub fn value()->I64{root.finish()}",
     );
     fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
-    assert_eq!(vero::compile(&main).unwrap().source_count(), 2);
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 3);
     let binary = directory.build(&main, "cycle");
     expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
     for source in [
@@ -2464,7 +2464,7 @@ fn main()->Result[I64,IoError] {
 }
 "#);
     let checked = cli().arg("check").arg(&main).output().unwrap();
-    expect(&checked, 0, b"checked 2 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 3 source file(s)\n", b"");
     let binary = directory.build(&main, "privacy");
     expect(
         &Command::new(binary).output().unwrap(),

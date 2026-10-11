@@ -595,6 +595,7 @@ impl Expr {
                     | Builtin::TrustedTextView
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
+                    | Builtin::TryReserveBytes
                     | Builtin::Slice
                     | Builtin::TrySlice
                     | Builtin::View
@@ -706,6 +707,7 @@ pub(crate) enum Builtin {
     TrustedTextView,
     CopyTextBytes,
     AppendTextBytes,
+    TryReserveBytes,
     ListAt,
     Slice,
     TrySlice,

@@ -437,7 +437,7 @@ struct Names<'a> {
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,
     aliases: aliases::Aliases<'a>,
-    methods: BTreeMap<Owner, BTreeMap<String, methods::Member>>,
+    methods: BTreeMap<methods::Owner, BTreeMap<String, methods::Member>>,
 }
 
 impl Names<'_> {

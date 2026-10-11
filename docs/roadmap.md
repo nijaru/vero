@@ -76,7 +76,8 @@ Implementation follows semantic dependency:
 
 Contract-directed acquisition and argument adjustment, recursive record patterns
 with `..`, sequential shadowing, local List/Result component inference,
-declaration-scoped origin applications, and U64 I/O counts/printing are implemented. User type generics/traits,
+declaration-scoped origin applications, U64 I/O counts/printing, and fallible
+Bytes reservation are implemented. User type generics/traits,
 closures/opaque callables, constructor values/error adapters, and scoped
 resource helpers remain core work,
 not delivered features. Allocation-preserving origin-reset APIs remain an

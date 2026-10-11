@@ -5,7 +5,7 @@
 //! constructor or member here does not establish its lifetime or permission.
 use super::{
     Names, Symbol,
-    methods::{Member, owner},
+    methods::{Member, Owner as MemberOwner, owner},
     type_application::{Obligations, TypeApplication},
 };
 use crate::{
@@ -427,9 +427,11 @@ impl ValueTypes<'_> {
         let Some((name, prefix)) = path.names.split_last() else {
             return Ok(None);
         };
+        let primitive = prefix == ["Bytes"];
         let nominal = match self.symbol(prefix) {
-            Some(Symbol::Record(id)) => Some(Owner::Record(id)),
-            Some(Symbol::Enum(id)) => Some(Owner::Enum(id)),
+            _ if primitive => Some(MemberOwner::Bytes),
+            Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
+            Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
             Some(Symbol::Alias(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
                 owner(&self.names.alias_template(self.program, id, span)?.ty)
@@ -442,7 +444,9 @@ impl ValueTypes<'_> {
         let Some(member) = self.names.member(nominal, name, self.module, span)? else {
             return Ok(None);
         };
-        self.names.symbol(self.module, prefix, span)?;
+        if !primitive {
+            self.names.symbol(self.module, prefix, span)?;
+        }
         path.check_applications(&[prefix.len(), path.names.len()], span)?;
         let type_arguments = path.arguments_for(prefix.len());
         let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
@@ -457,7 +461,24 @@ impl ValueTypes<'_> {
         let mut ty = if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
             self.alias(id, type_arguments, None, base.span)?
         } else {
-            self.nominal(nominal, type_arguments, None, base.span)?
+            match nominal {
+                MemberOwner::Record(id) => {
+                    self.nominal(Owner::Record(id), type_arguments, None, base.span)?
+                }
+                MemberOwner::Enum(id) => {
+                    self.nominal(Owner::Enum(id), type_arguments, None, base.span)?
+                }
+                MemberOwner::Bytes => {
+                    if type_arguments.is_some() {
+                        return Err(Diagnostic::new(
+                            base.span,
+                            "T001",
+                            "Bytes takes no type or origin arguments",
+                        ));
+                    }
+                    TypeUse::plain(Ty::Bytes, base.span)
+                }
+            }
         };
         ty.application.obligations.extend(Obligations::for_type(
             self.program,

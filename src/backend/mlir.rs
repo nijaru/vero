@@ -1476,6 +1476,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 );
                 self.unit()
             }
+            Builtin::TryReserveBytes => {
+                let additional = self.load(&args[1]);
+                let status = self
+                    .rt(
+                        "k_rt_bytes_try_reserve",
+                        &[(&args[0].ptr, PTR), (&additional, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.materialize(ty, &status)
+            }
             Builtin::ValidateText => self.validate_text(&args[0], ty),
             Builtin::CountScalars => {
                 let (data, len) = self.descriptor(&args[0]);
@@ -1656,6 +1667,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_copy(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64)
+  llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64

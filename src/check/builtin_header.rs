@@ -149,6 +149,13 @@ impl BuiltinHeader {
                     ),
                 ],
             ),
+            Builtin::TryReserveBytes => (
+                Ty::Integer(ir::IntegerType::I64),
+                vec![
+                    (Mode::Mut, Ty::Bytes),
+                    (Mode::Read, Ty::Integer(ir::IntegerType::U64)),
+                ],
+            ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

@@ -48,6 +48,15 @@ its incoming loan, not the reference slot. InvalidText owns rejected bytes as an
 ordinary record; generated cleanup and affinity need no Text-specific route.
 There is no package discovery, source initialization, or alternate evaluator.
 
+The loader also includes `std.alloc` in the prelude. Its ordinary checked
+`Bytes.try_reserve` method and nominal `AllocationError` use the same receiver,
+Result, and cleanup rules as user declarations. Bytes' member namespace belongs
+to that fixed library module, not an origin-binder namespace. Only its private
+reservation primitive crosses the opaque runtime boundary; it borrows the
+writable owner slot and returns a scalar status. A failed payload or metadata
+allocation never publishes a new owner. Backend lowering neither recognizes
+public error names nor reconstructs library policy.
+
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
 are separate, memoized nominal properties. The inert `#[must_use]` attribute
 marks records and enums; field/payload classification propagates it, including

@@ -134,7 +134,7 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         enum Visit {
             Enter(Vec<Component>, Ty),
-            Leave(crate::ir::origins::Owner),
+            Leave(crate::check::methods::Owner),
             Sum {
                 place: Place,
                 remaining: Vec<(usize, Option<Ty>)>,

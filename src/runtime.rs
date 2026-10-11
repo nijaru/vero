@@ -16,7 +16,8 @@
 //! Generated code owns layout, initialization, access checking and cleanup:
 //! records drop fields in declaration order, locals/parameters in reverse order.
 //! Runtime calls must not unwind. Typed errors release their temporary resources;
-//! traps and allocator failure provide no cleanup guarantee.
+//! traps and fatal allocation conveniences provide no cleanup guarantee.
+//! Explicit fallible reservation reports refusal without changing contents.
 
 #[cfg(not(all(unix, target_pointer_width = "64")))]
 compile_error!("Vero's internal native runtime requires a 64-bit Unix host");
@@ -327,6 +328,61 @@ unsafe fn bytes_mut(slot: &mut *mut c_void) -> &mut Vec<u8> {
     }
     // SAFETY: first mutation initialized the unique owner, or it already existed.
     unsafe { &mut *slot.cast::<Vec<u8>>() }
+}
+
+/// # Safety
+/// handle points to the exclusively borrowed writable slot of a live Bytes owner.
+/// No view or other loan into its storage may remain live across this call.
+/// Returns 0 on success, 1 on allocator refusal, or 2 on capacity overflow.
+/// Failure preserves the owner and contents; success reserves additional bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_bytes_try_reserve(handle: *mut *mut c_void, additional: u64) -> i64 {
+    // SAFETY: the caller lends its initialized owner slot exclusively.
+    let slot = unsafe { &mut *handle };
+    if additional == 0 {
+        return 0;
+    }
+    let Ok(additional) = usize::try_from(additional) else {
+        return 2;
+    };
+    let len = if slot.is_null() {
+        0
+    } else {
+        // SAFETY: the nonnull handle owns an initialized Vec<u8>.
+        unsafe { (&*slot.cast::<Vec<u8>>()).len() }
+    };
+    if len
+        .checked_add(additional)
+        .is_none_or(|capacity| capacity > isize::MAX as usize)
+    {
+        return 2;
+    }
+    if !slot.is_null() {
+        // SAFETY: the caller's exclusive loan covers the existing owner.
+        let bytes = unsafe { &mut *slot.cast::<Vec<u8>>() };
+        return if bytes.try_reserve_exact(additional).is_ok() {
+            0
+        } else {
+            1
+        };
+    }
+    let mut bytes = Vec::<u8>::new();
+    if bytes.try_reserve_exact(additional).is_err() {
+        return 1;
+    }
+    // A reservation on an empty buffer must retain capacity, unlike an empty
+    // copy. Allocate the Box-compatible metadata fallibly, publishing the owner
+    // only after both allocations succeed. On failure, bytes frees its payload.
+    // SAFETY: Vec<u8> has a nonzero valid layout; null is handled before writing.
+    let owner = unsafe { alloc(Layout::new::<Vec<u8>>()) }.cast::<Vec<u8>>();
+    if owner.is_null() {
+        return 1;
+    }
+    // SAFETY: the allocation is aligned and large enough for this Vec. Moving it
+    // initializes unique ownership, later consumed by k_rt_bytes_drop's Box.
+    unsafe { owner.write(bytes) };
+    *slot = owner.cast();
+    0
 }
 
 /// # Safety
@@ -731,22 +787,59 @@ mod tests {
     static ALLOCATOR: CountingAllocator = CountingAllocator;
     thread_local! {
         static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+        static DEALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+        static REJECT_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
     }
 
-    // SAFETY: every operation delegates the same pointer/layout to System;
-    // thread-local scalar counting does not allocate or change ownership.
+    fn allocation_allowed() -> bool {
+        ALLOCATIONS.with(|count| count.set(count.get() + 1));
+        REJECT_AFTER.with(|remaining| match remaining.get() {
+            None => true,
+            Some(0) => {
+                remaining.set(None);
+                false
+            }
+            Some(count) => {
+                remaining.set(Some(count - 1));
+                true
+            }
+        })
+    }
+
+    fn refuse_allocation<T>(after: usize, operation: impl FnOnce() -> T) -> T {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                REJECT_AFTER.with(|remaining| remaining.set(None));
+            }
+        }
+        REJECT_AFTER.with(|remaining| remaining.set(Some(after)));
+        let reset = Reset;
+        let result = operation();
+        drop(reset);
+        result
+    }
+
+    // SAFETY: successful operations delegate the same pointer/layout to System;
+    // rejection returns null without freeing the old allocation. Thread-local
+    // scalar counting and fault injection do not allocate or change ownership.
     unsafe impl std::alloc::GlobalAlloc for CountingAllocator {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            if !allocation_allowed() {
+                return ptr::null_mut();
+            }
             // SAFETY: the allocator caller supplies a valid allocation layout.
             unsafe { std::alloc::GlobalAlloc::alloc(&std::alloc::System, layout) }
         }
         unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            DEALLOCATIONS.with(|count| count.set(count.get() + 1));
             // SAFETY: the caller transfers the matching System allocation/layout.
             unsafe { std::alloc::GlobalAlloc::dealloc(&std::alloc::System, pointer, layout) };
         }
         unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
-            ALLOCATIONS.with(|count| count.set(count.get() + 1));
+            if !allocation_allowed() {
+                return ptr::null_mut();
+            }
             // SAFETY: the caller supplies the original allocation and valid new size.
             unsafe { std::alloc::GlobalAlloc::realloc(&std::alloc::System, pointer, layout, size) }
         }
@@ -771,6 +864,77 @@ mod tests {
             k_rt_list_drop(list);
         }
         assert_eq!(ALLOCATIONS.with(Cell::get), before);
+    }
+
+    #[test]
+    fn bytes_reservation_covers_payload_metadata_and_capacity_failures() {
+        let mut empty = k_rt_bytes_new();
+        let before = ALLOCATIONS.with(Cell::get);
+        // SAFETY: empty is a unique initialized owner slot with no live views.
+        unsafe {
+            assert_eq!(k_rt_bytes_try_reserve(&mut empty, 0), 0);
+            assert_eq!(k_rt_bytes_try_reserve(&mut empty, u64::MAX), 2);
+        }
+        assert_eq!(ALLOCATIONS.with(Cell::get), before);
+        assert!(empty.is_null());
+        // Fail each allocation independently: payload first, owner metadata next.
+        for after in [0, 1] {
+            let releases = DEALLOCATIONS.with(Cell::get);
+            // SAFETY: the exclusive empty owner slot remains live on failure.
+            let status =
+                refuse_allocation(after, || unsafe { k_rt_bytes_try_reserve(&mut empty, 8) });
+            assert_eq!(status, 1);
+            assert!(empty.is_null());
+            assert_eq!(DEALLOCATIONS.with(Cell::get) - releases, after);
+        }
+        // SAFETY: the input literal is live, and the returned owner is unique.
+        let mut bytes = unsafe { k_rt_bytes_copy(b"abc".as_ptr().cast(), 3) };
+        let owner = bytes;
+        // SAFETY: no view is retained across reservation. These raw pointers are
+        // compared only after failure, when the original allocation must survive.
+        unsafe {
+            let data = k_rt_bytes_data(bytes);
+            let capacity = (&*bytes.cast::<Vec<u8>>()).capacity();
+            let status = refuse_allocation(0, || k_rt_bytes_try_reserve(&mut bytes, 4096));
+            assert_eq!(status, 1);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, isize::MAX as u64), 2);
+            assert_eq!(bytes, owner);
+            assert_eq!(k_rt_bytes_data(bytes), data);
+            assert_eq!((&*bytes.cast::<Vec<u8>>()).capacity(), capacity);
+            assert_eq!(view(data, k_rt_bytes_len(bytes)), b"abc");
+            k_rt_bytes_drop(bytes);
+            k_rt_bytes_drop(empty);
+        }
+    }
+
+    #[test]
+    fn bytes_reservation_retains_empty_capacity_and_guarantees_insertions() {
+        let mut bytes = k_rt_bytes_new();
+        // SAFETY: bytes is an exclusively owned slot, with no outstanding views.
+        unsafe {
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8), 0);
+            assert_eq!(k_rt_bytes_len(bytes), 0);
+            assert!(!bytes.is_null());
+            let owner = bytes;
+            let before = ALLOCATIONS.with(Cell::get);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8), 0);
+            for byte in 0..8 {
+                k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
+            }
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(bytes, owner);
+            assert_eq!(k_rt_bytes_len(bytes), 8);
+            assert_eq!(view(k_rt_bytes_data(bytes), 8), &[0, 1, 2, 3, 4, 5, 6, 7]);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 32), 0);
+            let before = ALLOCATIONS.with(Cell::get);
+            for byte in 8..40 {
+                k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
+            }
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(bytes, owner);
+            assert_eq!(k_rt_bytes_len(bytes), 40);
+            k_rt_bytes_drop(bytes);
+        }
     }
 
     // SAFETY comments on test blocks describe the fixture's actual ownership,
