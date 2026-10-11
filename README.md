@@ -9,9 +9,9 @@ The language and its APIs are unstable.
 
 Use the latest stable Rust toolchain with Cargo, and LLVM 23 with MLIR tools.
 Run `rustup update stable` before building; the repository selects `stable`.
-Older Rust compatibility is not maintained. Native
-execution currently supports 64-bit Unix hosts. Native qualification covers
-macOS arm64 and Debian 13 Linux arm64/x86-64, with feature-specific checkpoints. See [verification](docs/conformance.md) for platform evidence and gaps.
+Older Rust compatibility is not maintained. Native execution supports 64-bit
+Unix hosts. [Verification](docs/conformance.md#platform-evidence) records the
+source checkpoints, tool versions, qualified routes, and gaps.
 
 On macOS with Homebrew:
 
@@ -46,7 +46,8 @@ limit
 Reads are bounded to 1 MiB. Malformed data returns a typed parse error with a
 byte offset. Argument indexes and file limits use U64, as do collection lengths
 and offsets. The example prints counts and offsets with `print_u64`; `print_i64`
-is available for signed values. Both print exact decimal plus LF and flush.
+is available for signed values. Both print decimal plus LF and flush on success;
+a write failure can follow partial output.
 See [the example](examples/README.md) for its format and behavior.
 
 ## CLI
@@ -63,32 +64,15 @@ compiler used to build the standalone runtime.
 
 ## Language scope
 
-The implemented subset has functions and inherent methods, relative file imports,
-records and enums, exhaustive matches, targeted loops, all eight fixed-width
-integers, IEEE F32/F64, and `Result[T, E]` with `?`. `Bytes` and `List[T]` own storage. Views and references borrow it; records,
-enums, and containers can retain shared borrowed components with checked origin
-contracts. Ownership-receiving contexts transfer affine owners automatically;
-optional `move` makes acquisition explicit, and `move mut` parameters receive
-writable owned storage. Normal exits clean up lexical owners.
-The embedded `std.text` library provides owning UTF-8 Text, zero-copy byte
-conversion, borrowed views, and explicit copying and appending.
+The CPU subset targets synchronous owned-data processing: retain input, lend
+checked views, report typed errors, and clean up owners on normal exits. Bytes
+and validated text remain distinct, and ownership transfer does not imply cloning.
 
-Exclusive descriptors in finite records, enums, and Results support relocation,
-access through references, borrowed slot rebinding, and checked parent/child transport.
-Initialized `replace`/`swap`, origin-parameterized methods, and custom Drop for
-finite owned borrowed schemas are supported, including conditional payload cleanup.
-Application entry errors may use closed value types. Transparent generic aliases
-and finite parameterized records/enums support local type-argument inference
-and checked Copy requirements. Branching supports `else if` and explicit final
-catchall arms; matches without a catchall remain exhaustive by named variant.
-Arbitrary partial moves, exclusive collection elements, recursive borrowed data,
-generic executable bodies, parameterized implementations, recursively
-parameterized data, general traits, closures,
-FFI, concurrency, hardware access, and freestanding execution are not implemented. The hosted runtime does not support Windows or 32-bit targets.
-
-See the [language reference](docs/language.md) for syntax, builtins, ownership,
-and current restrictions. The [core design](docs/core-design.md) specifies the
-accepted language beyond this subset; it is not a claim of implementation.
+The [language reference](docs/language.md) owns supported syntax, APIs, borrowing
+rules, and [unfinished core work](docs/language.md#accepted-core-work-not-yet-implemented).
+The [core design](docs/core-design.md) specifies accepted behavior beyond that
+subset and labels proposals separately. It is not a claim that the whole core
+is implemented or qualified.
 
 ## Development
 

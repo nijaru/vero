@@ -41,10 +41,9 @@ Ownership, errors, cleanup, and numeric rules develop together; unsupported
 forms are rejected explicitly. The compiler host, backend, and internal runtime
 are implementation choices, not interoperability promises.
 
-The current subset passed full gates and the parser CLI on macOS arm64 and
-native Debian 13 Linux arm64/x86-64 in containers. Translated x86-64 still has
-an unresolved runner failure.
-See [verification](conformance.md) for evidence and platform limits.
+[Verification](conformance.md#platform-evidence) owns native route checkpoints
+and gaps. They differ by source revision; a passed earlier subset does not
+qualify later work or resolve the translated x86-64 runner failure.
 
 **Exit evidence:** the real CLI succeeds and reports malformed input correctly;
 important illegal programs are rejected; normal/error cleanup is exercised;
@@ -63,9 +62,10 @@ Implementation follows semantic dependency:
    model; separate taking ownership from binding writability.
 2. Implement references, shared/exclusive views, stored borrowing, reborrowing,
    matching/destructuring, and cleanup under that model.
-3. Implement symbolic user type parameters, generic data, and trait composition
-   with qualified members. Preserve declaration-scoped applications and the
-   minimum interface guarantees at abstract checking boundaries.
+3. Complete user type abstraction across executable bodies, parameterized
+   implementations, recursive parameterized data, and trait composition with
+   qualified members. Preserve declaration-scoped applications and minimum
+   interface guarantees at abstract checking boundaries.
 4. Implement contextual closures, read-capture inference, concrete opaque callable
    returns, and constructor callable values without lifetime erasure or hidden
    allocation. Resolve opaque-origin/nested-return grammar before implementing
@@ -74,20 +74,10 @@ Implementation follows semantic dependency:
    owner metadata, recoverable failure, and explicit completion. Migrate core
    numeric, collection, text, and error declarations to their designed contracts.
 
-Contract-directed acquisition and argument adjustment, recursive record patterns
-with `..`, sequential shadowing, local List/Result component inference,
-declaration-scoped origin applications, U64 I/O counts/printing, and fallible
-Bytes reservation are implemented. Transparent type aliases accept rigid type
-parameters, mixed vectors, Copy/type-outlives requirements, and local
-type-argument inference. Nonrecursive parameterized records and enums also have
-checked templates, argument-dependent value properties, actual native layouts,
-and local argument inference.
-Generic functions, recursively parameterized data, generic implementations and
-symbolic loan/cleanup families, traits,
-closures/opaque callables, constructor values/error adapters, and scoped
-resource helpers remain core work,
-not delivered features. Allocation-preserving origin-reset APIs remain an
-investigation, not a promised `clear()` behavior change.
+Use the [language reference](language.md#accepted-core-work-not-yet-implemented)
+to identify unfinished parts of these dependency steps; do not redo delivered
+slices or treat draft helpers as completion. Allocation-preserving origin-reset
+APIs remain an investigation, not a promised `clear()` behavior change.
 
 Each slice includes source checking, diagnostics, checked facts, complete
 native lowering, caller migration, and conformance evidence. Implementation

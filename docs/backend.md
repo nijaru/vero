@@ -66,7 +66,9 @@ argument indexes, and file limits as Rust u64 without narrowing or signed
 reinterpretation. `k_rt_argument(ctx, index: u64, out)` and
 `k_rt_read_file(data, len: u64, limit: u64, out)` return signed i64 statuses.
 `k_rt_print_i64(value: i64)` and `k_rt_print_u64(value: u64)` likewise return
-i64 statuses; both print exact decimal plus LF and flush. Byte writes pass LLVM
+i64 statuses; both print exact decimal plus LF and flush on success. A Write
+failure can follow partial output or a failed flush; statuses do not report
+progress and do not make resubmission safe. Byte writes pass LLVM
 i8 values to Rust u8 parameters; byte reads retain that width until an explicit
 numeric conversion. Status codes, layout parameters, and the context's native
 argc retain signed contracts.
@@ -110,6 +112,15 @@ retain the reference descriptor's slot. Explicit copy and append lower to
 `k_rt_bytes_copy(data, len)` and `k_rt_bytes_append(handle, data, len)`. Append
 requires exclusive destination access and a nonaliasing live source. Allocation
 remains the hosted fatal convenience; neither helper revalidates text.
+
+`Bytes.try_reserve` is checked source from `std.alloc`. Its private primitive
+lowers to `k_rt_bytes_try_reserve(owner_slot, additional: U64) -> I64`:
+0 is success, 1 is allocator refusal, and 2 is capacity overflow. The library
+constructs `Result[Unit, alloc.AllocationError]`; generated code does not inspect
+Rust allocator objects. Reservation covers both payload and owner metadata,
+publishes only after both succeed, and preserves the prior owner/capacity/contents
+on failure. Zero reservation allocates nothing. The [language reference](language.md#bytes-and-builtins)
+owns the public insertion promise and remaining fatal-allocation APIs.
 
 Unallocated empty Bytes/List owners use null handles: construction allocates neither
 payload nor owner metadata. Length, empty views, and destruction accept this sentinel;
@@ -198,7 +209,8 @@ there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
-cleanup guarantee. Allocation failure is not a typed Vero error.
+cleanup guarantee. Infallible growth/copy/append still aborts on allocation
+failure; explicit Bytes reservation returns a typed allocation error.
 
 File reads check `limit + 1` for U64 overflow and addressable storage before
 opening, returning TooLarge on failure. They detect a byte beyond the cap,
@@ -215,11 +227,10 @@ and ignores reporting failures. After reporting, generated code destroys the
 returned error using the live entry context and returns 1. A destructor trap
 still terminates with 70; Unit success returns zero.
 
-Current qualification is macOS arm64. Earlier backend qualification covered
-Debian 13 Linux arm64 in an OrbStack container; newer semantic changes have not
-been retested there. Translated Linux x86-64 remains partially qualified because
-of a process-spawn diagnostic failure. See [verification](conformance.md) for
-versions and evidence.
+[Verification](conformance.md#platform-evidence) owns source checkpoints,
+tool versions, qualified routes, and runner failures. Native macOS and Linux
+routes have different refresh checkpoints; container evidence is not a claim
+about other distributions, libcs, or bare-metal environments.
 
 Windows and 32-bit runtimes are unsupported. The CLI exposes no cross-target
 flag, source FFI, freestanding route, or device runtime.

@@ -669,6 +669,21 @@ require that representation. Callable compatibility requires equal logical
 pass kinds after substitution, not merely equal value types and source modes.
 Reject mismatches; an explicit ordinary wrapper can copy into its own temporary
 and call a borrowing implementation. Do not insert guessed ABI adaptations.
+A generic callable alias checks its target under the alias's declared bounds;
+substitution preserves the logical kinds already resolved there. Transparent
+expansion does not recheck that target under a concrete argument's Copy facts.
+For example, the accepted future callable surface distinguishes:
+
+```vero
+type Observer[T] = fn(x: T) -> Unit
+fn observe[T](x: T) -> Unit {}
+let borrowed: Observer[I64] = observe[I64]       # Shared matches Shared
+# let copied: fn(x: I64) -> Unit = observe[I64]  # Invalid: ReadCopy versus Shared
+```
+
+The alias adds no nominal identity: its expanded checked function type already
+contains the frozen Shared kind. The directly checked concrete type proves Copy
+and chooses ReadCopy instead.
 
 Callable bounds describe environment access separately from argument access:
 

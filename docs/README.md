@@ -1,18 +1,21 @@
 # Documentation
 
-## Using Vero
+Choose the document for the question. Public contracts stand alone; private
+research is supporting evidence, not another specification.
 
-- [Language reference](language.md): implemented syntax, ownership, errors, and builtins.
-- [Record parser](../examples/README.md): example input format and CLI behavior.
-- [Native backend](backend.md): tool requirements, build/install behavior, and runtime limits.
+| Task | Start here | Owner |
+|---|---|---|
+| Write or check a Vero program | [Language reference](language.md) | Implemented syntax, access, APIs, and unsupported core work |
+| Run the CPU workload | [Record parser](../examples/README.md) | Input format, output, error statuses, and CLI examples |
+| Build, install, or debug native tooling | [Native backend](backend.md) | Tool discovery, scalar ABI, pipeline, and runtime limits |
+| Change language meaning | [Constitution](constitution.md), then affected [core-design](core-design.md) sections | Purpose/constraints, then accepted combined contracts and explicit proposals |
+| Change priorities | [Roadmap](roadmap.md) | Dependencies, milestone boundaries, and deferred investigations |
+| Change the checker or lowering | [Compiler architecture](compiler-semantics.md), then current source | Implementation boundaries and non-obvious ownership/authority rationale |
+| Verify or claim support | [Verification](conformance.md) | Required commands, evidence navigation, source checkpoints, and unqualified routes |
 
-## Design and development
-
-- [Constitution](constitution.md): purpose and design constraints.
-- [Core design](core-design.md): accepted language contract beyond the current subset.
-- [Roadmap](roadmap.md): implementation dependencies and later qualification checkpoints.
-- [Compiler architecture](compiler-semantics.md): checking, storage, loans, and lowering.
-- [Verification](conformance.md): commands, test coverage, platform evidence, and gaps.
-
-The language reference describes what works today. The core design specifies
-accepted behavior that is still being implemented.
+The language reference describes delivered behavior. The core design includes
+accepted behavior not yet implemented; its proposal sections are not accepted
+contracts. Compiler helpers, drafts, or isolated tests do not change that status.
+Platform evidence is source-checkpoint-specific, not a promise that every route
+supports the latest working tree. README summaries and other guides link to
+these owners rather than maintaining separate capability or qualification lists.
