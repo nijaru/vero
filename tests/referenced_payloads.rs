@@ -349,6 +349,81 @@ fn main()->I64{{{body}}}
     }
 }
 
+const SELECTED_REFERENCES: &str = r#"
+fn clear_ref['slot,'data](move value:&'slot mut Work['data])->Unit{*value=Work.Empty}
+fn rebind_ref['slot,'data](mut value:&'slot mut Work['data],move replacement:&'slot mut Work['data])->Work['data]{
+    *value=Work.Empty
+    value=move replacement
+    replace(*value,Work.Empty)
+}
+fn child_ref['slot,'data](mut value:&'slot mut Work['data],move replacement:&'slot mut Work['data])->Work['data]{
+    let child=match mut *value{Work.Empty=>{Work.Empty},Work.Left(e)=>{Work.Left(Edit{value:&mut *e.value})},Work.Right(e)=>{Work.Right(Edit{value:&mut *e.value})}}
+    value=move replacement
+    child
+}
+"#;
+
+#[test]
+fn selected_reference_calls_keep_descriptor_and_original_referent_effects_distinct() {
+    let directory = Directory::new();
+    let binary = directory.build(&format!(r#"
+{CHOSEN_REPLACEMENT}
+{SELECTED_REFERENCES}
+fn exercise(first:Bool,rebind:Bool)->Unit{{
+    var n=0;var m=10;var k=20
+    {{
+        var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}});var third=Work.Right(Edit{{value:&mut k}})
+        var selected=if first{{&mut left}}else{{&mut right}}
+        if rebind{{
+            let removed=rebind_ref(selected,&mut third)
+            match *selected{{Work.Empty=>{{let _=print_i64(99)}},Work.Left(e)=>{{let _=print_i64(98)}},Work.Right(e)=>{{let _=print_i64(98)}}}}
+            let _=move removed
+        }}else{{clear_ref(move selected)}}
+    }}
+    let _=print_i64(n);let _=print_i64(m);let _=print_i64(k)
+}}
+fn exercise_child(first:Bool)->Unit{{
+    var n=0;var m=10;var k=20
+    {{
+        var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}});var third=Work.Right(Edit{{value:&mut k}})
+        var selected=if first{{&mut left}}else{{&mut right}}
+        let child=child_ref(selected,&mut third)
+        match mut third{{Work.Empty=>{{}},Work.Left(e)=>{{*e.value=*e.value+1}},Work.Right(e)=>{{*e.value=*e.value+1}}}}
+        let _=move child
+    }}
+    let _=print_i64(n);let _=print_i64(m);let _=print_i64(k)
+}}
+fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);exercise_child(true);exercise_child(false);0}}
+"#), "selected-reference-calls");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n21\n11\n1\n11\n21\n11\n21\n1\n1\n11\n21\n1\n99\n21\n11\n1\n11\n21\n11\n99\n21\n1\n1\n11\n21\n1\n22\n11\n2\n2\n11\n22\n11\n22\n12\n1\n1\n12\n22\n",
+        b"",
+    );
+}
+
+#[test]
+fn selected_reference_calls_do_not_repair_ghosts_or_unsuspend_original_parents() {
+    for body in [
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};clear_ref(move selected);0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=child_ref(selected,&mut third);clear_ref(&mut left);let _=move child;0",
+    ] {
+        let error = kero::check_source(&format!(
+            r#"
+{CHOSEN_REPLACEMENT}
+{SELECTED_REFERENCES}
+fn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
+fn main()->I64{{{body}}}
+"#
+        ))
+        .err()
+        .expect("the original suppliers and parent/child authority still govern selection");
+        assert_eq!(error.code, "B002", "{}", error.message);
+    }
+}
+
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Watch['slot,'data]{fn drop(mut self:Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}

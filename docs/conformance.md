@@ -326,7 +326,13 @@ not revoke its enclosing holder. A loan regression grows the original roots afte
 selection and checks that canonical loads and retained field projections keep the
 captured address, without narrowing parent retention. A native reference-valued
 mutable argument keeps its original slot across later cursor rebinding, separately
-from its prepared referent descriptors. General across-statement selection correlation and already-ambiguous loan roots
+from its prepared referent descriptors. Explicit root-reference cases take a
+finite choice or pass its descriptor slot mutably: both original referent effects
+and descriptor rebinding remain in one invocation. Native cases clear the chosen
+owner, rebind the pointer, extract another owner, and return a child while keeping
+independent original storage usable. Checker-only cases reject ghost suppliers,
+live aliases, and reuse of an original parent suspended by that child.
+General across-statement selection correlation and already-ambiguous loan roots
 remain conservative. These cases and full stable Rust 1.99 debug/release gates ran
 on macOS arm64; collection
 multiplicity, recursive borrowing, repeated-site loop precision, Miri, and refreshed

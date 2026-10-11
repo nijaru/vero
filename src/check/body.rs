@@ -5,6 +5,7 @@ mod capabilities;
 mod cleanup;
 mod control;
 mod destructuring;
+mod effects;
 mod exchange;
 mod fields;
 mod functions;

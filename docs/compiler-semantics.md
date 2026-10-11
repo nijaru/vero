@@ -663,11 +663,15 @@ It joins complete resulting states, rather than independently choosing a target
 for each slot write. Original pointer DATA and exclusive entitlement remain
 required, and the prepared RHS stays held throughout.
 
-The same bounded selection applies to a call with one implicit mutable argument
-through such a choice. Argument evaluation, DATA, simultaneous entitlement, and
-reservations cover every alternative before the split. Each world reloads only
-its chosen argument's current contents; frozen reservations and other operands
-remain unchanged. All stored and returned candidates come from one before-call
+The same bounded selection applies to a call with one mutable argument through
+such a choice: either implicit caller-storage access or an explicit root exclusive
+reference passed by take or exclusive access. Argument evaluation, DATA,
+simultaneous entitlement, and reservations cover every alternative before the split. Each world reloads only
+its chosen implicit argument's current contents, or selects only an explicit
+reference's root loans and positions. A mutable descriptor argument keeps its
+original caller-slot address; descendants follow the captured original referent
+even if that slot is rebound. Frozen reservations and other operands remain
+unchanged. All stored and returned candidates come from one before-call
 input graph, followed by one complete invocation and its queued writes. Complete
 storage states and results join together. The checked selected view captures a
 canonical base address; storage resolution and retained projections append their
@@ -682,9 +686,10 @@ prepared descriptor roles: capturing an address cannot overwrite a reference-val
 argument's referent reservation or regain current-holder identity.
 
 These transactions do not preserve a pointer's selection across later statements
-or invocations. Explicit reference-argument choices, multiple loaded supplier
-roles, roots that already summarize several addresses, enclosing-owner routes,
-and Element paths retain conservative weak effects; no global loan restriction,
+or invocations, nor publish the identity of a pointer stored by the callee.
+Non-root reference-argument choices, multiple loaded supplier roles, roots that
+already summarize several addresses, enclosing-owner routes, and Element paths
+retain conservative weak effects; no global loan restriction,
 candidate-set alias equivalence, or same-port peer guarantee narrows them. General
 ambiguous caller effects therefore remain unfinished. Element schemas retain
 conservative shared-only traversal.
