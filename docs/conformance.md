@@ -302,9 +302,18 @@ rather than readonly snapshots. Multi-owner mutable matching preserves each owne
 independent descriptors; restoring merged-read writeback rejects that valid case.
 Finite holder choices permit self-exercise but still reject parent/child conflicts
 and overlapping reservations. Ambiguous sum cleanup is checked as alternatives
-without selecting all candidate owners' tags. Weak slot-effect authority remains
-conservative; the full ambiguous clearing/caller scenario is not qualified. These
-cases and full debug/release/Rust 1.91 gates ran on macOS arm64; collection
+without selecting all candidate owners' tags. Direct finite-choice assignment now
+checks cleanup and installation as one transaction. Native cases clear or replace
+one of two owners, preserve the other, observe hook order and exact cleanup counts,
+and exercise hooks with several mutable descriptor fields. This closes the earlier
+ambiguous clearing/caller rejection; the regression fails on the prior checker
+before native emission. Same-site loops and still-current descriptor holders check,
+while ghost suppliers, live aliases, and suspended children reject. A frame test
+checks holder revocation on equal-metadata source writes, opaque effects, joins,
+and transaction completion; identity does not become peer Q or repair DATA.
+General across-statement selection correlation and already-ambiguous loan roots
+remain conservative. These cases and full stable Rust 1.99 debug/release gates ran
+on macOS arm64; collection
 multiplicity, recursive borrowing, repeated-site loop precision, Miri, and refreshed
 other-platform behavior remain unqualified.
 

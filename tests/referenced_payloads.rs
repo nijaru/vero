@@ -112,6 +112,113 @@ fn main()->I64{0}
 "#).unwrap();
 }
 
+const CHOSEN_REPLACEMENT: &str = r#"
+struct Edit['a]{value:&'a mut I64}
+impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1;let _=print_i64(*self.value)}}
+enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
+fn clear['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{
+    let destination=if first{&mut left}else{&mut right}
+    *destination=Work.Empty
+}
+fn install['a](first:Bool,mut left:Work['a],mut right:Work['a],move value:Work['a])->Unit{
+    let destination=if first{&mut left}else{&mut right}
+    *destination=move value
+}
+"#;
+
+#[test]
+fn chosen_replacement_keeps_cleanup_and_installation_on_one_original_owner() {
+    let directory = Directory::new();
+    let binary = directory.build(&format!(r#"
+{CHOSEN_REPLACEMENT}
+fn exercise(first:Bool,replace:Bool)->Unit{{
+    var n=0
+    var m=10
+    var k=20
+    {{
+        var left=Work.Left(Edit{{value:&mut n}})
+        var right=Work.Left(Edit{{value:&mut m}})
+        if replace{{install(first,left,right,Work.Right(Edit{{value:&mut k}}))}}else{{clear(first,left,right)}}
+    }}
+    let _=print_i64(n)
+    let _=print_i64(m)
+    let _=print_i64(k)
+}}
+fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);0}}
+"#), "chosen-replacement-cleanup");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n11\n1\n11\n20\n11\n1\n1\n11\n20\n1\n11\n21\n1\n11\n21\n11\n21\n1\n1\n11\n21\n",
+        b"",
+    );
+    let pair_binary = directory.build(r#"
+struct EditPair['a]{first:&'a mut I64,second:&'a mut I64}
+impl['a] Drop for EditPair['a]{fn drop(mut self:EditPair['a])->Unit{*self.first=*self.first+1;*self.second=*self.second+2}}
+enum PairWork['a]{Empty,Full(EditPair['a])}
+fn clear['a](first:Bool,mut left:PairWork['a],mut right:PairWork['a])->Unit{let destination=if first{&mut left}else{&mut right};*destination=PairWork.Empty}
+fn exercise(first:Bool)->Unit{
+    var n1=0;var n2=0;var m1=10;var m2=10
+    {var left=PairWork.Full(EditPair{first:&mut n1,second:&mut n2});var right=PairWork.Full(EditPair{first:&mut m1,second:&mut m2});clear(first,left,right)}
+    let _=print_i64(n1);let _=print_i64(n2);let _=print_i64(m1);let _=print_i64(m2)
+}
+fn main()->I64{exercise(true);exercise(false);0}
+"#, "chosen-multiple-slot-effects");
+    expect(
+        &Command::new(pair_binary).output().unwrap(),
+        0,
+        b"1\n2\n11\n12\n1\n2\n11\n12\n",
+        b"",
+    );
+    // A narrowed cursor keeps its still-current source holder identity. This
+    // cannot waive another candidate, child, or argument reservation.
+    kero::check_source(
+        r#"
+struct Item{n:I64}
+impl Drop for Item{fn drop(mut self:Item)->Unit{}}
+struct Slots['a]{left:&'a mut Item,right:&'a mut Item}
+fn probe(first:Bool)->I64{
+    var left=Item{n:1};var right=Item{n:2}
+    var slots=Slots{left:&mut left,right:&mut right}
+    let chosen=if first{&mut slots.left}else{&mut slots.right}
+    **chosen=Item{n:3}
+    slots.left.n+slots.right.n
+}
+fn alive(first:Bool)->I64{
+    var left=Item{n:1};var right=Item{n:2}
+    let chosen=if first{&mut left}else{&mut right}
+    *chosen=Item{n:3}
+    chosen.n
+}
+fn main()->I64{probe(true)+probe(false)+alive(true)+alive(false)}
+"#,
+    )
+    .unwrap();
+    // Reusing the same source sites is a finite loop summary, not a fresh
+    // authority epoch. Both direct address alternatives remain checked.
+    kero::check_source(&format!(r#"
+{CHOSEN_REPLACEMENT}
+fn repeat['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{{
+    var count=0
+    while count<2{{let destination=if first{{&mut left}}else{{&mut right}};*destination=Work.Empty;count=count+1}}
+}}
+fn main()->I64{{var n=0;var m=10;{{var left=Work.Left(Edit{{value:&mut n}});var right=Work.Right(Edit{{value:&mut m}});repeat(true,left,right)}};n+m}}
+"#)).unwrap();
+}
+
+#[test]
+fn chosen_replacement_does_not_repair_ghost_data_or_waive_live_aliases() {
+    for body in [
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;*selected=Work.Empty;match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,left,right);*child",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};*selected=Work.Empty;0",
+    ] {
+        let error = kero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}\nfn main()->I64{{{body}}}"))
+            .err().expect("every destination retains original DATA and suspension obligations");
+        assert_eq!(error.code, "B002", "{}", error.message);
+    }
+}
+
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Watch['slot,'data]{fn drop(mut self:Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}

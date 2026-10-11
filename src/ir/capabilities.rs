@@ -94,6 +94,9 @@ pub enum Position {
     // A current storage view qualified by the lending descriptor's DATA.
     // Acquisition/preparation freezes it into a separate ordinary position.
     Loaded(Span, Box<Position>),
+    // A transaction-local address alternative. DATA and entitlement still come
+    // from the original descriptor; this only restricts its current footprint.
+    Selected(Span, Box<Position>, super::Place),
     Exit(Span, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),

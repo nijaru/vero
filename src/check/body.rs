@@ -450,8 +450,11 @@ impl<'a> FunctionChecker<'a> {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
-                    if position.storage_role() == accessed.storage_role()
-                        && holder.is_some_and(|holder| holder.0.contains(position.storage_role()))
+                    if self.capabilities.storage_role(&position)
+                        == self.capabilities.storage_role(accessed)
+                        && holder.is_some_and(|holder| {
+                            holder.0.contains(self.capabilities.storage_role(&position))
+                        })
                     {
                         proof
                     } else {

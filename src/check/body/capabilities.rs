@@ -27,6 +27,9 @@ pub(super) struct Frame {
     pub values: BTreeMap<Position, Value>,
     // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
+    // Current-address views retain only reflexive holder identity. Replacing a
+    // source revokes it; historical views never become current holders again.
+    selected_roles: BTreeMap<Position, Position>,
 }
 
 pub(super) struct Outgoing {
@@ -52,6 +55,23 @@ impl Frame {
             .retain(|position, _| !removed.contains(position));
         self.permissions
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
+        self.selected_roles.retain(|view, source| {
+            !removed.contains(view)
+                && !removed.contains(source)
+                && !removed.contains(source.storage_role())
+        });
+    }
+
+    pub fn storage_role<'a>(&'a self, position: &'a Position) -> &'a Position {
+        let role = position.storage_role();
+        self.selected_roles
+            .get(role)
+            .map_or(role, |source| self.storage_role(source))
+    }
+
+    pub fn finish_selection(&mut self, span: crate::source::Span) {
+        self.selected_roles
+            .retain(|view, _| !matches!(view, Position::Selected(owner, ..) if *owner == span));
     }
 
     pub fn value(&self, position: &Position) -> &Value {
@@ -90,6 +110,9 @@ impl Frame {
         mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
     ) {
+        self.selected_roles.retain(|view, source| {
+            *view != position && *source != position && *source.storage_role() != position
+        });
         // Qualified transport requires a valid descriptor if it exists;
         // known absence remains vacuous without creating possible DATA.
         value.derived = value.derived.and(value.supply.when_present());
@@ -245,6 +268,25 @@ impl Frame {
         position
     }
 
+    pub fn select_address(
+        &mut self,
+        span: crate::source::Span,
+        source: &Position,
+        target: &Place,
+    ) -> Position {
+        let position = Position::Selected(span, Box::new(source.clone()), target.clone());
+        self.copy(position.clone(), &BTreeSet::from([source.clone()]));
+        let value = self
+            .values
+            .get_mut(&position)
+            .expect("selected address view");
+        if value.supply.possible {
+            value.places = BTreeSet::from([target.clone()]);
+        }
+        self.selected_roles.insert(position.clone(), source.clone());
+        position
+    }
+
     pub fn borrow(
         &mut self,
         position: Position,
@@ -343,6 +385,11 @@ impl Frame {
             .iter()
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
+        self.selected_roles.retain(|view, source| {
+            !fresh.contains(view)
+                && !fresh.contains(source)
+                && !fresh.contains(source.storage_role())
+        });
         let mut pairs = BTreeMap::new();
         for output in &outgoing {
             for (old, value) in &self.values {
@@ -414,6 +461,14 @@ impl Frame {
     pub fn join(paths: &[Self], absent: impl Fn(usize, &Position) -> bool) -> Self {
         assert!(!paths.is_empty(), "continuing authority frames");
         let mut result = Self::default();
+        for (view, source) in &paths[0].selected_roles {
+            if paths
+                .iter()
+                .all(|path| path.selected_roles.get(view) == Some(source))
+            {
+                result.selected_roles.insert(view.clone(), source.clone());
+            }
+        }
         for path in paths {
             for (position, value) in &path.values {
                 if let Some(joined) = result.values.get_mut(position) {
@@ -773,6 +828,55 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn selected_address_holders_expire_on_source_writes_or_transaction_end() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let source = local(0);
+        let original = value(BTreeSet::from([place(100), place(101)]));
+        let mut frame = Frame::default();
+        frame.seed(source.clone(), original.clone());
+        let selected = frame.select_address(span, &source, &place(100));
+        assert_eq!(frame.storage_role(&selected), &source);
+        assert_eq!(frame.value(&selected).supply, frame.value(&source).supply);
+        assert_eq!(
+            frame.permission(&source, &selected),
+            Proof::no(),
+            "holder identity is not a peer permission"
+        );
+
+        let mut finished = frame.clone();
+        finished.finish_selection(span);
+        assert_eq!(finished.storage_role(&selected), &selected);
+        let mut written = frame.clone();
+        // Equal metadata does not identify the same current runtime value.
+        written.seed(source.clone(), original.clone());
+        assert_eq!(written.storage_role(&selected), &selected);
+        let joined = Frame::join(&[frame.clone(), written], |_, _| false);
+        assert_eq!(joined.storage_role(&selected), &selected);
+        frame.invoke(
+            0,
+            vec![Outgoing {
+                position: source.clone(),
+                port: None,
+                value: original,
+                sources: BTreeSet::from([source.clone()]),
+            }],
+        );
+        assert_eq!(frame.storage_role(&selected), &selected);
+
+        let mut ghost = Frame::default();
+        let mut absent_data = value(BTreeSet::from([place(100), place(101)]));
+        absent_data.supply = Supply::lifetime();
+        ghost.seed(source.clone(), absent_data);
+        let selected = ghost.select_address(span, &source, &place(100));
+        assert_eq!(ghost.value(&selected).supply.when_present(), &Proof::no());
+        assert!(ghost.value(&selected).places.is_empty());
+    }
+
     #[test]
     fn data_guarantees_survive_relocation_but_require_all_alternatives() {
         let parent = local(0);

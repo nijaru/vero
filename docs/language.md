@@ -195,6 +195,13 @@ both their dependencies and suspension through exchange. Moving a suspended
 exclusive descriptor does not grant access to its referent. These checked
 primitives do not make user type-generic declarations available.
 
+Checking also supports assignment through direct finite reference choices such
+as `if first { &mut left } else { &mut right }`: cleanup and installation use
+one chosen destination, leaving the other owner unchanged. Every choice must
+satisfy the original pointer's DATA, exclusive-access, and lifetime obligations.
+This does not establish which destination later uses of that pointer select;
+opaque or repeated-address summaries may still diagnose conservatively.
+
 Whole-record bindings acquire every field:
 
 ```kero

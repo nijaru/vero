@@ -496,7 +496,11 @@ A finite address choice may certify a set of current descriptor holders only whe
 loaded roles exactly match the resolved non-Element storage and physical footprint.
 That evidence waives only the same current storage role, including its unfrozen
 DATA-qualified view, never cross-candidate permission, children, or independent
-argument reservations. Frozen bits cannot claim the waiver.
+argument reservations. Frozen bits cannot claim the waiver. An address view used
+inside one replacement transaction retains its source's current-holder identity
+only while that source is unchanged. Writes, forgetting, or transaction completion
+revoke that identity; joins retain it only when every path agrees. This transports
+reflexive holder evidence, not a peer permission.
 
 ## Recursive owned data
 
@@ -649,9 +653,23 @@ after the enclosing hook, checks each possible active payload in an isolated sta
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.
 Exact finite address choices use the same alternative traversal without refining
-all possible owners to one selected tag. Weak writable-slot effects still lack
-exact-port authority; this traversal does not make every ambiguous caller contract
-provable. Element schemas retain conservative shared-only traversal.
+all possible owners to one selected tag. For assignment through a direct finite
+reference choice, one current descriptor role owns the choice and each
+already-singleton loan root identifies one alternative address. When canonical
+resolution and descriptor footprints agree, checking
+splits the entire replacement: one address covers displaced-value cleanup, all
+nested effects, and strong installation; unselected owners remain unchanged.
+It joins complete resulting states, rather than independently choosing a target
+for each slot write. Original pointer DATA and exclusive entitlement remain
+required, and the prepared RHS stays held throughout.
+
+This transaction does not preserve a pointer's selection across later statements
+or calls. Multiple loaded supplier roles, roots that already summarize several
+addresses, enclosing-owner routes, and Element paths retain conservative weak
+effects; no global loan restriction,
+candidate-set alias equivalence, or same-port peer guarantee narrows them. General
+ambiguous caller effects therefore remain unfinished. Element schemas retain
+conservative shared-only traversal.
 Structural cleanup alone does not read plain borrow descriptors, so it does not
 add blanket lexical loan retention.
 

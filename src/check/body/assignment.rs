@@ -68,8 +68,7 @@ impl FunctionChecker<'_> {
                 "view would outlive its owner",
             ));
         }
-        self.replacement_uses(place, &target.ty, span)?;
-        self.store_contents(place, &[], &value.borrowing, false, value.span)?;
+        self.replace_contents(place, &target.ty, &value.borrowing, value.span, span)?;
         if let Some(local) = place.local()
             && place.fields.is_empty()
         {
@@ -80,5 +79,98 @@ impl FunctionChecker<'_> {
             target: Box::new(target),
             value,
         })
+    }
+
+    fn replace_contents(
+        &mut self,
+        place: &ir::Place,
+        ty: &Ty,
+        value: &ir::borrowing::Borrowing,
+        value_span: Span,
+        assignment: Span,
+    ) -> Result<()> {
+        let Some(destinations) = self.replacement_destinations(place) else {
+            self.replacement_uses(place, ty, assignment)?;
+            return self.store_contents(place, &[], value, false, value_span);
+        };
+        let before = self.snapshot();
+        let mut paths = Vec::with_capacity(destinations.len());
+        let ir::PlaceRoot::Through {
+            positions,
+            access,
+            holder,
+            ..
+        } = &place.root
+        else {
+            unreachable!("selected reference destination")
+        };
+        for (destination, loans) in destinations {
+            self.restore(before.clone());
+            let selected = ir::Place {
+                root: ir::PlaceRoot::Through {
+                    loans,
+                    positions: positions
+                        .iter()
+                        .map(|source| {
+                            self.capabilities
+                                .select_address(assignment, source, &destination)
+                        })
+                        .collect(),
+                    access: *access,
+                    holder: holder.clone(),
+                },
+                fields: place.fields.clone(),
+            };
+            // One chosen address covers destruction, its nested effects, and
+            // installation. Splitting individual writes would invent worlds.
+            self.replacement_uses(&selected, ty, assignment)?;
+            self.store_contents(&selected, &[], value, false, value_span)?;
+            self.capabilities.finish_selection(assignment);
+            paths.push(self.snapshot());
+        }
+        self.join(&before, &paths, assignment, &[]);
+        Ok(())
+    }
+
+    fn replacement_destinations(
+        &self,
+        place: &ir::Place,
+    ) -> Option<std::collections::BTreeMap<ir::Place, Vec<ir::loans::LoanId>>> {
+        use ir::{PlaceRoot, borrowing::Component, incoming::Step};
+        let PlaceRoot::Through {
+            loans, positions, ..
+        } = &place.root
+        else {
+            return None;
+        };
+        // The current descriptor role owns this choice. Multiple loaded roles
+        // need a supplier-to-address correlation, not footprint-set equality.
+        if positions.len() != 1
+            || !self.loans.exact_address(place)
+            || self.physical(place) != self.loans.resolve(place).into_iter().collect()
+        {
+            return None;
+        }
+        let mut destinations = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for &loan in loans {
+            // A loan site may summarize multiple iterations or opaque results.
+            // Only already-singleton roots can partition this transaction; no
+            // global loan restriction or candidate-set alias equality is used.
+            let targets = self.loans.places([loan]);
+            let [target] = targets.as_slice() else {
+                return None;
+            };
+            if target
+                .fields
+                .iter()
+                .chain(&place.fields)
+                .any(|part| *part == Component::Element)
+                || matches!(&target.root, PlaceRoot::Incoming(incoming) if incoming.route.iter().any(|step| matches!(step, Step::Component(Component::Element))))
+            {
+                return None;
+            }
+            destinations.entry(target.clone()).or_default().push(loan);
+        }
+        (destinations.len() > 1).then_some(destinations)
     }
 }
