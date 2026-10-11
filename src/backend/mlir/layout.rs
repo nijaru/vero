@@ -214,7 +214,7 @@ impl Types {
                     )
                 }
             }
-            Ty::NumericVariable(_) | Ty::TypeVariable(_) => {
+            Ty::NumericVariable(_) | Ty::TypeVariable(_) | Ty::Parameter(_) => {
                 unreachable!("unresolved type in checked program")
             }
             Ty::Bytes => ("!llvm.ptr".into(), 8, 8, None),

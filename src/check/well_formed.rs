@@ -8,7 +8,10 @@ use crate::source::{Diagnostic, Result, Span};
 // Derive every declaration's application requirements, including nested
 // applications and all enum alternatives. Only declaration parameters/static
 // can occur here, so the monotone closure has a finite set of possible edges.
-pub(super) fn nominal_bounds(program: &mut CheckedProgram) {
+pub(super) fn nominal_bounds<'a>(
+    program: &mut CheckedProgram,
+    arguments: impl Fn(Owner) -> &'a [Ty],
+) {
     loop {
         let mut changed = false;
         let owners = (0..program.records.len())
@@ -32,6 +35,9 @@ pub(super) fn nominal_bounds(program: &mut CheckedProgram) {
                 Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
                     unreachable!("nominal declaration owner")
                 }
+            }
+            for ty in arguments(owner) {
+                requirements(program, ty, &mut derived);
             }
             let bounds = match owner {
                 Owner::Record(id) => &mut program.records[id].bounds,
@@ -135,7 +141,7 @@ mod tests {
         token_bounds.require(a, b);
         let mut program = CheckedProgram {
             implementations: vec![],
-            alias_origins: vec![],
+            alias_parameters: vec![],
             records: vec![
                 Record {
                     module: 0,
@@ -208,14 +214,14 @@ mod tests {
             functions: vec![],
             entry: None,
         };
-        nominal_bounds(&mut program);
+        nominal_bounds(&mut program, |_| &[]);
         assert!(program.enums[0].bounds.outlives(x, y));
         assert!(program.records[0].bounds.outlives(p, q));
         assert!(program.records[0].bounds.outlives(q, r));
         assert!(program.records[0].bounds.outlives(p, r));
         assert!(!program.records[0].bounds.outlives(r, p));
         let before = program.records[0].bounds.iter().collect::<Vec<_>>();
-        nominal_bounds(&mut program);
+        nominal_bounds(&mut program, |_| &[]);
         assert_eq!(before, program.records[0].bounds.iter().collect::<Vec<_>>());
 
         let (f, g, h) = (

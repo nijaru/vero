@@ -398,7 +398,16 @@ and enum layouts, destructuring, and static-view output elision. Origin-paramete
 aliases cover nested and unused-parameter bounds at headers, local uses, callers,
 and record fields; unused arguments do not supply input-origin elision. A second
 cyclic-module CLI case executes borrowed/owned alias layouts, inferred construction
-and patterns, Shared/Ex reference transport, and bound rejection. Explicit
+and patterns, Shared/Ex reference transport, and bound rejection.
+`tests/generic_aliases.rs` adds rigid mixed-kind binders, nested typed substitution,
+direct type-outlives bounds, erased argument admissibility/privacy, and preflighted
+expansion limits. Its imported native case preserves exclusive reference transport
+and insertion-order custom destruction through Result/List aliases. Alias type
+arguments are explicit-only; these cases do not qualify generic executable bodies,
+nominal type parameters, traits, or symbolic loan/cleanup families. Full stable
+Rust debug/release and standalone runtime gates, the records CLI, and an alias
+formatter/check/run probe passed on macOS arm64. Full gates and records CLI also
+passed on native Debian 13 Linux arm64/x86-64 without skips. Explicit
 function origin calls cover named forwarding, static and inferred arguments,
 named-binder arity with inferred elided inputs, unsatisfied bounds, phantom outputs, and unknown names even
 on terminal operands. A two-module CLI case executes Shared returns, Ex pointer

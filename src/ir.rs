@@ -11,6 +11,7 @@ mod integers;
 pub(crate) use integers::IntegerType;
 pub(crate) mod loans;
 pub(crate) mod origins;
+pub(crate) mod parameters;
 mod presence;
 
 use crate::ast::{Binary, Unary};
@@ -49,6 +50,7 @@ pub(crate) enum Ty {
     Float(FloatType),
     NumericVariable(Span),
     TypeVariable(TypeVariable),
+    Parameter(parameters::TypeParameter),
     Bool,
     Bytes,
     ByteView(Origin),
@@ -175,7 +177,7 @@ pub(crate) struct EntryError {
 
 pub struct CheckedProgram {
     pub(crate) implementations: Vec<Implementation>,
-    pub(crate) alias_origins: Vec<Vec<String>>,
+    pub(crate) alias_parameters: Vec<parameters::Parameters>,
     pub(crate) records: Vec<Record>,
     pub(crate) enums: Vec<Enum>,
     pub(crate) signatures: Vec<Signature>,
@@ -186,6 +188,9 @@ pub struct CheckedProgram {
 impl CheckedProgram {
     pub(crate) fn destructor(&self, ty: &Ty) -> Option<usize> {
         match ty {
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value schemas")
+            }
             Ty::Record(id, _) => self.records[*id].destructor,
             Ty::Enum(id, _) => self.enums[*id].destructor,
             _ => None,
@@ -203,6 +208,9 @@ impl CheckedProgram {
         match ty {
             Ty::Bytes | Ty::List(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value checking")
+            }
             Ty::Reference { access, .. } => *access == Access::Shared,
             Ty::Record(id, _) => self.records[*id].copyable,
             Ty::Enum(id, _) => self.enums[*id].copyable,
@@ -213,6 +221,9 @@ impl CheckedProgram {
 
     pub(crate) fn must_use(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value checking")
+            }
             Ty::Result(..) => true,
             Ty::Record(id, _) => self.records[*id].must_use,
             Ty::Enum(id, _) => self.enums[*id].must_use,
@@ -222,6 +233,9 @@ impl CheckedProgram {
 
     pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value checking")
+            }
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
@@ -233,6 +247,9 @@ impl CheckedProgram {
 
     pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value checking")
+            }
             Ty::Bytes | Ty::List(_) => true,
             Ty::Record(id, _) => self.records[*id].needs_drop,
             Ty::Enum(id, _) => self.enums[*id].needs_drop,
@@ -244,6 +261,9 @@ impl CheckedProgram {
     // Transitive owned hooks, unlike builtin cleanup or borrowed referents.
     pub(crate) fn has_drop_hook(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Parameter(_) => {
+                unreachable!("alias parameters are substituted before value checking")
+            }
             Ty::Record(id, _) => self.records[*id].has_drop_hook,
             Ty::Enum(id, _) => self.enums[*id].has_drop_hook,
             Ty::List(item) => self.has_drop_hook(item),
@@ -260,6 +280,10 @@ impl CheckedProgram {
             Ty::Float(kind) => kind.name().into(),
             Ty::NumericVariable(_) => "number".into(),
             Ty::TypeVariable(_) => "_".into(),
+            Ty::Parameter(parameter) => match parameter.owner {
+                Owner::Alias(id) => self.alias_parameters[id].types[parameter.index].clone(),
+                _ => unreachable!("type parameter declaration"),
+            },
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::ByteView(origin) => format!("ByteView[{}]", self.origin_name(*origin)),
@@ -303,7 +327,7 @@ impl CheckedProgram {
 
     pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
         match owner {
-            Owner::Alias(id) => &self.alias_origins[id],
+            Owner::Alias(id) => &self.alias_parameters[id].origins,
             Owner::Implementation(id) => &self.implementations[id].origins,
             Owner::Function(id) => &self.signatures[id].origins,
             Owner::Record(id) => &self.records[id].origins,
@@ -404,7 +428,16 @@ impl Ty {
     }
 
     pub fn substitute(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
+        self.substitute_parameters(origins, &Self::Parameter)
+    }
+
+    pub fn substitute_parameters(
+        &self,
+        origins: &impl Fn(Origin) -> Origin,
+        types: &impl Fn(parameters::TypeParameter) -> Ty,
+    ) -> Self {
         match self {
+            Self::Parameter(parameter) => types(*parameter),
             Self::ByteView(origin) => Self::ByteView(origins(*origin)),
             Self::TextView(origin) => Self::TextView(origins(*origin)),
             Self::Reference {
@@ -414,12 +447,12 @@ impl Ty {
             } => Self::Reference {
                 origin: origins(*origin),
                 access: *access,
-                referent: Box::new(referent.substitute(origins)),
+                referent: Box::new(referent.substitute_parameters(origins, types)),
             },
-            Self::List(item) => Self::List(Box::new(item.substitute(origins))),
+            Self::List(item) => Self::List(Box::new(item.substitute_parameters(origins, types))),
             Self::Result(ok, error) => Self::Result(
-                Box::new(ok.substitute(origins)),
-                Box::new(error.substitute(origins)),
+                Box::new(ok.substitute_parameters(origins, types)),
+                Box::new(error.substitute_parameters(origins, types)),
             ),
             Self::Record(id, args) => {
                 Self::Record(*id, args.iter().map(|&origin| origins(origin)).collect())

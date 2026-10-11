@@ -1,0 +1,159 @@
+mod support;
+use std::process::Command;
+use support::{Directory, expect};
+
+fn rejects(source: &str, code: &str) {
+    let error = vero::check_source(source)
+        .err()
+        .expect("invalid alias program accepted");
+    assert_eq!(error.code, code, "{source}\n{error:?}");
+}
+
+#[test]
+fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
+    for source in [
+        "type A[T]=List[T]\nfn main()->I64{0}",
+        "type Id[T]=T\nfn main()->I64{Id[I64].from(7)}",
+        "type Id[T]=T\nstruct S{}\nimpl S{fn make()->S{S{}}}\nfn main()->I64{let s=Id[S].make();0}",
+        "type Id[T]=T\nfn main()->I64{let n=Id[F64].INFINITY;0}",
+        "type Id[T]=T\nfn main()->I64{let v=Id[TextView['static]].validate(b\"ok\");let _=v;0}",
+        "type Erase[T]=I64\nfn f['a,'b](p:&'a I64,n:Erase[ByteView['b]])->&I64{p}\nfn main()->I64{0}",
+        "type Id[T]=T\ntype Outer[T]=Id[Result[T,Unit]]\nfn main()->I64{let x:Outer[I64]=Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Ref[T,'a]=&'a T\ntype Reverse['a,T]=Ref[T,'a]\nfn read['a](x:Reverse['a,I64])->I64{*x}\nfn main()->I64{let n=7;read(&n)}",
+        "struct T{n:I64}\ntype Id[T]=T\nfn main()->I64{let n:Id[I64]=7;n}",
+        "type Id[T]=T\nfn main()->I64{let n:Id[I64]=7;let m=n;n+m}",
+        "type Maybe[T]=Result[T,Unit]\nfn absent(x:Maybe[Never])->I64{match x{Err(u)=>{0}}}\nfn main()->I64{absent(Err(()))}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    for (source, code) in [
+        ("type A[T,T]=T\nfn main()->I64{0}", "N001"),
+        ("type A[Copy]=Copy\nfn main()->I64{0}", "N001"),
+        ("type A[List[I64]]=I64\nfn main()->I64{0}", "N001"),
+        ("type A[T]=missing\nfn main()->I64{0}", "N002"),
+        ("type A[T]=T[I64]\nfn main()->I64{0}", "T001"),
+        ("type A[T]=A[List[T]]\nfn main()->I64{0}", "T001"),
+        (
+            "type A[T,'a]=&'a T\nfn main()->I64{let n:A['static,I64]=0;0}",
+            "T001",
+        ),
+        ("type A[T]=T\nfn main()->I64{let n:A=0;n}", "T001"),
+        ("type A[T]=T\nfn main()->I64{let n:A[_]=0;n}", "T001"),
+        ("type A[T]=T\nfn main()->I64{let n:A[I64,Bool]=0;n}", "T001"),
+        (
+            "type Erase[T]=I64\nstruct Phantom['a]{}\nfn main()->I64{let n:Erase[Phantom]=0;n}",
+            "T001",
+        ),
+        (
+            "type Erase[T]=I64\nstruct Phantom['a]{}\nfn main()->I64{Erase[Phantom].from(7)}",
+            "T001",
+        ),
+        (
+            "type A[T]=T\nfn main()->I64{let b:A[Bytes]=bytes();let other=b;I64.from(b.len())}",
+            "B001",
+        ),
+        (
+            "type A[T]=T\nfn make()->A[Result[Unit,IoError]]{Ok(())}\nfn main()->I64{make();0}",
+            "T003",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
+fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
+    let aliases = "type Bound[T,'a]=Bool where T:'a\ntype Outer['a,T]=Bound[T,'a]\n";
+    vero::check_source(&format!("{aliases}fn f['a,'b](x:ByteView['b])->Outer['a,ByteView['b]] where 'b:'a {{true}}\nfn main()->I64{{0}}" )).unwrap();
+    rejects(
+        &format!(
+            "{aliases}fn f['a,'b](x:ByteView['b])->Outer['a,ByteView['b]]{{true}}\nfn main()->I64{{0}}"
+        ),
+        "B003",
+    );
+    for source in [
+        "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static mut I64]]\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
+        "type Elements[T]=List[T]\nfn f(move x:Elements[&'static mut I64])->Unit{}\nfn main()->I64{0}",
+        "type Bad[T,'a]=List[&'a mut T]\nfn main()->I64{0}",
+        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
+    ] {
+        rejects(source, "T010");
+    }
+    for source in [
+        "struct Private{}\ntype Hidden[T]=Bool\npub type Export=Hidden[Private]\nfn main()->I64{0}",
+        "struct Private{}\ntype Hidden[T]=Bool\npub struct Export{pub field:Hidden[Private]}\nfn main()->I64{0}",
+        "struct Private{}\ntype Hidden[T]=Bool\npub fn f(x:Hidden[Private])->Unit{}\nfn main()->I64{0}",
+        "struct Private{}\npub type Bound['a]=Bool where Private:'a\nfn main()->I64{0}",
+    ] {
+        rejects(source, "N003");
+    }
+    // A private field can name a private argument without exporting it.
+    vero::check_source("struct Private{}\ntype Hidden[T]=Bool\npub struct Export{private:Hidden[Private],pub field:Hidden[I64]}\nfn main()->I64{0}").unwrap();
+    rejects(
+        "type Id[T]=T\nfn escape()->Id[ByteView['static]]{let b=bytes();b.view()}\nfn main()->I64{0}",
+        "B003",
+    );
+}
+
+#[test]
+fn generic_alias_expansion_is_bounded_before_argument_duplication() {
+    let nested = (0..20).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
+    rejects(
+        &format!("type Double[T]=Result[T,T]\ntype Huge={nested}\nfn main()->I64{{0}}"),
+        "T010",
+    );
+    // A small erased result cannot hide an oversized retained argument tree.
+    let erased = (0..15).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
+    rejects(
+        &format!(
+            "type Double[T]=Result[T,T]\ntype Erase[T]=I64\nfn f(x:Erase[{erased}])->Unit{{}}\nfn main()->I64{{0}}"
+        ),
+        "T010",
+    );
+}
+
+#[test]
+fn imported_aliases_preserve_native_exclusive_transport_and_ordered_cleanup() {
+    let directory = Directory::new();
+    directory.write(
+        "aliases.vro",
+        "pub type Id[T]=T\npub type Either[T,E]=Result[T,E]\npub type Ref['a,T]=&'a mut T",
+    );
+    let binary = directory.build(
+        r#"
+import "aliases.vro" as types
+struct Guard { value:I64 }
+impl Drop for Guard {
+    fn drop(mut self:Guard)->Unit { let _=print_i64(self.value) }
+}
+fn forward['a](move x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
+fn main()->I64 {
+    var n=7
+    let p=forward(&mut n)
+    *p=9
+    let _=print_i64(n)
+    var guards:types.Id[List[types.Either[Guard,Unit]]]=list()
+    guards.push(Ok(Guard{value:1}))
+    guards.push(Err(()))
+    guards.push(Ok(Guard{value:2}))
+    {
+        let value:types.Either[Guard,Never]=Ok(Guard{value:3})
+        match value { Ok(g)=>{let _=print_i64(g.value)}, }
+    }
+    var buffer:types.Id[Bytes]=bytes()
+    buffer.push(65)
+    let _=print_view(buffer.view())
+    0
+}
+"#,
+        "generic-aliases",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"9\n3\n3\nA1\n2\n",
+        b"",
+    );
+}

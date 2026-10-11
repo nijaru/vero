@@ -1,0 +1,120 @@
+use super::{
+    Ty,
+    origins::{Origin, Owner},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TypeParameter {
+    pub owner: Owner,
+    pub index: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Parameter {
+    Type(usize),
+    Origin(usize),
+}
+
+#[derive(Default)]
+pub(crate) struct Parameters {
+    pub types: Vec<String>,
+    pub origins: Vec<String>,
+    pub order: Vec<Parameter>,
+}
+
+#[derive(Clone)]
+pub(crate) enum Argument {
+    Type(Ty),
+    Origin(Origin),
+}
+
+// Declaration order defines written slots; indices address separate rigid
+// namespaces. An origin is never fabricated to stand in for a type parameter.
+pub(crate) struct Substitution<'a> {
+    owner: Owner,
+    types: Vec<&'a Ty>,
+    origins: Vec<Origin>,
+}
+
+impl<'a> Substitution<'a> {
+    pub fn new(owner: Owner, parameters: &Parameters, arguments: &'a [Argument]) -> Self {
+        assert_eq!(
+            parameters.order.len(),
+            arguments.len(),
+            "checked argument arity"
+        );
+        let mut types = Vec::new();
+        let mut origins = Vec::new();
+        for (parameter, argument) in parameters.order.iter().zip(arguments) {
+            match (parameter, argument) {
+                (Parameter::Type(index), Argument::Type(ty)) => {
+                    assert_eq!(*index, types.len());
+                    types.push(ty);
+                }
+                (Parameter::Origin(index), Argument::Origin(origin)) => {
+                    assert_eq!(*index, origins.len());
+                    origins.push(*origin);
+                }
+                _ => unreachable!("checked argument kind"),
+            }
+        }
+        Self {
+            owner,
+            types,
+            origins,
+        }
+    }
+
+    // Check the substituted tree before cloning any argument occurrences.
+    // Arguments are simultaneous substitutions, not recursively substituted.
+    pub fn node_count(&self, ty: &Ty, limit: usize) -> Option<usize> {
+        let mut pending = vec![(ty, true)];
+        let mut count = 0;
+        while let Some((ty, replace)) = pending.pop() {
+            if replace
+                && let Ty::Parameter(parameter) = ty
+                && parameter.owner == self.owner
+            {
+                pending.push((self.types[parameter.index], false));
+                continue;
+            }
+            count += 1;
+            if count > limit {
+                return None;
+            }
+            match ty {
+                Ty::Reference { referent, .. } | Ty::List(referent) => {
+                    pending.push((referent, replace))
+                }
+                Ty::Result(ok, error) => {
+                    pending.extend([(ok.as_ref(), replace), (error.as_ref(), replace)])
+                }
+                _ => {}
+            }
+        }
+        Some(count)
+    }
+
+    pub fn origin(&self, origin: Origin) -> Origin {
+        match origin {
+            Origin::Parameter { owner, index } if owner == self.owner => self.origins[index],
+            other => other,
+        }
+    }
+
+    pub fn ty(&self, ty: &Ty) -> Ty {
+        ty.substitute_parameters(&|origin| self.origin(origin), &|parameter| {
+            if parameter.owner == self.owner {
+                self.types[parameter.index].clone()
+            } else {
+                Ty::Parameter(parameter)
+            }
+        })
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct TypeOutlives {
+    pub ty: Ty,
+    pub origin: Origin,
+}

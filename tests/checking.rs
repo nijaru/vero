@@ -553,7 +553,6 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
         ("type A=ByteView\nfn main()->I64{0}", "T001"),
         ("type A=ByteView['_]\nfn main()->I64{0}", "T001"),
         ("type A=ByteView['missing]\nfn main()->I64{0}", "N002"),
-        ("type A[T]=List[T]\nfn main()->I64{0}", "parse"),
         (
             "type Chunk=Bytes\nfn take(move b:Chunk)->I64{I64.from(b.len())}\nfn main()->I64{let b=bytes();let n=take(b);n+I64.from(b.len())}",
             "B001",

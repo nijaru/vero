@@ -1,12 +1,10 @@
-use super::{
-    Names,
-    types::{Origins, Position},
-};
+use super::{Names, parameters::Scope, types::Position};
 use crate::{
     ast,
     ir::{
         CheckedProgram, Ty,
-        origins::{Bounds, Origin, Owner},
+        origins::{Bounds, Owner},
+        parameters::{Argument, Substitution, TypeOutlives},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -14,38 +12,107 @@ use std::cell::RefCell;
 
 const MAX_EXPANDED_NODES: usize = 65_536;
 
+fn size_limit(span: Span) -> Diagnostic {
+    Diagnostic::new(
+        span,
+        "T010",
+        "type alias expansion exceeds the compiler type-size limit",
+    )
+}
+
 pub(super) struct Definition<'a> {
     pub module: usize,
     pub name: &'a str,
     pub ty: &'a ast::TypeExpr,
-    pub bounds: &'a [ast::OriginBound],
-    pub origins: &'a [ast::OriginExpr],
+    pub bounds: &'a [ast::OutlivesBound],
+    pub parameters: &'a [ast::TypeArg],
+}
+
+pub(super) struct Arguments {
+    pub values: Vec<Argument>,
+    pub retained: Vec<Ty>,
 }
 
 #[derive(Clone)]
 pub(super) struct Expansion {
     pub ty: Ty,
     pub requirements: Bounds,
+    pub type_requirements: Vec<TypeOutlives>,
+    pub type_arguments: Vec<Ty>,
 }
 
 impl Expansion {
-    pub fn instantiate(&self, program: &CheckedProgram, id: usize, arguments: &[Origin]) -> Self {
-        let owner = Owner::Alias(id);
-        let replace = |origin| match origin {
-            Origin::Parameter {
-                owner: declaration,
-                index,
-            } if declaration == owner => arguments[index],
-            other => other,
-        };
+    pub fn instantiate(
+        &self,
+        program: &CheckedProgram,
+        id: usize,
+        arguments: Arguments,
+        span: Span,
+    ) -> Result<Self> {
+        let substitution = Substitution::new(
+            Owner::Alias(id),
+            &program.alias_parameters[id],
+            &arguments.values,
+        );
+        let mut remaining = MAX_EXPANDED_NODES;
+        for ty in std::iter::once(&self.ty)
+            .chain(&self.type_arguments)
+            .chain(self.type_requirements.iter().map(|required| &required.ty))
+            .chain(&arguments.retained)
+            .chain(
+                arguments
+                    .values
+                    .iter()
+                    .filter_map(|argument| match argument {
+                        Argument::Type(ty) => Some(ty),
+                        Argument::Origin(_) => None,
+                    }),
+            )
+        {
+            let nodes = substitution
+                .node_count(ty, remaining)
+                .ok_or_else(|| size_limit(span))?;
+            remaining -= nodes;
+        }
         let mut requirements = Bounds::default();
         for (longer, shorter) in self.requirements.iter() {
-            requirements.require(replace(longer), replace(shorter));
+            requirements.require(substitution.origin(longer), substitution.origin(shorter));
         }
-        Self {
-            ty: program.instantiate(&self.ty, owner, arguments),
+        let mut expansion = Self {
+            ty: substitution.ty(&self.ty),
+            type_arguments: self
+                .type_arguments
+                .iter()
+                .map(|ty| substitution.ty(ty))
+                .collect(),
             requirements,
+            type_requirements: self
+                .type_requirements
+                .iter()
+                .map(|required| TypeOutlives {
+                    ty: substitution.ty(&required.ty),
+                    origin: substitution.origin(required.origin),
+                })
+                .collect(),
+        };
+        for ty in arguments
+            .retained
+            .into_iter()
+            .chain(
+                arguments
+                    .values
+                    .into_iter()
+                    .filter_map(|argument| match argument {
+                        Argument::Type(ty) => Some(ty),
+                        Argument::Origin(_) => None,
+                    }),
+            )
+        {
+            if !expansion.type_arguments.contains(&ty) {
+                expansion.type_arguments.push(ty);
+            }
         }
+        Ok(expansion)
     }
 }
 
@@ -95,8 +162,30 @@ impl Names<'_> {
         let definition = &self.aliases.definitions[id];
         // A fresh declaration scope owns nested alias obligations; resolving
         // a template never changes the caller's origin/elision context.
-        let mut scope = Origins::declaration(Owner::Alias(id), definition.origins)?;
-        let mut requirements = scope.bounds(definition.bounds)?;
+        let (mut scope, _) = Scope::alias(id, definition.parameters)?;
+        for bound in definition.bounds {
+            let shorter = scope.named(&bound.shorter)?;
+            match &bound.longer {
+                ast::TypeArg::Origin(longer) => {
+                    let longer = scope.named(longer)?;
+                    scope.requirements.require(longer, shorter);
+                }
+                ast::TypeArg::Type(ty) => {
+                    let ty = self.type_in(
+                        program,
+                        definition.module,
+                        ty,
+                        &mut scope,
+                        Position::Declaration,
+                    )?;
+                    scope.require_type_outlives(&ty, shorter);
+                    if !scope.type_arguments.contains(&ty) {
+                        scope.type_arguments.push(ty);
+                    }
+                }
+            }
+        }
+        let mut requirements = Bounds::default();
         let ty = self.type_in(
             program,
             definition.module,
@@ -110,15 +199,14 @@ impl Names<'_> {
         // Bound expanded size: a short alias DAG can otherwise allocate an
         // exponential tree, independently of alias-chain or nominal depth.
         let mut nodes = 0;
-        let mut pending = vec![&ty];
+        let mut pending = std::iter::once(&ty)
+            .chain(&scope.type_arguments)
+            .chain(scope.type_requirements.iter().map(|required| &required.ty))
+            .collect::<Vec<_>>();
         while let Some(node) = pending.pop() {
             nodes += 1;
             if nodes > MAX_EXPANDED_NODES {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "type alias expansion exceeds the compiler type-size limit",
-                ));
+                return Err(size_limit(span));
             }
             match node {
                 Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
@@ -126,7 +214,12 @@ impl Names<'_> {
                 _ => {}
             }
         }
-        let expansion = Expansion { ty, requirements };
+        let expansion = Expansion {
+            ty,
+            requirements,
+            type_requirements: scope.type_requirements,
+            type_arguments: scope.type_arguments,
+        };
         self.aliases.states.borrow_mut()[id] = State::Resolved(expansion.clone());
         Ok(expansion)
     }
@@ -136,6 +229,9 @@ impl Names<'_> {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
             if self.is_public(definition.module, definition.name) {
                 self.public_type(program, &expansion.ty, definition.ty.span)?;
+                for ty in &expansion.type_arguments {
+                    self.public_type(program, ty, definition.ty.span)?;
+                }
             }
         }
         Ok(())
@@ -144,8 +240,44 @@ impl Names<'_> {
     pub(super) fn check_aliases(&self, program: &CheckedProgram) -> Result<()> {
         for (id, definition) in self.aliases.definitions.iter().enumerate() {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
-            super::types::supported(program, &expansion.ty, definition.ty.span)?;
+            template_supported(program, &expansion.ty, definition.ty.span, false)?;
+            for ty in &expansion.type_arguments {
+                template_supported(program, ty, definition.ty.span, false)?;
+            }
         }
         Ok(())
+    }
+}
+
+// Alias templates have no executable operations or loan DATA. Check their
+// known structure without treating an unknown parameter as a borrow-free type.
+// Each closed use still passes the ordinary supported-type checks.
+fn template_supported(program: &CheckedProgram, ty: &Ty, span: Span, element: bool) -> Result<()> {
+    match ty {
+        Ty::Parameter(_) => Ok(()),
+        Ty::Reference {
+            access, referent, ..
+        } => {
+            if element && *access == crate::ir::loans::Access::Exclusive {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "exclusive borrowed components through collection elements are not supported yet",
+                ));
+            }
+            template_supported(program, referent, span, element)
+        }
+        Ty::List(item) => template_supported(program, item, span, true),
+        Ty::Result(ok, error) => {
+            template_supported(program, ok, span, element)?;
+            template_supported(program, error, span, element)
+        }
+        _ => {
+            if element {
+                super::types::supported(program, &Ty::List(Box::new(ty.clone())), span)
+            } else {
+                super::types::supported(program, ty, span)
+            }
+        }
     }
 }

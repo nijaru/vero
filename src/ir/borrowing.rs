@@ -223,7 +223,7 @@ mod tests {
         bounds.require(record_origin, Origin::Static);
         let program = CheckedProgram {
             implementations: vec![],
-            alias_origins: vec![],
+            alias_parameters: vec![],
             records: vec![Record {
                 module: 0,
                 name: "Entry".into(),

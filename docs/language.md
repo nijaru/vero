@@ -108,10 +108,29 @@ expansion and unused parameters: inputs assume them, outputs prove them, and
 local uses check them. Input-origin elision considers only the expanded type,
 not unused alias arguments.
 
+Aliases also accept rigid type parameters and mixed type/origin vectors in
+written declaration order:
+
+```vero
+type Identity[T] = T
+type Fallible[T, E] = Result[T, E]
+type Ref['a, T] = &'a T where T: 'a
+fn read['a](value: Ref['a, I64]) -> I64 { *value }
+```
+
+Type arguments must currently be explicit, including phantom arguments;
+`Identity[_]` and omitted type arguments diagnose. Origin-only aliases retain
+the inference described above. Nested aliases substitute checked type templates,
+not source bodies. Substitution preserves the actual type's borrowing, affinity,
+MustUse obligations, and destruction. A `T: 'a` bound requires its embedded
+borrows to remain valid throughout `'a`, even when T disappears from the target.
+Erased type arguments still obey type admissibility, bounds, and public visibility.
+
 Alias declarations cannot capture function origins or infer `'_`; targets must
-use declared parameters or `'static`. Type parameters are not implemented. The
-compiler limits each expanded alias type expression to 65,536 nodes to bound
-growth from compact alias graphs.
+use declared parameters or `'static`. Generic functions, nominal data,
+implementations, Copy/trait bounds, and type-argument inference remain
+unimplemented. The compiler limits expanded alias types and their retained
+argument/bound terms to 65,536 nodes, checked before argument duplication.
 
 `import "rows.vro"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses
@@ -332,8 +351,8 @@ belongs to the type or alias; the second belongs to the function.
 receiver and the same signature-directed adjustment as dot syntax.
 
 Taking a method as a value requires an explicit closure, which is not implemented.
-Type-parameterized implementations, user type generics, and general trait
-implementations remain unsupported; the compiler-known Drop hook is described
+Type-parameterized implementations, generic functions and nominal data, and
+general trait implementations remain unsupported; the compiler-known Drop hook is described
 below. See [core design §6](core-design.md#6-generics-methods-and-requirements)
 for the accepted generic and trait application contract.
 
@@ -382,8 +401,9 @@ and one elided input takes a one-origin vector. Omitting the vector infers all
 its arguments. Caller-bound names and `'static` fix an argument; `'_` retains
 ordinary call inference. Supplied origins still require all signature bounds
 and actual borrow suppliers to hold; they grant no DATA or access authority.
-Type arguments in value applications are currently supported only by the checked
-`replace`/`swap` primitives. User type generics remain unsupported.
+Type arguments in value applications are supported by transparent aliases and
+the checked `replace`/`swap` primitives. Generic function and nominal declarations
+remain unsupported.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
@@ -518,7 +538,7 @@ Exclusive descriptors in finite enum/Result payloads are supported, including
 payloads accessed through references. Every reference ancestor must preserve DATA
 validity; a root reference cannot invent its referent's stored descriptors or lineage.
 Empty forwarding needs no physical supplier; active missing DATA diagnoses `B002`.
-Exclusive collection elements and recursive referent schemas remain unsupported. Ordinary type generics and generic slices are not implemented.
+Exclusive collection elements and recursive referent schemas remain unsupported. Generic functions/nominal data and generic slices are not implemented.
 ByteView and TextView use dedicated descriptor types rather than ordinary
 generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
@@ -943,8 +963,8 @@ exclusive cleanup checks finite active alternatives independently, then joins be
 later fields. If any exclusive descriptor is reachable, Element dependencies remain
 unsupported, including through references. Finite referenced payloads use ordinary
 ancestor validity and entitlement checks; recursive borrowed schemas remain restricted. Automatic cleanup does not dereference plain
-borrow descriptors. General traits and user
-type parameters are still unsupported.
+borrow descriptors. General traits and generic executable bodies remain
+unsupported; type parameters currently scope only over transparent aliases.
 
 `main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or
 `Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
@@ -970,7 +990,8 @@ abort, and process termination have no cleanup guarantee.
 
 ## Accepted core work not yet implemented
 
-User type generics, general traits with qualified member composition,
+Generic functions and nominal data, type-argument inference, general traits
+with qualified member composition,
 contextual closures/read captures, concrete opaque callable returns,
 constructor callable values, `map_err`, and scoped resource-completion helpers
 are unimplemented. Their accepted

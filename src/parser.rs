@@ -118,6 +118,18 @@ impl<'a> Parser<'a> {
     }
 
     fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
+        self.outlives_bounds(false)?
+            .into_iter()
+            .map(|bound| {
+                Ok(OriginBound {
+                    longer: bound.longer.origin()?.clone(),
+                    shorter: bound.shorter,
+                })
+            })
+            .collect()
+    }
+
+    fn outlives_bounds(&mut self, types: bool) -> Result<Vec<OutlivesBound>> {
         if !self
             .tokens
             .as_slice()
@@ -132,12 +144,16 @@ impl<'a> Parser<'a> {
         let mut bounds = Vec::new();
         loop {
             self.newlines();
-            let longer = self.origin()?;
+            let longer = if types {
+                self.type_arg()?
+            } else {
+                TypeArg::Origin(self.origin()?)
+            };
             self.newlines();
-            self.expect(&Kind::Colon, "':' between origin bounds")?;
+            self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
             let shorter = self.origin()?;
-            bounds.push(OriginBound { longer, shorter });
+            bounds.push(OutlivesBound { longer, shorter });
             if !self
                 .tokens
                 .as_slice()
@@ -304,15 +320,21 @@ impl<'a> Parser<'a> {
         self.bump(); // type
         self.newlines();
         let (name, _) = self.name()?;
-        let origins = self.origin_binders()?;
-        self.expect(&Kind::Assign, "'=' after type alias name or origins")?;
+        self.newlines();
+        let parameters = if self.at(&Kind::LBracket) {
+            self.application_arguments()?.0
+        } else {
+            Vec::new()
+        };
+        self.newlines();
+        self.expect(&Kind::Assign, "'=' after type alias name or parameters")?;
         let ty = self.ty(false)?;
-        let bounds = self.origin_bounds()?;
+        let bounds = self.outlives_bounds(true)?;
         let end = bounds.last().map_or(ty.span, |bound| bound.shorter.span);
         Ok(Decl::Alias {
             name,
             public,
-            origins,
+            parameters,
             bounds,
             span: start.join(end),
             ty,
@@ -1328,7 +1350,7 @@ mod tests {
             matches!(&ty.kind,TypeExprKind::Reference{origin:Some(origin),exclusive:false,..} if origin.name=="static")
         );
         let Decl::Alias {
-            origins,
+            parameters,
             bounds,
             span,
             ..
@@ -1337,16 +1359,16 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            origins
+            parameters
                 .iter()
-                .map(|origin| origin.name.as_str())
+                .map(|origin| origin.origin().unwrap().name.as_str())
                 .collect::<Vec<_>>(),
             ["a", "b"]
         );
         assert_eq!(bounds.len(), 1);
         assert_eq!(
             (
-                bounds[0].longer.name.as_str(),
+                bounds[0].longer.origin().unwrap().name.as_str(),
                 bounds[0].shorter.name.as_str()
             ),
             ("a", "b")

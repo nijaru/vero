@@ -113,8 +113,15 @@ impl ValueTypes<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<TypeUse> {
-        let mut application =
-            TypeApplication::alias(self.program, self.names, self.function, id, explicit, span)?;
+        let mut application = TypeApplication::alias(
+            self.program,
+            self.names,
+            self.module,
+            self.function,
+            id,
+            explicit,
+            span,
+        )?;
         if explicit.is_some() {
             application.obligations.extend(Obligations::for_type(
                 self.program,
@@ -292,12 +299,14 @@ impl ValueTypes<'_> {
             }
             None
         } else if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
-            let template = self.names.alias_template(self.program, id, span)?.ty;
-            if !matches!(template, Ty::TextView(_)) {
+            self.names.symbol(self.module, prefix, span)?;
+            path.check_applications(&[prefix.len(), path.names.len()], span)?;
+            let application = self.alias(id, path.arguments_for(prefix.len()), None, span)?;
+            if !matches!(application.application.ty, Ty::TextView(_)) {
                 return Ok(None);
             }
-            self.names.symbol(self.module, prefix, span)?;
-            Some(self.alias(id, path.arguments(prefix.len(), span)?, None, span)?)
+            path.check_applications(&[prefix.len()], span)?;
+            Some(application)
         } else {
             return Ok(None);
         };
@@ -334,11 +343,13 @@ impl ValueTypes<'_> {
             return Ok(None);
         };
         self.names.symbol(self.module, prefix, span)?;
-        let ty = self.names.alias_template(self.program, id, span)?.ty;
+        path.check_applications(&[prefix.len(), path.names.len()], span)?;
+        let application = self.alias(id, path.arguments_for(prefix.len()), None, span)?;
+        let ty = application.application.ty.clone();
         if !matches!(ty, Ty::Integer(_) | Ty::Float(_)) {
             return Ok(None);
         }
-        let application = self.alias(id, path.arguments(prefix.len(), span)?, Some(&ty), span)?;
+        path.check_applications(&[prefix.len()], span)?;
         Ok(Some(NumericPrefix {
             ty,
             application: Some(application),
@@ -427,15 +438,36 @@ impl ValueTypes<'_> {
         let Some((name, prefix)) = path.names.split_last() else {
             return Ok(None);
         };
+        if prefix.is_empty() {
+            return Ok(None);
+        }
         let primitive = prefix == ["Bytes"];
+        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
+            base.as_ref()
+        } else {
+            callee
+        };
+        let ast::ExprKind::Field(base, _) = &field.kind else {
+            unreachable!("associated member path")
+        };
+        let type_arguments = path.arguments_for(prefix.len());
+        let alias = if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
+            self.names.symbol(self.module, prefix, span)?;
+            Some(self.alias(id, type_arguments, None, base.span)?)
+        } else {
+            None
+        };
         let nominal = match self.symbol(prefix) {
             _ if primitive => Some(MemberOwner::Bytes),
             Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
             Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
-            Some(Symbol::Alias(id)) => {
-                self.names.symbol(self.module, prefix, span)?;
-                owner(&self.names.alias_template(self.program, id, span)?.ty)
-            }
+            Some(Symbol::Alias(_)) => owner(
+                &alias
+                    .as_ref()
+                    .expect("resolved alias prefix")
+                    .application
+                    .ty,
+            ),
             _ => None,
         };
         let Some(nominal) = nominal else {
@@ -448,18 +480,9 @@ impl ValueTypes<'_> {
             self.names.symbol(self.module, prefix, span)?;
         }
         path.check_applications(&[prefix.len(), path.names.len()], span)?;
-        let type_arguments = path.arguments_for(prefix.len());
-        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
-            base.as_ref()
-        } else {
-            callee
-        };
-        let ast::ExprKind::Field(base, _) = &field.kind else {
-            unreachable!("associated member path")
-        };
         // Prefix and function binders have distinct, real source sites.
-        let mut ty = if let Some(Symbol::Alias(id)) = self.symbol(prefix) {
-            self.alias(id, type_arguments, None, base.span)?
+        let mut ty = if let Some(alias) = alias {
+            alias
         } else {
             match nominal {
                 MemberOwner::Record(id) => {

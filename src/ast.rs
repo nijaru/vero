@@ -20,6 +20,12 @@ pub struct OriginBound {
 }
 
 #[derive(Clone, Debug)]
+pub struct OutlivesBound {
+    pub longer: TypeArg,
+    pub shorter: OriginExpr,
+}
+
+#[derive(Clone, Debug)]
 pub struct TypeExpr {
     pub kind: TypeExprKind,
     pub span: Span,
@@ -81,8 +87,8 @@ pub enum Decl {
     Alias {
         name: String,
         public: bool,
-        origins: Vec<OriginExpr>,
-        bounds: Vec<OriginBound>,
+        parameters: Vec<TypeArg>,
+        bounds: Vec<OutlivesBound>,
         ty: TypeExpr,
         span: Span,
     },

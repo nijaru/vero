@@ -2,15 +2,13 @@
 //!
 //! The access walk admits obligations at the actual use site. Collecting a
 //! requirement here does not prove an origin relationship or supply loan DATA.
-use super::{
-    Names,
-    types::{Origins, Position},
-};
+use super::{Names, parameters::Scope, types::Position};
 use crate::{
     ast,
     ir::{
         CheckedProgram, Ty,
         origins::{Bounds, Origin, Owner},
+        parameters::{Argument, Parameter},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -69,9 +67,12 @@ impl TypeApplication {
         function: usize,
         syntax: &ast::TypeExpr,
     ) -> Result<Self> {
-        let mut origins = Origins::body(function, &program.signatures[function].origins);
+        let mut origins = Scope::body(function, &program.signatures[function].origins);
         let ty = names.type_in(program, module, syntax, &mut origins, Position::Local)?;
         let mut obligations = Obligations::for_type(program, &ty, syntax.span)?;
+        for argument in &origins.type_arguments {
+            obligations.extend(Obligations::for_type(program, argument, syntax.span)?);
+        }
         for (longer, shorter) in origins.requirements.iter() {
             obligations.requirements.require(longer, shorter);
         }
@@ -113,21 +114,73 @@ impl TypeApplication {
     pub fn alias(
         program: &CheckedProgram,
         names: &Names<'_>,
+        module: usize,
         function: usize,
         id: usize,
         explicit: Option<&[ast::TypeArg]>,
         span: Span,
     ) -> Result<Self> {
         let template = names.alias_template(program, id, span)?;
-        let arguments = value_origins(program, function, Owner::Alias(id), explicit, span)?;
-        let expansion = template.instantiate(program, id, &arguments);
+        let mut scope = Scope::body(function, &program.signatures[function].origins);
+        let arguments = if let Some(explicit) = explicit {
+            names.alias_arguments(
+                program,
+                module,
+                id,
+                explicit,
+                &mut scope,
+                Position::Local,
+                span,
+            )?
+        } else {
+            super::aliases::Arguments { retained: Vec::new(), values: program.alias_parameters[id]
+                .order
+                .iter()
+                .enumerate()
+                .map(|(index, parameter)| match parameter {
+                    Parameter::Origin(_) => {
+                        Ok(Argument::Origin(Origin::inferred(function, span, index)))
+                    }
+                    Parameter::Type(_) => Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "type alias needs explicit type arguments; inference is not supported yet",
+                    )),
+                })
+                .collect::<Result<Vec<_>>>()? }
+        };
+        let mut applications = arguments
+            .values
+            .iter()
+            .filter_map(|argument| match argument {
+                Argument::Origin(origin) => Some(*origin),
+                Argument::Type(_) => None,
+            })
+            .collect::<BTreeSet<_>>();
+        let expansion = template.instantiate(program, id, arguments, span)?;
+        for argument in &expansion.type_arguments {
+            let obligations = Obligations::for_type(program, argument, span)?;
+            applications.extend(obligations.applications);
+            for (longer, shorter) in obligations.requirements.iter() {
+                scope.requirements.require(longer, shorter);
+            }
+        }
+        for required in expansion.type_requirements {
+            scope.require_type_outlives(&required.ty, required.origin);
+        }
+        for (longer, shorter) in expansion.requirements.iter() {
+            scope.requirements.require(longer, shorter);
+        }
         Ok(Self {
             ty: expansion.ty,
             obligations: Obligations {
-                requirements: expansion.requirements,
+                requirements: scope.requirements,
                 // Alias binders may disappear from the expanded type. Their
                 // complete vector still needs resolution, including phantoms.
-                applications: arguments.into_iter().collect(),
+                applications: applications
+                    .into_iter()
+                    .chain(scope.alias_arguments)
+                    .collect(),
             },
         })
     }
@@ -148,7 +201,7 @@ fn value_origins(
             "wrong number of value origin arguments",
         ));
     }
-    let scope = explicit.map(|_| Origins::body(function, &program.signatures[function].origins));
+    let scope = explicit.map(|_| Scope::body(function, &program.signatures[function].origins));
     (0..count)
         .map(|index| {
             if let (Some(arguments), Some(scope)) = (explicit, &scope) {

@@ -95,13 +95,21 @@ Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
 through any type constructor, and checks unused definitions too. Public alias
 expansions pass the same nominal privacy boundary as other public contracts.
-Declaration-owned alias templates retain origin parameters and bound obligations.
+Declaration-owned alias templates retain rigid type parameters, origin parameters,
+and bound obligations. `src/ir/parameters.rs` keeps written slot order separate
+from the two namespaces and substitutes typed arguments simultaneously. Direct
+`TypeOutlives(T, 'a)` terms are retained while T is unknown; substitution reduces
+closed dependencies to the existing origin graph without inventing a T origin.
+Erased argument terms still undergo admissibility, visibility, and well-formedness
+checks, including nominal requirement closure. Type arguments are explicit-only;
+origin-only aliases retain inference. Rigid parameters currently belong only to
+alias templates, never executable bodies or concrete loan/destruction schemas.
 Every use substitutes those parameters before consuming the underlying type;
 checked operations, loan schemas, and native layouts have no alias identity.
 Nested expansion carries extra bounds even when a parameter disappears from
 the canonical type. Field declarations inherit them, input headers assume them,
 output headers prove them, and local uses feed the existing inference obligations.
-Constructors and patterns infer arguments or accept explicit origin vectors
+Constructors and patterns infer origin-only vectors or accept explicit typed vectors
 without changing fixed origins. One AST application form, using the same type/origin
 argument nodes as type expressions, serves calls, record
 literals, variant paths, complete record bindings, and enum patterns. Its path
@@ -112,7 +120,9 @@ inference representatives when they anchor an unresolved scrutinee argument;
 raw suppliers remain available for revalidation before Draft canonicalization.
 Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
-DAGs; it does not impose an alias-chain or nominal-recursion depth limit.
+DAGs, including retained argument/bound terms. Instantiation counts substituted
+nodes before duplicating arguments; it does not impose an alias-chain or
+nominal-recursion depth limit.
 
 Inherent members register before function headers and bodies. Each implementation
 owns its origin template and bounds in the checked program; it does not borrow a

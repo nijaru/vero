@@ -1,7 +1,4 @@
-use super::{
-    FunctionDefinition, Input, Names,
-    types::{Origins, Position},
-};
+use super::{FunctionDefinition, Input, Names, parameters::Scope, types::Position};
 use crate::ast;
 use crate::ir::{CheckedProgram, Ty, origins::Owner as OriginOwner};
 use crate::source::{Diagnostic, Result, Span};
@@ -84,9 +81,13 @@ impl<'a> Names<'a> {
                 }
                 let implementation = program.implementations.len();
                 let mut origins =
-                    Origins::declaration(OriginOwner::Implementation(implementation), binders)?;
+                    Scope::declaration(OriginOwner::Implementation(implementation), binders)?;
                 let mut bounds = origins.bounds(declared_bounds)?;
                 let ty = self.type_in(program, module, ty, &mut origins, Position::Declaration)?;
+                for argument in &origins.type_arguments {
+                    super::types::supported(program, argument, *span)?;
+                    super::well_formed::requirements(program, argument, &mut origins.requirements);
+                }
                 let owner = owner(&ty).ok_or_else(|| {
                     Diagnostic::new(
                         *span,

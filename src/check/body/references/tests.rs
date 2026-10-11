@@ -60,7 +60,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     // Collection-summary cases below remain source-rejected.
     let program = CheckedProgram {
         implementations: vec![],
-        alias_origins: vec![],
+        alias_parameters: vec![],
         records: vec![],
         enums: vec![],
         signatures: vec![Signature {

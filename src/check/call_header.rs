@@ -2,7 +2,7 @@
 //!
 //! The template remains in the callee namespace for header-only provenance;
 //! substitution supplies caller type terms, not evidence or access rights.
-use super::types::Origins;
+use super::parameters::Scope;
 use crate::ast;
 use crate::ir::{
     CheckedProgram, Signature, Ty,
@@ -61,7 +61,7 @@ impl<'a> CallHeader<'a> {
             .map(inferred)
             .collect::<Vec<_>>();
         if let Some(arguments) = explicit {
-            let scope = Origins::body(caller, &program.signatures[caller].origins);
+            let scope = Scope::body(caller, &program.signatures[caller].origins);
             for (index, argument) in signature.explicit_origins.clone().zip(arguments) {
                 let argument = argument.origin()?;
                 if argument.name != "_" {

@@ -1,0 +1,300 @@
+use super::types::{Position, embedded_origins};
+use crate::ast::{TypeArg, TypeExprKind};
+use crate::{
+    ast,
+    ir::{
+        Ty,
+        origins::{Bounds, Origin, Owner},
+        parameters::{Parameter, Parameters, TypeOutlives, TypeParameter},
+    },
+    source::{Diagnostic, Result, Span},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Scope {
+    owner: Owner,
+    named: BTreeMap<String, Origin>,
+    types: BTreeMap<String, TypeParameter>,
+    pub type_requirements: Vec<TypeOutlives>,
+    pub type_arguments: Vec<Ty>,
+    pub labels: Vec<String>,
+    incoming: BTreeSet<Origin>,
+    pub requirements: Bounds,
+    pub alias_arguments: BTreeSet<Origin>,
+}
+
+impl Scope {
+    // Argument syntax can introduce origin terms and obligations, but only the
+    // expanded value type supplies input origins for output elision. Retained
+    // terms belong to this application, not earlier unrelated header uses.
+    pub fn arguments<R>(
+        &mut self,
+        resolve: impl FnOnce(&mut Self) -> Result<R>,
+    ) -> Result<(R, Vec<Ty>)> {
+        let incoming = self.incoming.clone();
+        let previous = std::mem::take(&mut self.type_arguments);
+        let result = resolve(self);
+        self.incoming = incoming;
+        let retained = std::mem::replace(&mut self.type_arguments, previous);
+        result.map(|arguments| (arguments, retained))
+    }
+
+    pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
+        self.types.get(name).copied()
+    }
+
+    pub fn declaration(owner: Owner, declared: &[ast::OriginExpr]) -> Result<Self> {
+        let mut origins = Self {
+            owner,
+            named: BTreeMap::new(),
+            types: BTreeMap::new(),
+            type_requirements: vec![],
+            type_arguments: vec![],
+            labels: vec![],
+            incoming: BTreeSet::new(),
+            requirements: Bounds::default(),
+            alias_arguments: BTreeSet::new(),
+        };
+        origins.extend(declared)?;
+        Ok(origins)
+    }
+
+    pub fn alias(id: usize, declared: &[ast::TypeArg]) -> Result<(Self, Parameters)> {
+        let owner = Owner::Alias(id);
+        let mut scope = Self::declaration(owner, &[])?;
+        let mut parameters = Parameters::default();
+        for argument in declared {
+            match argument {
+                TypeArg::Origin(origin) => {
+                    let index = scope.labels.len();
+                    scope.extend(std::slice::from_ref(origin))?;
+                    parameters.order.push(Parameter::Origin(index));
+                }
+                TypeArg::Type(ty) => {
+                    let TypeExprKind::Named { path, args } = &ty.kind else {
+                        return Err(Diagnostic::new(
+                            ty.span,
+                            "N001",
+                            "a type parameter needs a simple name",
+                        ));
+                    };
+                    let [name] = path.as_slice() else {
+                        return Err(Diagnostic::new(
+                            ty.span,
+                            "N001",
+                            "a type parameter needs a simple name",
+                        ));
+                    };
+                    if !args.is_empty()
+                        || name == "_"
+                        || super::reserved_name(name)
+                        || scope.types.contains_key(name)
+                    {
+                        return Err(Diagnostic::new(
+                            ty.span,
+                            "N001",
+                            "duplicate or reserved type parameter",
+                        ));
+                    }
+                    let index = parameters.types.len();
+                    parameters.types.push(name.clone());
+                    parameters.order.push(Parameter::Type(index));
+                    scope
+                        .types
+                        .insert(name.clone(), TypeParameter { owner, index });
+                }
+            }
+        }
+        parameters.origins = scope.labels.clone();
+        Ok((scope, parameters))
+    }
+
+    // Retain unknown type-outlives facts directly. Closed components reduce to
+    // ordinary origin edges; an opaque parameter never becomes a made-up origin.
+    pub fn require_type_outlives(&mut self, ty: &Ty, origin: Origin) {
+        match ty {
+            Ty::Parameter(_) => {
+                let required = TypeOutlives {
+                    ty: ty.clone(),
+                    origin,
+                };
+                if !self.type_requirements.contains(&required) {
+                    self.type_requirements.push(required);
+                }
+            }
+            Ty::Reference {
+                origin: nested,
+                referent,
+                ..
+            } => {
+                self.requirements.require(*nested, origin);
+                self.require_type_outlives(referent, origin);
+            }
+            Ty::List(item) => self.require_type_outlives(item, origin),
+            Ty::Result(ok, error) => {
+                self.require_type_outlives(ok, origin);
+                self.require_type_outlives(error, origin);
+            }
+            _ => {
+                for nested in embedded_origins(ty) {
+                    self.requirements.require(nested, origin);
+                }
+            }
+        }
+    }
+
+    pub fn function(
+        function: usize,
+        inherited: &[String],
+        declared: &[ast::OriginExpr],
+    ) -> Result<Self> {
+        let mut origins = Self::body(function, inherited);
+        origins.extend(declared)?;
+        Ok(origins)
+    }
+
+    fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {
+        for name in declared {
+            if name.name == "_" || name.name == "static" || self.named.contains_key(&name.name) {
+                return Err(Diagnostic::new(
+                    name.span,
+                    "N001",
+                    "duplicate or reserved origin parameter",
+                ));
+            }
+            let origin = Origin::Parameter {
+                owner: self.owner,
+                index: self.labels.len(),
+            };
+            self.labels.push(name.name.clone());
+            self.named.insert(name.name.clone(), origin);
+        }
+        Ok(())
+    }
+
+    pub fn body(function: usize, labels: &[String]) -> Self {
+        Self {
+            owner: Owner::Function(function),
+            types: BTreeMap::new(),
+            type_requirements: vec![],
+            type_arguments: vec![],
+            named: labels
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !name.is_empty())
+                .map(|(index, name)| {
+                    (
+                        name.clone(),
+                        Origin::Parameter {
+                            owner: Owner::Function(function),
+                            index,
+                        },
+                    )
+                })
+                .collect(),
+            labels: labels.to_vec(),
+            incoming: BTreeSet::new(),
+            requirements: Bounds::default(),
+            alias_arguments: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn include_type(&mut self, ty: &Ty) {
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::ByteView(origin) | Ty::TextView(origin) => {
+                    self.incoming.insert(*origin);
+                }
+                Ty::Reference {
+                    origin, referent, ..
+                } => {
+                    self.incoming.insert(*origin);
+                    pending.push(referent);
+                }
+                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                    self.incoming.extend(arguments.iter().copied());
+                }
+                Ty::List(item) => pending.push(item),
+                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn bounds(&self, syntax: &[ast::OriginBound]) -> Result<Bounds> {
+        let mut bounds = Bounds::default();
+        for bound in syntax {
+            bounds.require(self.named(&bound.longer)?, self.named(&bound.shorter)?);
+        }
+        Ok(bounds)
+    }
+
+    pub fn named(&self, syntax: &ast::OriginExpr) -> Result<Origin> {
+        if syntax.name == "static" {
+            return Ok(Origin::Static);
+        }
+        self.named.get(&syntax.name).copied().ok_or_else(|| {
+            Diagnostic::new(
+                syntax.span,
+                "N002",
+                format!("unknown origin '{}", syntax.name),
+            )
+        })
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        syntax: Option<&ast::OriginExpr>,
+        span: Span,
+        position: Position,
+    ) -> Result<Origin> {
+        let origin = match syntax {
+            Some(name) if name.name != "_" => self.named(name)?,
+            Some(_) if !matches!(position, Position::Local) => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "'_ is only available for local origin inference",
+                ));
+            }
+            _ => match position {
+                Position::Input => {
+                    let index = self.labels.len();
+                    self.labels.push(String::new());
+                    Origin::Parameter {
+                        owner: self.owner,
+                        index,
+                    }
+                }
+                Position::Output => {
+                    if self.incoming.len() != 1 {
+                        return Err(Diagnostic::new(
+                            span,
+                            "B003",
+                            "borrowed output needs a named origin or exactly one explicit incoming origin",
+                        ));
+                    }
+                    *self.incoming.first().expect("one incoming origin")
+                }
+                Position::Local => {
+                    let Owner::Function(function) = self.owner else {
+                        unreachable!("local inference belongs to a function")
+                    };
+                    Origin::inferred(function, span, 0)
+                }
+                Position::Declaration => {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T001",
+                        "declaration origins must be explicitly specified",
+                    ));
+                }
+            },
+        };
+        if matches!(position, Position::Input) {
+            self.incoming.insert(origin);
+        }
+        Ok(origin)
+    }
+}

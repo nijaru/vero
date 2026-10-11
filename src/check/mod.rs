@@ -9,13 +9,15 @@ mod entry;
 mod flow;
 mod inference;
 mod methods;
+mod parameters;
 mod type_application;
 mod types;
 mod typing;
 mod value_types;
 mod well_formed;
 use body::FunctionChecker;
-use types::{Origins, Position};
+use parameters::Scope;
+use types::Position;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,7 +59,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
         implementations: vec![],
-        alias_origins: vec![],
+        alias_parameters: vec![],
         records: vec![],
         enums: vec![],
         signatures: vec![],
@@ -74,20 +76,20 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 ast::Decl::Alias {
                     name,
                     public,
-                    origins,
+                    parameters,
                     bounds,
                     ty,
                     span,
                 } => {
                     let id = alias_defs.len();
-                    let scope = Origins::declaration(Owner::Alias(id), origins)?;
-                    program.alias_origins.push(scope.labels.clone());
+                    let (_, header) = Scope::alias(id, parameters)?;
+                    program.alias_parameters.push(header);
                     alias_defs.push(aliases::Definition {
                         module,
                         name,
                         ty,
                         bounds,
-                        origins,
+                        parameters,
                     });
                     (name, *span, Symbol::Alias(id), *public)
                 }
@@ -101,7 +103,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     span,
                 } => {
                     let id = program.records.len();
-                    let origin_scope = Origins::declaration(Owner::Record(id), origins)?;
+                    let origin_scope = Scope::declaration(Owner::Record(id), origins)?;
                     let requirements = origin_scope.bounds(bounds)?;
                     program.records.push(ir::Record {
                         module,
@@ -130,7 +132,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     span,
                 } => {
                     let id = program.enums.len();
-                    let origin_scope = Origins::declaration(Owner::Enum(id), origins)?;
+                    let origin_scope = Scope::declaration(Owner::Enum(id), origins)?;
                     let requirements = origin_scope.bounds(bounds)?;
                     program.enums.push(ir::Enum {
                         module,
@@ -196,9 +198,18 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     "duplicate record field",
                 ));
             }
+            let previous_arguments = std::mem::take(&mut origins.type_arguments);
             let ty = names.type_in(&program, *module, &field.ty, origins, Position::Declaration)?;
             if names.is_public(*module, &program.records[id].name) && field.public {
                 names.public_type(&program, &ty, field.ty.span)?;
+                for argument in &origins.type_arguments {
+                    names.public_type(&program, argument, field.ty.span)?;
+                }
+            }
+            for argument in previous_arguments {
+                if !origins.type_arguments.contains(&argument) {
+                    origins.type_arguments.push(argument);
+                }
             }
             program.records[id].fields.push(ir::Field {
                 name: field.name.clone(),
@@ -225,6 +236,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 && let Some(ty) = &payload
             {
                 names.public_type(&program, ty, variant.span)?;
+                for argument in &origins.type_arguments {
+                    names.public_type(&program, argument, variant.span)?;
+                }
             }
             program.enums[id]
                 .variants
@@ -244,7 +258,20 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         .collect::<Vec<_>>();
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
     program.resolve_inhabitation();
-    well_formed::nominal_bounds(&mut program);
+    well_formed::nominal_bounds(&mut program, |owner| match owner {
+        Owner::Record(id) => &record_defs[id].3.type_arguments,
+        Owner::Enum(id) => &enum_defs[id].3.type_arguments,
+        _ => unreachable!("nominal requirements"),
+    });
+    for (span, scope) in record_defs
+        .iter()
+        .map(|(_, _, span, scope)| (span, scope))
+        .chain(enum_defs.iter().map(|(_, _, span, scope)| (span, scope)))
+    {
+        for ty in &scope.type_arguments {
+            types::supported(&program, ty, *span)?;
+        }
+    }
     names.check_aliases(&program)?;
     for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
         let arguments = (0..program.records[id].origins.len())
@@ -275,7 +302,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             implementation,
         } = definition;
         let inherited = implementation.map(|id| &program.implementations[id]);
-        let mut origins = Origins::function(
+        let mut origins = Scope::function(
             function_id,
             inherited.map_or(&[], |header| &header.origins),
             &function.origins,
@@ -308,6 +335,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             )?;
             if function.public {
                 names.public_type(&program, &ty, parameter.ty.span)?;
+                for argument in &origins.type_arguments {
+                    names.public_type(&program, argument, parameter.ty.span)?;
+                }
+            }
+            for argument in &origins.type_arguments {
+                types::supported(&program, argument, parameter.ty.span)?;
             }
             types::supported(&program, &ty, parameter.ty.span)?;
             well_formed::check_bounds(&origins.requirements, &mut bounds, true, parameter.span)?;
@@ -329,6 +362,12 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         )?;
         if function.public {
             names.public_type(&program, &result, function.result.span)?;
+            for argument in &origins.type_arguments {
+                names.public_type(&program, argument, function.result.span)?;
+            }
+        }
+        for argument in &origins.type_arguments {
+            types::supported(&program, argument, function.result.span)?;
         }
         types::supported(&program, &result, function.result.span)?;
         well_formed::check_bounds(

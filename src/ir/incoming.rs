@@ -201,7 +201,7 @@ mod tests {
         bounds.require(middle, outer);
         let program = CheckedProgram {
             implementations: vec![],
-            alias_origins: vec![],
+            alias_parameters: vec![],
             records: vec![Record {
                 module: 0,
                 name: "Row".into(),

@@ -1,12 +1,12 @@
-use super::{Names, result};
+use super::{Names, parameters::Scope, result};
 use crate::ast::{self, TypeArg, TypeExprKind};
 use crate::ir::{
     Ty,
     loans::Access,
-    origins::{Bounds, Origin, Owner},
+    origins::{Origin, Owner},
+    parameters::{Argument, Parameter},
 };
 use crate::source::{Diagnostic, Result, Span};
-use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 pub(super) enum Position {
@@ -16,189 +16,71 @@ pub(super) enum Position {
     Declaration,
 }
 
-pub(super) struct Origins {
-    owner: Owner,
-    named: BTreeMap<String, Origin>,
-    pub labels: Vec<String>,
-    incoming: BTreeSet<Origin>,
-    pub requirements: Bounds,
-    pub alias_arguments: BTreeSet<Origin>,
-}
-
-impl Origins {
-    pub fn declaration(owner: Owner, declared: &[ast::OriginExpr]) -> Result<Self> {
-        let mut origins = Self {
-            owner,
-            named: BTreeMap::new(),
-            labels: vec![],
-            incoming: BTreeSet::new(),
-            requirements: Bounds::default(),
-            alias_arguments: BTreeSet::new(),
-        };
-        origins.extend(declared)?;
-        Ok(origins)
-    }
-
-    pub fn function(
-        function: usize,
-        inherited: &[String],
-        declared: &[ast::OriginExpr],
-    ) -> Result<Self> {
-        let mut origins = Self::body(function, inherited);
-        origins.extend(declared)?;
-        Ok(origins)
-    }
-
-    fn extend(&mut self, declared: &[ast::OriginExpr]) -> Result<()> {
-        for name in declared {
-            if name.name == "_" || name.name == "static" || self.named.contains_key(&name.name) {
-                return Err(Diagnostic::new(
-                    name.span,
-                    "N001",
-                    "duplicate or reserved origin parameter",
-                ));
-            }
-            let origin = Origin::Parameter {
-                owner: self.owner,
-                index: self.labels.len(),
-            };
-            self.labels.push(name.name.clone());
-            self.named.insert(name.name.clone(), origin);
-        }
-        Ok(())
-    }
-
-    pub fn body(function: usize, labels: &[String]) -> Self {
-        Self {
-            owner: Owner::Function(function),
-            named: labels
-                .iter()
-                .enumerate()
-                .filter(|(_, name)| !name.is_empty())
-                .map(|(index, name)| {
-                    (
-                        name.clone(),
-                        Origin::Parameter {
-                            owner: Owner::Function(function),
-                            index,
-                        },
-                    )
-                })
-                .collect(),
-            labels: labels.to_vec(),
-            incoming: BTreeSet::new(),
-            requirements: Bounds::default(),
-            alias_arguments: BTreeSet::new(),
-        }
-    }
-
-    fn include_type(&mut self, ty: &Ty) {
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
-            match ty {
-                Ty::ByteView(origin) | Ty::TextView(origin) => {
-                    self.incoming.insert(*origin);
-                }
-                Ty::Reference {
-                    origin, referent, ..
-                } => {
-                    self.incoming.insert(*origin);
-                    pending.push(referent);
-                }
-                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                    self.incoming.extend(arguments.iter().copied());
-                }
-                Ty::List(item) => pending.push(item),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                _ => {}
-            }
-        }
-    }
-
-    pub fn bounds(&self, syntax: &[ast::OriginBound]) -> Result<Bounds> {
-        let mut bounds = Bounds::default();
-        for bound in syntax {
-            bounds.require(self.named(&bound.longer)?, self.named(&bound.shorter)?);
-        }
-        Ok(bounds)
-    }
-
-    pub fn named(&self, syntax: &ast::OriginExpr) -> Result<Origin> {
-        if syntax.name == "static" {
-            return Ok(Origin::Static);
-        }
-        self.named.get(&syntax.name).copied().ok_or_else(|| {
-            Diagnostic::new(
-                syntax.span,
-                "N002",
-                format!("unknown origin '{}", syntax.name),
-            )
-        })
-    }
-
-    fn resolve(
-        &mut self,
-        syntax: Option<&ast::OriginExpr>,
-        span: Span,
-        position: Position,
-    ) -> Result<Origin> {
-        let origin = match syntax {
-            Some(name) if name.name != "_" => self.named(name)?,
-            Some(_) if !matches!(position, Position::Local) => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "'_ is only available for local origin inference",
-                ));
-            }
-            _ => match position {
-                Position::Input => {
-                    let index = self.labels.len();
-                    self.labels.push(String::new());
-                    Origin::Parameter {
-                        owner: self.owner,
-                        index,
-                    }
-                }
-                Position::Output => {
-                    if self.incoming.len() != 1 {
-                        return Err(Diagnostic::new(
-                            span,
-                            "B003",
-                            "borrowed output needs a named origin or exactly one explicit incoming origin",
-                        ));
-                    }
-                    *self.incoming.first().expect("one incoming origin")
-                }
-                Position::Local => {
-                    let Owner::Function(function) = self.owner else {
-                        unreachable!("local inference belongs to a function")
-                    };
-                    Origin::inferred(function, span, 0)
-                }
-                Position::Declaration => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "declaration origins must be explicitly specified",
-                    ));
-                }
-            },
-        };
-        if matches!(position, Position::Input) {
-            self.incoming.insert(origin);
-        }
-        Ok(origin)
-    }
-}
-
 impl Names<'_> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a declaration application needs its lexical and type contexts"
+    )]
+    pub(super) fn alias_arguments(
+        &self,
+        program: &crate::ir::CheckedProgram,
+        module: usize,
+        id: usize,
+        arguments: &[TypeArg],
+        scope: &mut Scope,
+        position: Position,
+        span: Span,
+    ) -> Result<super::aliases::Arguments> {
+        let parameters = &program.alias_parameters[id];
+        if arguments.len() != parameters.order.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "wrong number of alias arguments",
+            ));
+        }
+        let (values, retained) = scope.arguments(|scope| {
+            arguments
+                .iter()
+                .zip(&parameters.order)
+                .map(|(argument, parameter)| match (argument, parameter) {
+                    (TypeArg::Type(syntax), Parameter::Type(_)) => {
+                        let ty = self.type_in(program, module, syntax, scope, position)?;
+                        super::well_formed::requirements(program, &ty, &mut scope.requirements);
+                        Ok(Argument::Type(ty))
+                    }
+                    (TypeArg::Origin(origin), Parameter::Origin(_)) => {
+                        let position = if matches!(position, Position::Input) {
+                            Position::Declaration
+                        } else {
+                            position
+                        };
+                        scope
+                            .resolve(Some(origin), origin.span, position)
+                            .map(Argument::Origin)
+                    }
+                    (TypeArg::Type(ty), Parameter::Origin(_)) => Err(Diagnostic::new(
+                        ty.span,
+                        "T001",
+                        "expected an origin argument",
+                    )),
+                    (TypeArg::Origin(origin), Parameter::Type(_)) => Err(Diagnostic::new(
+                        origin.span,
+                        "T001",
+                        "expected a type argument",
+                    )),
+                })
+                .collect()
+        })?;
+        Ok(super::aliases::Arguments { values, retained })
+    }
+
     pub(super) fn type_in(
         &self,
         program: &crate::ir::CheckedProgram,
         module: usize,
         syntax: &ast::TypeExpr,
-        origins: &mut Origins,
+        origins: &mut Scope,
         position: Position,
     ) -> Result<Ty> {
         let ty = match &syntax.kind {
@@ -209,6 +91,7 @@ impl Names<'_> {
             } => {
                 let origin = origins.resolve(origin.as_ref(), syntax.span, position)?;
                 let referent = self.type_in(program, module, referent, origins, position)?;
+                origins.require_type_outlives(&referent, origin);
 
                 Ty::Reference {
                     origin,
@@ -221,7 +104,7 @@ impl Names<'_> {
                 }
             }
             TypeExprKind::Named { path, args } => {
-                let type_arg = |index: usize, origins: &mut Origins| -> Result<Ty> {
+                let type_arg = |index: usize, origins: &mut Scope| -> Result<Ty> {
                     match &args[index] {
                         TypeArg::Type(ty) => self.type_in(program, module, ty, origins, position),
                         TypeArg::Origin(name) => Err(Diagnostic::new(
@@ -231,6 +114,25 @@ impl Names<'_> {
                         )),
                     }
                 };
+                if let [name] = path.as_slice() {
+                    if let Some(parameter) = origins.type_parameter(name) {
+                        if !args.is_empty() {
+                            return Err(Diagnostic::new(
+                                syntax.span,
+                                "T001",
+                                "a type parameter takes no arguments",
+                            ));
+                        }
+                        return Ok(Ty::Parameter(parameter));
+                    }
+                    if name == "_" {
+                        return Err(Diagnostic::new(
+                            syntax.span,
+                            "T001",
+                            "type argument inference is not supported for aliases yet; write a type",
+                        ));
+                    }
+                }
                 match path.as_slice() {
                     [name]
                         if matches!(name.as_str(), "ByteView" | "TextView") && args.len() <= 1 =>
@@ -281,43 +183,42 @@ impl Names<'_> {
                             super::Symbol::Enum(id) => Owner::Enum(id),
                             super::Symbol::Alias(id) => {
                                 let template = self.alias_template(program, id, syntax.span)?;
-                                let arity = program.origin_labels(Owner::Alias(id)).len();
-                                if args.len() != arity {
-                                    return Err(Diagnostic::new(
-                                        syntax.span,
-                                        "T001",
-                                        "wrong number of alias origin arguments",
-                                    ));
-                                }
-                                let argument_position = if matches!(position, Position::Input) {
-                                    Position::Declaration
-                                } else {
-                                    position
-                                };
-                                let arguments = args
-                                    .iter()
-                                    .map(|argument| match argument {
-                                        TypeArg::Origin(origin) => origins.resolve(
-                                            Some(origin),
-                                            origin.span,
-                                            argument_position,
-                                        ),
-                                        TypeArg::Type(ty) => Err(Diagnostic::new(
-                                            ty.span,
-                                            "T001",
-                                            "type alias requires origin arguments",
-                                        )),
-                                    })
-                                    .collect::<Result<Vec<_>>>()?;
-                                origins.alias_arguments.extend(
-                                    arguments
-                                        .iter()
-                                        .copied()
-                                        .filter(|origin| matches!(origin, Origin::Inferred { .. })),
-                                );
-                                let expansion = template.instantiate(program, id, &arguments);
+                                let arguments = self.alias_arguments(
+                                    program,
+                                    module,
+                                    id,
+                                    args,
+                                    origins,
+                                    position,
+                                    syntax.span,
+                                )?;
+                                origins
+                                    .alias_arguments
+                                    .extend(arguments.values.iter().filter_map(|argument| {
+                                        match argument {
+                                            Argument::Origin(origin @ Origin::Inferred { .. }) => {
+                                                Some(*origin)
+                                            }
+                                            _ => None,
+                                        }
+                                    }));
+                                let expansion =
+                                    template.instantiate(program, id, arguments, syntax.span)?;
                                 for (longer, shorter) in expansion.requirements.iter() {
                                     origins.requirements.require(longer, shorter);
+                                }
+                                for argument in expansion.type_arguments {
+                                    super::well_formed::requirements(
+                                        program,
+                                        &argument,
+                                        &mut origins.requirements,
+                                    );
+                                    if !origins.type_arguments.contains(&argument) {
+                                        origins.type_arguments.push(argument);
+                                    }
+                                }
+                                for required in expansion.type_requirements {
+                                    origins.require_type_outlives(&required.ty, required.origin);
                                 }
                                 if matches!(position, Position::Input) {
                                     origins.include_type(&expansion.ty);
