@@ -8,7 +8,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// Build in the caller's private staging directory; installation is its owner.
-pub(crate) fn build(program: &CheckedProgram, directory: &Path) -> Result<PathBuf, String> {
+pub(crate) fn build(
+    program: &CheckedProgram,
+    sources: &[crate::source::Source],
+    directory: &Path,
+) -> Result<PathBuf, String> {
     if !cfg!(unix) {
         return Err("native output requires a 64-bit Unix runtime".into());
     }
@@ -51,7 +55,7 @@ pub(crate) fn build(program: &CheckedProgram, directory: &Path) -> Result<PathBu
     let linked = directory.join("program.bc");
     let optimized = directory.join("program.opt.bc");
     let executable = directory.join("program");
-    write(&source, &mlir::emit(program, triple, data_layout)?)?;
+    write(&source, &mlir::emit(program, sources, triple, data_layout)?)?;
     execute(
         tools
             .command("mlir-opt")

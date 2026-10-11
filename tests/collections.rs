@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
@@ -194,10 +196,15 @@ fn high_unsigned_offsets_trap_after_operands_without_unwinding() {
         );
         let binary = directory.build(&source, "unsigned-bounds");
         expect(
-            &Command::new(binary).output().unwrap(),
+            &Command::new(&binary).output().unwrap(),
             70,
             stdout.as_bytes(),
-            format!("kero trap: {message}\n").as_bytes(),
+            trap::message(
+                &binary.with_extension("kero"),
+                body.strip_prefix("let _=").unwrap_or(body),
+                message,
+            )
+            .as_bytes(),
         );
     }
 }

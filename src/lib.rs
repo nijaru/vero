@@ -126,7 +126,7 @@ pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     let staging = Temporary::new(parent)?;
-    let executable = backend::build(&compilation.program, &staging.0)?;
+    let executable = backend::build(&compilation.program, &compilation.sources, &staging.0)?;
     fs::rename(&executable, output)
         .map_err(|error| format!("cannot install {}: {error}", output.display()))?;
     Ok(())

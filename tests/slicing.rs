@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use std::process::Command;
 use support::{Directory, expect};
 
@@ -192,6 +194,20 @@ fn main()->{output}{{let _guard=Mark{{n:9}};{expression}}}
 "#
         );
         let binary = directory.build(&source, "slice-order");
+        let stderr = if status == 70 {
+            let operation = expression
+                .strip_prefix("let _=")
+                .unwrap()
+                .strip_suffix(";0")
+                .unwrap();
+            trap::message(
+                &binary.with_extension("kero"),
+                operation,
+                stderr.strip_prefix("kero trap: ").unwrap().trim_end(),
+            )
+        } else {
+            stderr.into()
+        };
         expect(
             &Command::new(binary).output().unwrap(),
             status,

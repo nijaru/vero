@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
@@ -285,7 +287,12 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             &Command::new(&binary).arg(argument).output().unwrap(),
             70,
             b"AE",
-            b"kero trap: integer conversion outside the destination range\n",
+            trap::message(
+                &binary.with_extension("kero"),
+                "I8.from_trunc(effect(mode))",
+                "integer conversion outside the destination range",
+            )
+            .as_bytes(),
         );
     }
 }

@@ -45,6 +45,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let id = entry.function;
         let result_ty = program.signatures[id].result.clone();
         let mut this = Self::new(module, Ty::Integer(crate::ir::IntegerType::I64));
+        this.span = Some(program.functions[id].body.span);
         this.rt("k_rt_init", &[], None);
         let ctx = this.alloca("!llvm.struct<(i64, !llvm.ptr)>", 8);
         this.context = ctx.clone();

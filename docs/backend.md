@@ -5,7 +5,9 @@
 `src/backend/mlir.rs` lowers the opaque `CheckedProgram` to MLIR's LLVM,
 arithmetic, and control-flow dialects. Function, field, and variant IDs, types,
 parameter modes, lexical blocks, and explicit affine extractions come from the
-checker. Lowering neither reparses source nor supplies missing semantics.
+checker. Lowering neither reparses source nor supplies missing semantics. The
+compilation's source table maps checked spans to static trap-location labels;
+source text is not used to recover operations or ownership facts.
 
 `src/backend.rs` owns tool invocation. It compiles the standalone Rust runtime
 in `src/runtime.rs`, links its LLVM IR with the program, optimizes the combined
@@ -181,7 +183,13 @@ validated or reduced modulo the left width, then convert safely to LLVM's
 required operand width. Rotations use funnel-shift intrinsics with identical
 value inputs, avoiding a width-sized shift at zero. Invalid arithmetic,
 conversion ranges, shift counts, indices, slice bounds, and entry statuses
-trap with status 70. U8 byte arguments cannot carry an out-of-range value;
+trap with status 70. Trap calls lend a static `path:line:column` byte label through
+the scalar runtime ABI. Runtime bounds/growth helpers receive that label explicitly;
+there is no ambient last-operation location or runtime source-file lookup. Nested
+operands and callees use their own spans, and the enclosing operation resumes its
+span afterward. Hosted exit-status checks identify the main body. Internal ABI
+violations may lack a source site; allocator abort remains a separate termination
+policy. U8 byte arguments cannot carry an out-of-range value;
 there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up

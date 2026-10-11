@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use std::process::Command;
 use support::{Directory, expect};
 
@@ -119,6 +121,15 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
     ] {
         let binary = directory.build(source, name);
+        let stderr = if status == 70 {
+            trap::message(
+                &binary.with_extension("kero"),
+                "{Ok(256)}",
+                "exit status outside 0..255",
+            )
+        } else {
+            stderr.into()
+        };
         expect(
             &Command::new(binary).output().unwrap(),
             status,
@@ -201,9 +212,17 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         "trapping",
     );
     expect(
-        &Command::new(trapping).output().unwrap(),
+        &Command::new(&trapping).output().unwrap(),
         70,
         b"",
-        b"trapping.Fault\nkero trap: integer arithmetic overflow or zero divisor\n",
+        format!(
+            "trapping.Fault\n{}",
+            trap::message(
+                &trapping.with_extension("kero"),
+                "1/zero",
+                "integer arithmetic overflow or zero divisor"
+            )
+        )
+        .as_bytes(),
     );
 }

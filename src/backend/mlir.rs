@@ -22,11 +22,14 @@ const PTR: &str = "!llvm.ptr";
 
 pub(crate) fn emit(
     program: &CheckedProgram,
+    sources: &[crate::source::Source],
     triple: &str,
     data_layout: &str,
 ) -> Result<String, String> {
     let mut module = Module {
         program,
+        sources,
+        locations: std::collections::BTreeMap::new(),
         types: Types::checked(program)?,
         globals: String::new(),
         literals: 0,
@@ -55,6 +58,8 @@ pub(crate) fn emit(
 
 struct Module<'a> {
     program: &'a CheckedProgram,
+    sources: &'a [crate::source::Source],
+    locations: std::collections::BTreeMap<crate::source::Span, (String, usize)>,
     types: Types,
     globals: String,
     literals: usize,
@@ -167,6 +172,7 @@ struct Emitter<'m, 'p> {
     regions: crate::ir::cleanup::Regions<Value>,
     loops: Vec<LoopFrame>,
     frozen_bytes: Vec<(String, (String, String))>,
+    span: Option<crate::source::Span>,
 }
 
 impl<'m, 'p> Emitter<'m, 'p> {
@@ -184,6 +190,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             regions: crate::ir::cleanup::Regions::default(),
             loops: vec![],
             frozen_bytes: vec![],
+            span: None,
         }
     }
     fn source(module: &'m mut Module<'p>, id: usize, function: &Function) -> String {
@@ -463,14 +470,36 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let llvm = self.module.llvm(&value.ty);
         self.line(format!("llvm.return {result} : {llvm}"));
     }
+    fn location(&mut self) -> (String, String) {
+        let span = self.span.expect("source operation or checked hosted entry");
+        let (global, len) = if let Some(location) = self.module.locations.get(&span) {
+            location.clone()
+        } else {
+            let label = crate::source::location(self.module.sources, span);
+            let location = (self.module.literal(label.as_bytes()), label.len());
+            self.module.locations.insert(span, location.clone());
+            location
+        };
+        let address = self.op(format!("llvm.mlir.addressof @{global} : {PTR}"));
+        let length = self.constant(len as i64);
+        (address, length)
+    }
+    fn trap(&mut self, code: i64) {
+        let code = self.constant(code);
+        let (data, length) = self.location();
+        self.rt(
+            "k_rt_trap",
+            &[(&code, "i64"), (&data, PTR), (&length, "i64")],
+            None,
+        );
+        self.line("llvm.unreachable");
+    }
     fn trap_if(&mut self, condition: &str, code: i64) {
         let trap = self.label();
         let done = self.label();
         self.cond(condition, &trap, &done);
         self.mark(&trap);
-        let code = self.constant(code);
-        self.rt("k_rt_trap", &[(&code, "i64")], None);
-        self.line("llvm.unreachable");
+        self.trap(code);
         self.mark(&done);
     }
     fn field(&mut self, value: &Value, field: usize) -> Value {
@@ -715,6 +744,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
     }
     fn expr(&mut self, expr: &Expr) -> Option<Value> {
+        // Scope the emitter's diagnostic site, not runtime ambient state.
+        // Operand/callee traps use their own checked spans; an enclosing
+        // operation resumes its span after all operands have completed.
+        let previous = self.span.replace(expr.span);
+        let value = self.expression(expr);
+        self.span = previous;
+        value
+    }
+    fn expression(&mut self, expr: &Expr) -> Option<Value> {
         let value = match &expr.kind {
             ExprKind::Sequence {
                 prefix,
@@ -1258,9 +1296,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let valid = self.op(format!("arith.andi {positive}, {bounded} : i1"));
         self.cond(&valid, &error, &invalid);
         self.mark(&invalid);
-        let trap = self.constant(6);
-        self.rt("k_rt_trap", &[(&trap, "i64")], None);
-        self.line("llvm.unreachable");
+        self.trap(6);
         self.mark(&error);
         self.store_raw(&value.ptr, &one, "i64");
         let variant = self.op(format!("arith.subi {status}, {one} : i64"));
@@ -1368,12 +1404,18 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &length)
             }
             Builtin::ListAt => {
+                let (site, length) = self.location();
                 let handle = self.load(&args[0]);
                 let index = self.load(&args[1]);
                 let ptr = self
                     .rt(
                         "k_rt_list_at",
-                        &[(&handle, PTR), (&index, "i64")],
+                        &[
+                            (&handle, PTR),
+                            (&index, "i64"),
+                            (&site, PTR),
+                            (&length, "i64"),
+                        ],
                         Some(PTR),
                     )
                     .unwrap();
@@ -1442,11 +1484,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
             }
             Builtin::Push => {
+                let (site, length) = self.location();
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
                     self.rt(
                         "k_rt_bytes_push",
-                        &[(&args[0].ptr, PTR), (&byte, "i8")],
+                        &[
+                            (&args[0].ptr, PTR),
+                            (&byte, "i8"),
+                            (&site, PTR),
+                            (&length, "i64"),
+                        ],
                         None,
                     );
                 } else {
@@ -1472,6 +1520,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             (&align, "i64"),
                             (&drop, PTR),
                             (&args[1].ptr, PTR),
+                            (&site, PTR),
+                            (&length, "i64"),
                         ],
                         None,
                     );
@@ -1480,12 +1530,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.unit()
             }
             Builtin::Set => {
+                let (site, length) = self.location();
                 let handle = self.load(&args[0]);
                 let index = self.load(&args[1]);
                 let byte = self.load(&args[2]);
                 self.rt(
                     "k_rt_bytes_set",
-                    &[(&handle, PTR), (&index, "i64"), (&byte, "i8")],
+                    &[
+                        (&handle, PTR),
+                        (&index, "i64"),
+                        (&byte, "i8"),
+                        (&site, PTR),
+                        (&length, "i64"),
+                    ],
                     None,
                 );
                 self.unit()
@@ -1596,7 +1653,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_print_i64(i64) -> i64
   llvm.func @k_rt_entry_error(!llvm.ptr, i64)
-  llvm.func @k_rt_trap(i64)
+  llvm.func @k_rt_trap(i64, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_copy(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64)
@@ -1605,13 +1662,13 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_text_count_scalars(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_data(!llvm.ptr) -> !llvm.ptr
-  llvm.func @k_rt_bytes_push(!llvm.ptr, i8)
-  llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8)
+  llvm.func @k_rt_bytes_push(!llvm.ptr, i8, !llvm.ptr, i64)
+  llvm.func @k_rt_bytes_set(!llvm.ptr, i64, i8, !llvm.ptr, i64)
   llvm.func @k_rt_slice_status(i64, i64, i64) -> i64
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
   llvm.func @k_rt_list_new() -> !llvm.ptr
-  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr)
-  llvm.func @k_rt_list_at(!llvm.ptr, i64) -> !llvm.ptr
+  llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64)
+  llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_drop(!llvm.ptr)
 ";

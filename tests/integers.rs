@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
@@ -222,11 +224,21 @@ fn integer_failures_trap_after_evaluation_without_backend_poison() {
             8 => "negative wrapping shift or rotation count",
             _ => "integer arithmetic overflow or zero divisor",
         };
+        let operation = [
+            "n+1",
+            "n-1",
+            "-n",
+            "n<<count",
+            "n>>count",
+            "n/divisor",
+            "U8.from(249+mode)",
+            "n.rotate_left(count)",
+        ][mode - 1];
         expect(
             &output,
             70,
             b"A",
-            format!("kero trap: {message}\n").as_bytes(),
+            trap::message(&binary.with_extension("kero"), operation, message).as_bytes(),
         );
     }
 }

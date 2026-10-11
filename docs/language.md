@@ -789,7 +789,7 @@ rescanning existing content. Source and destination must not overlap; appending
 a live view of the same Text diagnoses rather than secretly copying it first.
 An explicit `Text.from_view` copy can provide an independent source. Copying and
 growth use the hosted allocator and retain its current fatal-allocation policy.
-The empty constructor allocates the current Bytes handle, but no byte payload.
+The empty constructor allocates neither owner metadata nor byte payload.
 
 ## Cleanup and execution limits
 
@@ -869,8 +869,12 @@ aliases use the canonical type name. Builtins report names such as `IoError.Open
 and `NumericError.Inexact`. Reporting uses static labels and allocates no message.
 The returned error is destroyed after reporting, with the normal Drop/field order
 and hosted argument context. Reporting failure does not change status 1; a trap
-in Drop still exits 70. Defined traps report to stderr and exit 70. Traps, host panic/allocator abort,
-and process termination have no cleanup guarantee.
+in Drop still exits 70. Defined traps report their reason and a source
+`path:line:column` to stderr, best-effort, then exit 70. Columns count source bytes.
+The location identifies the failing operation, including inside imported functions
+or Drop; an invalid hosted exit status identifies the main body. Executables retain
+these labels without reading source files at runtime. Traps, host panic/allocator
+abort, and process termination have no cleanup guarantee.
 
 Recursive borrowed schemas, user type generics, closures, pipes, iterators, shared ownership,
 foreign calls, concurrency, hardware access, and freestanding execution are

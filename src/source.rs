@@ -41,15 +41,19 @@ pub struct Source {
 }
 
 pub fn render(sources: &[Source], diagnostic: &Diagnostic) -> String {
-    // Parser/checker spans always refer to one ingested source.
-    let source = &sources[diagnostic.span.source];
-    let before = &source.text[..diagnostic.span.start];
-    let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
-    let column = before.rsplit('\n').next().map_or(1, |part| part.len() + 1);
     format!(
-        "{}:{line}:{column}: {}: {}",
-        source.path.display(),
+        "{}: {}: {}",
+        location(sources, diagnostic.span),
         diagnostic.code,
         diagnostic.message
     )
+}
+
+pub(crate) fn location(sources: &[Source], span: Span) -> String {
+    // Parsed/checked spans always refer to one ingested source.
+    let source = &sources[span.source];
+    let before = &source.text[..span.start];
+    let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(1, |part| part.len() + 1);
+    format!("{}:{line}:{column}", source.path.display())
 }

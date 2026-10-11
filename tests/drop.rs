@@ -1,4 +1,6 @@
 mod support;
+#[path = "support/trap.rs"]
+mod trap;
 use std::process::Command;
 use support::{Directory, expect};
 
@@ -425,9 +427,14 @@ fn main()->I64{let earlier=R{n:1};let later=R{n:2};0}
         "trap",
     );
     expect(
-        &Command::new(binary).output().unwrap(),
+        &Command::new(&binary).output().unwrap(),
         70,
         b"2\n",
-        b"kero trap: integer arithmetic overflow or zero divisor\n",
+        trap::message(
+            &binary.with_extension("kero"),
+            "1/zero",
+            "integer arithmetic overflow or zero divisor",
+        )
+        .as_bytes(),
     );
 }

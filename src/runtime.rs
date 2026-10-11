@@ -50,9 +50,23 @@ impl IoError {
     }
 }
 
-/// Report a defined trap best-effort and terminate without unwinding.
+// Internal ABI violations have no source operation; generated defined traps
+// always provide an explicit static location, never ambient or mutable state.
+fn trap(code: i64) -> ! {
+    report_trap(code, &[])
+}
+
+/// Report a defined trap at its checked source location without unwinding.
+///
+/// # Safety
+/// location/len lend readable static diagnostic bytes through termination.
 #[unsafe(no_mangle)]
-pub extern "C" fn k_rt_trap(code: i64) -> ! {
+pub unsafe extern "C" fn k_rt_trap(code: i64, location: *const c_void, len: u64) -> ! {
+    // SAFETY: generated code supplies a static location literal.
+    report_trap(code, unsafe { view(location, len) })
+}
+
+fn report_trap(code: i64, location: &[u8]) -> ! {
     let message = match code {
         1 => "integer arithmetic overflow or zero divisor",
         2 => "index out of bounds",
@@ -65,7 +79,15 @@ pub extern "C" fn k_rt_trap(code: i64) -> ! {
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {
-        let _ = writeln!(std::io::stderr().lock(), "kero trap: {message}");
+        let mut stderr = std::io::stderr().lock();
+        let _ = writeln!(stderr, "kero trap: {message}").and_then(|()| {
+            if location.is_empty() {
+                return Ok(());
+            }
+            stderr.write_all(b"  at ")?;
+            stderr.write_all(location)?;
+            stderr.write_all(b"\n")
+        });
     }
     std::process::exit(70)
 }
@@ -93,10 +115,10 @@ fn length(len: usize) -> u64 {
     len as u64
 }
 
-fn index(len: usize, value: u64) -> usize {
-    let index = usize::try_from(value).unwrap_or_else(|_| k_rt_trap(2));
+fn index(len: usize, value: u64, location: &[u8]) -> usize {
+    let index = usize::try_from(value).unwrap_or_else(|_| report_trap(2, location));
     if index >= len {
-        k_rt_trap(2);
+        report_trap(2, location);
     }
     index
 }
@@ -105,15 +127,15 @@ fn index(len: usize, value: u64) -> usize {
 /// For nonzero len, data points to that many readable bytes in one allocation,
 /// alive and not mutated for the returned borrow. Zero-length views may be null.
 unsafe fn view<'a>(data: *const c_void, len: u64) -> &'a [u8] {
-    let len = usize::try_from(len).unwrap_or_else(|_| k_rt_trap(6));
+    let len = usize::try_from(len).unwrap_or_else(|_| trap(6));
     if len > isize::MAX as usize {
-        k_rt_trap(6);
+        trap(6);
     }
     if len == 0 {
         return &[];
     }
     if data.is_null() {
-        k_rt_trap(6);
+        trap(6);
     }
     // SAFETY: the caller lends a live, readable allocation for this borrow;
     // non-nullness and the addressable slice length are checked above.
@@ -164,7 +186,7 @@ fn ignore_sigpipe() -> Result<(), IoError> {
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_init() {
     if ignore_sigpipe().is_err() {
-        k_rt_trap(6);
+        trap(6);
     }
 }
 
@@ -192,25 +214,25 @@ pub unsafe extern "C" fn k_rt_argument(
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() || ctx.is_null() {
-        k_rt_trap(6);
+        trap(6);
     }
     // SAFETY: out is exclusive writable pointer storage supplied by the caller.
     unsafe { out.write(ptr::null_mut()) };
     // SAFETY: ctx is a live, properly aligned Context borrowed from native main.
     let ctx = unsafe { &*ctx.cast::<Context>() };
     if ctx.argc < 0 {
-        k_rt_trap(6);
+        trap(6);
     }
     if argument_index < 0 || argument_index >= ctx.argc {
         return IoError::Argument.status();
     }
     if ctx.argv.is_null() {
-        k_rt_trap(6);
+        trap(6);
     }
     // SAFETY: the bounds above establish a valid argv slot, borrowed from main.
     let argument = unsafe { *ctx.argv.add(argument_index as usize) };
     if argument.is_null() {
-        k_rt_trap(6);
+        trap(6);
     }
     // SAFETY: this selected argv entry is a live NUL-terminated C string.
     let bytes = unsafe { CStr::from_ptr(argument) }.to_bytes().to_vec();
@@ -231,7 +253,7 @@ pub unsafe extern "C" fn k_rt_read_file(
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() {
-        k_rt_trap(6);
+        trap(6);
     }
     // SAFETY: the caller supplies exclusive writable output storage.
     unsafe { out.write(ptr::null_mut()) };
@@ -394,12 +416,20 @@ pub unsafe extern "C" fn k_rt_bytes_data(handle: *const c_void) -> *const c_void
 /// # Safety
 /// handle points to the exclusively borrowed writable slot of a live Bytes owner.
 /// No view or other loan into its storage may remain live across mutation.
+/// location/len lend static diagnostic bytes through this call or a trap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut *mut c_void, value: u8) {
+pub unsafe extern "C" fn k_rt_bytes_push(
+    handle: *mut *mut c_void,
+    value: u8,
+    location: *const c_void,
+    len: u64,
+) {
+    // SAFETY: the checked caller supplies a static diagnostic literal.
+    let location = unsafe { view(location, len) };
     // SAFETY: the caller lends its initialized owner slot exclusively.
     let bytes = unsafe { bytes_mut(&mut *handle) };
     if bytes.len() == i64::MAX as usize {
-        k_rt_trap(1);
+        report_trap(1, location);
     }
     bytes.push(value);
 }
@@ -407,11 +437,20 @@ pub unsafe extern "C" fn k_rt_bytes_push(handle: *mut *mut c_void, value: u8) {
 /// # Safety
 /// handle is a live Bytes handle, exclusively borrowed through this call.
 /// No view or other loan into its storage may overlap the mutation.
+/// location/len lend static diagnostic bytes through this call or a trap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_set(handle: *mut c_void, at: u64, value: u8) {
+pub unsafe extern "C" fn k_rt_bytes_set(
+    handle: *mut c_void,
+    at: u64,
+    value: u8,
+    location: *const c_void,
+    len: u64,
+) {
+    // SAFETY: the checked caller supplies a static diagnostic literal.
+    let location = unsafe { view(location, len) };
     // The empty sentinel has no indexed element; check before dereferencing it.
     // SAFETY: the caller lends the initialized owner, including the empty sentinel.
-    let at = index(unsafe { k_rt_bytes_len(handle) } as usize, at);
+    let at = index(unsafe { k_rt_bytes_len(handle) } as usize, at, location);
     // SAFETY: a valid index proves this is a live nonempty Vec, lent exclusively.
     let bytes = unsafe { &mut *handle.cast::<Vec<u8>>() };
     bytes[at] = value;
@@ -468,16 +507,16 @@ struct RawList {
 
 impl RawList {
     fn new(context: *mut c_void, size: i64, align: i64, drop_element: Option<DropElement>) -> Self {
-        let size = usize::try_from(size).unwrap_or_else(|_| k_rt_trap(6));
-        let align = usize::try_from(align).unwrap_or_else(|_| k_rt_trap(6));
-        let element = Layout::from_size_align(size, align).unwrap_or_else(|_| k_rt_trap(6));
+        let size = usize::try_from(size).unwrap_or_else(|_| trap(6));
+        let align = usize::try_from(align).unwrap_or_else(|_| trap(6));
+        let element = Layout::from_size_align(size, align).unwrap_or_else(|_| trap(6));
         // Generated layouts are allocation sizes, not unpadded field extents.
         if !size.is_multiple_of(align) {
-            k_rt_trap(6);
+            trap(6);
         }
         // Non-null, aligned sentinel: never read/allocated for non-ZSTs, and
         // usable as a zero-sized slot even before any allocation is needed.
-        let data = NonNull::new(ptr::without_provenance_mut(align)).unwrap_or_else(|| k_rt_trap(6));
+        let data = NonNull::new(ptr::without_provenance_mut(align)).unwrap_or_else(|| trap(6));
         Self {
             data,
             len: 0,
@@ -488,18 +527,19 @@ impl RawList {
         }
     }
 
-    fn allocation(&self, capacity: usize) -> Layout {
+    fn allocation(&self, capacity: usize, location: &[u8]) -> Layout {
         let size = self
             .element
             .size()
             .checked_mul(capacity)
-            .unwrap_or_else(|| k_rt_trap(1));
-        Layout::from_size_align(size, self.element.align()).unwrap_or_else(|_| k_rt_trap(1))
+            .unwrap_or_else(|| report_trap(1, location));
+        Layout::from_size_align(size, self.element.align())
+            .unwrap_or_else(|_| report_trap(1, location))
     }
 
-    fn reserve_one(&mut self) {
+    fn reserve_one(&mut self, location: &[u8]) {
         if self.len == usize::MAX {
-            k_rt_trap(1);
+            report_trap(1, location);
         }
         let size = self.element.size();
         if size == 0 || self.len < self.capacity {
@@ -507,17 +547,17 @@ impl RawList {
         }
         let maximum = isize::MAX as usize / size;
         if self.len >= maximum {
-            k_rt_trap(1);
+            report_trap(1, location);
         }
         // Clamp geometric growth to the addressable maximum rather than
         // trapping while a smaller, valid growth could still accommodate push.
         let capacity = self.capacity.saturating_mul(2).max(4).min(maximum);
-        let layout = self.allocation(capacity);
+        let layout = self.allocation(capacity, location);
         let data = if self.capacity == 0 {
             // SAFETY: layout has nonzero size and a valid, checked alignment.
             unsafe { alloc(layout) }
         } else {
-            let old_layout = self.allocation(self.capacity);
+            let old_layout = self.allocation(self.capacity, location);
             // SAFETY: data owns the old allocation with exactly old_layout;
             // the new size is checked and alignment is unchanged. No loans live.
             unsafe { realloc(self.data.as_ptr(), old_layout, layout.size()) }
@@ -543,11 +583,11 @@ impl RawList {
     /// ownership. Its readable size bytes do not overlap this list's allocation;
     /// padding may be uninitialized. For ZSTs value may be null. No element loans
     /// remain. Only after this returns does the caller disarm the source owner.
-    unsafe fn push(&mut self, value: *const c_void) {
+    unsafe fn push(&mut self, value: *const c_void, location: &[u8]) {
         if self.element.size() != 0 && value.is_null() {
-            k_rt_trap(6);
+            trap(6);
         }
-        self.reserve_one();
+        self.reserve_one(location);
         if self.element.size() != 0 {
             // SAFETY: reserve_one provides aligned destination storage, and the
             // caller provides a disjoint valid source representation. Raw copying
@@ -576,7 +616,7 @@ impl Drop for RawList {
             }
         }
         if self.capacity != 0 {
-            let layout = self.allocation(self.capacity);
+            let layout = self.allocation(self.capacity, &[]);
             // SAFETY: all elements have been dropped and data still owns this
             // exact allocation/layout. ZST payloads never allocate or deallocate.
             unsafe { dealloc(self.data.as_ptr(), layout) };
@@ -596,6 +636,7 @@ pub extern "C" fn k_rt_list_new() -> *mut c_void {
 /// and context remains valid through destruction. None requires trivial cleanup.
 /// value points to one initialized disjoint element (null allowed for ZSTs).
 /// After push returns, the caller disarms its source: ownership transfers, not clones.
+/// location/len lend static diagnostic bytes through this call or a trap.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_push(
     handle: *mut *mut c_void,
@@ -604,7 +645,11 @@ pub unsafe extern "C" fn k_rt_list_push(
     align: i64,
     drop_element: Option<DropElement>,
     value: *const c_void,
+    location: *const c_void,
+    len: u64,
 ) {
+    // SAFETY: the checked caller supplies a static diagnostic literal.
+    let location = unsafe { view(location, len) };
     // SAFETY: the caller lends exclusive initialized handle storage.
     let slot = unsafe { &mut *handle };
     if slot.is_null() {
@@ -613,17 +658,25 @@ pub unsafe extern "C" fn k_rt_list_push(
     // SAFETY: this unique owner was initialized above or by an earlier insertion.
     let list = unsafe { &mut *slot.cast::<RawList>() };
     // SAFETY: the initialized source and absence of loans satisfy push's contract.
-    unsafe { list.push(value) };
+    unsafe { list.push(value, location) };
 }
 
 /// # Safety
 /// handle is a live list shared-borrowed through this call. The returned slot is
 /// read-only and borrowed from that owner; it may not outlive it or remain live
 /// across push/drop. Affine elements may not be moved out of this address.
+/// location/len lend static diagnostic bytes through this call or a trap.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_at(handle: *const c_void, at: u64) -> *const c_void {
+pub unsafe extern "C" fn k_rt_list_at(
+    handle: *const c_void,
+    at: u64,
+    location: *const c_void,
+    len: u64,
+) -> *const c_void {
+    // SAFETY: the checked caller supplies a static diagnostic literal.
+    let location = unsafe { view(location, len) };
     // SAFETY: the caller lends the initialized owner, including the empty sentinel.
-    let at = index(unsafe { k_rt_list_len(handle) } as usize, at);
+    let at = index(unsafe { k_rt_list_len(handle) } as usize, at, location);
     // SAFETY: a valid index proves this is a live nonempty list, lent without mutation.
     let list = unsafe { &*handle.cast::<RawList>() };
     list.slot(at).cast()
@@ -745,7 +798,7 @@ mod tests {
             let mut list = k_rt_list_new();
             for ordinal in 0..37 {
                 let mut bytes = k_rt_bytes_new();
-                k_rt_bytes_push(&mut bytes, ordinal as u8);
+                k_rt_bytes_push(&mut bytes, ordinal as u8, ptr::null(), 0);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -758,13 +811,15 @@ mod tests {
                     align_of::<Item>() as i64,
                     Some(drop_item),
                     ptr::from_ref(&item).cast(),
+                    ptr::null(),
+                    0,
                 );
                 // Disarm only after push; no hidden clone or second destruction.
                 std::mem::forget(item);
             }
             assert_eq!(k_rt_list_len(list), 37);
             for ordinal in 0..37 {
-                let slot = k_rt_list_at(list, ordinal);
+                let slot = k_rt_list_at(list, ordinal, ptr::null(), 0);
                 assert_eq!(slot.addr() % align_of::<Item>(), 0);
                 let item = &*slot.cast::<Item>();
                 assert_eq!(item.ordinal, ordinal as i64);
@@ -773,7 +828,7 @@ mod tests {
                     &[ordinal as u8]
                 );
                 if ordinal > 0 {
-                    let previous = k_rt_list_at(list, ordinal - 1);
+                    let previous = k_rt_list_at(list, ordinal - 1, ptr::null(), 0);
                     assert_eq!(slot.addr() - previous.addr(), size_of::<Item>());
                 }
             }
@@ -799,7 +854,7 @@ mod tests {
             for ordinal in 0..19 {
                 let mut inner = k_rt_list_new();
                 let mut bytes = k_rt_bytes_new();
-                k_rt_bytes_push(&mut bytes, ordinal as u8);
+                k_rt_bytes_push(&mut bytes, ordinal as u8, ptr::null(), 0);
                 let item = Item {
                     bytes,
                     ordinal,
@@ -812,6 +867,8 @@ mod tests {
                     align_of::<Item>() as i64,
                     Some(drop_item),
                     ptr::from_ref(&item).cast(),
+                    ptr::null(),
+                    0,
                 );
                 std::mem::forget(item);
                 k_rt_list_push(
@@ -821,17 +878,21 @@ mod tests {
                     8,
                     Some(drop_list_owner),
                     ptr::from_ref(&inner).cast(),
+                    ptr::null(),
+                    0,
                 );
-                let stored_inner = k_rt_list_at(outer, ordinal as u64)
+                let stored_inner = k_rt_list_at(outer, ordinal as u64, ptr::null(), 0)
                     .cast::<*mut c_void>()
                     .read();
                 assert_eq!(stored_inner, inner);
-                let stored_item = &*k_rt_list_at(stored_inner, 0).cast::<Item>();
+                let stored_item = &*k_rt_list_at(stored_inner, 0, ptr::null(), 0).cast::<Item>();
                 assert_eq!(stored_item.bytes, bytes);
             }
             for ordinal in 0..19 {
-                let inner = k_rt_list_at(outer, ordinal).cast::<*mut c_void>().read();
-                let item = &*k_rt_list_at(inner, 0).cast::<Item>();
+                let inner = k_rt_list_at(outer, ordinal, ptr::null(), 0)
+                    .cast::<*mut c_void>()
+                    .read();
+                let item = &*k_rt_list_at(inner, 0, ptr::null(), 0).cast::<Item>();
                 assert_eq!(
                     view(k_rt_bytes_data(item.bytes), k_rt_bytes_len(item.bytes)),
                     &[ordinal as u8]
@@ -856,11 +917,16 @@ mod tests {
                     8,
                     None,
                     ptr::from_ref(&value).cast(),
+                    ptr::null(),
+                    0,
                 );
             }
             assert_eq!(k_rt_list_len(list), 18);
             for at in 0..18 {
-                assert_eq!(k_rt_list_at(list, at).cast::<i64>().read(), at as i64 - 9);
+                assert_eq!(
+                    k_rt_list_at(list, at, ptr::null(), 0).cast::<i64>().read(),
+                    at as i64 - 9
+                );
             }
             k_rt_list_drop(list);
         }
@@ -895,10 +961,12 @@ mod tests {
                     128,
                     Some(drop_token),
                     ptr::from_ref(&token).cast(),
+                    ptr::null(),
+                    0,
                 );
                 std::mem::forget(token);
                 assert_eq!(k_rt_list_len(list), at + 1);
-                assert_eq!(k_rt_list_at(list, at).addr() % 128, 0);
+                assert_eq!(k_rt_list_at(list, at, ptr::null(), 0).addr() % 128, 0);
             }
             assert_eq!(DROPS.load(Ordering::Relaxed), 0);
             k_rt_list_drop(list);
@@ -912,14 +980,32 @@ mod tests {
         // and no loans or callback effects exist across this final push/drop.
         unsafe {
             let mut list = k_rt_list_new();
-            k_rt_list_push(&mut list, ptr::null_mut(), 0, 128, None, ptr::null());
+            k_rt_list_push(
+                &mut list,
+                ptr::null_mut(),
+                0,
+                128,
+                None,
+                ptr::null(),
+                ptr::null(),
+                0,
+            );
             let high = 1_u64 << 63;
             (*list.cast::<RawList>()).len = high as usize;
             assert_eq!(k_rt_list_len(list), high);
-            assert_eq!(k_rt_list_at(list, high - 1).addr() % 128, 0);
-            k_rt_list_push(&mut list, ptr::null_mut(), 0, 128, None, ptr::null());
+            assert_eq!(k_rt_list_at(list, high - 1, ptr::null(), 0).addr() % 128, 0);
+            k_rt_list_push(
+                &mut list,
+                ptr::null_mut(),
+                0,
+                128,
+                None,
+                ptr::null(),
+                ptr::null(),
+                0,
+            );
             assert_eq!(k_rt_list_len(list), high + 1);
-            assert_eq!(k_rt_list_at(list, high).addr() % 128, 0);
+            assert_eq!(k_rt_list_at(list, high, ptr::null(), 0).addr() % 128, 0);
             k_rt_list_drop(list);
         }
     }
@@ -932,14 +1018,14 @@ mod tests {
             let mut bytes = k_rt_bytes_new();
             assert_eq!(k_rt_bytes_len(bytes), 0);
             for value in [0, 127, 255] {
-                k_rt_bytes_push(&mut bytes, value);
+                k_rt_bytes_push(&mut bytes, value, ptr::null(), 0);
             }
-            k_rt_bytes_set(bytes, 1, 128);
+            k_rt_bytes_set(bytes, 1, 128, ptr::null(), 0);
             let data = k_rt_bytes_data(bytes);
             assert_eq!(view(data, 3), &[0, 128, 255]);
             assert_eq!(view(data, 3)[2], 255);
             let mut copy = k_rt_bytes_copy(data, 3);
-            k_rt_bytes_set(bytes, 0, 7);
+            k_rt_bytes_set(bytes, 0, 7, ptr::null(), 0);
             assert_eq!(view(k_rt_bytes_data(copy), 3), &[0, 128, 255]);
             k_rt_bytes_append(&mut copy, k_rt_bytes_data(bytes), 3);
             assert_eq!(k_rt_bytes_len(copy), 6);
@@ -1161,10 +1247,10 @@ mod tests {
         unsafe {
             match mode.as_str() {
                 "index" => {
-                    k_rt_bytes_set(k_rt_bytes_new(), u64::MAX, 0);
+                    k_rt_bytes_set(k_rt_bytes_new(), u64::MAX, 0, ptr::null(), 0);
                 }
                 "list_index" => {
-                    k_rt_list_at(k_rt_list_new(), 0);
+                    k_rt_list_at(k_rt_list_new(), 0, ptr::null(), 0);
                 }
                 "layout" => {
                     RawList::new(ptr::null_mut(), 9, 8, None);
@@ -1173,11 +1259,22 @@ mod tests {
                     RawList::new(ptr::null_mut(), 8, 3, None);
                 }
                 "overflow" => {
-                    let mut list = RawList::new(ptr::null_mut(), 0, 1, None);
+                    let mut list = Box::new(RawList::new(ptr::null_mut(), 0, 1, None));
                     list.len = usize::MAX;
-                    list.push(ptr::null());
+                    let mut handle = Box::into_raw(list).cast();
+                    let location = b"huge.kero:4:9";
+                    k_rt_list_push(
+                        &mut handle,
+                        ptr::null_mut(),
+                        0,
+                        1,
+                        None,
+                        ptr::null(),
+                        location.as_ptr().cast(),
+                        location.len() as u64,
+                    );
                 }
-                "entry_trap" => k_rt_trap(5),
+                "entry_trap" => trap(5),
                 "entry_error" => {
                     k_rt_entry_error(b"IoError.TooLarge".as_ptr().cast(), 16);
                     std::process::exit(1);
@@ -1204,7 +1301,7 @@ mod tests {
                 }
                 "stderr_broken_pipe_trap" => {
                     break_pipe(2);
-                    k_rt_trap(2);
+                    trap(2);
                 }
                 "stderr_broken_pipe_entry" => {
                     break_pipe(2);
@@ -1228,7 +1325,15 @@ mod tests {
         ] {
             let result = probe(mode);
             assert_eq!(result.status.code(), Some(70), "{mode}: {result:?}");
-            assert_eq!(result.stderr, format!("kero trap: {message}\n").as_bytes());
+            let site = if mode == "overflow" {
+                "  at huge.kero:4:9\n"
+            } else {
+                ""
+            };
+            assert_eq!(
+                result.stderr,
+                format!("kero trap: {message}\n{site}").as_bytes()
+            );
         }
     }
 

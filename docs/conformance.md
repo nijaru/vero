@@ -392,6 +392,16 @@ not mistaken for a missing owner. Debug/release/Rust 1.91 gates and the records 
 passed on macOS arm64. Recoverable allocation, other hosts, and Miri remain
 unqualified for this slice.
 
+Trap cases now require exact source locations as well as reason, status 70, operand
+effects, and absence of unwind. Numeric, conversion, bounds, slicing, Drop, and
+hosted-exit cases identify their checked operation; hosted status uses the main
+body. `tests/traps.rs` distinguishes a nested operand's imported callee from its
+caller operation, then executes after deleting both source files. The regression
+fails on the prior code/message-only reporter. The standalone ZST maximum-length
+probe exercises the actual insertion ABI with a static location, preserving it
+through growth failure. Debug/release/Rust 1.91 and standalone runtime gates passed
+on macOS arm64; other hosts and Miri were not refreshed.
+
 The two-module record parser exercises retained input, record indexing, borrowed
 keys, and early typed-error exits. Native cases cover valid and empty input,
 malformed/truncated records, invalid bytes, exact and oversized bounded reads,

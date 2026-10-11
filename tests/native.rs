@@ -1,3 +1,5 @@
+#[path = "support/trap.rs"]
+mod trap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -1441,7 +1443,7 @@ fn main()->I64{{{body}}}
             &Command::new(binary).output().unwrap(),
             70,
             b"2\n",
-            b"kero trap: index out of bounds\n",
+            trap::message(&source, "list.at(0)", "index out of bounds").as_bytes(),
         );
     }
 }
@@ -1728,7 +1730,12 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
             &Command::new(&binary).arg("").output().unwrap(),
             70,
             b"1\n2\n",
-            b"kero trap: negative wrapping shift or rotation count\n",
+            trap::message(
+                &source,
+                &format!("left()?.{method}(right()?)"),
+                "negative wrapping shift or rotation count",
+            )
+            .as_bytes(),
         );
     }
 }
@@ -1988,7 +1995,12 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
             &Command::new(&binary).arg("xxx").output().unwrap(),
             70,
             b"1\n2\n",
-            b"kero trap: integer arithmetic overflow or zero divisor\n",
+            trap::message(
+                &source,
+                &format!("left()?.{policy}_div(right()?)"),
+                "integer arithmetic overflow or zero divisor",
+            )
+            .as_bytes(),
         );
     }
 }
@@ -2102,7 +2114,12 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
                     .unwrap(),
                 70,
                 b"1\n2\n",
-                b"kero trap: shift count outside the integer width\n",
+                trap::message(
+                    &source,
+                    &format!("left()? {operator} right(count)?"),
+                    "shift count outside the integer width",
+                )
+                .as_bytes(),
             );
         }
     }
