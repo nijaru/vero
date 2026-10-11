@@ -24,6 +24,7 @@
 
 ## Verification
 
+- Use the latest stable Rust. Do not maintain or run older-Rust compatibility gates.
 - Run `cargo fmt --all -- --check`, `cargo test --locked --workspace`, and
   `cargo clippy --locked --workspace --all-targets -- -D warnings`.
 - Use `cargo test --locked --workspace --release` for semantic/runtime changes.

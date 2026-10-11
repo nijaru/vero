@@ -18,7 +18,7 @@ signal, even if it emits no output.
 
 ## Building and installing
 
-Native builds require Rust 1.91 or newer and the LLVM 23 tools `mlir-opt`,
+Native builds require the latest stable Rust and the LLVM 23 tools `mlir-opt`,
 `mlir-translate`, `llvm-link`, `opt`, and `clang`. Set `LLVM_BIN_DIR` to their
 common directory, or place that directory on `PATH`. `RUSTC` selects the runtime
 compiler executable.

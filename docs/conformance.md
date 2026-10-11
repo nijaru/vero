@@ -5,7 +5,11 @@ proof of compiler soundness or qualification of other platforms.
 
 ## Required commands
 
+Use the latest stable Rust selected by `rust-toolchain.toml`. Update it before
+qualification; older-Rust compatibility is not maintained.
+
 ```sh
+rustup update stable
 cargo fmt --all -- --check
 rustfmt --edition=2024 --check src/runtime.rs
 cargo test --locked --workspace
@@ -19,11 +23,8 @@ or put it on `PATH`. Generated programs and the runtime use optimization level 2
 in both debug and release test profiles. `tests/runtime.rs` compiles and runs the
 standalone runtime's own tests.
 
-To check the minimum supported Rust version:
-
-```sh
-cargo +1.91.0 test --locked --workspace
-```
+Earlier evidence below includes older Rust versions; those are historical
+results, not current compatibility requirements.
 
 Exercise the actual parser CLI as well:
 
@@ -517,7 +518,7 @@ LLVM 23.1.2 was used for these checks:
 
 | Route | Rust versions | Evidence |
 |---|---|---|
-| macOS arm64 | 1.91, 1.99 | Current subset: full debug/release/minimum-Rust gates, strict Clippy, and parser CLI |
+| macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
 | Linux arm64 | 1.91, 1.98.1 | Backend baseline at `39bb3c4`: full gates and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 

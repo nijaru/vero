@@ -7,7 +7,9 @@ The language and its APIs are unstable.
 
 ## Build and run
 
-Install Rust 1.91 or newer with Cargo, and LLVM 23 with MLIR tools. Native
+Use the latest stable Rust toolchain with Cargo, and LLVM 23 with MLIR tools.
+Run `rustup update stable` before building; the repository selects `stable`.
+Older Rust compatibility is not maintained. Native
 execution currently supports 64-bit Unix hosts. The current subset is tested
 on macOS arm64; earlier backend qualification also covered Debian 13 Linux
 arm64. See [verification](docs/conformance.md) for platform evidence and gaps.
