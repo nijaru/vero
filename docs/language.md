@@ -45,7 +45,8 @@ fn main() -> Result[I64, IoError] {
 Functions have explicit parameter and return types. Declaration headers allow
 newlines through their types and `where` bounds, up to the body. `let` binds
 immutable storage; `var` permits assignment and exclusive mutation. Type annotations
-are optional when the initializer supplies an unambiguous type. `return value`
+are optional when the initializer or supported numeric/origin constraints supply
+an unambiguous type. `return value`
 exits early; `return` returns `Unit`. `()` is the unit value.
 
 Sequential declarations may shadow a name in the same block, including with a
@@ -323,7 +324,9 @@ specialize the function. The current grammar accepts one explicit application in
 such a path; the other vector must infer. Taking a method as a value requires an explicit
 closure, which is not implemented. Type-parameterized implementations, user type
 generics, and general trait implementations remain unsupported; the compiler-known
-Drop hook is described below.
+Drop hook is described below. These flattened vectors and the single-application
+path limit describe the current compiler, not the accepted declaration-scoped
+application contract in [core design §6](core-design.md#6-generics-methods-and-requirements).
 
 ### References and function origins
 
@@ -370,6 +373,8 @@ argument; `'_` retains ordinary call inference. Supplied origins still require
 all signature bounds and actual borrow suppliers to hold; they grant no DATA
 or access authority. Type arguments in value applications are currently supported
 only by the checked `replace`/`swap` primitives. User type generics remain unsupported.
+Exposing elided origins in explicit vectors is a current implementation restriction;
+the accepted core exposes only explicitly named declaration binders.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
@@ -926,7 +931,18 @@ or Drop; an invalid hosted exit status identifies the main body. Executables ret
 these labels without reading source files at runtime. Traps, host panic/allocator
 abort, and process termination have no cleanup guarantee.
 
-Recursive borrowed schemas, user type generics, closures, pipes, iterators, shared ownership,
-foreign calls, concurrency, hardware access, and freestanding execution are
-outside this subset. See [core design](core-design.md) for accepted language
-contracts and [backend](backend.md) for host/target limitations.
+## Accepted core work not yet implemented
+
+Local numeric and origin inference does not yet provide general later-use
+inference for missing List/Result type components. User type generics, general
+traits with qualified member composition, contextual closures/read captures,
+concrete opaque callable returns, constructor callable values, `map_err`, and
+scoped resource-completion helpers are also unimplemented. Their accepted
+contracts belong to [core design](core-design.md), not to restrictions preserved
+for compatibility with this compiler.
+
+Recursive borrowed schemas and general collection lending remain incomplete.
+Pipes, general iterators, shared ownership, foreign calls, concurrency, hardware
+access, and freestanding execution are outside this subset; not all are accepted
+next-core features. See the [roadmap](roadmap.md) for priorities and open
+investigations and [backend](backend.md) for host/target limitations.

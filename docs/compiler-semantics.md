@@ -333,6 +333,10 @@ explicit incoming capabilities whenever a role physically exists. A directed
 Permission means retaining one role permits exercising the other whenever BOTH
 exist. Neither promise proves presence, selects an owner, or grants unsuspended
 parent access by itself. Initialized standalone references discharge their guards.
+These facts are verified for concrete checked functions. General traits and
+callable interfaces are not implemented; future abstract checking must use only
+the interface minimum, not stronger facts from a chosen concrete body. See
+[core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit
 returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.

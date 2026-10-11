@@ -63,11 +63,23 @@ Implementation follows semantic dependency:
    model; separate taking ownership from binding writability.
 2. Implement references, shared/exclusive views, stored borrowing, reborrowing,
    matching/destructuring, and cleanup under that model.
-3. Implement generic data, ordinary methods, requirements, and callable capture
-   contracts without introducing builtin-only privileges or lifetime erasure.
-4. Complete runtime allocation and synchronous resource contracts, including
+3. Complete local List/Result component inference and declaration-scoped
+   specialization, then generic data and trait composition with qualified members.
+   Preserve the minimum interface guarantees at abstract checking boundaries.
+4. Implement contextual closures, read-capture inference, concrete opaque callable
+   returns, and constructor callable values without lifetime erasure or hidden
+   allocation. Resolve opaque-origin/nested-return grammar before implementing
+   those extensions; it does not block closed opaque returns or other settled work.
+5. Complete runtime allocation and synchronous resource contracts, including
    owner metadata, recoverable failure, and explicit completion. Migrate core
    numeric, collection, text, and error declarations to their designed contracts.
+
+Contract-directed acquisition and argument adjustment, recursive record patterns
+with `..`, sequential shadowing, and U64 I/O counts/printing are implemented.
+General component inference, user type generics/traits, closures/opaque callables,
+constructor values/error adapters, and scoped resource helpers remain core work,
+not delivered features. Allocation-preserving origin-reset APIs remain an
+investigation, not a promised `clear()` behavior change.
 
 Each slice includes source checking, diagnostics, checked facts, complete
 native lowering, caller migration, and conformance evidence. Implementation
@@ -100,7 +112,10 @@ Assess checker scaling and native costs while implementing these contracts.
 Measure increasing program/data sizes, allocation counts, and representative
 optimized operations before performance claims or complexity added for speed.
 LLVM optimization does not establish frontend scalability or zero-cost runtime
-representations. Improve source-located diagnostics alongside semantic work.
+representations. Improve diagnostics alongside semantic work: primary and
+secondary causal locations, competing inferred types, resolved passing modes,
+and the loan/authority relationship that prevented an operation. Use the same
+checked facts rather than heuristics that suggest ownership or lifetime repairs.
 These are qualification goals, not arbitrary coverage or performance thresholds.
 
 ## 3. Build a practical library and interoperability boundary
@@ -115,6 +130,21 @@ Practical use also needs predictable installation/build behavior, documentation,
 debugging, and diagnostics from the ordinary parsed/checked authority. Persistent
 caches and broader tooling should follow measured needs, not become prerequisites
 for core correctness. Package infrastructure and self-hosting remain deferred.
+
+### Lower-priority editor tooling
+
+After core syntax settles enough to maintain a shared fixture corpus, consider a
+Tree-sitter grammar and Zed language extension for highlighting, indentation,
+bracket handling, and syntax navigation. Reuse compiler parser/formatter fixtures
+to check agreement on comments, statement boundaries, patterns, modes, and
+origin applications. Other editor integrations can share the grammar/configuration
+where practical. This is tooling work, not a second semantic checker or a syntax
+stability/version promise.
+
+Compiler-backed symbols, navigation, and structured diagnostics can later support
+an LSP. Keep type, loan, and ownership diagnostics in the ordinary compiler;
+editor parsing must not become an alternate executable authority. None of this
+blocks core qualification or expands the CPU milestone.
 
 A narrow C import/export workload should precede stabilizing interoperability.
 Specify supported layouts, borrowed buffer access, opaque ownership, matching

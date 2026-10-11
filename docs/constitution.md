@@ -67,8 +67,10 @@ Design these rules together before implementing the corresponding operations:
 - Recoverable errors are ordinary typed results with explicit success/error
   construction and local propagation. Do not combine implicit success lifting
   with explicit `Result` values. Exact names and shorthand can wait.
-- Fallible finalization stays explicit. Dropping a handle does not prove a
-  flush, commit, remote revocation, or device completion succeeded.
+- Fallible finalization stays explicit, including completion performed by a
+  deliberately chosen scoped library helper. Dropping a handle does not prove a
+  flush, commit, remote revocation, or device completion succeeded. Returning a
+  resource on failure does not alone prove it is live or retryable.
 - Allocation and dynamic dispatch must not appear solely to repair a rejected
   program. Ordinary hosted programs may use a default allocator; do not require
   allocator or capability plumbing in every signature.
