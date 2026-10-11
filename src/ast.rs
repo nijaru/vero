@@ -173,8 +173,7 @@ pub enum StmtKind {
         value: Expr,
     },
     Destructure {
-        path: Expr,
-        fields: Vec<FieldBinding>,
+        pattern: BindingPattern,
         mutable: bool,
         value: Expr,
     },
@@ -199,10 +198,28 @@ pub enum StmtKind {
 }
 
 #[derive(Clone, Debug)]
-pub struct FieldBinding {
-    pub field: String,
-    pub binding: String,
+pub struct BindingPattern {
+    pub kind: BindingPatternKind,
     pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum BindingPatternKind {
+    Name(String),
+    Record {
+        path: Box<Expr>,
+        fields: Vec<RecordPatternField>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub enum RecordPatternField {
+    Field {
+        name: String,
+        pattern: BindingPattern,
+        span: Span,
+    },
+    Remainder(Span),
 }
 
 #[derive(Clone, Debug)]
@@ -376,6 +393,6 @@ pub struct Arm {
 #[derive(Clone, Debug)]
 pub struct Pattern {
     pub path: Expr,
-    pub binding: Option<String>,
+    pub payload: Option<BindingPattern>,
     pub span: Span,
 }

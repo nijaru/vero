@@ -581,59 +581,85 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
-        let path = self.value_path()?;
-        let (fields, annotation) = if self.eat(&Kind::LBrace).is_some() {
-            self.newlines();
-            let mut fields = vec![];
-            while !self.at(&Kind::RBrace) {
-                let (field, field_span) = self.name()?;
-                let (binding, span) = if self.eat(&Kind::Colon).is_some() {
-                    let (binding, end) = self.name()?;
-                    (binding, field_span.join(end))
-                } else {
-                    (field.clone(), field_span)
-                };
-                fields.push(FieldBinding {
-                    field,
-                    binding,
-                    span,
-                });
-                self.member_end()?;
-            }
-            self.expect(&Kind::RBrace, "'}' after record pattern")?;
-            (Some(fields), None)
+        let pattern = self.binding_pattern()?;
+        let annotation = if matches!(pattern.kind, BindingPatternKind::Name(_))
+            && self.eat(&Kind::Colon).is_some()
+        {
+            Some(self.ty(false)?)
         } else {
-            if !matches!(path.kind, ExprKind::Name(_)) {
-                return Err(self.error("qualified bindings need a record pattern"));
-            }
-            let annotation = if self.eat(&Kind::Colon).is_some() {
-                Some(self.ty(false)?)
-            } else {
-                None
-            };
-            (None, annotation)
+            None
         };
         self.expect(&Kind::Assign, "'=' in binding")?;
         let value = self.expr(0, true, false)?;
         let span = start.join(value.span);
-        let kind = match fields {
-            Some(fields) => StmtKind::Destructure {
-                path,
-                fields,
-                mutable,
-                value,
-            },
-            None => StmtKind::Let {
-                name: match path.kind {
-                    ExprKind::Name(name) => name,
-                    _ => unreachable!("ordinary binding is a name"),
-                },
+        let kind = match pattern.kind {
+            BindingPatternKind::Name(name) => StmtKind::Let {
+                name,
                 mutable,
                 annotation,
                 value,
             },
+            BindingPatternKind::Record { .. } => StmtKind::Destructure {
+                pattern,
+                mutable,
+                value,
+            },
         };
         Ok(Stmt { span, kind })
+    }
+
+    fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        let path = self.value_path()?;
+        let start = path.span;
+        if self.eat(&Kind::LBrace).is_none() {
+            let ExprKind::Name(name) = path.kind else {
+                return Err(self.error("qualified bindings need a record pattern"));
+            };
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Name(name),
+                span: start,
+            });
+        }
+        self.newlines();
+        let mut fields = Vec::new();
+        let mut remainder = false;
+        while !self.at(&Kind::RBrace) {
+            if let Some(span) = self.eat(&Kind::DotDot) {
+                if remainder {
+                    return Err(Diagnostic::new(
+                        span,
+                        "parse",
+                        "one remainder is allowed per record pattern",
+                    ));
+                }
+                remainder = true;
+                fields.push(RecordPatternField::Remainder(span));
+            } else {
+                let (name, span) = self.name()?;
+                let pattern = if self.eat(&Kind::Colon).is_some() {
+                    self.binding_pattern()?
+                } else {
+                    BindingPattern {
+                        kind: BindingPatternKind::Name(name.clone()),
+                        span,
+                    }
+                };
+                fields.push(RecordPatternField::Field {
+                    name,
+                    span: span.join(pattern.span),
+                    pattern,
+                });
+            }
+            self.member_end()?;
+        }
+        let end = self.expect(&Kind::RBrace, "'}' after record pattern")?;
+        Ok(BindingPattern {
+            kind: BindingPatternKind::Record {
+                path: Box::new(path),
+                fields,
+            },
+            span: start.join(end),
+        })
     }
 
     fn block(&mut self) -> Result<Block> {
@@ -1050,17 +1076,17 @@ impl<'a> Parser<'a> {
                     "match patterns require a constructor path, not a catchall",
                 ));
             }
-            let binding = if self.eat(&Kind::LParen).is_some() {
+            let payload = if self.eat(&Kind::LParen).is_some() {
                 self.newlines();
                 let binding = if self.at(&Kind::RParen) {
                     None
                 } else {
-                    let (name, _) = self.name()?;
+                    let pattern = self.binding_pattern()?;
                     self.newlines();
-                    Some(name)
+                    Some(pattern)
                 };
                 span =
-                    span.join(self.expect(&Kind::RParen, "')' after the single pattern binding")?);
+                    span.join(self.expect(&Kind::RParen, "')' after the single payload pattern")?);
                 binding
             } else {
                 None
@@ -1071,7 +1097,7 @@ impl<'a> Parser<'a> {
             arms.push(Arm {
                 pattern: Pattern {
                     path,
-                    binding,
+                    payload,
                     span,
                 },
                 body,
@@ -1715,12 +1741,14 @@ pub fn handle(mut
         };
         assert!(matches!(args[0].kind, ExprKind::Move(_)));
         assert_eq!(arms.len(), 3);
-        assert_eq!(arms[1].pattern.binding.as_deref(), Some("_"));
+        assert!(
+            matches!(&arms[1].pattern.payload.as_ref().unwrap().kind, BindingPatternKind::Name(name) if name == "_")
+        );
         assert_eq!(
             arms[2].pattern.path.path().unwrap().names,
             ["Event", "Empty"]
         );
-        assert_eq!(arms[2].pattern.binding, None);
+        assert!(arms[2].pattern.payload.is_none());
         assert_eq!(
             &text[function.span.start..function.span.end],
             text[text.find("pub fn").unwrap()..].trim_end()
@@ -1738,13 +1766,15 @@ pub fn handle(mut
         };
         let parsed = &function.body;
         let StmtKind::Destructure {
-            path,
-            fields,
+            pattern,
             mutable,
             value,
         } = &parsed.statements[0].kind
         else {
             panic!("record binding")
+        };
+        let BindingPatternKind::Record { path, fields } = &pattern.kind else {
+            panic!("record pattern");
         };
         let applied = path.path().unwrap();
         assert_eq!(applied.names, ["mod", "Pair"]);
@@ -1766,11 +1796,20 @@ pub fn handle(mut
         assert_eq!(
             fields
                 .iter()
-                .map(|field| (
-                    field.field.as_str(),
-                    field.binding.as_str(),
-                    &text[field.span.start..field.span.end]
-                ))
+                .map(|field| {
+                    let RecordPatternField::Field {
+                        name,
+                        pattern,
+                        span,
+                    } = field
+                    else {
+                        panic!("named field")
+                    };
+                    let BindingPatternKind::Name(binding) = &pattern.kind else {
+                        panic!("leaf")
+                    };
+                    (name.as_str(), binding.as_str(), &text[span.start..span.end])
+                })
                 .collect::<Vec<_>>(),
             [("right", "_", "right:_"), ("left", "local", "left:local")]
         );

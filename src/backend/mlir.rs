@@ -512,6 +512,23 @@ impl<'m, 'p> Emitter<'m, 'p> {
             storage: Storage::Borrowed,
         }
     }
+    fn install_pattern(&mut self, value: &Value, bindings: &[crate::ir::PatternBinding]) {
+        for binding in bindings {
+            let mut address = value.clone();
+            for field in &binding.fields {
+                address = self.field(&address, *field);
+            }
+            let destination = self.locals[binding.local].clone();
+            let loaded = if binding.passing.borrowed() {
+                address.ptr
+            } else {
+                self.load(&address)
+            };
+            let llvm = self.module.llvm(&destination.ty);
+            self.store_raw(&destination.ptr, &loaded, &llvm);
+            self.initialized(&destination, true);
+        }
+    }
     fn payload(&mut self, value: &Value, ty: &Ty) -> Value {
         Value {
             ptr: self.offset(&value.ptr, 8),
@@ -582,9 +599,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
         // Lexical bindings belong below, not inside, their initializer region.
         match statement {
             Stmt::Let { local, .. } => self.regions.register(self.locals[*local].clone()),
-            Stmt::Destructure { fields, .. } => {
-                for (_, local) in fields {
-                    self.regions.register(self.locals[*local].clone());
+            Stmt::Destructure { bindings, .. } => {
+                for binding in bindings {
+                    self.regions.register(self.locals[binding.local].clone());
                 }
             }
             _ => {}
@@ -600,7 +617,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     false
                 }
             }
-            Stmt::Destructure { fields, value } => {
+            Stmt::Destructure { bindings, value } => {
                 if let Some(value) = self.expr(value) {
                     assert!(
                         value.owned(),
@@ -608,14 +625,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     );
                     // All fields relocate before disabling the aggregate's cleanup;
                     // no user operation or failure occurs within this transfer.
-                    for (field, local) in fields {
-                        let address = self.field(&value, *field);
-                        let loaded = self.load(&address);
-                        let destination = self.locals[*local].clone();
-                        let llvm = self.module.llvm(&address.ty);
-                        self.store_raw(&destination.ptr, &loaded, &llvm);
-                        self.initialized(&destination, true);
-                    }
+                    self.install_pattern(&value, bindings);
                     self.initialized(&value, false);
                     true
                 } else {
@@ -950,23 +960,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.cond(&test, &selected, &next);
                     self.mark(&selected);
                     self.push_region();
+                    for binding in &arm.bindings {
+                        self.regions.register(self.locals[binding.local].clone());
+                    }
                     if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
-                        let binding =
-                            self.locals[arm.binding.expect("checked payload binding")].clone();
-                        self.regions.register(binding.clone());
-                        let payload = match arm.passing {
-                            Passing::Take => self.consume_payload(&value, &ty),
-                            Passing::ReadCopy => {
-                                let address = self.payload(&value, &ty);
-                                self.copy_value(&address)
-                            }
-                            Passing::Shared | Passing::Exclusive => {
-                                let address = self.payload(&value, &ty);
-                                self.materialize(&binding.ty, &address.ptr)
-                            }
-                        };
-                        self.transfer(&binding, &payload);
-                    } else if *consuming {
+                        let payload = self.payload(&value, &ty);
+                        self.install_pattern(&payload, &arm.bindings);
+                    }
+                    if *consuming {
+                        // All leaves, including anonymous remainder owners,
+                        // relocate atomically before aggregate cleanup is disabled.
                         self.initialized(&value, false);
                     }
                     let result = self.block(&arm.body);

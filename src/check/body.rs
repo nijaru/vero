@@ -14,6 +14,7 @@ mod inputs;
 mod joins;
 mod matching;
 mod memory;
+mod arguments;
 mod operators;
 mod outgoing;
 mod reachability;
@@ -75,7 +76,8 @@ impl<'a> FunctionChecker<'a> {
         syntax: &ast::Function,
     ) -> Result<Self> {
         let mut flow = Flow::resolve(syntax)?;
-        let (typing, numbers) = Typing::resolve(program, names, module, function, syntax, &flow)?;
+        let (typing, numbers) =
+            Typing::resolve(program, names, module, function, syntax, &mut flow)?;
         flow.liveness(&syntax.body, typing.uninhabited_sites(program));
         // Lexical metadata exists independently of storage activation. A
         // nonreturning RHS skips its target's declarations, not their IDs.
@@ -579,8 +581,8 @@ impl<'a> FunctionChecker<'a> {
                         ir::Stmt::Let { local, value }
                     }
                 }
-                ast::StmtKind::Destructure { fields, value, .. } => {
-                    self.destructure(fields, value, statement.span)?
+                ast::StmtKind::Destructure { value, .. } => {
+                    self.destructure(value, statement.span)?
                 }
                 ast::StmtKind::Assign { target, value } => {
                     self.assignment(target, value, statement.span)?
@@ -617,10 +619,10 @@ impl<'a> FunctionChecker<'a> {
                 ir::Stmt::Let { local, .. } => self
                     .cleanup_regions
                     .register_in(lexical_region, cleanup::Owner::Local(*local)),
-                ir::Stmt::Destructure { fields, .. } => {
-                    for (_, local) in fields {
+                ir::Stmt::Destructure { bindings, .. } => {
+                    for binding in bindings {
                         self.cleanup_regions
-                            .register_in(lexical_region, cleanup::Owner::Local(*local));
+                            .register_in(lexical_region, cleanup::Owner::Local(binding.local));
                     }
                 }
                 _ => {}

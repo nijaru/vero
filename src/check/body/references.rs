@@ -97,32 +97,18 @@ impl FunctionChecker<'_> {
         span: Span,
         site: BorrowSite,
     ) -> crate::ir::borrowing::Borrowing {
-        let (parents, positions) = match &place.root {
-            PlaceRoot::Through {
-                loans, positions, ..
-            } => (loans.clone(), positions.iter().cloned().collect()),
-            _ => (vec![], std::collections::BTreeSet::new()),
-        };
-        let physical = self.physical(place);
-        let id = self.loans.issue(
+        self.borrow_site(
+            place,
+            access,
             match site {
                 BorrowSite::Source => crate::ir::loans::Site::Borrow(span),
                 BorrowSite::Argument => crate::ir::loans::Site::Adjustment(span),
             },
-            access,
-            Some(Target::Storage(place.clone())),
-            parents,
-        );
-        let position = match site {
-            BorrowSite::Source => crate::ir::capabilities::Position::Expression(span, vec![]),
-            BorrowSite::Argument => crate::ir::capabilities::Position::Adjustment(span, vec![]),
-        };
-        self.capabilities
-            .borrow(position.clone(), access, physical, &positions);
-        let mut borrowing = crate::ir::borrowing::Borrowing::default();
-        borrowing.insert(vec![], [id]);
-        borrowing.locate(&[], [position]);
-        borrowing
+            match site {
+                BorrowSite::Source => crate::ir::capabilities::Position::Expression(span, vec![]),
+                BorrowSite::Argument => crate::ir::capabilities::Position::Adjustment(span, vec![]),
+            },
+        )
     }
 
     pub(super) fn retain_origin_evidence(
@@ -479,5 +465,30 @@ impl FunctionChecker<'_> {
         };
         self.available(&place, span)?;
         self.conflict(&place, access == Access::Exclusive, span)
+    }
+
+    pub(super) fn borrow_site(
+        &mut self,
+        place: &Place,
+        access: Access,
+        site: crate::ir::loans::Site,
+        position: crate::ir::capabilities::Position,
+    ) -> crate::ir::borrowing::Borrowing {
+        let (parents, positions) = match &place.root {
+            PlaceRoot::Through {
+                loans, positions, ..
+            } => (loans.clone(), positions.iter().cloned().collect()),
+            _ => (vec![], std::collections::BTreeSet::new()),
+        };
+        let physical = self.physical(place);
+        let id = self
+            .loans
+            .issue(site, access, Some(Target::Storage(place.clone())), parents);
+        self.capabilities
+            .borrow(position.clone(), access, physical, &positions);
+        let mut borrowing = crate::ir::borrowing::Borrowing::default();
+        borrowing.insert(vec![], [id]);
+        borrowing.locate(&[], [position]);
+        borrowing
     }
 }

@@ -15,6 +15,8 @@ pub(super) struct Declaration {
 #[derive(Default)]
 pub(super) struct Flow {
     stopped: BTreeSet<Span>,
+    next: usize,
+    remainders: BTreeMap<Span, (bool, usize)>,
     pub declarations: BTreeMap<usize, Declaration>,
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
@@ -36,7 +38,40 @@ impl Flow {
             resolver.scopes[0].insert(parameter.name.clone(), id);
         }
         resolver.block(&function.body)?;
+        resolver.flow.next = resolver.next;
         Ok(resolver.flow)
+    }
+
+    // Remainder arity is known only after nominal field resolution. These
+    // anonymous identities have no source uses, but own ordinary lexical slots.
+    pub fn anonymous(&mut self, span: Span) -> usize {
+        let (mutable, depth) = self.remainders[&span];
+        let id = self.next;
+        self.next += 1;
+        self.declarations.insert(
+            id,
+            Declaration {
+                name: "_".into(),
+                mutable,
+                depth,
+            },
+        );
+        id
+    }
+
+    fn kill_pattern(&self, pattern: &ast::BindingPattern, live: &mut Live) {
+        match &pattern.kind {
+            ast::BindingPatternKind::Name(_) => {
+                live.remove(&self.bindings[&pattern.span]);
+            }
+            ast::BindingPatternKind::Record { fields, .. } => {
+                for field in fields {
+                    if let ast::RecordPatternField::Field { pattern, .. } = field {
+                        self.kill_pattern(pattern, live);
+                    }
+                }
+            }
+        }
     }
 
     pub fn liveness(&mut self, body: &ast::Block, stopped: BTreeSet<Span>) {
@@ -71,10 +106,8 @@ impl Flow {
                     live.remove(&self.bindings[&statement.span]);
                     self.expression(value, live)
                 }
-                StmtKind::Destructure { fields, value, .. } => {
-                    for field in fields {
-                        live.remove(&self.bindings[&field.span]);
-                    }
+                StmtKind::Destructure { pattern, value, .. } => {
+                    self.kill_pattern(pattern, &mut live);
                     self.expression(value, live)
                 }
                 StmtKind::Assign { target, value } => {
@@ -208,8 +241,8 @@ impl Flow {
                 let mut continuation = Live::new();
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
-                    if let Some(id) = self.bindings.get(&arm.pattern.span) {
-                        before.remove(id);
+                    if let Some(pattern) = &arm.pattern.payload {
+                        self.kill_pattern(pattern, &mut before);
                     }
                     continuation.extend(before);
                 }
@@ -234,7 +267,7 @@ struct Resolver {
 }
 
 impl Resolver {
-    fn bind(&mut self, name: &str, mutable: bool, span: Span) -> Result<()> {
+    fn bind(&mut self, name: &str, mutable: bool, span: Span) {
         let id = self.next;
         self.next += 1;
         self.flow.bindings.insert(span, id);
@@ -246,19 +279,45 @@ impl Resolver {
                 depth: self.scopes.len() - 1,
             },
         );
-        if name != "_"
-            && self
-                .scopes
+        if name != "_" {
+            self.scopes
                 .last_mut()
                 .expect("lexical scope")
-                .insert(name.into(), id)
-                .is_some()
-        {
-            return Err(Diagnostic::new(
-                span,
-                "N001",
-                "duplicate binding in this scope",
-            ));
+                .insert(name.into(), id);
+        }
+    }
+
+    fn pattern(
+        &mut self,
+        pattern: &ast::BindingPattern,
+        mutable: bool,
+        names: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        match &pattern.kind {
+            ast::BindingPatternKind::Name(name) => {
+                if name != "_" && !names.insert(name.clone()) {
+                    return Err(Diagnostic::new(
+                        pattern.span,
+                        "N001",
+                        "duplicate binding in one pattern",
+                    ));
+                }
+                self.bind(name, mutable, pattern.span);
+            }
+            ast::BindingPatternKind::Record { fields, .. } => {
+                for field in fields {
+                    match field {
+                        ast::RecordPatternField::Field { pattern, .. } => {
+                            self.pattern(pattern, mutable, names)?
+                        }
+                        ast::RecordPatternField::Remainder(span) => {
+                            self.flow
+                                .remainders
+                                .insert(*span, (mutable, self.scopes.len() - 1));
+                        }
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -274,18 +333,15 @@ impl Resolver {
                     ..
                 } => {
                     self.expression(value)?;
-                    self.bind(name, *mutable, statement.span)?;
+                    self.bind(name, *mutable, statement.span);
                 }
                 StmtKind::Destructure {
-                    fields,
+                    pattern,
                     mutable,
                     value,
-                    ..
                 } => {
                     self.expression(value)?;
-                    for field in fields {
-                        self.bind(&field.binding, *mutable, field.span)?;
-                    }
+                    self.pattern(pattern, *mutable, &mut BTreeSet::new())?;
                 }
                 StmtKind::Assign { target, value } => {
                     self.expression(value)?;
@@ -389,8 +445,8 @@ impl Resolver {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());
-                    if let Some(name) = &arm.pattern.binding {
-                        self.bind(name, false, arm.pattern.span)?;
+                    if let Some(pattern) = &arm.pattern.payload {
+                        self.pattern(pattern, false, &mut BTreeSet::new())?;
                     }
                     self.block(&arm.body)?;
                     self.scopes.pop();
@@ -629,8 +685,22 @@ mod tests {
             "loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}",
         );
         assert_eq!(flow.bindings[&span(text, "var x=seed")], 2);
-        assert_eq!(flow.bindings[&span(text, "left:borrowed")], 3);
-        assert_eq!(flow.bindings[&span(text, "right:_")], 4);
+        let borrowed = span(text, "borrowed,right");
+        assert_eq!(
+            flow.bindings[&Span {
+                end: borrowed.start + "borrowed".len(),
+                ..borrowed
+            }],
+            3
+        );
+        let ignored = span(text, "_}=make");
+        assert_eq!(
+            flow.bindings[&Span {
+                end: ignored.start + 1,
+                ..ignored
+            }],
+            4
+        );
         assert_eq!(flow.exits[&outer], Live::from([1]));
         assert_eq!(flow.after[&outer], Live::from([1]));
         assert_eq!(flow.headers[&outer], Live::from([1, 2]));

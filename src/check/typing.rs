@@ -6,6 +6,7 @@
 //! for admission on the actual operational path.
 mod calls;
 mod operators;
+mod patterns;
 mod values;
 
 use super::{
@@ -18,7 +19,7 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{Builtin, CheckedProgram, Passing, Tag, Ty, loans::Access, origins::Origin},
+    ir::{Builtin, CheckedProgram, Tag, Ty, loans::Access, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeMap;
@@ -53,9 +54,14 @@ pub(super) enum Field {
 
 #[derive(Clone)]
 pub(super) struct Destructure {
-    pub record: usize,
     pub expected: Option<Ty>,
-    pub fields: Vec<usize>,
+    pub pattern: ResolvedPattern,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct ResolvedPattern {
+    pub records: Vec<(Span, Ty)>,
+    pub bindings: Vec<crate::ir::PatternBinding>,
 }
 
 #[derive(Default)]
@@ -68,7 +74,7 @@ pub(super) struct Typing {
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
     match_tags: BTreeMap<Span, Vec<Tag>>,
-    pattern_passes: BTreeMap<Span, Passing>,
+    patterns: BTreeMap<Span, ResolvedPattern>,
     destructures: BTreeMap<Span, Destructure>,
     operands: BTreeMap<Span, (Option<Ty>, Option<Ty>)>,
 }
@@ -80,7 +86,7 @@ impl Typing {
         module: usize,
         function: usize,
         syntax: &ast::Function,
-        flow: &Flow,
+        flow: &mut Flow,
     ) -> Result<(Self, Numbers)> {
         let mut elaborator = Elaborator {
             values: ValueTypes {
@@ -101,7 +107,7 @@ impl Typing {
                 && !parameter.passing.borrowed()
                 && parameter.ty.borrow().is_some()
             {
-                elaborator.open_descriptor(&parameter.ty, syntax.params[id].span)
+                elaborator.open_descriptor(&parameter.ty, syntax.params[id].span, 0)
             } else {
                 parameter.ty.clone()
             };
@@ -152,8 +158,8 @@ impl Typing {
     pub fn match_tags(&self, span: Span) -> &[Tag] {
         &self.match_tags[&span]
     }
-    pub fn pattern_passing(&self, span: Span) -> Passing {
-        self.pattern_passes[&span]
+    pub fn pattern(&self, span: Span) -> &ResolvedPattern {
+        &self.patterns[&span]
     }
     pub fn destructure(&self, span: Span) -> &Destructure {
         &self.destructures[&span]
@@ -207,6 +213,15 @@ impl Typing {
                 *ty = numbers.ty(ty);
             }
         }
+        for pattern in self.patterns.values_mut().chain(
+            self.destructures
+                .values_mut()
+                .map(|facts| &mut facts.pattern),
+        ) {
+            for (_, ty) in &mut pattern.records {
+                *ty = numbers.ty(ty);
+            }
+        }
         for (left, right) in self.operands.values_mut() {
             for ty in left.iter_mut().chain(right.iter_mut()) {
                 *ty = numbers.ty(ty);
@@ -237,7 +252,7 @@ struct DeferredResults {
 
 struct Elaborator<'a> {
     values: ValueTypes<'a>,
-    flow: &'a Flow,
+    flow: &'a mut Flow,
     facts: Typing,
     numbers: Numbers,
     loops: BTreeMap<Span, Loop>,
@@ -318,8 +333,8 @@ impl Elaborator<'_> {
         Ok(left.clone())
     }
 
-    fn open_descriptor(&self, ty: &Ty, span: Span) -> Ty {
-        let origin = Origin::inferred(self.values.function, span, 0);
+    fn open_descriptor(&self, ty: &Ty, span: Span, index: usize) -> Ty {
+        let origin = Origin::inferred(self.values.function, span, index);
         match ty {
             Ty::ByteView(_) => Ty::ByteView(origin),
             Ty::TextView(_) => Ty::TextView(origin),
@@ -381,19 +396,16 @@ impl Elaborator<'_> {
                         .transpose()?;
                     let mut ty = self.expr(value, annotation.as_ref(), true, admitted)?;
                     if annotation.is_none() && ty.borrow().is_some() {
-                        ty = self.open_descriptor(&ty, statement.span);
+                        ty = self.open_descriptor(&ty, statement.span, 0);
                     }
                     self.facts
                         .locals
                         .insert(self.flow.bindings[&statement.span], ty.clone());
                     ty
                 }
-                ast::StmtKind::Destructure {
-                    path,
-                    fields,
-                    value,
-                    ..
-                } => self.destructure(path, fields, value, statement.span, admitted)?,
+                ast::StmtKind::Destructure { pattern, value, .. } => {
+                    self.destructure(pattern, value, statement.span, admitted)?
+                }
                 ast::StmtKind::Assign { target, value } => {
                     // Both operands have lexical types regardless of access
                     // order. Target loop-result equations are conditional on a
@@ -525,7 +537,7 @@ impl Elaborator<'_> {
             value = expected.clone();
         }
         if value.borrow().is_some() && expected.is_none() {
-            value = self.open_descriptor(&value, target);
+            value = self.open_descriptor(&value, target, 0);
         }
         let previous = self.loops[&target].ty.clone();
         let joined = match previous {

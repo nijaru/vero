@@ -1,17 +1,13 @@
-use super::{Destructure, Elaborator, Field, Symbol};
+use super::{Elaborator, Field, Symbol};
 use crate::{
     ast::{self, MatchMode},
-    ir::{
-        Passing, Tag, Ty,
-        loans::Access,
-        origins::{Origin, Owner},
-    },
+    ir::{Tag, Ty, origins::Owner},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
 
 impl Elaborator<'_> {
-    fn nominal(
+    pub(super) fn nominal(
         &mut self,
         path: &ast::ValuePath<'_>,
         expected: Option<&Ty>,
@@ -89,7 +85,7 @@ impl Elaborator<'_> {
         Ok(if continuing { ty } else { Ty::Never })
     }
 
-    fn field_index(&self, record: usize, name: &str, span: Span) -> Result<usize> {
+    pub(super) fn field_index(&self, record: usize, name: &str, span: Span) -> Result<usize> {
         self.values.program.records[record]
             .fields
             .iter()
@@ -152,105 +148,6 @@ impl Elaborator<'_> {
         self.values.field_access(*record, index, span)?;
         self.facts.fields.insert(span, Field::Record(index));
         Ok(self.values.program.field_type(&ty, index))
-    }
-
-    pub(super) fn destructure(
-        &mut self,
-        path: &ast::Expr,
-        fields: &[ast::FieldBinding],
-        value: &ast::Expr,
-        span: Span,
-        admitted: bool,
-    ) -> Result<Ty> {
-        let path = path.path().expect("parsed destructuring path");
-        let explicit = path.arguments(path.names.len(), span)?;
-        let (record, expected) =
-            match self
-                .values
-                .names
-                .symbol(self.values.module, &path.names, span)?
-            {
-                Symbol::Record(record) => (
-                    record,
-                    if explicit.is_some() {
-                        Some(self.nominal(&path, None, span)?)
-                    } else {
-                        None
-                    },
-                ),
-                Symbol::Alias(_) => {
-                    let ty = self.nominal(&path, None, span)?;
-                    let Ty::Record(record, _) = &ty else {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "destructuring needs a record type",
-                        ));
-                    };
-                    (*record, Some(ty))
-                }
-                _ => {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "destructuring needs a record type",
-                    ));
-                }
-            };
-        for index in 0..self.values.program.records[record].fields.len() {
-            self.values.field_access(record, index, span)?;
-        }
-        let mut selected = Vec::new();
-        let mut seen = BTreeSet::new();
-        for field in fields {
-            let index = self.field_index(record, &field.field, field.span)?;
-            if !seen.insert(index) {
-                return Err(Diagnostic::new(
-                    field.span,
-                    "N001",
-                    "duplicate destructured field",
-                ));
-            }
-            selected.push(index);
-        }
-        if seen.len() != self.values.program.records[record].fields.len() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "record pattern must list every field",
-            ));
-        }
-        let ty = self.expr(value, expected.as_ref(), true, admitted)?;
-        let continuing = self.values.program.inhabited(&ty);
-        if continuing && !matches!(ty, Ty::Record(id, _) if id == record) {
-            return Err(Diagnostic::new(
-                value.span,
-                "T001",
-                "record pattern does not match the value type",
-            ));
-        }
-        for (field, &index) in fields.iter().zip(&selected) {
-            let mut ty = if continuing {
-                self.values.program.field_type(&ty, index)
-            } else {
-                Ty::Never
-            };
-            if ty.borrow().is_some() {
-                ty = self.open_descriptor(&ty, field.span);
-            }
-            self.facts
-                .locals
-                .insert(self.flow.bindings[&field.span], ty);
-        }
-        self.facts.destructures.insert(
-            span,
-            Destructure {
-                record,
-                expected,
-                fields: selected,
-            },
-        );
-        Ok(ty)
     }
 
     fn tags(&self, ty: &Ty, span: Span) -> Result<Vec<Tag>> {
@@ -338,39 +235,9 @@ impl Elaborator<'_> {
             seen.push(constructor.tag);
             let reachable =
                 self.values.program.inhabited(&value_ty) && tags.contains(&constructor.tag);
-            match (&constructor.payload, &arm.pattern.binding) {
-                (Some(payload), Some(_)) => {
-                    let passing = match mode {
-                        MatchMode::Move => Passing::Take,
-                        MatchMode::Mut => Passing::Exclusive,
-                        MatchMode::Read if self.values.program.copyable(payload) => {
-                            Passing::ReadCopy
-                        }
-                        MatchMode::Read => Passing::Shared,
-                    };
-                    self.facts.pattern_passes.insert(arm.pattern.span, passing);
-                    let binding = if passing.borrowed() {
-                        Ty::Reference {
-                            origin: Origin::inferred(self.values.function, arm.pattern.span, 0),
-                            access: if passing == Passing::Exclusive {
-                                Access::Exclusive
-                            } else {
-                                Access::Shared
-                            },
-                            referent: Box::new(payload.clone()),
-                        }
-                    } else {
-                        payload.clone()
-                    };
-                    self.facts
-                        .locals
-                        .insert(self.flow.bindings[&arm.pattern.span], binding);
-                }
-                (None, None) => {
-                    self.facts
-                        .pattern_passes
-                        .insert(arm.pattern.span, Passing::ReadCopy);
-                }
+            let pattern = match (&constructor.payload, &arm.pattern.payload) {
+                (Some(payload), Some(pattern)) => self.resolve_pattern(pattern, payload, mode)?,
+                (None, None) => super::ResolvedPattern::default(),
                 _ => {
                     return Err(Diagnostic::new(
                         arm.pattern.span,
@@ -378,7 +245,8 @@ impl Elaborator<'_> {
                         "pattern payload does not match the variant",
                     ));
                 }
-            }
+            };
+            self.facts.patterns.insert(arm.pattern.span, pattern);
             self.facts
                 .constructors
                 .insert(arm.pattern.span, constructor);

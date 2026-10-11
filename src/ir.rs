@@ -508,7 +508,7 @@ pub(crate) enum Stmt {
         value: Expr,
     },
     Destructure {
-        fields: Vec<(usize, usize)>,
+        bindings: Vec<PatternBinding>,
         value: Expr,
     },
     Assign {
@@ -775,11 +775,16 @@ impl Tag {
     }
 }
 
+pub(crate) struct PatternBinding {
+    pub fields: Vec<usize>,
+    pub local: usize,
+    pub passing: Passing,
+    pub span: Span,
+}
 pub(crate) struct Arm {
     pub tag: Tag,
     pub reachable: bool,
-    pub binding: Option<usize>,
-    pub passing: Passing,
+    pub bindings: Vec<PatternBinding>,
     pub body: Block,
 }
 

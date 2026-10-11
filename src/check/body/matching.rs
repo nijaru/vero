@@ -1,7 +1,7 @@
 use super::{FunctionChecker, unify};
 use crate::{
     ast::{self, MatchMode},
-    ir::{self, Expr, ExprKind, Passing, Ty, loans::Access},
+    ir::{self, Expr, ExprKind, Ty},
     source::{Diagnostic, Result, Span},
 };
 
@@ -85,43 +85,26 @@ impl FunctionChecker<'_> {
             }
             self.depth += 1;
             self.cleanup_regions.push();
-            let passing = self.typing.pattern_passing(arm.pattern.span);
-            let binding = match (payload, &arm.pattern.binding) {
-                (Some(_), Some(_)) => {
-                    let borrowing = if passing.borrowed() {
-                        let mut payload_place = place.clone().expect("nonconsuming match storage");
-                        payload_place.fields.push(tag.component());
-                        let access = if passing == Passing::Exclusive {
-                            Access::Exclusive
-                        } else {
-                            Access::Shared
-                        };
-                        // The binding addresses the payload, not its own descriptor slot.
-                        self.borrow_place(&payload_place, access, arm.pattern.span)
-                    } else {
-                        // Owned/copy extraction retains the evaluated sum's tag;
-                        // projecting first would lose its inactivity evidence.
-                        self.complete_projection(
-                            &value.ty,
-                            value.borrowing.clone(),
-                            arm.pattern.span,
-                        )
-                        .project(tag.component())
-                    };
-                    Some(self.bind(self.flow.bindings[&arm.pattern.span], borrowing))
-                }
-                (None, None) => None,
-                _ => {
-                    return Err(Diagnostic::new(
-                        arm.pattern.span,
-                        "T001",
-                        "pattern payload does not match the variant",
-                    ));
-                }
+            let pattern = self.typing.pattern(arm.pattern.span).clone();
+            self.check_pattern(&pattern, consuming)?;
+            let bindings = if payload.is_some() {
+                let payload_place = place.as_ref().map(|place| {
+                    let mut place = place.clone();
+                    place.fields.push(tag.component());
+                    place
+                });
+                // Complete the sum before projection so inactive payload
+                // evidence survives into nested descriptor leaves.
+                let borrowing = self
+                    .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
+                    .project(tag.component());
+                self.bind_pattern(pattern, &borrowing, payload_place.as_ref())?
+            } else {
+                Vec::new()
             };
-            if let Some(local) = binding {
+            for binding in &bindings {
                 self.cleanup_regions
-                    .register(super::cleanup::Owner::Local(local));
+                    .register(super::cleanup::Owner::Local(binding.local));
             }
             let inferred = if ty == Ty::Never { None } else { Some(&ty) };
             let mut body = self.block_context(
@@ -137,9 +120,8 @@ impl FunctionChecker<'_> {
                 ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
                     .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
             }
-            if let Some(local) = binding
-                && body.ty != Ty::Never
-            {
+            for binding in bindings.iter().filter(|_| body.ty != Ty::Never) {
+                let local = binding.local;
                 let escapes = body.tail.as_ref().is_some_and(|tail| {
                     self.loans
                         .places(self.retained_loans(tail.borrowing.loans()))
@@ -188,8 +170,7 @@ impl FunctionChecker<'_> {
             checked_arms.push(ir::Arm {
                 tag,
                 reachable,
-                binding,
-                passing,
+                bindings,
                 body,
             });
         }

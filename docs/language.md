@@ -48,6 +48,13 @@ immutable storage; `var` permits assignment and exclusive mutation. Type annotat
 are optional when the initializer supplies an unambiguous type. `return value`
 exits early; `return` returns `Unit`. `()` is the unit value.
 
+Sequential declarations may shadow a name in the same block, including with a
+different type. The initializer sees the previous binding: `let n = n + 1`
+introduces a fresh binding only after evaluating its RHS. Shadowed owners keep
+their ordinary lexical cleanup and any retained loan dependencies; shadowing
+neither replaces nor destroys their storage. Names within one parameter list or
+one complete destructuring pattern must be distinct, except anonymous `_` leaves.
+
 Records and variants are nominal:
 
 ```kero
@@ -214,11 +221,16 @@ Whole-record bindings acquire every field:
 ```kero
 let Packet { header, payload } = move packet
 var Packet { payload: data, header: _ } = make_packet()
+let Envelope { packet: Packet { payload: data, .. }, .. } = move envelope
 ```
 
-List every field exactly once, in any order. `field: name` renames a binding;
-`field: _` retains an unwanted owner for lexical cleanup. Bindings are created
-in written order; `var` makes each binding writable. Copy records copy;
+A field can bind a name or a nested complete record pattern. List every field
+exactly once, in any order, or use one `..` per record pattern. The remainder
+binds omitted fields anonymously, in declaration order at its written position;
+it does not permit partial moves. `field: name` renames a binding; `field: _`
+retains an unwanted owner for lexical cleanup. Leaf bindings are created in
+written order, including remainder fields; cleanup reverses that order. `var`
+makes each binding writable. Copy records copy;
 whole affine records transfer, with optional explicit `move`.
 External patterns require access to every field. Descriptor fields retain their
 loans and suspension relationships; relocation does not grant referent access.
@@ -523,7 +535,8 @@ an enclosing target: `'outer: loop { ... }`, `'scan: while condition { ... }`,
 namespace within each function; a while target includes its condition.
 Transferred break values retain ownership and loan obligations.
 
-Match arms are braced, exhaustive, and bind at most one variant payload:
+Match arms are braced and exhaustive. A variant's single payload can bind a
+name or a nested complete record pattern:
 
 ```kero
 match result {
@@ -546,6 +559,15 @@ descriptors and borrowed affine storage cannot be consumed. `match mut place`
 requires writable nominal storage and binds an exclusive payload reference,
 even for Copy payloads. Use `match mut *reference` to select a referent explicitly.
 Neither reading nor mutable matching clones or clears the owner.
+
+Record patterns compose inside payloads, for example
+`Event.Data(Packet { header, payload: Body { bytes, .. }, .. })`.
+Each leaf inherits the match mode: plain matching copies proved-Copy leaves and
+shares affine leaves, `match move` acquires them, and `match mut` binds exclusive
+references even for Copy leaves. Named whole-payload bindings remain valid.
+Remainders obey the same leaf rules and field privacy as explicit fields.
+Consuming nested record patterns cannot destructure a type with custom Drop;
+binding that entire field as a name still transfers its whole owner.
 
 Empty enums are uninhabited. A record needs inhabited fields, an enum needs an
 inhabited alternative, and a reference needs an inhabited referent. Lists remain

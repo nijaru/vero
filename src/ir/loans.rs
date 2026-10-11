@@ -40,6 +40,7 @@ pub(crate) enum Site {
         Vec<Component>,
     ),
     Stored(super::capabilities::CallSite, Incoming),
+    Pattern(usize),
 }
 
 #[derive(Clone, Debug)]

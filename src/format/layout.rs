@@ -138,7 +138,8 @@ impl Tokens {
 
 fn class(kind: &Kind<'_>) -> Class {
     match kind {
-        Kind::Ident(_)
+        Kind::DotDot
+        | Kind::Ident(_)
         | Kind::Origin(_)
         | Kind::Int(_)
         | Kind::Float(_)

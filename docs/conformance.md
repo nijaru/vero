@@ -56,7 +56,7 @@ rejected programs.
 | Area | Protection |
 |---|---|
 | Lexer and parser | UTF-8 byte spans, precedence, reference/operator boundaries, declarations, origin headers, separators, and rejected syntax |
-| Type and access checking | Declaration/field privacy, public-interface type visibility, transparent alias expansion/cycles, resolution, source Never/inhabitation, reachable-alternative read/move/mutable matching, whole-record destructuring, affine transfer, initialization, last use, pattern/scope escape, labeled break/continue joins, authority, and child suspension |
+| Type and access checking | Declaration/field privacy, public-interface type visibility, transparent alias expansion/cycles, resolution, source Never/inhabitation, reachable-alternative read/move/mutable matching, compositional record patterns/remainders, sequential shadowing, affine transfer, initialization, last use, pattern/scope escape, labeled break/continue joins, authority, and child suspension |
 | Origins and stored borrowing | Declaration-scoped templates, implied bounds, inactive/phantom arguments, lifetime-only projections, invariant applications, all-supplier checks, and deferred outlives demands |
 | Aliases and calls | Canonical strong/weak contents, data versus slot origins, nested references, temporaries, projected returns, current-slot replacement, invocation-scoped permissions, conservative stores, and self-retention rejection |
 | Native semantics | Evaluation order, short-circuiting, ownership transfer, normal/error cleanup, overwritten values, nonreturning operands, references, and stored components |
@@ -411,6 +411,19 @@ Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify
 exclusive components beneath variant or collection-element paths.
+
+`tests/patterns.rs` qualifies sequential same-block shadowing and compositional
+record bindings/variant payloads. Checker cases cover initializer lookup, fresh
+binding identities, duplicate names across nested pattern groups, complete field
+coverage, nested custom-Drop consuming restrictions, incoming-origin escape, and
+retained anonymous destructor dependencies. Imported nested and remainder
+patterns cannot bypass private omitted fields. Native CLI builds execute mixed
+Copy/shared leaves, exclusive leaf mutation, alias patterns, whole-owner
+consumption, and formatter roundtrips. Drop output distinguishes remainder
+position/declaration ordering, transferred leaves, normal and typed-error cleanup,
+and shadowed owners retained until lexical exit. These targeted checks ran on
+macOS arm64; they do not refresh Linux qualification or establish type-generic
+pattern specialization.
 
 `tests/recursive.rs` covers borrow-free owned recursion through List, mutual
 record/enum layouts, phantom origin permutations, readonly lending, and

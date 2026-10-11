@@ -447,14 +447,26 @@ with an uninhabited result still executes, but has no completion state or output
 publication. Native uninhabited-result functions return void and calls terminate
 with `llvm.unreachable`, without materializing a result.
 
-Whole-record destructuring checks full field visibility and coverage before
-checking the RHS. The checked statement carries one acquired aggregate and
-written-order field/local identities. Each new binding receives that field's
-borrowed components and current-value authority without exercising referent DATA;
-standalone descriptors get inferred outer origins like ordinary local bindings.
-Lowering relocates all fields into lexical local slots, then disables aggregate
-cleanup. Anonymous bindings retain their owners until lexical cleanup; normal
-and error exits exclude transferred fields and destroy remaining owners.
+Record binding and variant-payload syntax share recursive irrefutable patterns.
+Typing resolves every nested nominal application, checks full field visibility
+and coverage, and publishes written-order leaf projections, local identities,
+and logical pass kinds. One remainder per record expands only these checked
+facts: omitted fields receive anonymous identities in declaration order at the
+remainder position. No executable AST is synthesized. Multiple leaves at one
+real remainder span have distinct local, inferred-origin, and pattern-loan IDs.
+
+A checked destructuring statement carries one acquired aggregate and the complete
+leaf projection list. Each leaf receives its projected borrowed components and
+current-value authority without exercising referent DATA; standalone descriptors
+get inferred outer origins like ordinary local bindings. Variant patterns use
+the same projections relative to the selected payload: read leaves choose
+Copy/shared access, move leaves take, and mutable leaves borrow exclusively.
+Borrowed leaves address original scrutinee storage, not intermediate descriptor
+slots. Consuming patterns reject custom Drop at every destructured record node;
+an undestructured named leaf may own a type with Drop. Lowering relocates every
+consuming leaf before disabling aggregate cleanup. Anonymous bindings retain
+owners and destructor dependencies until lexical cleanup; normal and error exits
+exclude transferred leaves and destroy remaining owners in reverse binding order.
 
 Declaration-owned inhabitation is the least fixed point of record fields and
 enum alternatives. References require inhabited referents; empty lists do not
@@ -533,8 +545,12 @@ and executes each hook before its fields.
 
 ## Control flow
 
+Lexical resolution assigns fresh IDs to sequential same-block declarations,
+resolving each initializer before introducing its names. Shadowing changes name
+lookup, not storage identity, initialization, loans, or cleanup registration.
+Duplicate names diagnose within a parameter list or one recursive pattern group.
 Backward liveness uses resolved lexical IDs and expression evaluation points,
-with binding/write kills and target-sensitive loop fixed points. Jump targets
+with leaf-binding/write kills and target-sensitive loop fixed points. Jump targets
 are resolved lexical identities, not reconstructed during lowering. Break
 liveness follows the target exit; continue liveness follows its header, including
 outer labels and jumps during while-condition evaluation. Joins include only continuing
