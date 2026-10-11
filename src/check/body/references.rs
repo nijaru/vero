@@ -81,15 +81,6 @@ impl FunctionChecker<'_> {
         Ok(borrowed)
     }
 
-    pub(super) fn borrow_place(
-        &mut self,
-        place: &Place,
-        access: Access,
-        span: Span,
-    ) -> crate::ir::borrowing::Borrowing {
-        self.borrow_place_at(place, access, span, BorrowSite::Source)
-    }
-
     fn borrow_place_at(
         &mut self,
         place: &Place,

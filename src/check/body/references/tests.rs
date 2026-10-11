@@ -141,10 +141,11 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let baseline = checker.snapshot();
     for access in [Access::Shared, Access::Exclusive] {
         checker.restore(baseline.clone());
-        let child = checker.borrow_place(
+        let child = checker.borrow_place_at(
             &referent,
             access,
             span(if access == Access::Exclusive { 107 } else { 7 }),
+            BorrowSite::Source,
         );
         let ty = Ty::Reference {
             origin: origin(1),
@@ -223,7 +224,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     }
     checker.restore(baseline);
     // Selecting between a suspended parent and its child cannot waive both.
-    let parent = checker.borrow_place(&referent, Access::Exclusive, span(20));
+    let parent =
+        checker.borrow_place_at(&referent, Access::Exclusive, span(20), BorrowSite::Source);
     bind_local(&mut checker, 1, "parent", inner.clone(), parent);
     let mut parent = checker.expression(inner.clone(), ExprKind::Local(1), span(21));
     parent.place = Some(Place {
@@ -236,18 +238,24 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         .unwrap()
         .place
         .unwrap();
-    let child = checker.borrow_place(&parent_data, Access::Exclusive, span(22));
+    let child = checker.borrow_place_at(
+        &parent_data,
+        Access::Exclusive,
+        span(22),
+        BorrowSite::Source,
+    );
     bind_local(&mut checker, 2, "child", inner.clone(), child);
     checker.live.extend([1, 2]);
     let mut selector = crate::ir::borrowing::Borrowing::default();
     for local in [1, 2] {
-        selector.merge(&checker.borrow_place(
+        selector.merge(&checker.borrow_place_at(
             &Place {
                 root: PlaceRoot::Local(local),
                 fields: vec![],
             },
             Access::Shared,
             span(23 + local),
+            BorrowSite::Source,
         ));
     }
     let slots = Place {
@@ -290,7 +298,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         .unwrap()
         .place
         .unwrap();
-    let element = checker.borrow_place(&child_data, Access::Exclusive, span(29));
+    let element =
+        checker.borrow_place_at(&child_data, Access::Exclusive, span(29), BorrowSite::Source);
     let mut elements = crate::ir::borrowing::Borrowing::default();
     elements.embed(crate::ir::borrowing::Component::Element, &element);
     bind_local(

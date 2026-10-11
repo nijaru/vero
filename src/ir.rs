@@ -775,6 +775,7 @@ impl Tag {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct PatternBinding {
     pub fields: Vec<usize>,
     pub local: usize,
