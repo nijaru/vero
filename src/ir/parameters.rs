@@ -114,7 +114,25 @@ impl<'a> Substitution<'a> {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct TypeOutlives {
-    pub ty: Ty,
-    pub origin: Origin,
+pub(crate) enum TypeRequirement {
+    Outlives { ty: Ty, origin: Origin },
+    Copy(Ty),
+}
+
+impl TypeRequirement {
+    pub fn ty(&self) -> &Ty {
+        match self {
+            Self::Outlives { ty, .. } | Self::Copy(ty) => ty,
+        }
+    }
+
+    pub fn substitute(&self, substitution: &Substitution<'_>) -> Self {
+        match self {
+            Self::Outlives { ty, origin } => Self::Outlives {
+                ty: substitution.ty(ty),
+                origin: substitution.origin(*origin),
+            },
+            Self::Copy(ty) => Self::Copy(substitution.ty(ty)),
+        }
+    }
 }

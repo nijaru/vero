@@ -8,7 +8,7 @@ use crate::{
     ir::{
         CheckedProgram, Ty,
         origins::{Bounds, Origin, Owner},
-        parameters::{Argument, TypeOutlives},
+        parameters::{Argument, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -60,7 +60,7 @@ pub(super) struct TypeApplication {
     // Erasure does not erase argument validation. Flexible local terms close
     // in the lexical solver, before operational access checking.
     pub arguments: Vec<Ty>,
-    pub type_requirements: Vec<TypeOutlives>,
+    pub type_requirements: Vec<TypeRequirement>,
 }
 
 impl TypeApplication {
@@ -73,7 +73,7 @@ impl TypeApplication {
     ) -> Result<()> {
         let mut pending = std::iter::once(&self.ty)
             .chain(&self.arguments)
-            .chain(self.type_requirements.iter().map(|required| &required.ty))
+            .chain(self.type_requirements.iter().map(TypeRequirement::ty))
             .collect::<Vec<_>>();
         let mut flexible = false;
         while let Some(ty) = pending.pop() {
@@ -88,20 +88,30 @@ impl TypeApplication {
             }
         }
         self.ty = resolve(&self.ty);
-        if !flexible {
-            return Ok(());
-        }
-        let mut obligations = Obligations::for_type(program, &self.ty, span)?;
-        for argument in &mut self.arguments {
-            *argument = resolve(argument);
-            obligations.extend(Obligations::for_type(program, argument, span)?);
+        let mut obligations = Obligations::default();
+        if flexible {
+            obligations.extend(Obligations::for_type(program, &self.ty, span)?);
+            for argument in &mut self.arguments {
+                *argument = resolve(argument);
+                obligations.extend(Obligations::for_type(program, argument, span)?);
+            }
         }
         let mut scope = Scope::body(function, &program.signatures[function].origins);
         for required in std::mem::take(&mut self.type_requirements) {
-            scope.require_type_outlives(&resolve(&required.ty), required.origin);
+            scope.require(match required {
+                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
+                    ty: resolve(&ty),
+                    origin,
+                },
+                TypeRequirement::Copy(ty) => TypeRequirement::Copy(resolve(&ty)),
+            });
         }
+        scope.validate_copy(program, span)?;
         assert!(
-            scope.type_requirements.is_empty(),
+            scope
+                .type_requirements
+                .iter()
+                .all(|required| matches!(required, TypeRequirement::Copy(_))),
             "closed local type requirements"
         );
         for (longer, shorter) in scope.requirements.iter() {
@@ -213,7 +223,7 @@ impl TypeApplication {
             }
         }
         for required in expansion.type_requirements {
-            scope.require_type_outlives(&required.ty, required.origin);
+            scope.require(required);
         }
         for (longer, shorter) in expansion.requirements.iter() {
             scope.requirements.require(longer, shorter);

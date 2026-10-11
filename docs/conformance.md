@@ -405,7 +405,11 @@ expansion limits. Its imported native case preserves exclusive reference transpo
 and insertion-order custom destruction through Result/List aliases with inferred
 local arguments. Further cases check repeated-parameter consistency, ambiguous
 erased holes, constructor/pattern context, inferred type-outlives rejection, and
-size preflight before inferred duplication. Header arguments remain explicit;
+size preflight before inferred duplication. Copy requirements cover written and
+inferred arguments, nested/erased terms, fields and implementation targets,
+late Drop classification, unchanged MustUse, and formatter round trips.
+The native imported case also copies an inferred Copy-bounded shared reference.
+Header arguments remain explicit;
 these cases do not qualify generic executable bodies,
 nominal type parameters, traits, or symbolic loan/cleanup families. Full stable
 Rust debug/release and standalone runtime gates, the records CLI, and an alias

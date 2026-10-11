@@ -230,7 +230,7 @@ impl Names<'_> {
                                     }
                                 }
                                 for required in expansion.type_requirements {
-                                    origins.require_type_outlives(&required.ty, required.origin);
+                                    origins.require(required);
                                 }
                                 if matches!(position, Position::Input) {
                                     origins.include_type(&expansion.ty);

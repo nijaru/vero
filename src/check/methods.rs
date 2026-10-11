@@ -35,7 +35,8 @@ impl<'a> Names<'a> {
         &mut self,
         program: &mut CheckedProgram,
         functions: &mut Vec<FunctionDefinition<'a>>,
-    ) -> Result<()> {
+    ) -> Result<Vec<super::parameters::RequiredTypes>> {
+        let mut required = Vec::new();
         for (module, Input { syntax, .. }) in self.inputs.iter().enumerate() {
             for declaration in &syntax.declarations {
                 let ast::Decl::Implementation {
@@ -150,6 +151,10 @@ impl<'a> Names<'a> {
                 }
                 super::well_formed::check_bounds(&origins.requirements, &mut bounds, false, *span)?;
                 super::well_formed::check(program, &ty, &mut bounds, false, *span)?;
+                required.push(super::parameters::RequiredTypes {
+                    span: *span,
+                    requirements: origins.type_requirements,
+                });
                 program.implementations.push(crate::ir::Implementation {
                     origins: origins.labels,
                     bounds,
@@ -214,7 +219,7 @@ impl<'a> Names<'a> {
                 }
             }
         }
-        Ok(())
+        Ok(required)
     }
 
     pub(super) fn check_receivers(

@@ -4,7 +4,7 @@ use crate::{
     ir::{
         CheckedProgram, Ty,
         origins::{Bounds, Owner},
-        parameters::{Argument, Substitution, TypeOutlives},
+        parameters::{Argument, Substitution, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -24,7 +24,7 @@ pub(super) struct Definition<'a> {
     pub module: usize,
     pub name: &'a str,
     pub ty: &'a ast::TypeExpr,
-    pub bounds: &'a [ast::OutlivesBound],
+    pub bounds: &'a [ast::GenericBound],
     pub parameters: &'a [ast::TypeArg],
 }
 
@@ -37,7 +37,7 @@ pub(super) struct Arguments {
 pub(super) struct Expansion {
     pub ty: Ty,
     pub requirements: Bounds,
-    pub type_requirements: Vec<TypeOutlives>,
+    pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
 }
 
@@ -57,7 +57,7 @@ impl Expansion {
         let mut remaining = MAX_EXPANDED_NODES;
         for ty in std::iter::once(&self.ty)
             .chain(&self.type_arguments)
-            .chain(self.type_requirements.iter().map(|required| &required.ty))
+            .chain(self.type_requirements.iter().map(TypeRequirement::ty))
             .chain(&arguments.retained)
             .chain(
                 arguments
@@ -89,10 +89,7 @@ impl Expansion {
             type_requirements: self
                 .type_requirements
                 .iter()
-                .map(|required| TypeOutlives {
-                    ty: substitution.ty(&required.ty),
-                    origin: substitution.origin(required.origin),
-                })
+                .map(|required| required.substitute(&substitution))
                 .collect(),
         };
         for ty in arguments
@@ -164,10 +161,29 @@ impl Names<'_> {
         // a template never changes the caller's origin/elision context.
         let (mut scope, _) = Scope::alias(id, definition.parameters)?;
         for bound in definition.bounds {
-            let shorter = scope.named(&bound.shorter)?;
-            match &bound.longer {
+            let shorter = match &bound.requirement {
+                ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
+                ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if path == &["Copy"] && args.is_empty()) => {
+                    None
+                }
+                ast::TypeArg::Type(ty) => {
+                    return Err(Diagnostic::new(
+                        ty.span,
+                        "T010",
+                        "only Copy type requirements are supported yet",
+                    ));
+                }
+            };
+            match &bound.subject {
                 ast::TypeArg::Origin(longer) => {
                     let longer = scope.named(longer)?;
+                    let shorter = shorter.ok_or_else(|| {
+                        Diagnostic::new(
+                            bound.subject.span(),
+                            "T001",
+                            "Copy requires a type, not an origin",
+                        )
+                    })?;
                     scope.requirements.require(longer, shorter);
                 }
                 ast::TypeArg::Type(ty) => {
@@ -178,7 +194,11 @@ impl Names<'_> {
                         &mut scope,
                         Position::Declaration,
                     )?;
-                    scope.require_type_outlives(&ty, shorter);
+                    if let Some(shorter) = shorter {
+                        scope.require_type_outlives(&ty, shorter);
+                    } else {
+                        scope.require(TypeRequirement::Copy(ty.clone()));
+                    }
                     if !scope.type_arguments.contains(&ty) {
                         scope.type_arguments.push(ty);
                     }
@@ -201,7 +221,7 @@ impl Names<'_> {
         let mut nodes = 0;
         let mut pending = std::iter::once(&ty)
             .chain(&scope.type_arguments)
-            .chain(scope.type_requirements.iter().map(|required| &required.ty))
+            .chain(scope.type_requirements.iter().map(TypeRequirement::ty))
             .collect::<Vec<_>>();
         while let Some(node) = pending.pop() {
             nodes += 1;
@@ -240,6 +260,11 @@ impl Names<'_> {
     pub(super) fn check_aliases(&self, program: &CheckedProgram) -> Result<()> {
         for (id, definition) in self.aliases.definitions.iter().enumerate() {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
+            super::parameters::validate_copy(
+                program,
+                &expansion.type_requirements,
+                definition.ty.span,
+            )?;
             template_supported(program, &expansion.ty, definition.ty.span, false)?;
             for ty in &expansion.type_arguments {
                 template_supported(program, ty, definition.ty.span, false)?;

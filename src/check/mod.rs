@@ -272,7 +272,6 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             types::supported(&program, ty, *span)?;
         }
     }
-    names.check_aliases(&program)?;
     for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
         let arguments = (0..program.records[id].origins.len())
             .map(|index| Origin::Parameter {
@@ -291,10 +290,22 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             .collect();
         types::supported(&program, &Ty::Enum(id, arguments), *span)?;
     }
-    names.register_methods(&mut program, &mut functions)?;
+    let implementation_requirements = names.register_methods(&mut program, &mut functions)?;
     // Drop hooks change affinity, including every enclosing aggregate. Freeze
     // final properties before any parameter Passing or body is checked.
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
+    // Copy requirements observe final affinity, including late Drop hooks.
+    names.check_aliases(&program)?;
+    for (span, scope) in record_defs
+        .iter()
+        .map(|(_, _, span, scope)| (span, scope))
+        .chain(enum_defs.iter().map(|(_, _, span, scope)| (span, scope)))
+    {
+        scope.validate_copy(&program, *span)?;
+    }
+    for site in implementation_requirements {
+        parameters::validate_copy(&program, &site.requirements, site.span)?;
+    }
     for (function_id, definition) in functions.iter().enumerate() {
         let FunctionDefinition {
             module,
@@ -377,6 +388,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             function.result.span,
         )?;
         well_formed::check(&program, &result, &mut bounds, false, function.result.span)?;
+        let type_requirements = origins.type_requirements;
         program.signatures.push(ir::Signature {
             implementation: *implementation,
             name: function.name.clone(),
@@ -387,6 +399,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             params,
             result,
         });
+        // Rendering a failed requirement needs this header's origin labels.
+        parameters::validate_copy(&program, &type_requirements, function.span)?;
     }
     names.check_receivers(&program, &functions)?;
     let entry = match names.symbol(

@@ -131,9 +131,17 @@ MustUse obligations, and destruction. A `T: 'a` bound requires its embedded
 borrows to remain valid throughout `'a`, even when T disappears from the target.
 Erased type arguments still obey type admissibility, bounds, and public visibility.
 
+Aliases can require `Copy` with `type CopyValue[T: Copy] = T` or
+`type CopyValue[T] = T where T: Copy`. Nested and erased arguments retain this
+requirement; inferred arguments must satisfy it after their types are known.
+Custom Drop hooks, including those in an argument's owned fields, make that
+argument non-Copy. A Copy bound does not discard MustUse: an alias of a Copy
+`Result` still requires handling or explicit discard.
+
 Alias declarations cannot capture function origins or infer `'_`; targets must
 use declared parameters or `'static`. Generic functions, nominal data,
-implementations, and Copy/trait bounds remain unimplemented. The compiler limits expanded alias types and their retained
+implementations, and arbitrary trait requirements remain unimplemented.
+The compiler limits expanded alias types and their retained
 argument/bound terms to 65,536 nodes, checked before written or inferred argument
 duplication.
 

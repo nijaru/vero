@@ -97,23 +97,26 @@ through any type constructor, and checks unused definitions too. Public alias
 expansions pass the same nominal privacy boundary as other public contracts.
 Declaration-owned alias templates retain rigid type parameters, origin parameters,
 and bound obligations. `src/ir/parameters.rs` keeps written slot order separate
-from the two namespaces and substitutes typed arguments simultaneously. Direct
-`TypeOutlives(T, 'a)` terms are retained while T is unknown; substitution reduces
+from the two namespaces and substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)` separate from direct
+`TypeOutlives(T, 'a)` terms. Both retain the actual argument under substitution;
+Copy is checked after final nominal/Drop classification, including field,
+implementation-target, and unused alias obligations. Copy bounds do not change
+MustUse or grant unknown templates operational authority. Type-outlives substitution reduces
 closed dependencies to the existing origin graph without inventing a T origin.
 Erased argument terms still undergo admissibility, visibility, and well-formedness
 checks, including nominal requirement closure. Declaration/header type arguments
 are explicit; local omitted vectors and `_` slots join the lexical component
 solver. Alias holes have source-site identities, distinct from rigid parameters.
 Erased holes remain registered and must resolve too. Inferred argument terms and
-type-outlives facts close before access checking, where their admissibility,
+Copy/type-outlives facts close before access checking, where their admissibility,
 nominal requirements, origins, and actual suppliers are validated. The alias size
 preflight follows component links without materializing repeated replacements.
 Rigid parameters currently belong only to
 alias templates, never executable bodies or concrete loan/destruction schemas.
 Every use substitutes those parameters before consuming the underlying type;
 checked operations, loan schemas, and native layouts have no alias identity.
-Nested expansion carries extra bounds even when a parameter disappears from
-the canonical type. Field declarations inherit them, input headers assume them,
+Nested expansion carries extra origin bounds even when a parameter disappears
+from the canonical type. Field declarations inherit them, input headers assume them,
 output headers prove them, and local uses feed the existing inference obligations.
 Constructors and patterns infer local alias vectors or accept explicit typed
 vectors without changing fixed origins. One AST application form, using the same type/origin

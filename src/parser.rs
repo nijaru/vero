@@ -122,14 +122,14 @@ impl<'a> Parser<'a> {
             .into_iter()
             .map(|bound| {
                 Ok(OriginBound {
-                    longer: bound.longer.origin()?.clone(),
-                    shorter: bound.shorter,
+                    longer: bound.subject.origin()?.clone(),
+                    shorter: bound.requirement.origin()?.clone(),
                 })
             })
             .collect()
     }
 
-    fn outlives_bounds(&mut self, types: bool) -> Result<Vec<OutlivesBound>> {
+    fn outlives_bounds(&mut self, types: bool) -> Result<Vec<GenericBound>> {
         if !self
             .tokens
             .as_slice()
@@ -152,8 +152,15 @@ impl<'a> Parser<'a> {
             self.newlines();
             self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
-            let shorter = self.origin()?;
-            bounds.push(OutlivesBound { longer, shorter });
+            let requirement = if types && !matches!(self.peek().kind, Kind::Origin(_)) {
+                TypeArg::Type(self.ty(false)?)
+            } else {
+                TypeArg::Origin(self.origin()?)
+            };
+            bounds.push(GenericBound {
+                subject: longer,
+                requirement,
+            });
             if !self
                 .tokens
                 .as_slice()
@@ -321,16 +328,39 @@ impl<'a> Parser<'a> {
         self.newlines();
         let (name, _) = self.name()?;
         self.newlines();
-        let parameters = if self.at(&Kind::LBracket) {
-            self.application_arguments()?.0
-        } else {
-            Vec::new()
-        };
+        let mut parameters = Vec::new();
+        let mut bounds = Vec::new();
+        if self.eat(&Kind::LBracket).is_some() {
+            loop {
+                self.newlines();
+                let parameter = self.type_arg()?;
+                self.newlines();
+                if self.eat(&Kind::Colon).is_some() {
+                    self.newlines();
+                    bounds.push(GenericBound {
+                        subject: parameter.clone(),
+                        requirement: self.type_arg()?,
+                    });
+                    self.newlines();
+                }
+                parameters.push(parameter);
+                if self.eat(&Kind::Comma).is_none() {
+                    break;
+                }
+                self.newlines();
+                if self.at(&Kind::RBracket) {
+                    break;
+                }
+            }
+            self.expect(&Kind::RBracket, "']' after alias parameters")?;
+        }
         self.newlines();
         self.expect(&Kind::Assign, "'=' after type alias name or parameters")?;
         let ty = self.ty(false)?;
-        let bounds = self.outlives_bounds(true)?;
-        let end = bounds.last().map_or(ty.span, |bound| bound.shorter.span);
+        bounds.extend(self.outlives_bounds(true)?);
+        let end = bounds
+            .last()
+            .map_or(ty.span, |bound| ty.span.join(bound.requirement.span()));
         Ok(Decl::Alias {
             name,
             public,
@@ -1368,8 +1398,8 @@ mod tests {
         assert_eq!(bounds.len(), 1);
         assert_eq!(
             (
-                bounds[0].longer.origin().unwrap().name.as_str(),
-                bounds[0].shorter.name.as_str()
+                bounds[0].subject.origin().unwrap().name.as_str(),
+                bounds[0].requirement.origin().unwrap().name.as_str()
             ),
             ("a", "b")
         );

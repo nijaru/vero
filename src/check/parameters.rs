@@ -5,17 +5,55 @@ use crate::{
     ir::{
         Ty,
         origins::{Bounds, Origin, Owner},
-        parameters::{Parameter, Parameters, TypeOutlives, TypeParameter},
+        parameters::{Parameter, Parameters, TypeParameter, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+// Unknown templates retain requirements; they never acquire an operational
+// Copy promise. Closed uses validate after final nominal/Drop classification.
+pub(super) fn validate_copy(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+    span: Span,
+) -> Result<()> {
+    fn known(program: &crate::ir::CheckedProgram, ty: &Ty) -> Option<bool> {
+        match ty {
+            Ty::Parameter(_) | Ty::TypeVariable(_) => None,
+            Ty::Result(ok, error) => match (known(program, ok), known(program, error)) {
+                (Some(false), _) | (_, Some(false)) => Some(false),
+                (Some(true), Some(true)) => Some(true),
+                _ => None,
+            },
+            // A reference's Copy contract does not depend on its referent.
+            _ => Some(program.copyable(ty)),
+        }
+    }
+    for required in requirements {
+        if let TypeRequirement::Copy(ty) = required
+            && known(program, ty) == Some(false)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!("{} does not satisfy Copy", program.type_name(ty)),
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) struct RequiredTypes {
+    pub span: Span,
+    pub requirements: Vec<TypeRequirement>,
+}
+
 pub(super) struct Scope {
     owner: Owner,
     named: BTreeMap<String, Origin>,
     types: BTreeMap<String, TypeParameter>,
-    pub type_requirements: Vec<TypeOutlives>,
+    pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
     pub labels: Vec<String>,
     incoming: BTreeSet<Origin>,
@@ -124,12 +162,27 @@ impl Scope {
         Ok((scope, parameters))
     }
 
+    pub fn require(&mut self, required: TypeRequirement) {
+        match required {
+            TypeRequirement::Outlives { ty, origin } => self.require_type_outlives(&ty, origin),
+            TypeRequirement::Copy(_) => {
+                if !self.type_requirements.contains(&required) {
+                    self.type_requirements.push(required);
+                }
+            }
+        }
+    }
+
+    pub fn validate_copy(&self, program: &crate::ir::CheckedProgram, span: Span) -> Result<()> {
+        validate_copy(program, &self.type_requirements, span)
+    }
+
     // Retain unknown type-outlives facts directly. Closed components reduce to
     // ordinary origin edges; an opaque parameter never becomes a made-up origin.
     pub fn require_type_outlives(&mut self, ty: &Ty, origin: Origin) {
         match ty {
             Ty::Parameter(_) | Ty::TypeVariable(_) => {
-                let required = TypeOutlives {
+                let required = TypeRequirement::Outlives {
                     ty: ty.clone(),
                     origin,
                 };

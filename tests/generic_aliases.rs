@@ -144,6 +144,101 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
 }
 
 #[test]
+fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
+    for source in [
+        "type CopyId[T:Copy]=T\nfn main()->I64{let n:CopyId=7;let m=n;n+m}",
+        "type CopyId[T]=T where T:Copy\nfn main()->I64{let n:CopyId[_]=7;n}",
+        "type Inner[T:Copy]=T\ntype Outer[T]=Inner[Result[T,Unit]]\nfn main()->I64{let r:Outer[I64]=Ok(7);let s=r;match s{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Gate['a,T:Copy]=&'a T where T:'a\nfn main()->I64{let n=7;let p:Gate=&n;*p}",
+        "type CopyId[T:Copy]=T\nstruct S{n:I64}\nfn main()->I64{let s:S=CopyId{n:7};s.n}",
+        "type CopyId[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn read['a](p:CopyId[&'a Ex['a]])->Unit{}\nfn main()->I64{0}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        let formatted = vero::format_source(source).unwrap();
+        vero::check_source(&formatted).unwrap_or_else(|error| panic!("{formatted}\n{error:?}"));
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    }
+    for (source, code) in [
+        (
+            "type CopyId[T:Copy]=T\nfn main()->I64{let b:CopyId=bytes();0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nfn f(x:Erase[Bytes])->Unit{}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nstruct S{n:Erase[Bytes]}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nenum E{A(Erase[Bytes])}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=S\nstruct S{}\nimpl Erase[Bytes]{fn make()->S{S{}}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\ntype Bad=Erase[Bytes]\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for S{fn drop(mut self:S)->Unit{}}\nfn f(x:Gate[S])->Unit{}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nstruct S{}\nstruct Wrap{s:S}\nimpl Drop for S{fn drop(mut self:S)->Unit{}}\ntype Bad=Gate[Wrap]\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for Gate[S]{fn drop(mut self:S)->Unit{}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nfn make()->Gate[Result[Unit,IoError]]{Ok(())}\nfn main()->I64{make();0}",
+            "T003",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nfn main()->I64{let n:Erase=7;n}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nfn main()->I64{Erase[Bytes].from(7)}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=Result[Unit,Unit]\nfn main()->I64{let x=Gate[Bytes].Ok(());let _=x;0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=Result[Unit,Unit]\nfn main()->I64{let x:Result[Unit,Unit]=Ok(());match x{Gate[Bytes].Ok(u)=>{0},Err(u)=>{1}}}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nfn f()->Erase[Bytes]{0}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nfn bad['a](x:Gate[&'a mut I64])->Unit{}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Erase[T:Copy]=I64\nfn bad['a]()->Erase[&'a mut I64]{0}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Gate[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn bad['a](x:Gate[Ex['a]])->Unit{}\nfn main()->I64{0}",
+            "T001",
+        ),
+        ("type Gate['a:Copy]=I64\nfn main()->I64{0}", "T001"),
+        ("type Gate[T:Unknown]=T\nfn main()->I64{0}", "T010"),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
 fn generic_alias_expansion_is_bounded_before_argument_duplication() {
     let nested = (0..20).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
     rejects(
@@ -157,6 +252,15 @@ fn generic_alias_expansion_is_bounded_before_argument_duplication() {
     rejects(
         &format!(
             "type Double[T]=Result[T,T]\ntype Fan[T]=Result[T,{repeated}]\nfn f(x:{supplied})->Unit{{let v:Fan[_]=Fan[_].Ok(x);let _=v}}\nfn main()->I64{{0}}"
+        ),
+        "T010",
+    );
+    // Bounds participate in the inferred budget even when their subject
+    // repeats more than the target does.
+    let supplied = (0..13).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
+    rejects(
+        &format!(
+            "type Double[T]=Result[T,T]\ntype Gate[T]=Result[T,Unit] where Result[T,T]:Copy\nfn f(x:{supplied})->Unit{{let v:Gate[_]=Ok(x);let _=v}}\nfn main()->I64{{0}}"
         ),
         "T010",
     );
@@ -175,7 +279,7 @@ fn imported_aliases_preserve_native_exclusive_transport_and_ordered_cleanup() {
     let directory = Directory::new();
     directory.write(
         "aliases.vro",
-        "pub type Id[T]=T\npub type Either[T,E]=Result[T,E]\npub type Ref['a,T]=&'a mut T",
+        "pub type Id[T]=T\npub type CopyId[T:Copy]=T\npub type Either[T,E]=Result[T,E]\npub type Ref['a,T]=&'a mut T",
     );
     let binary = directory.build(
         r#"
@@ -189,7 +293,9 @@ fn main()->I64 {
     var n=7
     let p:types.Id[_]=forward(&mut n)
     *p=9
-    let _=print_i64(n)
+    let observed:types.CopyId[_]=&n
+    let retained=observed
+    let _=print_i64(*observed+*retained-n)
     var guards:types.Id=list()
     guards.push(Ok(Guard{value:1}))
     guards.push(Err(()))

@@ -335,7 +335,7 @@ impl Elaborator<'_> {
                 application
                     .type_requirements
                     .iter()
-                    .map(|required| &required.ty),
+                    .map(crate::ir::parameters::TypeRequirement::ty),
             )
             .cloned()
             .collect();
