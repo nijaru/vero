@@ -40,10 +40,19 @@ always logical-and, not two reference tokens. Nested reference types/expressions
 require separated tokens (`& &T`, `& &place`). A reference to a temporary
 descriptor is still expression-local; spacing does not extend its lifetime.
 
-Functions have explicit parameter and result types. Infer local types,
-including origin variables and contextual numeric literals; do not infer
-exported relationships from function bodies. Inference failure diagnoses with
-the missing annotation and the competing constraints.
+Named functions have explicit parameter and result types. Infer local types,
+including missing collection/Result components, origin variables, and contextual
+numeric literals, from initializers, later uses, and declared contracts within
+one function. A binding has one type; conflicting or unresolved constraints
+require an annotation. Expected callable contracts may supply anonymous-function
+parameter and result types. Do not infer exported relationships from function
+bodies. Inference failure identifies the missing annotation and competing
+constraints.
+
+Sequential local declarations may shadow earlier bindings. Resolve an initializer
+before introducing its new binding identity. Shadowing does not destroy the old
+value or end its loans; ordinary lexical cleanup still applies. Names within one
+parameter list or destructuring pattern must remain distinct.
 
 Relative file imports keep quoted paths and filename-stem aliases. Permit an
 explicit `as name` alias. `import std.io` selects a shipped standard module,
@@ -83,11 +92,18 @@ A large Copy record can still be expensive to copy. Copying a borrow descriptor
 preserves its obligations; Copy does not mean owner-free or lifetime-free.
 `Copy` is checked by the compiler, not a user method that can conceal cloning.
 
-Existing affine owners require `move` in bindings, constructors, and taking
-arguments. Fresh owned results transfer directly. Returns, owned block results,
-and `?` extract values inherently. A descriptor move transfers the descriptor's
-capability, not ownership of its referent. No operation may extract an affine
-referent from borrowed storage without leaving that storage initialized.
+Owning bindings, constructor fields, taking arguments, returns, owned block
+results, and `?` acquire their values: proven-Copy storage copies; whole affine
+owners transfer. Existing and fresh owners follow the same rule. `move` remains
+an explicit acquisition operator, but an ownership-receiving context does not
+require it. A later use never changes a required transfer into a borrow or clone;
+it diagnoses use of moved storage. Arbitrary partial extraction and extraction
+from borrowed affine storage remain forbidden.
+
+A descriptor move transfers its capability, not ownership of its referent.
+Call adjustment may instead create a fresh reborrow as specified below; explicit
+`move` selects descriptor transfer rather than that adjustment. No operation may
+extract an affine referent from borrowed storage without leaving it initialized.
 
 Whole writable storage may be reinitialized after a move. Field replacement
 requires its parent to remain initialized. Evaluate the RHS first; if it
@@ -114,8 +130,9 @@ uninitialized hole or bypasses a suspended exclusive capability.
 | `move x: T` | Take value; Copy values may copy | Immutable |
 | `move mut x: T` | Take value; Copy values may copy | Writable |
 
-Use exactly `move mut`, not `mut move`. Call sites use `f(buffer)` for ordinary
-and mutable access, and `f(move buffer)` for taking an existing affine value.
+Use exactly `move mut`, not `mut move` in declarations. The resolved parameter
+contract determines acquisition at `f(buffer)`: read, exclusively borrow, or take.
+An explicit `move buffer` may select acquisition before argument preparation.
 Mutable arguments require a writable place. Call loans are active during later
 argument evaluation and invocation; there is no two-phase borrowing.
 
@@ -161,8 +178,15 @@ SliceMut['a, T]       exclusive contiguous slice
 `&place` creates a shared loan; `&mut place` creates an exclusive loan and
 requires writable authority. `*reference` denotes the referent place; it is
 not an ownership extraction. Field and method access may dereference references
-automatically. Ordinary reference-typed arguments require explicit reference
-expressions; do not manufacture references through general coercions.
+automatically. Ordinary calls and methods use the same signature-directed
+reference adjustment: a shared-reference parameter can borrow a referent place;
+a taking exclusive-reference parameter can exclusively borrow a writable
+referent or reborrow an existing exclusive descriptor. Explicit `move` transfers
+an existing descriptor instead. Read access cannot supply exclusive authority.
+A mutable descriptor-slot parameter requires an existing writable descriptor
+slot; adjustment never substitutes referent access for slot mutation or invents
+a temporary writable slot. These are checked call operations, not general
+reference coercions in bindings, constructors, or returns.
 
 Origins describe validity regions, not owner identities or physical addresses.
 `'a: 'b` means `'a` outlives `'b`. `T: 'a` means embedded borrows in `T` remain
@@ -417,10 +441,14 @@ Whole-record destructuring consumes an owner explicitly:
 let Packet { header, payload } = move packet
 ```
 
-List every field exactly once, in any written order; `_` is an anonymous binding
-for an unwanted component, retaining ownership until lexical cleanup like
-`let _`. New bindings are created in written order. `var` makes the resulting
-bindings writable. Do not introduce arbitrary partial moves yet. Types with
+Fields may bind names or nested irrefutable record patterns. The same record
+patterns compose inside variant payload patterns, inheriting the match's read,
+consuming, or mutable access. List every field exactly once, in any written
+order, or use one `..` remainder to bind omitted fields anonymously in declaration
+order at that position. `_` and omitted components retain ownership until lexical
+cleanup like `let _`; a remainder does not create a partial move. New leaf bindings
+are created in written order. `var` makes the resulting bindings writable. Do not
+introduce arbitrary partial moves yet. Types with
 custom destruction cannot be destructured; use valid field replacement or a
 library-provided consuming operation. External patterns obey field visibility.
 
@@ -505,7 +533,7 @@ and access, not a guessed method name:
 | Receiver contract | Adjustment |
 |---|---|
 | `self: T` / `mut self: T` | Ordinary Copy/shared access or exclusive place access |
-| `move self: T` / `move mut self: T`, owning T | Explicit `(move value)` for an existing owner |
+| `move self: T` / `move mut self: T`, owning T | Acquire the owner; explicit `(move value)` is optional |
 | `self: &'a T` | Shared descriptor copy or fresh shared borrow of a T place |
 | `self: &'a mut T` | Shared read of an existing exclusive descriptor only; no exclusive referent use |
 | `move self: &'a mut T` | Fresh exclusive reborrow of a writable referent, or explicit transfer of a descriptor |
@@ -517,10 +545,10 @@ A call on an owning list creates the fresh descriptor without moving the list;
 a call through an owned exclusive descriptor reborrows it. A descriptor viewed
 only through shared read access cannot supply that authority. Returned loans
 descend from the adjusted referent loan, never the temporary receiver slot.
-Explicit ordinary function calls do not get receiver-only adjustment.
+Ordinary reference-typed arguments receive the same adjustment as receivers.
 
-Taking an owning receiver requires `(move value).method(...)`; a fresh owner
-may transfer directly. Evaluate the receiver before all explicit arguments and
+Taking an owning receiver acquires its value at `value.method(...)`; explicit
+`(move value).method(...)` remains available. Evaluate the receiver before all explicit arguments and
 retain its call/result loans. Taking a method as a value requires an explicit
 closure; no hidden bound-method environment is created.
 

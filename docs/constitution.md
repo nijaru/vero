@@ -32,7 +32,12 @@ errors, and cleanup and must not imply allocation or parallel execution.
 Resolve the exact grammar and newline rules before implementing this surface;
 it is not part of the next-core contract.
 
-Local inference should reduce noise without hiding interface relationships.
+Infer source information already determined by local constraints and declared
+contracts. Ownership-taking contracts need not be acknowledged again at every
+transfer; optional explicit acquisition and annotations remain available.
+Inference must not repair invalid code with cloning, allocation, lifetime
+extension, or a different failure/cleanup policy. Public interface relationships
+remain independently checkable.
 Generic abstraction, callbacks, borrowing, and collection access must follow
 one core model, not acquire independent builtin-only exceptions. Design that
 model and its source contracts before implementing the corresponding features.
