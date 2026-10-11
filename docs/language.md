@@ -118,9 +118,14 @@ type Ref['a, T] = &'a T where T: 'a
 fn read['a](value: Ref['a, I64]) -> I64 { *value }
 ```
 
-Type arguments must currently be explicit, including phantom arguments;
-`Identity[_]` and omitted type arguments diagnose. Origin-only aliases retain
-the inference described above. Nested aliases substitute checked type templates,
+Declarations and function headers require explicit type arguments. Local alias
+annotations, constructors, and patterns can omit the vector or use `_` in a type
+slot and `'_` in an origin slot. Initializers, later uses, and expected constructor
+results constrain these arguments, for example `let n: Identity[_] = 7` or
+`var items: Identity = list(); items.push(7)`. Repeated parameters must agree;
+unused or otherwise ambiguous arguments diagnose. Member lookup still needs a
+known target type; an unknown identity-alias argument cannot guess a member's
+namespace from its name. Nested aliases substitute checked type templates,
 not source bodies. Substitution preserves the actual type's borrowing, affinity,
 MustUse obligations, and destruction. A `T: 'a` bound requires its embedded
 borrows to remain valid throughout `'a`, even when T disappears from the target.
@@ -128,9 +133,9 @@ Erased type arguments still obey type admissibility, bounds, and public visibili
 
 Alias declarations cannot capture function origins or infer `'_`; targets must
 use declared parameters or `'static`. Generic functions, nominal data,
-implementations, Copy/trait bounds, and type-argument inference remain
-unimplemented. The compiler limits expanded alias types and their retained
-argument/bound terms to 65,536 nodes, checked before argument duplication.
+implementations, and Copy/trait bounds remain unimplemented. The compiler limits expanded alias types and their retained
+argument/bound terms to 65,536 nodes, checked before written or inferred argument
+duplication.
 
 `import "rows.vro"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses

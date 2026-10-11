@@ -78,8 +78,8 @@ Contract-directed acquisition and argument adjustment, recursive record patterns
 with `..`, sequential shadowing, local List/Result component inference,
 declaration-scoped origin applications, U64 I/O counts/printing, and fallible
 Bytes reservation are implemented. Transparent type aliases accept rigid type
-parameters, mixed vectors, and type-outlives bounds with explicit type arguments.
-Generic functions/nominal data, type-argument inference, and traits,
+parameters, mixed vectors, type-outlives bounds, and local type-argument inference.
+Generic functions/nominal data and their argument inference, traits,
 closures/opaque callables, constructor values/error adapters, and scoped
 resource helpers remain core work,
 not delivered features. Allocation-preserving origin-reset APIs remain an

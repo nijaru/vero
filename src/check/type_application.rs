@@ -8,7 +8,7 @@ use crate::{
     ir::{
         CheckedProgram, Ty,
         origins::{Bounds, Origin, Owner},
-        parameters::{Argument, Parameter},
+        parameters::{Argument, TypeOutlives},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -57,9 +57,60 @@ impl Obligations {
 pub(super) struct TypeApplication {
     pub ty: Ty,
     pub obligations: Obligations,
+    // Erasure does not erase argument validation. Flexible local terms close
+    // in the lexical solver, before operational access checking.
+    pub arguments: Vec<Ty>,
+    pub type_requirements: Vec<TypeOutlives>,
 }
 
 impl TypeApplication {
+    pub fn close(
+        &mut self,
+        program: &CheckedProgram,
+        function: usize,
+        resolve: &impl Fn(&Ty) -> Ty,
+        span: Span,
+    ) -> Result<()> {
+        let mut pending = std::iter::once(&self.ty)
+            .chain(&self.arguments)
+            .chain(self.type_requirements.iter().map(|required| &required.ty))
+            .collect::<Vec<_>>();
+        let mut flexible = false;
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::TypeVariable(crate::ir::TypeVariable::Alias(..)) => {
+                    flexible = true;
+                    break;
+                }
+                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
+                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                _ => {}
+            }
+        }
+        self.ty = resolve(&self.ty);
+        if !flexible {
+            return Ok(());
+        }
+        let mut obligations = Obligations::for_type(program, &self.ty, span)?;
+        for argument in &mut self.arguments {
+            *argument = resolve(argument);
+            obligations.extend(Obligations::for_type(program, argument, span)?);
+        }
+        let mut scope = Scope::body(function, &program.signatures[function].origins);
+        for required in std::mem::take(&mut self.type_requirements) {
+            scope.require_type_outlives(&resolve(&required.ty), required.origin);
+        }
+        assert!(
+            scope.type_requirements.is_empty(),
+            "closed local type requirements"
+        );
+        for (longer, shorter) in scope.requirements.iter() {
+            obligations.requirements.require(longer, shorter);
+        }
+        self.obligations.extend(obligations);
+        Ok(())
+    }
+
     pub fn local(
         program: &CheckedProgram,
         names: &Names<'_>,
@@ -77,7 +128,12 @@ impl TypeApplication {
             obligations.requirements.require(longer, shorter);
         }
         obligations.applications.extend(origins.alias_arguments);
-        Ok(Self { ty, obligations })
+        Ok(Self {
+            ty,
+            obligations,
+            arguments: origins.type_arguments,
+            type_requirements: origins.type_requirements,
+        })
     }
 
     pub fn nominal(
@@ -122,33 +178,24 @@ impl TypeApplication {
     ) -> Result<Self> {
         let template = names.alias_template(program, id, span)?;
         let mut scope = Scope::body(function, &program.signatures[function].origins);
-        let arguments = if let Some(explicit) = explicit {
-            names.alias_arguments(
-                program,
-                module,
-                id,
-                explicit,
-                &mut scope,
-                Position::Local,
+        if explicit.is_some_and(|arguments| arguments.is_empty())
+            && !program.alias_parameters[id].order.is_empty()
+        {
+            return Err(Diagnostic::new(
                 span,
-            )?
-        } else {
-            super::aliases::Arguments { retained: Vec::new(), values: program.alias_parameters[id]
-                .order
-                .iter()
-                .enumerate()
-                .map(|(index, parameter)| match parameter {
-                    Parameter::Origin(_) => {
-                        Ok(Argument::Origin(Origin::inferred(function, span, index)))
-                    }
-                    Parameter::Type(_) => Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "type alias needs explicit type arguments; inference is not supported yet",
-                    )),
-                })
-                .collect::<Result<Vec<_>>>()? }
-        };
+                "T001",
+                "wrong number of alias arguments",
+            ));
+        }
+        let arguments = names.alias_arguments(
+            program,
+            module,
+            id,
+            explicit.unwrap_or(&[]),
+            &mut scope,
+            Position::Local,
+            span,
+        )?;
         let mut applications = arguments
             .values
             .iter()
@@ -173,6 +220,8 @@ impl TypeApplication {
         }
         Ok(Self {
             ty: expansion.ty,
+            arguments: expansion.type_arguments,
+            type_requirements: scope.type_requirements,
             obligations: Obligations {
                 requirements: scope.requirements,
                 // Alias binders may disappear from the expanded type. Their

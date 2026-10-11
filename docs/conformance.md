@@ -402,8 +402,11 @@ and patterns, Shared/Ex reference transport, and bound rejection.
 `tests/generic_aliases.rs` adds rigid mixed-kind binders, nested typed substitution,
 direct type-outlives bounds, erased argument admissibility/privacy, and preflighted
 expansion limits. Its imported native case preserves exclusive reference transport
-and insertion-order custom destruction through Result/List aliases. Alias type
-arguments are explicit-only; these cases do not qualify generic executable bodies,
+and insertion-order custom destruction through Result/List aliases with inferred
+local arguments. Further cases check repeated-parameter consistency, ambiguous
+erased holes, constructor/pattern context, inferred type-outlives rejection, and
+size preflight before inferred duplication. Header arguments remain explicit;
+these cases do not qualify generic executable bodies,
 nominal type parameters, traits, or symbolic loan/cleanup families. Full stable
 Rust debug/release and standalone runtime gates, the records CLI, and an alias
 formatter/check/run probe passed on macOS arm64. Full gates and records CLI also

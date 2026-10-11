@@ -23,7 +23,15 @@ impl Elaborator<'_> {
                 self.values
                     .nominal(Owner::Record(id), explicit, expected, span)?
             }
-            Symbol::Alias(id) => self.values.alias(id, explicit, expected, span)?,
+            Symbol::Alias(id) => {
+                let expected = expected.map(|mut ty| {
+                    while let Ty::Reference { referent, .. } = ty {
+                        ty = referent;
+                    }
+                    ty
+                });
+                self.values.alias(id, explicit, expected, span)?
+            }
             _ => {
                 return Err(Diagnostic::new(
                     span,
@@ -32,7 +40,8 @@ impl Elaborator<'_> {
                 ));
             }
         };
-        let ty = application.application.ty.clone();
+        self.prepare_use(&application)?;
+        let ty = self.resolved(&application.application.ty);
         self.facts.uses.insert(span, application);
         Ok(ty)
     }
@@ -107,16 +116,18 @@ impl Elaborator<'_> {
         {
             if let Some((kind, bits, application)) = self.values.float_constant(&path, span)? {
                 if let Some(application) = application {
+                    self.prepare_use(&application)?;
                     self.facts.uses.insert(span, application);
                 }
                 self.facts.fields.insert(span, Field::Float(bits));
                 return Ok(Ty::Float(kind));
             }
             if let Some(constructor) = self.values.constructor(&path, span, expected)? {
+                self.prepare_use(&constructor.owner)?;
                 if constructor.payload.is_some() {
                     return Err(Diagnostic::new(span, "T001", "variant needs a payload"));
                 }
-                let ty = constructor.owner.application.ty.clone();
+                let ty = self.resolved(&constructor.owner.application.ty);
                 self.facts.constructors.insert(span, constructor);
                 self.facts.fields.insert(span, Field::Constructor);
                 return Ok(ty);
@@ -222,23 +233,22 @@ impl Elaborator<'_> {
                 self.resolved(shape)
             } else {
                 let path = arm.pattern.path.path().expect("parsed pattern path");
-                let shape = if path.names.len() == 1
-                    && matches!(path.names[0].as_str(), "Ok" | "Err")
-                {
-                    Ty::Result(
-                        Box::new(self.components.variable(TypeVariable::Result(span, false))),
-                        Box::new(self.components.variable(TypeVariable::Result(span, true))),
-                    )
-                } else {
-                    self.values
-                        .constructor(&path, arm.pattern.span, None)?
-                        .ok_or_else(|| {
+                let shape =
+                    if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
+                        Ty::Result(
+                            Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                            Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                        )
+                    } else {
+                        let constructor = self
+                            .values
+                            .constructor(&path, arm.pattern.span, None)?
+                            .ok_or_else(|| {
                             Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
-                        })?
-                        .owner
-                        .application
-                        .ty
-                };
+                        })?;
+                        self.prepare_use(&constructor.owner)?;
+                        self.resolved(&constructor.owner.application.ty)
+                    };
                 self.match_shapes.insert(span, shape.clone());
                 shape
             };
@@ -269,6 +279,7 @@ impl Elaborator<'_> {
                 .ok_or_else(|| {
                     Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
                 })?;
+            self.prepare_use(&constructor.owner)?;
             self.constrain(
                 &constructor.owner.application.ty,
                 &value_ty,

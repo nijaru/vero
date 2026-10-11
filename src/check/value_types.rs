@@ -33,6 +33,8 @@ impl TypeUse {
             application: TypeApplication {
                 ty,
                 obligations: Obligations::default(),
+                arguments: Vec::new(),
+                type_requirements: Vec::new(),
             },
             context: None,
             span,
@@ -97,7 +99,12 @@ impl ValueTypes<'_> {
             Obligations::default()
         };
         Ok(TypeUse {
-            application: TypeApplication { ty, obligations },
+            application: TypeApplication {
+                ty,
+                obligations,
+                arguments: Vec::new(),
+                type_requirements: Vec::new(),
+            },
             context: expected.map(|expected| Context {
                 expected: expected.clone(),
                 message: "nominal application does not match the surrounding origin arguments",
@@ -217,6 +224,12 @@ impl ValueTypes<'_> {
             }
             Some(Symbol::Alias(id)) => {
                 self.names.symbol(self.module, prefix, span)?;
+                let expected = expected.map(|mut ty| {
+                    while let Ty::Reference { referent, .. } = ty {
+                        ty = referent;
+                    }
+                    ty
+                });
                 self.alias(
                     id,
                     value_path.arguments(prefix.len(), span)?,
@@ -226,7 +239,17 @@ impl ValueTypes<'_> {
             }
             _ => return Ok(None),
         };
-        let ty = &application.application.ty;
+        // A constructor's result context can name an identity alias's target.
+        // This selects shape only; the lexical solver still equates the hole,
+        // and access checking must obtain every actual origin/loan supplier.
+        let ty = if matches!(application.application.ty, Ty::TypeVariable(_)) {
+            application
+                .context
+                .as_ref()
+                .map_or(&application.application.ty, |context| &context.expected)
+        } else {
+            &application.application.ty
+        };
         if let Ty::BuiltinEnum(kind) = ty {
             let mut constructor =
                 self.builtin_constructor(*kind, path.last().expect("nonempty"), span)?;

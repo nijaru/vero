@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Components {
     bindings: BTreeMap<TypeVariable, Option<Ty>>,
     patterns: BTreeMap<TypeVariable, Ty>,
+    applications: BTreeMap<crate::source::Span, Vec<Ty>>,
     pub revision: usize,
 }
 
@@ -20,6 +21,53 @@ impl Components {
             self.revision += 1;
         }
         Ty::TypeVariable(variable)
+    }
+
+    pub fn application(&mut self, span: crate::source::Span, terms: Vec<Ty>) -> Result<()> {
+        let mut pending = terms.iter().collect::<Vec<_>>();
+        let mut alias = false;
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::TypeVariable(variable) => {
+                    self.variable(*variable);
+                    alias |= matches!(variable, TypeVariable::Alias(..));
+                }
+                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
+                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                _ => {}
+            }
+        }
+        if alias {
+            self.applications.insert(span, terms);
+        }
+        self.check_applications()
+    }
+
+    // Count linked terms without materializing them. An inferred replacement
+    // can multiply at alias occurrences just like a written type argument.
+    fn check_applications(&self) -> Result<()> {
+        for (&span, terms) in &self.applications {
+            let mut pending = terms.iter().collect::<Vec<_>>();
+            let mut count = 0;
+            while let Some(ty) = pending.pop() {
+                if let Ty::TypeVariable(variable) = ty
+                    && let Some(ty) = &self.bindings[variable]
+                {
+                    pending.push(ty);
+                    continue;
+                }
+                count += 1;
+                if count > crate::check::aliases::MAX_EXPANDED_NODES {
+                    return Err(crate::check::aliases::size_limit(span));
+                }
+                match ty {
+                    Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
+                    Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn pattern(&mut self, variable: TypeVariable, payload: Ty) -> Ty {
@@ -98,7 +146,7 @@ impl Components {
             self.bindings.insert(variable, Some(ty));
         }
         self.revision += 1;
-        Ok(())
+        self.check_applications()
     }
 
     fn contains(ty: &Ty, variable: TypeVariable) -> bool {
@@ -122,6 +170,7 @@ impl Components {
                     TypeVariable::Result(_, false) => "Result success component",
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",
+                    TypeVariable::Alias(_, _) => "alias argument",
                 };
                 return Err(Diagnostic::new(
                     variable.span(),

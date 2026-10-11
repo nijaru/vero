@@ -21,6 +21,7 @@ use origins::{Origin, Owner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TypeVariable {
+    Alias(Span, usize),
     List(Span),
     Result(Span, bool),
     Expression(Span),
@@ -33,12 +34,13 @@ impl TypeVariable {
             Self::List(span)
             | Self::Result(span, _)
             | Self::Expression(span)
-            | Self::Pattern(span, _) => span,
+            | Self::Pattern(span, _)
+            | Self::Alias(span, _) => span,
         }
     }
 
     pub fn component(self) -> bool {
-        matches!(self, Self::List(_) | Self::Result(..))
+        matches!(self, Self::List(_) | Self::Result(..) | Self::Alias(..))
     }
 }
 

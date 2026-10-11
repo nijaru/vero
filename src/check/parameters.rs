@@ -39,6 +39,21 @@ impl Scope {
         result.map(|arguments| (arguments, retained))
     }
 
+    pub fn inferred_origin(&self, span: Span, index: usize) -> Origin {
+        let Owner::Function(function) = self.owner else {
+            unreachable!("local alias inference");
+        };
+        Origin::inferred(function, span, index)
+    }
+
+    pub fn inferred_argument(&self, span: Span, index: usize) -> Ty {
+        assert!(
+            matches!(self.owner, Owner::Function(_)),
+            "local alias inference"
+        );
+        Ty::TypeVariable(crate::ir::TypeVariable::Alias(span, index))
+    }
+
     pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
         self.types.get(name).copied()
     }
@@ -113,7 +128,7 @@ impl Scope {
     // ordinary origin edges; an opaque parameter never becomes a made-up origin.
     pub fn require_type_outlives(&mut self, ty: &Ty, origin: Origin) {
         match ty {
-            Ty::Parameter(_) => {
+            Ty::Parameter(_) | Ty::TypeVariable(_) => {
                 let required = TypeOutlives {
                     ty: ty.clone(),
                     origin,

@@ -145,9 +145,12 @@ impl Typing {
         }
         elaborator.components.finalize()?;
         elaborator.numbers.finalize()?;
-        elaborator
-            .facts
-            .canonicalize(&elaborator.numbers, &elaborator.components);
+        elaborator.facts.canonicalize(
+            program,
+            function,
+            &elaborator.numbers,
+            &elaborator.components,
+        )?;
         Ok((elaborator.facts, elaborator.numbers))
     }
 
@@ -195,19 +198,32 @@ impl Typing {
         &self.operands[&span]
     }
 
-    fn canonicalize(&mut self, numbers: &Numbers, components: &components::Components) {
+    fn canonicalize(
+        &mut self,
+        program: &CheckedProgram,
+        function: usize,
+        numbers: &Numbers,
+        components: &components::Components,
+    ) -> Result<()> {
         let resolve = |ty: &Ty| numbers.ty(&components.ty(ty));
         for ty in self.types.values_mut().chain(self.locals.values_mut()) {
             *ty = resolve(ty);
         }
         for facts in self.uses.values_mut() {
-            facts.application.ty = resolve(&facts.application.ty);
+            facts
+                .application
+                .close(program, function, &resolve, facts.span)?;
             if let Some(context) = &mut facts.context {
                 context.expected = resolve(&context.expected);
             }
         }
         for constructor in self.constructors.values_mut() {
-            constructor.owner.application.ty = resolve(&constructor.owner.application.ty);
+            constructor.owner.application.close(
+                program,
+                function,
+                &resolve,
+                constructor.owner.span,
+            )?;
             if let Some(context) = &mut constructor.owner.context {
                 context.expected = resolve(&context.expected);
             }
@@ -255,6 +271,7 @@ impl Typing {
                 *ty = resolve(ty);
             }
         }
+        Ok(())
     }
 }
 
@@ -310,8 +327,31 @@ impl Elaborator<'_> {
         }
     }
 
+    fn prepare_use(&mut self, facts: &TypeUse) -> Result<()> {
+        let application = &facts.application;
+        let terms = std::iter::once(&application.ty)
+            .chain(&application.arguments)
+            .chain(
+                application
+                    .type_requirements
+                    .iter()
+                    .map(|required| &required.ty),
+            )
+            .cloned()
+            .collect();
+        self.components.application(facts.span, terms)?;
+        if matches!(application.ty, Ty::TypeVariable(_))
+            && let Some(context) = &facts.context
+            && !matches!(context.expected, Ty::TypeVariable(_))
+        {
+            self.constrain_shape(&application.ty, &context.expected, facts.span)?;
+        }
+        Ok(())
+    }
+
     fn local_type(&mut self, syntax: &ast::TypeExpr) -> Result<Ty> {
         let facts = self.values.local(syntax)?;
+        self.prepare_use(&facts)?;
         let ty = facts.application.ty.clone();
         self.facts.uses.insert(syntax.span, facts);
         Ok(ty)

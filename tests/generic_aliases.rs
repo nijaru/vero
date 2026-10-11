@@ -37,8 +37,8 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
             "type A[T,'a]=&'a T\nfn main()->I64{let n:A['static,I64]=0;0}",
             "T001",
         ),
-        ("type A[T]=T\nfn main()->I64{let n:A=0;n}", "T001"),
-        ("type A[T]=T\nfn main()->I64{let n:A[_]=0;n}", "T001"),
+        ("type A[T]=I64\nfn main()->I64{let n:A=0;n}", "T001"),
+        ("type A[T]=I64\nfn main()->I64{let n:A[_]=0;n}", "T001"),
         ("type A[T]=T\nfn main()->I64{let n:A[I64,Bool]=0;n}", "T001"),
         (
             "type Erase[T]=I64\nstruct Phantom['a]{}\nfn main()->I64{let n:Erase[Phantom]=0;n}",
@@ -55,6 +55,52 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
         (
             "type A[T]=T\nfn make()->A[Result[Unit,IoError]]{Ok(())}\nfn main()->I64{make();0}",
             "T003",
+        ),
+    ] {
+        rejects(source, code);
+    }
+}
+
+#[test]
+fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
+    for source in [
+        "type Id[T]=T\nfn main()->I64{let n:Id=7;n}",
+        "type Id[T]=T\nfn main()->I64{let n:Id[_]=7;n}",
+        "type Both[T]=Result[T,T]\nfn main()->I64{let n:Both=Ok(7);let _=n;0}",
+        "type Ref['a,T]=&'a T\nfn main()->I64{let n=7;let p:Ref=&n;*p}",
+        "type Ref[T,'a]=&'a mut T\nfn main()->I64{var n=7;let p:Ref[_,'_]=&mut n;*p=9;n}",
+        "type Id[T]=T\nfn main()->I64{var b:Id=list();b.push(7);let x=b.at(0);x}",
+        "type Id[T]=T\nstruct S{n:I64}\nfn main()->I64{let s:S=Id{n:7};s.n}",
+        "type Id[T]=T\nenum E{A(I64),B}\nfn main()->I64{let x:E=Id.A(7);match x{Id.A(n)=>{n},Id.B=>{0}}}",
+        "type Id[T]=T\nfn main()->I64{let x:Result[I64,Unit]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Both[T]=Result[T,T]\nfn main()->I64{let x=Ok(7);match x{Both[_].Ok(n)=>{n},Both.Err(n)=>{n}}}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    for (source, code) in [
+        (
+            "type Erase[T]=Result[I64,I64]\nfn main()->I64{let x:Result[I64,I64]=Ok(7);match x{Erase[_].Ok(n)=>{n},Erase.Err(n)=>{n}}}",
+            "T001",
+        ),
+        (
+            "type Both[T]=Result[T,T]\nfn main()->I64{var x:Both=Ok(7);x=Err(false);let _=x;0}",
+            "T001",
+        ),
+        (
+            "type Id[T]=T\nfn f(x:Id[_])->Unit{}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "type Id[T]=T\nfn main()->I64{let b:Id=bytes();let other=b;I64.from(b.len())}",
+            "B001",
+        ),
+        (
+            "type Bound['a,T]=Result[T,Unit] where T:'a\nfn main()->I64{let n=7;let x:Bound['static,_]=Ok(&n);let _=x;0}",
+            "B003",
+        ),
+        (
+            "type Id[T]=T\nfn main()->I64{var n=7;let p= &mut n;let xs:Id[_]=list();xs.push(move p);0}",
+            "T010",
         ),
     ] {
         rejects(source, code);
@@ -104,6 +150,16 @@ fn generic_alias_expansion_is_bounded_before_argument_duplication() {
         &format!("type Double[T]=Result[T,T]\ntype Huge={nested}\nfn main()->I64{{0}}"),
         "T010",
     );
+    // Inference must preflight repeated occurrences before materializing the
+    // resolved template, just as explicit arguments do.
+    let supplied = (0..10).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
+    let repeated = (0..6).fold(String::from("T"), |ty, _| format!("Double[{ty}]"));
+    rejects(
+        &format!(
+            "type Double[T]=Result[T,T]\ntype Fan[T]=Result[T,{repeated}]\nfn f(x:{supplied})->Unit{{let v:Fan[_]=Fan[_].Ok(x);let _=v}}\nfn main()->I64{{0}}"
+        ),
+        "T010",
+    );
     // A small erased result cannot hide an oversized retained argument tree.
     let erased = (0..15).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
     rejects(
@@ -131,18 +187,18 @@ impl Drop for Guard {
 fn forward['a](move x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
 fn main()->I64 {
     var n=7
-    let p=forward(&mut n)
+    let p:types.Id[_]=forward(&mut n)
     *p=9
     let _=print_i64(n)
-    var guards:types.Id[List[types.Either[Guard,Unit]]]=list()
+    var guards:types.Id=list()
     guards.push(Ok(Guard{value:1}))
     guards.push(Err(()))
     guards.push(Ok(Guard{value:2}))
     {
-        let value:types.Either[Guard,Never]=Ok(Guard{value:3})
+        let value:types.Either[_,Never]=Ok(Guard{value:3})
         match value { Ok(g)=>{let _=print_i64(g.value)}, }
     }
-    var buffer:types.Id[Bytes]=bytes()
+    var buffer:types.Id=bytes()
     buffer.push(65)
     let _=print_view(buffer.view())
     0

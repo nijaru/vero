@@ -10,9 +10,9 @@ use crate::{
 };
 use std::cell::RefCell;
 
-const MAX_EXPANDED_NODES: usize = 65_536;
+pub(super) const MAX_EXPANDED_NODES: usize = 65_536;
 
-fn size_limit(span: Span) -> Diagnostic {
+pub(super) fn size_limit(span: Span) -> Diagnostic {
     Diagnostic::new(
         span,
         "T010",

@@ -32,7 +32,8 @@ impl Names<'_> {
         span: Span,
     ) -> Result<super::aliases::Arguments> {
         let parameters = &program.alias_parameters[id];
-        if arguments.len() != parameters.order.len() {
+        let omitted = arguments.is_empty() && matches!(position, Position::Local);
+        if !omitted && arguments.len() != parameters.order.len() {
             return Err(Diagnostic::new(
                 span,
                 "T001",
@@ -40,12 +41,23 @@ impl Names<'_> {
             ));
         }
         let (values, retained) = scope.arguments(|scope| {
-            arguments
-                .iter()
-                .zip(&parameters.order)
-                .map(|(argument, parameter)| match (argument, parameter) {
+            if omitted {
+                return Ok(parameters.order.iter().enumerate().map(|(index, parameter)| {
+                    match parameter {
+                        Parameter::Type(_) => Argument::Type(scope.inferred_argument(span, index)),
+                        Parameter::Origin(_) => Argument::Origin(scope.inferred_origin(span, index)),
+                    }
+                }).collect());
+            }
+            arguments.iter().zip(&parameters.order).enumerate()
+                .map(|(index, (argument, parameter))| match (argument, parameter) {
                     (TypeArg::Type(syntax), Parameter::Type(_)) => {
-                        let ty = self.type_in(program, module, syntax, scope, position)?;
+                        let hole = matches!(&syntax.kind, TypeExprKind::Named { path, args } if path == &["_"] && args.is_empty());
+                        let ty = if hole && matches!(position, Position::Local) {
+                            scope.inferred_argument(syntax.span, index)
+                        } else {
+                            self.type_in(program, module, syntax, scope, position)?
+                        };
                         super::well_formed::requirements(program, &ty, &mut scope.requirements);
                         Ok(Argument::Type(ty))
                     }

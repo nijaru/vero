@@ -85,11 +85,13 @@ impl Elaborator<'_> {
                             message: "text alias origin does not match the validation input",
                         });
                     }
+                    self.prepare_use(&application)?;
                     self.facts.uses.insert(span, application);
                 }
                 return Ok(output);
             }
             if let Some(associated) = self.values.associated(&path, callee, span)? {
+                self.prepare_use(&associated.prefix)?;
                 let prefix = associated.prefix.application.ty.clone();
                 self.facts.uses.insert(span, associated.prefix);
                 let explicit = path.arguments_for(path.names.len());
@@ -122,7 +124,8 @@ impl Elaborator<'_> {
                 self.values
                     .constructor(&path, span, inferred_result.as_ref().or(expected))?
             {
-                let mut ty = constructor.owner.application.ty.clone();
+                self.prepare_use(&constructor.owner)?;
+                let mut ty = self.resolved(&constructor.owner.application.ty);
                 let payload = match (&constructor.payload, args) {
                     (Some(expected), [syntax]) => {
                         Some(self.expr(syntax, Some(expected), true, admitted)?)
