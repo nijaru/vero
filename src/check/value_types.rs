@@ -155,7 +155,7 @@ impl ValueTypes<'_> {
     ) -> Result<Option<Constructor>> {
         let path = value_path.names.as_slice();
         if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
-            if value_path.application.is_some() {
+            if !value_path.applications.is_empty() {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
@@ -443,19 +443,8 @@ impl ValueTypes<'_> {
             return Ok(None);
         };
         self.names.symbol(self.module, prefix, span)?;
-        let application = path.application.as_ref();
-        if application.is_some_and(|application| {
-            application.prefix != prefix.len() && application.prefix != path.names.len()
-        }) {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "origin arguments must follow the declaration name",
-            ));
-        }
-        let type_arguments = application
-            .filter(|application| application.prefix == prefix.len())
-            .map(|application| application.arguments);
+        path.check_applications(&[prefix.len(), path.names.len()], span)?;
+        let type_arguments = path.arguments_for(prefix.len());
         let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
             base.as_ref()
         } else {
@@ -475,13 +464,6 @@ impl ValueTypes<'_> {
             &ty.application.ty,
             base.span,
         )?);
-        if member.receiver {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "method requires a value receiver",
-            ));
-        }
         Ok(Some(Associated { member, prefix: ty }))
     }
 

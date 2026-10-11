@@ -252,6 +252,7 @@ mod tests {
                 implementation: None,
                 name: "f".into(),
                 origins: vec!["input".into()],
+                explicit_origins: 0..1,
                 bounds: Bounds::default(),
                 params: vec![],
                 result: Ty::Unit,

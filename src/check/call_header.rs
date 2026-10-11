@@ -39,7 +39,7 @@ impl<'a> CallHeader<'a> {
                 ),
             ));
         }
-        if explicit.is_some_and(|arguments| arguments.len() != signature.origins.len()) {
+        if explicit.is_some_and(|arguments| arguments.len() != signature.explicit_origins.len()) {
             return Err(Diagnostic::new(
                 span,
                 "T001",
@@ -57,23 +57,18 @@ impl<'a> CallHeader<'a> {
                 Origin::inferred(caller, span, index)
             }
         };
-        let origins = if let Some(arguments) = explicit {
+        let mut origins = (0..signature.origins.len())
+            .map(inferred)
+            .collect::<Vec<_>>();
+        if let Some(arguments) = explicit {
             let scope = Origins::body(caller, &program.signatures[caller].origins);
-            arguments
-                .iter()
-                .enumerate()
-                .map(|(index, argument)| {
-                    let argument = argument.origin()?;
-                    if argument.name == "_" {
-                        Ok(inferred(index))
-                    } else {
-                        scope.named(argument)
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            (0..signature.origins.len()).map(inferred).collect()
-        };
+            for (index, argument) in signature.explicit_origins.clone().zip(arguments) {
+                let argument = argument.origin()?;
+                if argument.name != "_" {
+                    origins[index] = scope.named(argument)?;
+                }
+            }
+        }
         Ok(Self::new(program, function, origins))
     }
 

@@ -134,6 +134,9 @@ pub(crate) struct Signature {
     pub implementation: Option<usize>,
     pub name: String,
     pub origins: Vec<String>,
+    // Only written function binders are exposed by a call application. The
+    // remaining terms belong to the implementation or elided input types.
+    pub explicit_origins: std::ops::Range<usize>,
     pub bounds: origins::Bounds,
     pub params: Vec<Param>,
     pub result: Ty,

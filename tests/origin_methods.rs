@@ -25,8 +25,8 @@ impl['bound] Token['bound] where 'bound:'static {
 fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() {
     for body in [
         "var b=bytes();b.push(65);let row=Row.new(b.view());I64.from(row.read().len())",
-        "var b=bytes();let row=Alias['_].new(b.view());I64.from(row.independent['_,'static](b\"S\").len())",
-        "let row=Row['static].new(b\"S\");row.size['_,'_]()",
+        "var b=bytes();let row=Alias['_].new(b.view());I64.from(row.independent['static](b\"S\").len())",
+        "let row=Row['static].new(b\"S\");row.size()",
         "var row=Row.new(b\"S\");row.bump();let p=row.borrow();*p",
         "Token['static].count()+Token.count()",
     ] {
@@ -98,6 +98,70 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
 }
 
 #[test]
+fn applications_belong_to_type_and_member_declarations() {
+    let declarations = r#"
+struct Pair['left,'right] { left:ByteView['left], right:ByteView['right] }
+type Alias['a,'b]=Pair['b,'a]
+impl['x,'y] Pair['y,'x] {
+    fn new['extra](left:ByteView['y],right:ByteView['x],extra:ByteView['extra],n:&I64)->Pair['y,'x] {
+        Pair{left:left,right:right}
+    }
+    fn select['extra](self:Pair['y,'x],extra:ByteView['extra],n:&I64)->ByteView['extra]{extra}
+    fn borrow['slot](self:&'slot Pair['y,'x])->&'slot ByteView['y]{&self.left}
+}
+fn elided(value:&I64)->&I64{value}
+"#;
+    for body in [
+        "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",&n);I64.from(p.select['static](b\"S\",&n).len())",
+        "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](p,b\"S\",&n).len())",
+        "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",&n);I64.from(p.borrow['_]().len())",
+        "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](p).len())",
+        "let n=1;*elided(&n)",
+    ] {
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .unwrap_or_else(|error| panic!("{body}: {}", error.message));
+    }
+    for (body, code) in [
+        (
+            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);p.select['_,'_,'_,'_](b\"S\",&n).len();0",
+            "T001",
+        ),
+        ("let n=1;*elided['_](&n)", "T001"),
+        (
+            "let n=1;Pair['static,'static].new['static,'_](b\"A\",b\"B\",b\"C\",&n);0",
+            "T001",
+        ),
+        (
+            "let n=1;Pair['static,'static].new[I64](b\"A\",b\"B\",b\"C\",&n);0",
+            "T001",
+        ),
+        (
+            "let n=1;Pair['static,'static].new['missing](b\"A\",b\"B\",b\"C\",&n);0",
+            "N002",
+        ),
+        (
+            "let n=1;var b=bytes();Pair['static,'static].new['static](b.view(),b\"B\",b\"C\",&n);0",
+            "B003",
+        ),
+        (
+            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);let r=Pair['static,'static].borrow['static](p);r.len();0",
+            "B003",
+        ),
+    ] {
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+    // Nominal and implementation vectors have different orders. The prefix,
+    // not the member application, fixes these embedded origins.
+    let source = format!(
+        "{declarations}\nfn forward['a,'b](a:ByteView['a],b:ByteView['b])->Pair['a,'b]{{let n=1;Alias['b,'a].new['static](a,b,b\"S\",&n)}}\nfn main()->I64{{0}}"
+    );
+    vero::check_source(&source).unwrap();
+}
+
+#[test]
 fn native_origin_methods_keep_lending_slot_cleanup_and_prefix_contracts() {
     let directory = Directory::new();
     directory.write("row.vro", r#"
@@ -105,6 +169,7 @@ pub struct Row['a] { data:ByteView['a], n:I64, owned:Bytes }
 pub type Alias['a]=Row['a]
 impl['data] Row['data] {
     pub fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1,owned:bytes()}}
+    pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:&I64)->Row['data]{Row{data:data,n:*n,owned:bytes()}}
     pub fn print(self:Row['data])->Result[Unit,IoError]{print_view(self.data)}
     pub fn independent['other](self:Row['data],data:ByteView['other])->ByteView['other]{data}
     pub fn bump['r](move self:&'r mut Row['data])->Unit{self.n=self.n+1}
@@ -121,17 +186,16 @@ impl['data] Signal['data] {
     pub fn length(self:Signal['data])->I64{match self{Signal.Data(v)=>{I64.from(v.len())},Signal.Empty=>{0}}}
 }
 "#);
-    let binary = directory.build(
-        r#"
+    let main_source = r#"
 import "row.vro" as r
 fn fail['a](move row:r.Row['a])->Result[I64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
-    var a=r.Alias['_].new(data.view())
+    var a=r.Alias['_].new_with['static](data.view(),b"S",&1)
     a.print()?
-    print_view(a.independent['_,'static](b"S"))?
+    print_view(a.independent['static](b"S"))?
     a.bump()
-    print_i64(*a.peek())?
+    print_i64(*r.Row['_].peek['_](a))?
     var b=r.Row.new(b"B")
     var p=&mut a
     p.redirect(&mut b)
@@ -144,9 +208,10 @@ fn main()->Result[I64,IoError]{
     print_i64(r.Signal.new(b"XX").length())?
     Ok(0)
 }
-"#,
-        "main",
-    );
+"#;
+    let formatted = vero::format_source(main_source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    let binary = directory.build(&formatted, "main");
     expect(
         &Command::new(binary).output().unwrap(),
         0,

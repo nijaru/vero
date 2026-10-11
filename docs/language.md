@@ -320,17 +320,20 @@ argument reborrows an existing descriptor; explicit `move` transfers it instead.
 Writable descriptor-slot arguments retain their original slots and cannot receive
 invented temporaries. Adjustment is call-local, not a general coercion for
 bindings, fields, or returned values.
-Methods can declare origins and accept explicit full function-origin vectors,
-such as `counter.peek['_]()`. The vector contains implementation binders first,
-then method binders, then distinct elided input origins, each in declaration order. Alias arguments on an associated-function prefix
-remain type arguments: `Gate['static].new(...)`; arguments after the member name
-specialize the function. The current grammar accepts one explicit application in
-such a path; the other vector must infer. Taking a method as a value requires an explicit
-closure, which is not implemented. Type-parameterized implementations, user type
-generics, and general trait implementations remain unsupported; the compiler-known
-Drop hook is described below. These flattened vectors and the single-application
-path limit describe the current compiler, not the accepted declaration-scoped
-application contract in [core design §6](core-design.md#6-generics-methods-and-requirements).
+Methods can declare origins and accept explicit declaration-scoped vectors,
+such as `counter.peek['_]()`. Only the method's written binders appear, in
+declaration order; implementation origins follow the resolved receiver type,
+and elided input origins remain inferred. A type prefix and its member can
+both have applications: `Gate['static].new['_](...)`. The first vector
+belongs to the type or alias; the second belongs to the function.
+`Type.method(receiver, ...)` also calls an inherent method with an explicit
+receiver and the same signature-directed adjustment as dot syntax.
+
+Taking a method as a value requires an explicit closure, which is not implemented.
+Type-parameterized implementations, user type generics, and general trait
+implementations remain unsupported; the compiler-known Drop hook is described
+below. See [core design §6](core-design.md#6-generics-methods-and-requirements)
+for the accepted generic and trait application contract.
 
 ### References and function origins
 
@@ -369,16 +372,16 @@ where 'a: 'out, 'b: 'out {
 fn save['a](mut target: ByteView['a], source: ByteView['a]) -> Unit { target = source }
 ```
 
-Calls may explicitly supply the function's full origin vector, for example
+Calls may explicitly supply the function's written origin binders, for example
 `choose['static, 'static, 'static](value, other, true)` when both references
-have static provenance. Arguments follow declaration order, including distinct
-origins introduced by elided inputs. Caller-bound names and `'static` fix an
-argument; `'_` retains ordinary call inference. Supplied origins still require
-all signature bounds and actual borrow suppliers to hold; they grant no DATA
-or access authority. Type arguments in value applications are currently supported
-only by the checked `replace`/`swap` primitives. User type generics remain unsupported.
-Exposing elided origins in explicit vectors is a current implementation restriction;
-the accepted core exposes only explicitly named declaration binders.
+have static provenance. Arguments follow declaration order; elided input origins
+are inferred and do not occupy explicit slots. A function with one named origin
+and one elided input takes a one-origin vector. Omitting the vector infers all
+its arguments. Caller-bound names and `'static` fix an argument; `'_` retains
+ordinary call inference. Supplied origins still require all signature bounds
+and actual borrow suppliers to hold; they grant no DATA or access authority.
+Type arguments in value applications are currently supported only by the checked
+`replace`/`swap` primitives. User type generics remain unsupported.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded

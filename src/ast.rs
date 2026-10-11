@@ -235,7 +235,7 @@ pub struct Application<'a> {
 
 pub struct ValuePath<'a> {
     pub names: Vec<String>,
-    pub application: Option<Application<'a>>,
+    pub applications: Vec<Application<'a>>,
 }
 
 impl<'a> ValuePath<'a> {
@@ -244,15 +244,30 @@ impl<'a> ValuePath<'a> {
         prefix: usize,
         span: Span,
     ) -> crate::source::Result<Option<&'a [TypeArg]>> {
-        match &self.application {
-            Some(application) if application.prefix == prefix => Ok(Some(application.arguments)),
-            Some(_) => Err(crate::source::Diagnostic::new(
+        self.check_applications(&[prefix], span)?;
+        Ok(self.arguments_for(prefix))
+    }
+
+    pub fn check_applications(&self, prefixes: &[usize], span: Span) -> crate::source::Result<()> {
+        if self
+            .applications
+            .iter()
+            .any(|application| !prefixes.contains(&application.prefix))
+        {
+            return Err(crate::source::Diagnostic::new(
                 span,
                 "T001",
                 "application arguments must follow the declaration name",
-            )),
-            None => Ok(None),
+            ));
         }
+        Ok(())
+    }
+
+    pub fn arguments_for(&self, prefix: usize) -> Option<&'a [TypeArg]> {
+        self.applications
+            .iter()
+            .find(|application| application.prefix == prefix)
+            .map(|application| application.arguments)
     }
 }
 
@@ -261,7 +276,7 @@ impl Expr {
         match &self.kind {
             ExprKind::Name(name) => Some(ValuePath {
                 names: vec![name.clone()],
-                application: None,
+                applications: vec![],
             }),
             ExprKind::Field(base, name) => {
                 let mut path = base.path()?;
@@ -270,10 +285,14 @@ impl Expr {
             }
             ExprKind::Specialize { base, arguments } => {
                 let mut path = base.path()?;
-                if path.application.is_some() {
+                if path
+                    .applications
+                    .iter()
+                    .any(|application| application.prefix == path.names.len())
+                {
                     return None;
                 }
-                path.application = Some(Application {
+                path.applications.push(Application {
                     prefix: path.names.len(),
                     arguments,
                 });

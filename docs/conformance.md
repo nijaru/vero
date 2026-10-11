@@ -398,7 +398,7 @@ and record fields; unused arguments do not supply input-origin elision. A second
 cyclic-module CLI case executes borrowed/owned alias layouts, inferred construction
 and patterns, Shared/Ex reference transport, and bound rejection. Explicit
 function origin calls cover named forwarding, static and inferred arguments,
-elided input arity, unsatisfied bounds, phantom outputs, and unknown names even
+named-binder arity with inferred elided inputs, unsatisfied bounds, phantom outputs, and unknown names even
 on terminal operands. A two-module CLI case executes Shared returns, Ex pointer
 transport, writable descriptor-slot replacement, and owned cleanup; private
 calls and attempted static promotion fail checking. Explicit constructor cases
@@ -407,6 +407,14 @@ aliases, complete record bindings, phantom arguments, and constraints introduced
 by patterns. A two-module native case combines those forms with owned Bytes
 cleanup and field-only Ex transport; imported field privacy and invalid static
 promotion still diagnose. Type-parameter specialization remains unqualified.
+`tests/origin_methods.rs` checks separate type/member applications, inferred
+implementation and elided origins, nominal/implementation parameter permutations,
+and qualified inherent receiver calls. Invalid arity, argument kinds, unknown
+origins, unsatisfied static suppliers, and escaping local receiver borrows
+diagnose. Its two-module native CLI case combines simultaneous alias/member
+applications with explicit-receiver lending, exclusive slot redirection, owning
+cleanup, and typed-error returns. These checks qualify origin specialization on
+macOS arm64, not user type generics or traits.
 Stored-record exclusive cases cover readonly access, transported disjoint peers,
 referenced-slot replacement and returned children, outer-pointer rebinding, and
 mixed owning cleanup on an early-exiting replacement RHS. They do not qualify

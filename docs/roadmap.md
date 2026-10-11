@@ -63,9 +63,9 @@ Implementation follows semantic dependency:
    model; separate taking ownership from binding writability.
 2. Implement references, shared/exclusive views, stored borrowing, reborrowing,
    matching/destructuring, and cleanup under that model.
-3. Implement declaration-scoped specialization, then generic data and trait
-   composition with qualified members.
-   Preserve the minimum interface guarantees at abstract checking boundaries.
+3. Implement symbolic user type parameters, generic data, and trait composition
+   with qualified members. Preserve declaration-scoped applications and the
+   minimum interface guarantees at abstract checking boundaries.
 4. Implement contextual closures, read-capture inference, concrete opaque callable
    returns, and constructor callable values without lifetime erasure or hidden
    allocation. Resolve opaque-origin/nested-return grammar before implementing
@@ -75,8 +75,8 @@ Implementation follows semantic dependency:
    numeric, collection, text, and error declarations to their designed contracts.
 
 Contract-directed acquisition and argument adjustment, recursive record patterns
-with `..`, sequential shadowing, local List/Result component inference, and U64
-I/O counts/printing are implemented. User type generics/traits,
+with `..`, sequential shadowing, local List/Result component inference,
+declaration-scoped origin applications, and U64 I/O counts/printing are implemented. User type generics/traits,
 closures/opaque callables, constructor values/error adapters, and scoped
 resource helpers remain core work,
 not delivered features. Allocation-preserving origin-reset APIs remain an

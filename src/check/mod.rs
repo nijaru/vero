@@ -342,6 +342,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             implementation: *implementation,
             name: function.name.clone(),
             origins: origins.labels,
+            explicit_origins: inherited.map_or(0, |header| header.origins.len())
+                ..inherited.map_or(0, |header| header.origins.len()) + function.origins.len(),
             bounds,
             params,
             result,

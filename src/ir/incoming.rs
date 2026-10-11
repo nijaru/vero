@@ -177,6 +177,7 @@ mod tests {
                 implementation: None,
                 name: "f".into(),
                 origins: vec!["outer".into(), "middle".into(), "inner".into()],
+                explicit_origins: 0..3,
                 bounds,
                 params: vec![Param {
                     name: "row".into(),

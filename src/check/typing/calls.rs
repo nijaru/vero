@@ -92,11 +92,7 @@ impl Elaborator<'_> {
             if let Some(associated) = self.values.associated(&path, callee, span)? {
                 let prefix = associated.prefix.application.ty.clone();
                 self.facts.uses.insert(span, associated.prefix);
-                let explicit = path
-                    .application
-                    .as_ref()
-                    .filter(|application| application.prefix == path.names.len())
-                    .map(|application| application.arguments);
+                let explicit = path.arguments_for(path.names.len());
                 return self.function_call(
                     associated.member.function,
                     explicit,
@@ -160,7 +156,7 @@ impl Elaborator<'_> {
                 return Ok(ty);
             }
             if path.names.len() == 1
-                && path.application.is_none()
+                && path.applications.is_empty()
                 && let Some(builtin) = match path.names[0].as_str() {
                     "bytes" => Some(Builtin::Bytes),
                     "list" => Some(Builtin::List),
@@ -242,7 +238,9 @@ impl Elaborator<'_> {
                 return self.builtin(builtin, Some(receiver_ty), args, span, expected, admitted);
             }
         }
-        if callee.path().is_some_and(|path| path.application.is_some())
+        if callee
+            .path()
+            .is_some_and(|path| !path.applications.is_empty())
             || matches!(callee.kind, ast::ExprKind::Specialize { .. })
         {
             return Err(Diagnostic::new(

@@ -31,6 +31,7 @@ impl Counter {
         "let c=Counter.new(1);let n=(move c).take();c.get()+n",
         "let c=Counter.new(1);c.take()",
         "let c=Counter.new(1);Counter.read_ref(c)",
+        "var c=Counter.new(1);Counter.add(c,2);Counter.get(c)",
         "var c=Counter.new(1);(&mut c).bump(2);c.get()",
         "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",
         "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
@@ -56,7 +57,7 @@ impl Counter {
         ("var c=Counter.new(1);let r=&mut c;r.slot();0", "B004"),
         ("var c=Counter.new(1);let r=&c;r.bump(1);0", "B004"),
         ("var c=Counter.new(1);let p=c.peek();c.add(1);*p", "B002"),
-        ("var c=Counter.new(1);Counter.get(c)", "T001"),
+        ("var c=Counter.new(1);Counter.get()", "T001"),
         ("let c=Counter.new(1);c.new(2);0", "T001"),
         ("let c=Counter.new(1);let f=c.get;0", "T010"),
     ] {

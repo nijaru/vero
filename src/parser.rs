@@ -501,8 +501,8 @@ impl<'a> Parser<'a> {
                 };
             } else if self.at(&Kind::LBracket) {
                 let (arguments, end) = self.application_arguments()?;
-                if path.path().is_some_and(|path| path.application.is_some()) {
-                    return Err(self.error("a path takes one application"));
+                if matches!(path.kind, ExprKind::Specialize { .. }) {
+                    return Err(self.error("a declaration takes one application"));
                 }
                 path = Expr {
                     span: path.span.join(end),
@@ -836,8 +836,8 @@ impl<'a> Parser<'a> {
             if min_bp <= 21 {
                 if self.at(&Kind::LBracket) {
                     let (arguments, end) = self.application_arguments()?;
-                    if left.path().is_some_and(|path| path.application.is_some()) {
-                        return Err(self.error("a path takes one application"));
+                    if matches!(left.kind, ExprKind::Specialize { .. }) {
+                        return Err(self.error("a declaration takes one application"));
                     }
                     left = Expr {
                         span: left.span.join(end),
@@ -1778,7 +1778,7 @@ pub fn handle(mut
         };
         let applied = path.path().unwrap();
         assert_eq!(applied.names, ["mod", "Pair"]);
-        let application = applied.application.unwrap();
+        let application = &applied.applications[0];
         assert_eq!(application.prefix, 2);
         assert_eq!(
             application

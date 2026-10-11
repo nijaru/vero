@@ -67,6 +67,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             implementation: None,
             name: "f".into(),
             origins: vec!["a".into(), "b".into()],
+            explicit_origins: 0..2,
             bounds,
             params: vec![Param {
                 name: "r".into(),

@@ -356,7 +356,7 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
 fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
     for source in [
         "fn id['a](p:&'a I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{id['a](p)}\nfn main()->I64{let n=3;*id['_](&n)}",
-        "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a,'_](p,&n)}\nfn main()->I64{0}",
+        "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a](p,&n)}\nfn main()->I64{0}",
         "fn shorter['a,'b](v:ByteView['a])->ByteView['b] where 'a:'b{v}\nfn f['a,'b](v:ByteView['a])->ByteView['b] where 'a:'b{shorter['a,'b](v)}\nfn main()->I64{I64.from(shorter['static,'static](b\"A\").len())}",
         "struct Token['a]{}\nfn token['a]()->Token['a]{Token{}}\nfn main()->I64{let token=token['static]();0}",
         "fn gate['a](n:I64)->I64 where 'a:'static{n}\nfn main()->I64{gate['_](1)}",
@@ -374,7 +374,7 @@ fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
             "T001",
         ),
         (
-            "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a](p,&n)}\nfn main()->I64{0}",
+            "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a,'_](p,&n)}\nfn main()->I64{0}",
             "T001",
         ),
         (
