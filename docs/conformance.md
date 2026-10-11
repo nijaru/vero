@@ -636,8 +636,8 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | Stable 1.99 | Subset at `e415347`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | Stable 1.99 | Subset at `e415347`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
+| Linux arm64 | Stable 1.99 | Subset at `b301cf8`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Native Linux x86-64 | Stable 1.99 | Subset at `b301cf8`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
 Both native Linux routes used tools from the signed `llvm-toolchain-trixie-23` repository at
