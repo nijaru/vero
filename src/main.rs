@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
 
-/// Compile the supported Kero CPU subset.
+/// Compile the supported Vero CPU subset.
 #[derive(Cli)]
-#[usage(bin = "kero", version)]
-struct Kero {
+#[usage(bin = "vero", version)]
+struct Vero {
     #[usage(subcommand)]
     command: Commands,
 }
@@ -60,12 +60,12 @@ struct Run {
 fn execute(command: Commands) -> Result<ExitCode, String> {
     match command {
         Commands::Check(command) => {
-            let compilation = kero::compile(&command.source)?;
+            let compilation = vero::compile(&command.source)?;
             println!("checked {} source file(s)", compilation.source_count());
             Ok(ExitCode::SUCCESS)
         }
         Commands::Fmt(command) => {
-            let (formatted, changed) = kero::format_file(&command.source, command.write)?;
+            let (formatted, changed) = vero::format_file(&command.source, command.write)?;
             if command.check && changed {
                 return Err(format!("needs formatting: {}", command.source.display()));
             }
@@ -79,13 +79,13 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Build(command) => {
-            let compilation = kero::compile(&command.source)?;
-            kero::build(&compilation, &command.out)?;
+            let compilation = vero::compile(&command.source)?;
+            vero::build(&compilation, &command.out)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Run(command) => {
-            let compilation = kero::compile(&command.source)?;
-            let status = kero::run(&compilation, &command.arguments)?;
+            let compilation = vero::compile(&command.source)?;
+            let status = vero::run(&compilation, &command.arguments)?;
             // Native signal termination has no portable integer exit status.
             let code = status
                 .code()
@@ -97,7 +97,7 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
 }
 
 fn main() -> ExitCode {
-    match execute(Kero::parse().command) {
+    match execute(Vero::parse().command) {
         Ok(code) => code,
         Err(message) => {
             eprintln!("{message}");

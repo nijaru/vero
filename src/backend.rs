@@ -17,8 +17,8 @@ pub(crate) fn build(
         return Err("native output requires a 64-bit Unix runtime".into());
     }
     let runtime_source = directory.join("runtime.rs");
-    let runtime_ir = directory.join("kero_runtime.ll");
-    let runtime_archive = directory.join("libkero_runtime.a");
+    let runtime_ir = directory.join("vero_runtime.ll");
+    let runtime_archive = directory.join("libvero_runtime.a");
     write(&runtime_source, include_str!("runtime.rs"))?;
     let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
     let output = execute(
@@ -26,7 +26,7 @@ pub(crate) fn build(
             .args([
                 "--edition=2024",
                 "--crate-type=staticlib",
-                "--crate-name=kero_runtime",
+                "--crate-name=vero_runtime",
                 "-Ccodegen-units=1",
                 "-Cpanic=abort",
                 "-Copt-level=2",

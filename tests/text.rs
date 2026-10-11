@@ -19,7 +19,7 @@ fn main()->I64{var value=text.Text.from_view("A");let copy=text.Text.from_view(v
         r#"import std.text
 fn main()->I64{match move text.Text.from_bytes(bytes()){Ok(value)=>{let raw=(move value).into_bytes();I64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;I64.from(bytes.len())}}}"#,
     ] {
-        kero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"import std.text
@@ -36,7 +36,7 @@ fn main()->I64{var value=text.Text.from_view("A");value.append(value.view());0}"
 fn main()->I64{let value=text.Text.from_view("A");let again=value;I64.from(value.len()+again.len())}"#,
     ] {
         assert!(
-            kero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
+            vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
             "must preserve ownership and borrowing: {source}"
         );
     }
@@ -53,7 +53,7 @@ fn main()->I64{var value=text.Text.new();value.append(b"\xff");0}"#,
         r#"import std.text
 fn main()->I64{let _=text._text_view(&bytes());0}"#,
     ] {
-        assert!(kero::check_source(source).is_err(), "{source}");
+        assert!(vero::check_source(source).is_err(), "{source}");
     }
 }
 
@@ -113,28 +113,28 @@ fn main()->Result[I64,text.InvalidText]{
 fn standard_text_identity_is_shared_across_files_and_cannot_be_forged() {
     let directory = Directory::new();
     directory.write(
-        "nested/writer.kero",
+        "nested/writer.vro",
         r#"import std.text as words
 pub fn make()->words.Text{words.Text.from_view("é")}"#,
     );
     let binary = directory.build(
         r#"import std.text
-import "nested/writer.kero" as maker
+import "nested/writer.vro" as maker
 fn main()->I64{let value:text.Text=maker.make();I64.from(value.count_scalars())}"#,
         "text-identity",
     );
     expect(&Command::new(binary).output().unwrap(), 1, b"", b"");
     directory.write(
-        "std/text.kero",
+        "std/text.vro",
         r#"pub struct Text{pub data:Bytes}
 pub fn forge['a](raw:&'a Bytes)->TextView['a]{_text_view(raw)}"#,
     );
     let main = directory.write(
-        "forged.kero",
-        r#"import "std/text.kero" as text
+        "forged.vro",
+        r#"import "std/text.vro" as text
 fn main()->I64{0}"#,
     );
-    let error = kero::compile(&main)
+    let error = vero::compile(&main)
         .err()
         .expect("file names cannot grant trusted primitives");
     assert!(error.contains("N002"), "{error}");
@@ -145,7 +145,7 @@ fn main()->I64{0}"#,
         "import std.text\nimport std.text\nfn main()->I64{0}",
     ] {
         assert_eq!(
-            kero::check_source(source)
+            vero::check_source(source)
                 .err()
                 .expect("invalid module import")
                 .code,

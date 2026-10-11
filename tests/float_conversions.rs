@@ -1,9 +1,9 @@
 mod support;
 #[path = "support/trap.rs"]
 mod trap;
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 const INTEGERS: [(&str, u32, bool); 8] = [
     ("I8", 8, true),
@@ -196,8 +196,8 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
 #[test]
 fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_effects() {
     let directory = Directory::new();
-    directory.write("numbers.kero", "pub type Small=F32\ntype Hidden=F64\n");
-    let mut source = format!("import \"numbers.kero\" as nums\n{PRELUDE}");
+    directory.write("numbers.vro", "pub type Small=F32\ntype Hidden=F64\n");
+    let mut source = format!("import \"numbers.vro\" as nums\n{PRELUDE}");
     source.push_str("if nums.Small.round_from(3)==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=nums.Small.try_from(1.5);\n");
     let mut lines = 1;
     for from in ["F32", "F64"] {
@@ -276,10 +276,10 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
         b"",
     );
     let hidden = directory.write(
-        "hidden.kero",
-        "import \"numbers.kero\" as nums\nfn main()->I64{let _=nums.Hidden.try_from(unknown);0}",
+        "hidden.vro",
+        "import \"numbers.vro\" as nums\nfn main()->I64{let _=nums.Hidden.try_from(unknown);0}",
     );
-    let error = kero::compile(&hidden).err().expect("private numeric alias");
+    let error = vero::compile(&hidden).err().expect("private numeric alias");
     assert!(error.contains("N003"), "{error}");
     let binary=directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(b\"A\")?;let _=I8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(b\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
     for argument in ["A", "AA", "AAA"] {
@@ -288,7 +288,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
             70,
             b"AE",
             trap::message(
-                &binary.with_extension("kero"),
+                &binary.with_extension("vro"),
                 "I8.from_trunc(effect(mode))",
                 "integer conversion outside the destination range",
             )

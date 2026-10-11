@@ -20,7 +20,7 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
         "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
         "fn main()->Result[Unit,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
     ] {
-        kero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
     for (source, code) in [
         ("fn main(n:I64)->I64{n}", "T001"),
@@ -49,7 +49,7 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
             "T001",
         ),
     ] {
-        let error = kero::check_source(source).err().expect(source);
+        let error = vero::check_source(source).err().expect(source);
         assert_eq!(error.code, code, "{source}: {error:?}");
     }
 }
@@ -117,13 +117,13 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
             "status_trap",
             "fn main()->Result[I64,NumericError]{Ok(256)}",
             70,
-            "kero trap: exit status outside 0..255\n",
+            "vero trap: exit status outside 0..255\n",
         ),
     ] {
         let binary = directory.build(source, name);
         let stderr = if status == 70 {
             trap::message(
-                &binary.with_extension("kero"),
+                &binary.with_extension("vro"),
                 "{Ok(256)}",
                 "exit status outside 0..255",
             )
@@ -143,7 +143,7 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
 fn returned_errors_report_before_drop_with_the_hosted_context() {
     let directory = Directory::new();
     directory.write(
-        "errors/failure-file.kero",
+        "errors/failure-file.vro",
         r#"
         pub struct Resource{n:I64}
         impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
@@ -167,8 +167,8 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     );
     let binary = directory.build(
         r#"
-        import "errors/failure-file.kero" as application
-        import "errors/failure-file.kero" as same
+        import "errors/failure-file.vro" as application
+        import "errors/failure-file.vro" as same
         fn main()->Result[Unit,application.Fault]{
             let local=application.Resource.new(0);
             let count=match move argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
@@ -218,7 +218,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         format!(
             "trapping.Fault\n{}",
             trap::message(
-                &trapping.with_extension("kero"),
+                &trapping.with_extension("vro"),
                 "1/zero",
                 "integer arithmetic overflow or zero divisor"
             )

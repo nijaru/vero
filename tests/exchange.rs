@@ -29,7 +29,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         "var x=1;replace(x,stop())",
         "replace(stop(),{var b=bytes();move b})",
     ] {
-        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|e| panic!("{body}: {e:?}"));
     }
     for (body, code) in [
@@ -84,7 +84,7 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         ("var x=1;let _=replace[Missing](x,2);x", "N002"),
         ("var x=1;let _=replace(x);x", "T001"),
     ] {
-        let e = kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let e = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(e.code, code, "{body}: {e:?}");
@@ -93,20 +93,20 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         "fn bad['a,'b](mut a:&'a I64,mut b:&'b I64)->Unit{swap(a,b)}\nfn main()->I64{0}",
         "fn bad['a](mut a:&'a I64,b:&'static I64)->&'a I64{replace(a,b)}\nfn main()->I64{0}",
     ] {
-        assert_eq!(kero::check_source(source).err().unwrap().code, "B003");
+        assert_eq!(vero::check_source(source).err().unwrap().code, "B003");
     }
     for source in [
         "fn f['a](x:&'a I64)->I64{*x}\nfn main()->I64{f[I64](&1)}",
         "struct R['a]{x:&'a I64}\nfn main()->I64{let _=R[I64]{x:&1};0}",
     ] {
-        assert_eq!(kero::check_source(source).err().unwrap().code, "T001");
+        assert_eq!(vero::check_source(source).err().unwrap().code, "T001");
     }
 }
 
 #[test]
 fn native_exchange_relocates_owned_fields_and_leaves_slots_intact_on_early_exit() {
     let directory = Directory::new();
-    directory.write("cells.kero",r#"
+    directory.write("cells.vro",r#"
 pub enum Optional { Some(Bytes), None }
 pub struct Cell { pub value:Optional, pub other:Bytes }
 pub struct Row['a] { pub piece:ByteView['a] }
@@ -123,7 +123,7 @@ pub fn fail()->Result[Bytes,IoError]{let _=print_view(b"F");Err(IoError.Read)}
 pub fn attempt(mut b:Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(I64.from(old.len()))}
 "#);
     let binary=directory.build(r#"
-import "cells.kero" as c
+import "cells.vro" as c
 fn main()->Result[I64,IoError]{
     var cell=c.new()
     let a=c.extract(cell)
@@ -172,7 +172,7 @@ fn main()->Result[I64,IoError]{
         b"ALRBBC15\n9\n10\n9\n12\n11\n1\nFBNQ",
         b"",
     );
-    let hidden=directory.write("private.kero","import \"cells.kero\" as c\nfn main()->I64{var b=bytes();let _=replace[c.Hidden](b,bytes());0}");
-    let error = kero::compile(&hidden).err().unwrap();
+    let hidden=directory.write("private.vro","import \"cells.vro\" as c\nfn main()->I64{var b=bytes();let _=replace[c.Hidden](b,bytes());0}");
+    let error = vero::compile(&hidden).err().unwrap();
     assert!(error.contains("N003"), "{error}");
 }

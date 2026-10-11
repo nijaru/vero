@@ -29,7 +29,7 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
         "var empty:Pick['static]=Pick.Empty;read(deep(Pointer.Full(&mut empty)))",
         "var n=7;var value=Pick.Full(&mut n);read(deep(Pointer.Full(&mut value)))",
     ] {
-        kero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for body in [
         "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);let parent=inspect(&value);parent+read(move selected)",
@@ -37,7 +37,7 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
         "var n=1;var m=2;var left=Pick.Full(&mut n);var right=Pick.Full(&mut m);let selected=rebind(&mut left,&mut right);let parent=inspect(&right);parent+read(move selected)",
         "var n=1;var m=2;var value:Pick=Pick.Empty;let first=install(&mut value,&mut n);let second=install(&mut value,&mut m);read(move first)+read(move second)",
     ] {
-        let error = kero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}"))
             .err()
             .expect("live children suspend conflicting referenced parents");
         assert_eq!(error.code, "B002", "{}", error.message);
@@ -79,7 +79,7 @@ fn readonly_and_missing_ancestor_data_cannot_supply_exclusive_payload_access() {
         ),
     ] {
         let error =
-            kero::check_source(&format!("{TYPES}\n{declaration}\nfn main()->I64{{{body}}}"))
+            vero::check_source(&format!("{TYPES}\n{declaration}\nfn main()->I64{{{body}}}"))
                 .err()
                 .expect("referenced sums do not confer missing DATA or writable ownership");
         assert_eq!(error.code, code, "{}", error.message);
@@ -89,12 +89,12 @@ fn readonly_and_missing_ancestor_data_cannot_supply_exclusive_payload_access() {
 #[test]
 fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
     let pair = "struct Pair['a]{left:&'a mut I64,right:&'a mut I64}";
-    kero::check_source(&format!("{pair}\nfn main()->I64{{var a=1;var b=2;var pair=Pair{{left:&mut a,right:&mut b}};let selected=if true{{&mut pair.left}}else{{&mut pair.right}};**selected=3;*pair.left+*pair.right}}" )).unwrap();
+    vero::check_source(&format!("{pair}\nfn main()->I64{{var a=1;var b=2;var pair=Pair{{left:&mut a,right:&mut b}};let selected=if true{{&mut pair.left}}else{{&mut pair.right}};**selected=3;*pair.left+*pair.right}}" )).unwrap();
     for body in [
         "var n=1;let parent=&mut n;let child=&mut *parent;var pair=Pair{left:move parent,right:move child};let selected=if true{&mut pair.left}else{&mut pair.right};**selected=3;*pair.right",
         "var a=1;var b=2;var pair=Pair{left:&mut a,right:&mut b};let selected=if true{&mut pair.left}else{&mut pair.right};take(&mut **selected,{**selected=3;0})",
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             "{pair}\nfn take(move p:&mut I64,n:I64)->I64{{*p+n}}\nfn main()->I64{{{body}}}"
         ))
         .err()
@@ -103,7 +103,7 @@ fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
     }
     // Ambiguous finite destruction checks payloads as alternatives. The input
     // objects' tags stay unknown; choosing one does not refine every owner.
-    kero::check_source(r#"
+    vero::check_source(r#"
 struct Edit['a]{value:&'a mut I64}
 impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
@@ -172,7 +172,7 @@ fn main()->I64{exercise(true);exercise(false);0}
     );
     // A narrowed cursor keeps its still-current source holder identity. This
     // cannot waive another candidate, child, or argument reservation.
-    kero::check_source(
+    vero::check_source(
         r#"
 struct Item{n:I64}
 impl Drop for Item{fn drop(mut self:Item)->Unit{}}
@@ -196,7 +196,7 @@ fn main()->I64{probe(true)+probe(false)+alive(true)+alive(false)}
     .unwrap();
     // Reusing the same source sites is a finite loop summary, not a fresh
     // authority epoch. Both direct address alternatives remain checked.
-    kero::check_source(&format!(r#"
+    vero::check_source(&format!(r#"
 {CHOSEN_REPLACEMENT}
 fn repeat['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{{
     var count=0
@@ -213,7 +213,7 @@ fn chosen_replacement_does_not_repair_ghost_data_or_waive_live_aliases() {
         "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,left,right);*child",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};*selected=Work.Empty;0",
     ] {
-        let error = kero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}\nfn main()->I64{{{body}}}"))
             .err().expect("every destination retains original DATA and suspension obligations");
         assert_eq!(error.code, "B002", "{}", error.message);
     }
@@ -299,7 +299,7 @@ fn main()->I64{
     );
     // Reusing one call site must not reinterpret accumulated output loan roots
     // as singleton addresses or manufacture a fresh authority epoch.
-    kero::check_source(&format!(
+    vero::check_source(&format!(
         r#"
 {CHOSEN_REPLACEMENT}
 fn take_one['a](mut value:Work['a])->Work['a]{{replace(value,Work.Empty)}}
@@ -332,7 +332,7 @@ fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};later(*selected,{clear(false,left,right);0});0",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var saved=Work.Empty;var count=0;while count<2{let selected=if true{&mut left}else{&mut right};let current=child(*selected);if count==0{saved=move current}else{let _=move current};count=count+1};let _=move saved;0",
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             r#"
 {CHOSEN_REPLACEMENT}
 fn clear_one['a](mut value:Work['a])->Unit{{value=Work.Empty}}
@@ -410,7 +410,7 @@ fn selected_reference_calls_do_not_repair_ghosts_or_unsuspend_original_parents()
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
         "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=child_ref(selected,&mut third);clear_ref(&mut left);let _=move child;0",
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             r#"
 {CHOSEN_REPLACEMENT}
 {SELECTED_REFERENCES}
@@ -445,7 +445,7 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
             "var value=ghost();var outer=Pointer.Full(&mut value);let pending=Pending{target:&mut outer};0",
         ),
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             "{TYPES}\n{CLEANUP}\n{declaration}\nfn main()->I64{{{body}}}"
         ))
         .err()

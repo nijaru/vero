@@ -1,6 +1,6 @@
 # Documentation
 
-## Using Kero
+## Using Vero
 
 - [Language reference](language.md): implemented syntax, ownership, errors, and builtins.
 - [Record parser](../examples/README.md): example input format and CLI behavior.

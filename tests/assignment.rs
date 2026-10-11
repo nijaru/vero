@@ -1,7 +1,7 @@
 mod support;
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 #[test]
 fn assignment_context_does_not_read_the_destination_before_the_rhs() {

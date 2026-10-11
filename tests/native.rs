@@ -10,7 +10,7 @@ struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "kero-test-{}-{}",
+            "vero-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -41,7 +41,7 @@ impl Drop for Directory {
     }
 }
 fn cli() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_kero"))
+    Command::new(env!("CARGO_BIN_EXE_vero"))
 }
 fn expect(output: &Output, status: i32, stdout: &[u8], stderr: &[u8]) {
     assert_eq!(output.status.code(), Some(status), "{output:?}");
@@ -52,14 +52,14 @@ fn expect(output: &Output, status: i32, stdout: &[u8], stderr: &[u8]) {
 #[test]
 fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/main.kero");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/main.vro");
     let checked = cli().arg("check").arg(&source).output().unwrap();
     expect(&checked, 0, b"checked 2 source file(s)\n", b"");
     let binary = directory.build(&source, "records");
     for (name, input, status, expected) in [
         (
             "valid",
-            b"name=Kero\nmode=cpu\nlimit=1024\n".as_slice(),
+            b"name=Vero\nmode=cpu\nlimit=1024\n".as_slice(),
             0,
             b"3\nname\nmode\nlimit\n".as_slice(),
         ),
@@ -165,7 +165,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
 struct Pair { left: I64, right: I64 }
 fn bump(mut n: I64) -> I64 { n = n + 1
@@ -247,7 +247,7 @@ print_view(b"\n")? },
 fn value_arguments_snapshot_before_later_argument_mutation() {
     let directory = Directory::new();
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
 struct Counter { value: I64 }
 fn bump(mut counter: Counter) -> I64 {
@@ -285,7 +285,7 @@ fn main() -> Result[I64, IoError] {
 fn acquired_copies_are_independent_of_borrowed_storage() {
     let directory = Directory::new();
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
 struct Row { count: I64 }
 struct Flags { enabled: Bool }
@@ -345,7 +345,7 @@ fn main() -> Result[I64, IoError] {
 fn explicit_references_forward_and_resume_checked_capabilities() {
     let directory = Directory::new();
     let source = directory.write(
-        "references.kero",
+        "references.vro",
         r#"
 struct Row { left: I64, right: I64, data: Bytes }
 fn read(value: &I64) -> I64 { *value }
@@ -501,7 +501,7 @@ fn main() -> Result[I64, IoError] {
 fn taken_parameters_have_independent_storage_permissions() {
     let directory = Directory::new();
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
 struct Packet { data: Bytes, count: I64 }
 fn grow(move mut data: Bytes) -> Bytes {
@@ -587,7 +587,7 @@ fn main() -> Result[I64, IoError] {
 fn resolved_last_use_overwrites_and_reinitialization_execute_natively() {
     let directory = Directory::new();
     let source = directory.write(
-        "flow.kero",
+        "flow.vro",
         r#"
 fn append(n: I64, mut b: Bytes) -> I64 { b.push(65)
 n + I64.from(b.len()) }
@@ -717,7 +717,7 @@ fn main() -> Result[I64, IoError] {
 #[test]
 fn whole_record_destructuring_executes_transfer_rebinding_and_error_cleanup() {
     let directory = Directory::new();
-    let source=directory.write("destructure.kero",r#"
+    let source=directory.write("destructure.vro",r#"
 struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
 struct Both['a]{p:&'a mut I64,c:&'a mut I64}
 struct Handle['a]{p:&'a mut I64}
@@ -753,7 +753,7 @@ fn main()->Result[I64,IoError]{
 fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     let directory = Directory::new();
     directory.write(
-        "library.kero",
+        "library.vro",
         r#"
         #[must_use]
         pub struct Receipt{pub number:I64}
@@ -768,9 +768,9 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     "#,
     );
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as lib
+        import "library.vro" as lib
         fn main()->Result[I64,IoError]{
             let receipt=lib.issue(3)
             let copied=receipt
@@ -808,8 +808,8 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
         "lib.Envelope{result:Ok(lib.issue(1))}",
     ] {
         directory.write(
-            "main.kero",
-            format!("import \"library.kero\" as lib\nfn main()->I64{{{expression};0}}"),
+            "main.vro",
+            format!("import \"library.vro\" as lib\nfn main()->I64{{{expression};0}}"),
         );
         let output = cli().arg("check").arg(&source).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -824,7 +824,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
 fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     let directory = Directory::new();
     directory.write(
-        "library.kero",
+        "library.vro",
         r#"
         pub struct Packet['a,'unused]{pub tag:ByteView['a],pub data:Bytes}
         pub type Family['a,'unused]=Packet['a,'unused]
@@ -842,9 +842,9 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     "#,
     );
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as lib
+        import "library.vro" as lib
         fn main()->Result[I64,IoError]{
             var input:Bytes=bytes()
             input.push(65)
@@ -884,19 +884,19 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     );
     for (program, code) in [
         (
-            "import \"library.kero\" as lib\nfn main()->I64{let secret=lib.Secret['static]{hidden:missing};0}",
+            "import \"library.vro\" as lib\nfn main()->I64{let secret=lib.Secret['static]{hidden:missing};0}",
             "N003",
         ),
         (
-            "import \"library.kero\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};I64.from(packet.tag.len())}",
+            "import \"library.vro\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);let packet=lib.Family['static,'static]{tag:data.view(),data:bytes()};I64.from(packet.tag.len())}",
             "B003",
         ),
         (
-            "import \"library.kero\" as lib\nfn f['a](p:lib.Packet['a,'static])->I64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->I64{0}",
+            "import \"library.vro\" as lib\nfn f['a](p:lib.Packet['a,'static])->I64{let lib.Family['static,'static]{tag,data}=move p;0}\nfn main()->I64{0}",
             "B003",
         ),
     ] {
-        directory.write("main.kero", program);
+        directory.write("main.vro", program);
         let output = cli().arg("check").arg(&source).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
@@ -910,7 +910,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
 fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots() {
     let directory = Directory::new();
     directory.write(
-        "library.kero",
+        "library.vro",
         r#"
         pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
         pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
@@ -921,9 +921,9 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     "#,
     );
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as lib
+        import "library.vro" as lib
         fn main()->Result[I64,IoError]{
             print_view(lib.echo['static](b"A"))?
             var buffer:Bytes=bytes()
@@ -956,15 +956,15 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     );
     for (program, code) in [
         (
-            "import \"library.kero\" as lib\nfn main()->I64{I64.from(lib.hidden['static](b\"A\").len())}",
+            "import \"library.vro\" as lib\nfn main()->I64{I64.from(lib.hidden['static](b\"A\").len())}",
             "N003",
         ),
         (
-            "import \"library.kero\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);I64.from(lib.echo['static](data.view()).len())}",
+            "import \"library.vro\" as lib\nfn main()->I64{var data:Bytes=bytes();data.push(65);I64.from(lib.echo['static](data.view()).len())}",
             "B003",
         ),
     ] {
-        directory.write("main.kero", program);
+        directory.write("main.vro", program);
         let output = cli().arg("check").arg(&source).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(
@@ -978,7 +978,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
 fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     let directory = Directory::new();
     directory.write(
-        "numbers.kero",
+        "numbers.vro",
         r#"
         pub type Count=I64
         type Hidden=I64
@@ -988,7 +988,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     "#,
     );
     let mut text =
-        String::from("import \"numbers.kero\" as numbers\nfn main()->Result[I64,IoError]{\n");
+        String::from("import \"numbers.vro\" as numbers\nfn main()->Result[I64,IoError]{\n");
     let mut expected = String::new();
     for value in [i64::MIN, -1, 0, 1, i64::MAX] {
         for method in ["from", "wrapping_from", "saturating_from"] {
@@ -1013,7 +1013,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     }
     "#);
     expected.push_str("2\n3\n3\n4\n5\n6\n");
-    let source = directory.write("main.kero", &text);
+    let source = directory.write("main.vro", &text);
     let binary = directory.build(&source, "conversions");
     for input in ["", "X", "ABCD"] {
         let number = input.len() as i64 - 1;
@@ -1026,8 +1026,8 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
         );
     }
     directory.write(
-        "main.kero",
-        "import \"numbers.kero\" as numbers\nfn main()->I64{numbers.Hidden.from(1)}",
+        "main.vro",
+        "import \"numbers.vro\" as numbers\nfn main()->I64{numbers.Hidden.from(1)}",
     );
     let output = cli().arg("check").arg(&source).output().unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -1041,9 +1041,9 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
 fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
     let directory = Directory::new();
     directory.write(
-        "library.kero",
+        "library.vro",
         r#"
-        import "main.kero" as app
+        import "main.vro" as app
         pub struct Packet['a]{pub tag:ByteView['a],pub owned:Bytes,pub values:List[Bytes]}
         pub enum Reply['a]{Full(ByteView['a]),None}
         pub type Family['a]=Packet['a]
@@ -1066,9 +1066,9 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
     "#,
     );
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as lib
+        import "library.vro" as lib
         pub fn tick()->I64{3}
         fn main()->Result[I64,IoError]{
             var data=bytes()
@@ -1104,9 +1104,9 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         b"",
     );
     directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as lib
+        import "library.vro" as lib
         pub fn tick()->I64{3}
         fn main()->I64{let data=bytes();lib.strict(data.view(),4)}
     "#,
@@ -1123,9 +1123,9 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
 fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     let directory = Directory::new();
     directory.write(
-        "library.kero",
+        "library.vro",
         r#"
-        import "main.kero" as app
+        import "main.vro" as app
         pub type Count=app.Count
         pub struct Packet {pub data:Bytes,pub n:Count}
         pub type Bag=Packet
@@ -1143,9 +1143,9 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     "#,
     );
     let source = directory.write(
-        "main.kero",
+        "main.vro",
         r#"
-        import "library.kero" as library
+        import "library.vro" as library
         pub type Count=I64
         type Payload=library.Bag
         type Exit=Result[Count,IoError]
@@ -1197,8 +1197,8 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         ),
     ] {
         let source = directory.write(
-            "main.kero",
-            format!("import \"library.kero\" as library\n{body}"),
+            "main.vro",
+            format!("import \"library.vro\" as library\n{body}"),
         );
         let output = cli().arg("check").arg(source).output().unwrap();
         assert_eq!(output.status.code(), Some(1), "{name}: {output:?}");
@@ -1213,7 +1213,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
 fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
     let directory = Directory::new();
     let source = directory.write(
-        "loops.kero",
+        "loops.vro",
         r#"
         fn unfinished(move b:Bytes,n:I64)->I64 { 999 }
         fn keep(b:Bytes,n:I64)->I64 { I64.from(b.len())+n }
@@ -1362,7 +1362,7 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
             "true"
         };
         let source = directory.write(
-            "never.kero",
+            "never.vro",
             format!(
                 r#"
 struct Pending {{ data: Bytes, marker: I64, n: I64 }}
@@ -1391,7 +1391,7 @@ fn main() -> Result[I64, IoError] {{
             b"",
         );
     }
-    let source=directory.write("inhabitation.kero",r#"
+    let source=directory.write("inhabitation.vro",r#"
 enum Empty{}
 struct Dead{bytes:Bytes,empty:Empty}
 enum Choice{Missing(Dead),Present(Bytes)}
@@ -1428,7 +1428,7 @@ fn main()->Result[I64,IoError]{
         ),
     ] {
         let source = directory.write(
-            "bottom.kero",
+            "bottom.vro",
             format!(
                 r#"
 fn stop()->Never{{let list:List[Never]=list();list.at(0)}}
@@ -1454,7 +1454,7 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     let directory = Directory::new();
-    let source = directory.write("main.kero", "fn main() -> Result[I64, IoError] { let data = argument(1)?\nprint_view(data.view())?\nOk(0) }");
+    let source = directory.write("main.vro", "fn main() -> Result[I64, IoError] { let data = argument(1)?\nprint_view(data.view())?\nOk(0) }");
     let argument = OsString::from_vec(b"-\xff".to_vec());
     let binary = directory.build(&source, "arguments");
     expect(
@@ -1476,7 +1476,7 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
 #[test]
 fn inferred_applications_execute_constraints_without_freezing_descriptors() {
     let directory = Directory::new();
-    let source = directory.write("inference.kero", r#"
+    let source = directory.write("inference.vro", r#"
 fn same_result['a](x: Result[ByteView['a], I64], y: Result[ByteView['a], I64]) -> Unit {}
 fn anchor_result['a](x: Result[ByteView['a], I64], witness: Result[ByteView['a], I64]) -> Unit {}
 fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
@@ -1661,7 +1661,7 @@ fn main()->Result[I64,IoError]{
             b"5\n5\nA5\n6\n".as_slice(),
         ),
     ] {
-        let source = directory.write("records.kero", source);
+        let source = directory.write("records.vro", source);
         let binary = directory.build(&source, name);
         expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
     }
@@ -1688,7 +1688,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
     }
     source.push_str("var value=1\nprint_i64(value.rotate_left({value=2;1}))?\nprint_i64(value)?\nlet reference=&value\nprint_i64(reference.wrapping_shr(65))?\nOk(0)\n}");
     expected.push_str("2\n2\n1\n");
-    let source = directory.write("modular-bits.kero", source);
+    let source = directory.write("modular-bits.vro", source);
     let binary = directory.build(&source, "modular-bits");
     expect(
         &Command::new(binary).output().unwrap(),
@@ -1698,7 +1698,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
     );
     for (method, reference) in operations {
         let source = directory.write(
-            &format!("{method}.kero"),
+            &format!("{method}.vro"),
             format!(
                 r#"
             fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775807)}}
@@ -1855,7 +1855,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
         "show(Err(Fault.OutOfRange))?\nshow(Err(Fault.Inexact))?\nprint_i64(caught())?\nOk(0)\n}",
     );
     expected.push_str("E2\nE4\n0\n");
-    let source = directory.write("try-numeric.kero", source);
+    let source = directory.write("try-numeric.vro", source);
     let binary = directory.build(&source, "try-numeric");
     expect(
         &Command::new(binary).output().unwrap(),
@@ -1875,7 +1875,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
         source.push_str(&format!("show(left()?.try_{operation}(right()?))?\n"));
     }
     source.push_str("Ok(0)\n}");
-    let source = directory.write("try-dynamic.kero", source);
+    let source = directory.write("try-dynamic.vro", source);
     let binary = directory.build(&source, "try-dynamic");
     for length in [0, 1, 2, 64, 65, 100] {
         let count = length - 1;
@@ -1958,7 +1958,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
     // The receiver is copied before later arguments change its source slot.
     source.push_str("var x=7\nprint_i64(x.wrapping_add({x=9;1}))?\nprint_i64(x)?\nlet pointer=&x\nprint_i64(pointer.saturating_mul(2))?\nOk(0)\n}");
     expected.push_str("8\n9\n18\n");
-    let source = directory.write("arithmetic.kero", &source);
+    let source = directory.write("arithmetic.vro", &source);
     let binary = directory.build(&source, "arithmetic");
     expect(
         &Command::new(binary).output().unwrap(),
@@ -1969,7 +1969,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
 
     for (policy, bound) in [("wrapping", i64::MIN), ("saturating", i64::MAX)] {
         let source = directory.write(
-            &format!("{policy}-division.kero"),
+            &format!("{policy}-division.vro"),
             format!(
                 r#"
             fn left()->Result[I64,IoError]{{ print_i64(1)?; Ok(-9223372036854775808) }}
@@ -2009,7 +2009,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
 fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
     let directory = Directory::new();
     let source = directory.write(
-        "literals.kero",
+        "literals.vro",
         r#"
         fn main()->Result[I64,IoError]{
             print_i64(1_000)?
@@ -2036,7 +2036,7 @@ fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
 fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
     let directory = Directory::new();
     let source = directory.write(
-        "bits.kero",
+        "bits.vro",
         r#"
         fn left()->Result[I64,IoError]{print_i64(1)?;Ok(0)}
         fn right()->Result[I64,IoError]{print_i64(2)?;Ok(3)}
@@ -2079,7 +2079,7 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
         ("right-shift", ">>", b"0\n".as_slice()),
     ] {
         let source = directory.write(
-            "shift.kero",
+            "shift.vro",
             format!(
                 r#"
             fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(1)}}
@@ -2129,7 +2129,7 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
 fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
     let source = directory.write(
-        "remainder.kero",
+        "remainder.vro",
         r#"
         fn main()->Result[I64,IoError] {
             let minus_one = if argument(0)?.len() > 0 {-1} else {-2}
@@ -2174,13 +2174,13 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         ("set", "var b = bytes()\nb.set(0, 1)\n0"),
         ("status", "256"),
     ] {
-        let source = directory.write("trap.kero", format!("fn main() -> I64 {{ {body} }}"));
+        let source = directory.write("trap.vro", format!("fn main() -> I64 {{ {body} }}"));
         let binary = directory.build(&source, name);
         let output = Command::new(binary).output().unwrap();
         assert_eq!(output.status.code(), Some(70), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
         assert!(
-            output.stderr.starts_with(b"kero trap: "),
+            output.stderr.starts_with(b"vero trap: "),
             "{name}: {output:?}"
         );
     }
@@ -2190,7 +2190,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
 fn aggregate_layout_and_owned_error_payloads_survive_scope_transfers() {
     let directory = Directory::new();
     let source = directory.write(
-        "owners.kero",
+        "owners.vro",
         r#"
 struct Bundle { mark: Bool, data: Bytes, spare: List[Bytes] }
 enum Failure { Input(Bytes), Other }
@@ -2252,7 +2252,7 @@ fn main() -> I64 {
 #[test]
 fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
-    let source = directory.write("main.kero", "fn main() -> I64 { 0 }");
+    let source = directory.write("main.vro", "fn main() -> I64 { 0 }");
     let binary = directory.build(&source, "existing");
     let failed_toolchain = directory.write("failed-rustc", "#!/bin/sh\nexit 23\n");
     use std::os::unix::fs::PermissionsExt;
@@ -2362,74 +2362,74 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".kero-")
+            .starts_with(".vero-")
     }));
 }
 
 #[test]
 fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     let directory = Directory::new();
-    directory.write("shared.kero", "pub fn value() -> I64 { 4 }");
+    directory.write("shared.vro", "pub fn value() -> I64 { 4 }");
     directory.write(
-        "left.kero",
-        "import \"shared.kero\"\npub fn value() -> I64 { shared.value() }",
+        "left.vro",
+        "import \"shared.vro\"\npub fn value() -> I64 { shared.value() }",
     );
     directory.write(
-        "right.kero",
-        "import \"./shared.kero\"\npub fn value() -> I64 { shared.value() }",
+        "right.vro",
+        "import \"./shared.vro\"\npub fn value() -> I64 { shared.value() }",
     );
-    let main = directory.write("main.kero", "import \"left.kero\"\nimport \"right.kero\"\nfn main() -> I64 { left.value() + right.value() }");
-    assert_eq!(kero::compile(&main).unwrap().source_count(), 4);
+    let main = directory.write("main.vro", "import \"left.vro\"\nimport \"right.vro\"\nfn main() -> I64 { left.value() + right.value() }");
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 4);
     fs::write(
         &main,
-        "import \"shared.kero\"\nimport \"./shared.kero\"\nfn main() -> I64 { 0 }",
+        "import \"shared.vro\"\nimport \"./shared.vro\"\nfn main() -> I64 { 0 }",
     )
     .unwrap();
-    let error = kero::compile(&main).err().expect("invalid graph accepted");
+    let error = vero::compile(&main).err().expect("invalid graph accepted");
     assert!(error.contains("duplicate import alias"), "{error}");
-    directory.write("IoError.kero", "pub fn value() -> I64 { 4 }");
-    fs::write(&main, "import \"IoError.kero\"\nfn main() -> I64 { 0 }").unwrap();
+    directory.write("IoError.vro", "pub fn value() -> I64 { 4 }");
+    fs::write(&main, "import \"IoError.vro\"\nfn main() -> I64 { 0 }").unwrap();
     assert!(
-        kero::compile(&main)
+        vero::compile(&main)
             .err()
             .unwrap()
             .contains("reserved builtin name")
     );
-    directory.write("types.kero", "pub fn exported() -> I64 { 4 }");
+    directory.write("types.vro", "pub fn exported() -> I64 { 4 }");
     for source in [
-        "import \"types.kero\"\nstruct R { invalid: types.exported }\nfn main() -> I64 { 0 }",
-        "import \"types.kero\"\nfn invalid(x: types.exported) -> I64 { 0 }\nfn main() -> I64 { 0 }",
+        "import \"types.vro\"\nstruct R { invalid: types.exported }\nfn main() -> I64 { 0 }",
+        "import \"types.vro\"\nfn invalid(x: types.exported) -> I64 { 0 }\nfn main() -> I64 { 0 }",
     ] {
         fs::write(&main, source).unwrap();
-        let error = kero::compile(&main).err().unwrap();
+        let error = vero::compile(&main).err().unwrap();
         assert!(
             error.contains("T001") && error.contains("function is not a type"),
             "{error}"
         );
     }
-    directory.write("private.kero", "fn value() -> I64 { 4 }");
+    directory.write("private.vro", "fn value() -> I64 { 4 }");
     fs::write(
         &main,
-        "import \"private.kero\"\nfn main() -> I64 { private.value() }",
+        "import \"private.vro\"\nfn main() -> I64 { private.value() }",
     )
     .unwrap();
-    assert!(kero::compile(&main).err().unwrap().contains("N003"));
+    assert!(vero::compile(&main).err().unwrap().contains("N003"));
 
     directory.write(
-        "worker-file.kero",
-        "import \"main.kero\" as root\npub fn value()->I64{root.finish()}",
+        "worker-file.vro",
+        "import \"main.vro\" as root\npub fn value()->I64{root.finish()}",
     );
-    fs::write(&main, "import \"worker-file.kero\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
-    assert_eq!(kero::compile(&main).unwrap().source_count(), 2);
+    fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 2);
     let binary = directory.build(&main, "cycle");
     expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
     for source in [
-        "import \"worker-file.kero\" as I64\nfn main()->I64{0}",
-        "import \"if.kero\"\nfn main()->I64{0}",
-        "import \"worker-file.kero\" as worker\nimport \"worker-file.kero\" as worker\nfn main()->I64{0}",
+        "import \"worker-file.vro\" as I64\nfn main()->I64{0}",
+        "import \"if.vro\"\nfn main()->I64{0}",
+        "import \"worker-file.vro\" as worker\nimport \"worker-file.vro\" as worker\nfn main()->I64{0}",
     ] {
         fs::write(&main, source).unwrap();
-        assert!(kero::compile(&main).err().unwrap().contains("N004"));
+        assert!(vero::compile(&main).err().unwrap().contains("N004"));
     }
 }
 
@@ -2437,7 +2437,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
 fn module_privacy_preserves_opaque_records_and_checks_external_access() {
     let directory = Directory::new();
     directory.write(
-        "vault.kero",
+        "vault.vro",
         r#"
 struct Hidden { value:I64 }
 pub struct Token { secret:Hidden, pub count:I64 }
@@ -2448,8 +2448,8 @@ pub fn secret(token:Token)->I64 {token.secret.value}
 pub fn borrow['a](move token:&'a Token)->&'a I64 {&token.secret.value}
 "#,
     );
-    let main = directory.write("main.kero", r#"
-import "vault.kero"
+    let main = directory.write("main.vro", r#"
+import "vault.vro"
 fn main()->Result[I64,IoError] {
     var token=vault.make(7)
     token.count=3
@@ -2483,10 +2483,10 @@ fn main()->Result[I64,IoError] {
     ] {
         fs::write(
             &main,
-            format!("import \"vault.kero\"\nfn main()->I64{{{body}}}"),
+            format!("import \"vault.vro\"\nfn main()->I64{{{body}}}"),
         )
         .unwrap();
-        let error = kero::compile(&main).err().expect("private field accepted");
+        let error = vero::compile(&main).err().expect("private field accepted");
         assert!(
             error.contains("N003") && error.contains("is private"),
             "{error}"
@@ -2497,7 +2497,7 @@ fn main()->Result[I64,IoError] {
 #[test]
 fn shared_result_components_execute_acquisition_projection_and_propagation() {
     let directory = Directory::new();
-    let source = directory.write("shared-result.kero", r#"
+    let source = directory.write("shared-result.vro", r#"
 fn round['a, 'b](move mut r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['a], ByteView['b]] { let copy = r
 copy }
 fn unwrap['a, 'b](r: Result[ByteView['a], Unit]) -> Result[ByteView['b], Unit] where 'a: 'b { Ok(r?) }
@@ -2546,7 +2546,7 @@ Ok(0)
 fn matching_modes_execute_payload_authority_and_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
-        "matching.kero",
+        "matching.vro",
         r#"
 enum Packet{Data(Bytes)}
 struct Owned['a]{label:ByteView['a],data:Bytes}
@@ -2609,7 +2609,7 @@ Ok(0)
 fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
     let directory = Directory::new();
     let source = directory.write(
-        "exclusive-slots.kero",
+        "exclusive-slots.vro",
         r#"
 struct Row['data]{piece:ByteView['data],payload:Bytes}
 fn old_row['slot,'data](mut parent:&'slot mut Row['data],move next:&'slot mut Row['data])->&'slot ByteView['data]{
@@ -2743,7 +2743,7 @@ Ok(0)
 fn shared_list_components_execute_growth_transfer_and_nested_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
-        "shared-lists.kero",
+        "shared-lists.vro",
         r#"
 fn append['a](mut saved:List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
 fn first['a](saved:List[ByteView['a]])->ByteView['a]{saved.at(0)}
@@ -2799,7 +2799,7 @@ Ok(0)
 fn referenced_shared_contents_execute_alias_updates_forwarding_and_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
-        "aliased.kero",
+        "aliased.vro",
         r#"struct Row['a]{piece:ByteView['a], other:ByteView['a]}
 struct Outer['a]{row:Row['a],count:I64}
 struct Owned['a]{piece:ByteView['a],payload:Bytes}
@@ -2919,7 +2919,7 @@ copy(&row)}
 fn nominal_borrowed_components_execute_construction_replacement_and_nested_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
-        "nominal.kero",
+        "nominal.vro",
         r#"struct Link['a,'b] where 'a:'b {
     first:ByteView['a]
     second:ByteView['b]

@@ -1,8 +1,8 @@
 mod support;
 
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 fn rejects(source: &str, code: &str) {
     let error = check_source(source)
@@ -137,17 +137,17 @@ fn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let o=Outer{inner:Inner{parent
 #[test]
 fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
     let directory = Directory::new();
-    directory.write("data.kero", "pub struct Inner{pub n:I64,secret:I64}\npub struct Outer{pub inner:Inner}\npub enum Event{Full(Outer)}\npub fn make()->Outer{Outer{inner:Inner{n:1,secret:2}}}\npub fn event()->Event{Event.Full(make())}");
+    directory.write("data.vro", "pub struct Inner{pub n:I64,secret:I64}\npub struct Outer{pub inner:Inner}\npub enum Event{Full(Outer)}\npub fn make()->Outer{Outer{inner:Inner{n:1,secret:2}}}\npub fn event()->Event{Event.Full(make())}");
     for body in [
         "let data.Outer{inner:data.Inner{n,..}}=data.make();n",
         "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{n,..}})=>{n}}",
         "match move data.event(){data.Event.Full(data.Outer{inner:data.Inner{..}})=>{0}}",
     ] {
         let source = directory.write(
-            "main.kero",
-            &format!("import \"data.kero\"\nfn main()->I64{{{body}}}"),
+            "main.vro",
+            &format!("import \"data.vro\"\nfn main()->I64{{{body}}}"),
         );
-        let error = kero::compile(&source)
+        let error = vero::compile(&source)
             .err()
             .expect("private omitted field accepted");
         assert!(
@@ -179,8 +179,8 @@ fn main()->Result[I64,IoError]{
 "#;
     // The formatter must preserve nested record braces, remainder sites, and
     // the same checked pattern contract through the actual build entry point.
-    let formatted = kero::format_source(source).unwrap();
-    assert_eq!(kero::format_source(&formatted).unwrap(), formatted);
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     let binary = directory.build(&formatted, "pattern-modes");
     expect(
         &Command::new(binary).output().unwrap(),

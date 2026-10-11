@@ -185,7 +185,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         "var l=Log{n:1};let old=replace(l,Log{n:2});0",
         "let l=Log{n:1};let other=move l;0",
     ] {
-        kero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         ("Log{n:1};0", "T003"),
@@ -198,7 +198,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
             "B004",
         ),
     ] {
-        let error = kero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
@@ -210,7 +210,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         ("enum E{One(Log)}\nfn bad(e:E)->E{e}", "B001"),
     ] {
         assert_eq!(
-            kero::check_source(&format!("{LOG}\n{declarations}\nfn main()->I64{{0}}"))
+            vero::check_source(&format!("{LOG}\n{declarations}\nfn main()->I64{{0}}"))
                 .err()
                 .unwrap()
                 .code,
@@ -273,15 +273,15 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
             "T010",
         ),
     ] {
-        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {declarations}"));
         assert_eq!(error.code, code, "{declarations}: {}", error.message);
     }
-    kero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(mut self:R['x])->Unit{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
+    vero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(mut self:R['x])->Unit{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
     // Distinct rigid phantom origins must instantiate the Drop function's
     // permuted binder order, rather than using the nominal argument order.
-    kero::check_source(
+    vero::check_source(
         r#"
 struct R['a,'b] where 'a:'b {n:I64}
 impl['x,'y] Drop for R['y,'x]{fn drop(mut self:R['y,'x])->Unit{}}
@@ -367,7 +367,7 @@ fn main()->I64 {
 #[test]
 fn native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context() {
     let directory = Directory::new();
-    directory.write("resource.kero",r#"
+    directory.write("resource.vro",r#"
 pub struct Resource{n:I64}
 impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(mut self:Resource)->Unit{let _=print_i64(self.n)}}
@@ -377,7 +377,7 @@ impl Drop for Context{fn drop(mut self:Context)->Unit{match argument(1){Ok(b)=>{
 "#);
     let binary = directory.build(
         r#"
-import "resource.kero" as r
+import "resource.vro" as r
 fn fail()->Result[I64,IoError]{let l=r.Resource.new(1);Err(IoError.Read)}
 fn prepare(move a:r.Resource,b:I64)->Unit{}
 fn early()->Result[I64,IoError]{prepare(r.Resource.new(2),fail()?);Ok(0)}
@@ -401,14 +401,14 @@ fn main()->I64{
         b"1\n2\nE3\n4\n4\n6\n5\n7\n8\nXX",
         b"",
     );
-    let foreign=directory.write("foreign.kero","import \"resource.kero\" as r\nimpl Drop for r.Resource{fn drop(mut self:r.Resource)->Unit{}}\nfn main()->I64{0}");
-    assert!(kero::compile(&foreign).err().unwrap().contains("N003"));
+    let foreign=directory.write("foreign.vro","import \"resource.vro\" as r\nimpl Drop for r.Resource{fn drop(mut self:r.Resource)->Unit{}}\nfn main()->I64{0}");
+    assert!(vero::compile(&foreign).err().unwrap().contains("N003"));
     let explicit = directory.write(
-        "explicit.kero",
-        "import \"resource.kero\" as r\nfn main()->I64{r.Resource.new(1).drop(unknown);0}",
+        "explicit.vro",
+        "import \"resource.vro\" as r\nfn main()->I64{r.Resource.new(1).drop(unknown);0}",
     );
     assert!(
-        kero::compile(&explicit)
+        vero::compile(&explicit)
             .err()
             .unwrap()
             .contains("Drop cannot be called explicitly")
@@ -431,7 +431,7 @@ fn main()->I64{let earlier=R{n:1};let later=R{n:2};0}
         70,
         b"2\n",
         trap::message(
-            &binary.with_extension("kero"),
+            &binary.with_extension("vro"),
             "1/zero",
             "integer arithmetic overflow or zero divisor",
         )

@@ -6,7 +6,7 @@ use std::process::Command;
 
 #[test]
 fn standalone_runtime_allocator_and_io_contracts() {
-    let directory = std::env::temp_dir().join(format!("kero-runtime-test-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("vero-runtime-test-{}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let binary = directory.join("runtime-tests");
     let compiler = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))

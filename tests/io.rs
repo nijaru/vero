@@ -12,7 +12,7 @@ fn io_numeric_signatures_require_explicit_signed_conversion() {
         "let source:I64=-1;let _=argument(U64.from(source))",
         "let source:I64=-1;let _=read_file(b\"missing\",U64.from(source))",
     ] {
-        kero::check_source(&format!("fn main()->Unit{{{body};()}}")).unwrap();
+        vero::check_source(&format!("fn main()->Unit{{{body};()}}")).unwrap();
     }
     for body in [
         "let _=argument(-1)",
@@ -22,7 +22,7 @@ fn io_numeric_signatures_require_explicit_signed_conversion() {
         "let source:I64=1;let _=print_u64(source)",
         "let source:U64=1;let _=print_i64(source)",
     ] {
-        let error = kero::check_source(&format!("fn main()->Unit{{{body};()}}"))
+        let error = vero::check_source(&format!("fn main()->Unit{{{body};()}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted: {body}"));
         assert_eq!(error.code, "T001", "{}: {body}", error.message);

@@ -8,10 +8,10 @@ use support::{Directory, expect};
 fn native_traps_keep_the_operation_site_across_operands_and_imported_calls() {
     let directory = Directory::new();
     let math = directory.write(
-        "math.kero",
+        "math.vro",
         "pub fn add(left:I64,right:I64)->I64{\n    left+right\n}\n",
     );
-    let text = r#"import "math.kero" as math
+    let text = r#"import "math.vro" as math
 fn number(mark:I64,value:I64)->I64{let _=print_i64(mark);value}
 fn main()->Result[I64,IoError]{
     let mode=argument(1)?.len()
@@ -21,7 +21,7 @@ fn main()->Result[I64,IoError]{
 }
 "#;
     let binary = directory.build(text, "site");
-    let source = binary.with_extension("kero");
+    let source = binary.with_extension("vro");
     let message = "integer arithmetic overflow or zero divisor";
     let expected = [
         trap::message(&math, "left+right", message),

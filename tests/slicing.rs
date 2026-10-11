@@ -16,7 +16,7 @@ fn main()->I64{var raw=bytes();match cut(&raw){Ok(part)=>{I64.from(part.len())},
         r#"struct Row['a]{part:TextView['a]}
 fn main()->Result[I64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved.at(0).count_scalars()))}"#,
     ] {
-        kero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"fn main()->I64{var raw=bytes();let result=raw.try_slice(0,0);raw.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
@@ -29,7 +29,7 @@ fn main()->I64{var raw=bytes();let result=cut(&raw);raw.push(255);match result{O
         r#"fn main()->I64{var raw=bytes();let parent=&mut raw;let result=parent.try_slice(0,0);parent.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
     ] {
         assert!(
-            kero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
+            vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
             "must preserve source loan: {source}"
         );
     }
@@ -42,7 +42,7 @@ fn main()->I64{var raw=bytes();let result=cut(&raw);raw.push(255);match result{O
         r#"fn main()->I64{let _=SliceError.Boundary();0}"#,
     ] {
         assert_eq!(
-            kero::check_source(source).err().expect("type error").code,
+            vero::check_source(source).err().expect("type error").code,
             "T001",
             "{source}"
         );
@@ -140,25 +140,25 @@ fn native_slicing_operands_run_once_before_errors_and_traps() {
             "let _=mark().slice(offset(2,2),offset(3,3));0",
             "1\n2\n3\n",
             70,
-            "kero trap: text slice boundary invalid\n",
+            "vero trap: text slice boundary invalid\n",
         ),
         (
             "let _=mark().slice(offset(2,1),offset(3,2));0",
             "1\n2\n3\n",
             70,
-            "kero trap: text slice boundary invalid\n",
+            "vero trap: text slice boundary invalid\n",
         ),
         (
             "let _=mark().slice(offset(2,2),offset(3,4));0",
             "1\n2\n3\n",
             70,
-            "kero trap: slice bounds invalid\n",
+            "vero trap: slice bounds invalid\n",
         ),
         (
             "let _=b\"abc\".slice(offset(2,2),offset(3,1));0",
             "2\n3\n",
             70,
-            "kero trap: slice bounds invalid\n",
+            "vero trap: slice bounds invalid\n",
         ),
         (
             "let _=mark().try_slice(offset(2,2),offset(3,3))?;Ok(0)",
@@ -201,9 +201,9 @@ fn main()->{output}{{let _guard=Mark{{n:9}};{expression}}}
                 .strip_suffix(";0")
                 .unwrap();
             trap::message(
-                &binary.with_extension("kero"),
+                &binary.with_extension("vro"),
                 operation,
-                stderr.strip_prefix("kero trap: ").unwrap().trim_end(),
+                stderr.strip_prefix("vero trap: ").unwrap().trim_end(),
             )
         } else {
             stderr.into()

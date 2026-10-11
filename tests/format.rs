@@ -14,7 +14,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         "let a=0xFF;let b=0b1_0;let c=1.00e+0;",
         "if a&b==b {1}else{0}}\n",
     );
-    let formatted = kero::format_source(source).unwrap();
+    let formatted = vero::format_source(source).unwrap();
     assert!(
         formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n#[must_use]\npub struct Row")
     );
@@ -25,7 +25,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         formatted.contains("0xFF") && formatted.contains("0b1_0") && formatted.contains("1.00e+0")
     );
     assert!(formatted.contains("if (a & b) == b"));
-    assert_eq!(kero::format_source(&formatted).unwrap(), formatted);
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
 
     for source in [
         "import std.text as words\nfn main()->I64{let text=words.Text.new();I64.from(text.len())}",
@@ -42,8 +42,8 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         "# only a comment without a final newline",
         "",
     ] {
-        let once = kero::format_source(source).unwrap();
-        assert_eq!(kero::format_source(&once).unwrap(), once, "{source}");
+        let once = vero::format_source(source).unwrap();
+        assert_eq!(vero::format_source(&once).unwrap(), once, "{source}");
     }
     for source in [
         ")",
@@ -51,7 +51,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         "fn main()->I64{1<2<3}",
         "fn main()->I64{é}",
     ] {
-        let error = kero::format_source(source).unwrap_err();
+        let error = vero::format_source(source).unwrap_err();
         assert!(error.span.start <= error.span.end && error.span.end <= source.len());
     }
 }
@@ -60,11 +60,11 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
 fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_inputs() {
     let directory = Directory::new();
     let path = directory.write(
-        "sub/worker-file.kero",
-        "import \"missing.kero\" as missing\nfn main()->I64{1}\n",
+        "sub/worker-file.vro",
+        "import \"missing.vro\" as missing\nfn main()->I64{1}\n",
     );
     let cli = |flags: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_kero"))
+        Command::new(env!("CARGO_BIN_EXE_vero"))
             .arg("fmt")
             .arg(&path)
             .args(flags)
@@ -72,7 +72,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
             .unwrap()
     };
     let original = fs::read(&path).unwrap();
-    let expected = kero::format_source(std::str::from_utf8(&original).unwrap()).unwrap();
+    let expected = vero::format_source(std::str::from_utf8(&original).unwrap()).unwrap();
     let output = cli(&[]);
     assert!(
         output.status.success(),
@@ -98,14 +98,14 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     let invalid = fs::read(&path).unwrap();
     let failure = cli(&["--write"]);
     assert_eq!(failure.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&failure.stderr).contains("worker-file.kero:1:"));
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("worker-file.vro:1:"));
     assert_eq!(fs::read(&path).unwrap(), invalid);
     assert!(fs::read_dir(path.parent().unwrap()).unwrap().all(|entry| {
         !entry
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".kero-")
+            .starts_with(".vero-")
     }));
 
     #[cfg(unix)]
@@ -113,9 +113,9 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
         use std::os::unix::fs::{PermissionsExt, symlink};
         fs::write(&path, "fn main()->I64{1}").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-        let link = path.parent().unwrap().join("linked.kero");
+        let link = path.parent().unwrap().join("linked.vro");
         symlink(&path, &link).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_kero"))
+        let output = Command::new(env!("CARGO_BIN_EXE_vero"))
             .arg("fmt")
             .arg(&link)
             .arg("--write")
@@ -155,13 +155,13 @@ let result:Result[I64,NumericError]=(8).try_add(1);
 let value=match result{Ok(v)=>{v},Err(e)=>{0}};print_i64(value)?;Ok(0)
 }
 "#;
-    let path = directory.write("main.kero", source);
+    let path = directory.write("main.vro", source);
     let before = directory.build(source, "before");
     let first = Command::new(&before).output().unwrap();
-    let formatted = kero::format_source(source).unwrap();
+    let formatted = vero::format_source(source).unwrap();
     assert!(formatted.contains("(marked(5) & marked(1)) == 1"));
     assert!(formatted.contains("99;"));
-    assert_eq!(kero::format_source(&formatted).unwrap(), formatted);
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
     fs::write(path, &formatted).unwrap();
     let after = directory.build(&formatted, "after");
     let second = Command::new(after).output().unwrap();

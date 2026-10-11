@@ -23,7 +23,7 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
         "var n=7;let empty:Pick=Pick.Empty;*select(move empty,&mut n)",
         "var n=7;var m=8;var slot=Pick.Full(&mut n);let old=child(slot);slot=Pick.Full(&mut m);let fresh=child(slot);read(move old)+read(move fresh)",
     ] {
-        kero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
     }
 }
 
@@ -34,7 +34,7 @@ fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
         "let v=ghost();read(move v)",
         "let v=ghost();match move v{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
     ] {
-        let error = kero::check_source(&format!("{TYPES}\n{ghost}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{TYPES}\n{ghost}\nfn main()->I64{{{body}}}"))
             .err()
             .expect("missing DATA must fail");
         assert_eq!(error.code, "B002", "{}", error.message);
@@ -44,14 +44,14 @@ fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
         "var n=7;let p=&mut n;let child=&*p;let value=read(Pick.Full(move p));value+*child",
         "var n=7;var slot=Pick.Full(&mut n);match slot{Pick.Empty=>{0},Pick.Full(p)=>{slot=Pick.Empty;**p}}",
     ] {
-        let error = kero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}"))
             .err()
             .expect("suspended parent must fail");
         assert_eq!(error.code, "B002", "{}", error.message);
     }
-    let error=kero::check_source(&format!("{TYPES}\n{ghost}\nfn bad(move p:&'static mut I64)->I64{{*select(ghost(),move p)}}\nfn main()->I64{{0}}")).err().expect("all eligible sources remain obligations");
+    let error=vero::check_source(&format!("{TYPES}\n{ghost}\nfn bad(move p:&'static mut I64)->I64{{*select(ghost(),move p)}}\nfn main()->I64{{0}}")).err().expect("all eligible sources remain obligations");
     assert_eq!(error.code, "B002", "{}", error.message);
-    let error=kero::check_source(&format!("{TYPES}\nfn main()->I64{{var n=7;let slot=Pick.Full(&mut n);match slot{{Pick.Empty=>{{}},Pick.Full(p)=>{{**p=8}}}};0}}")).err().expect("read matching cannot grant mutation");
+    let error=vero::check_source(&format!("{TYPES}\nfn main()->I64{{var n=7;let slot=Pick.Full(&mut n);match slot{{Pick.Empty=>{{}},Pick.Full(p)=>{{**p=8}}}};0}}")).err().expect("read matching cannot grant mutation");
     assert_eq!(error.code, "B004", "{}", error.message);
 }
 
@@ -67,13 +67,13 @@ fn sparse['a](move mut r:Result[&'a mut I64,IoError])->Result[I64,IoError]{match
         "var a=1;var b=2;var p=&mut a;var q=&mut b;let v=pointer(&mut p,&mut q);let _=read(move v);*p+*q",
         "var n=7;let r:Result[&mut I64,IoError]=Err(IoError.Read);match sparse(move r){Ok(n)=>{n},Err(_)=>{0}}",
     ] {
-        kero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for body in [
         "var n=7;var slot:Pick=Pick.Empty;let r=maybe(slot,&mut n,false);let parent=read(move slot);let child=match move r{Ok(v)=>{read(move v)},Err(_)=>{0}};parent+child",
         "var a=1;var b=2;var p=&mut a;var q=&mut b;let v=pointer(&mut p,&mut q);let bad=*q;bad+read(move v)",
     ] {
-        let error = kero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}"))
             .err()
             .expect("success-only authority cannot repair conflicting slots");
         assert_eq!(error.code, "B002", "{}", error.message);
@@ -133,7 +133,7 @@ fn conditional_cleanup_retains_children_and_missing_data_obligations() {
         ("", "var n=0;let work=Work.Left(Edit{value:&mut n});n"),
         ("fn ghost()->Work['static]{ghost()}", "let work=ghost();0"),
     ] {
-        let error = kero::check_source(&format!("{CLEANUP}\n{extra}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{CLEANUP}\n{extra}\nfn main()->I64{{{body}}}"))
             .err()
             .expect("cleanup cannot waive DATA or suspension");
         assert_eq!(error.code, "B002", "{}", error.message);

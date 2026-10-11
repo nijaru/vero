@@ -24,7 +24,7 @@
 
 ## Verification
 
-- Use the latest stable Rust until Kero is self-hosted. Do not maintain or run
+- Use the latest stable Rust until Vero is self-hosted. Do not maintain or run
   older-Rust compatibility gates.
 - Run `cargo fmt --all -- --check`, `cargo test --locked --workspace`, and
   `cargo clippy --locked --workspace --all-targets -- -D warnings`.
@@ -33,7 +33,7 @@
   tool directory (or put it on `PATH`). Programs are optimized in both profiles.
 - `src/runtime.rs` is embedded standalone source, not a compiler module. Also run
   `rustfmt --edition=2024 --check src/runtime.rs` and
-  `clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-runtime.rmeta -D warnings`.
+  `clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/vero-runtime.rmeta -D warnings`.
   `tests/runtime.rs` executes its allocator and I/O tests in workspace gates.
 - Exercise the actual CLI when changes affect module loading, arguments, native
   builds, or installation. `docs/conformance.md` describes evidence and gaps.
@@ -46,6 +46,6 @@
 
 Public contracts and concrete user/developer documentation belong here.
 Private project intent and cross-project research belong in the external
-knowledge repository under `projects/kero/`. The old Kero agent-context records,
+knowledge repository under `projects/vero/`. The old agent-context records,
 task stores, and memory database are retired; do not recreate them or use their
 plans as authority. Do not add an `ai/` tree or session notes.

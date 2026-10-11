@@ -101,7 +101,7 @@ for the Boundary payload even when Bounds is active. No subview pointer or TextV
 constructed on a failure edge.
 
 Owning Text and InvalidText are ordinary checked records from the embedded
-`std/text.kero`, using the existing opaque Bytes handle and generated field
+`std/text.vro`, using the existing opaque Bytes handle and generated field
 cleanup. `from_bytes` and `into_bytes` are checked source functions that relocate
 the handle without a new owner object or byte copy. Only the embedded defining
 module may use the private checked view/copy/append operations. The view operation
@@ -198,7 +198,7 @@ there is no separate runtime byte-range check.
 Operands evaluate left-to-right, Boolean operators short-circuit, and record
 initializers evaluate in written order. Normal and typed-error exits clean up
 initialized owners; traps, allocator abort, and process termination have no
-cleanup guarantee. Allocation failure is not a typed Kero error.
+cleanup guarantee. Allocation failure is not a typed Vero error.
 
 File reads check `limit + 1` for U64 overflow and addressable storage before
 opening, returning TooLarge on failure. They detect a byte beyond the cap,

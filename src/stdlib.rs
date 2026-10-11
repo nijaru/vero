@@ -23,8 +23,8 @@ impl Module {
     pub fn source(self) -> Source {
         match self {
             Self::Text => Source {
-                path: "<std/text.kero>".into(),
-                text: include_str!("../std/text.kero").into(),
+                path: "<std/text.vro>".into(),
+                text: include_str!("../std/text.vro").into(),
             },
         }
     }

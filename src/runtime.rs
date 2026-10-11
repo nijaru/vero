@@ -19,7 +19,7 @@
 //! traps and allocator failure provide no cleanup guarantee.
 
 #[cfg(not(all(unix, target_pointer_width = "64")))]
-compile_error!("Kero's internal native runtime requires a 64-bit Unix host");
+compile_error!("Vero's internal native runtime requires a 64-bit Unix host");
 
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error, realloc};
 use std::ffi::{CStr, OsStr, c_char, c_void};
@@ -81,7 +81,7 @@ fn report_trap(code: i64, location: &[u8]) -> ! {
     };
     if ignore_sigpipe().is_ok() {
         let mut stderr = std::io::stderr().lock();
-        let _ = writeln!(stderr, "kero trap: {message}").and_then(|()| {
+        let _ = writeln!(stderr, "vero trap: {message}").and_then(|()| {
             if location.is_empty() {
                 return Ok(());
             }
@@ -186,7 +186,7 @@ fn ignore_sigpipe() -> Result<(), IoError> {
     }
 }
 
-/// Initialize the private hosted process before entering Kero functions.
+/// Initialize the private hosted process before entering Vero functions.
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_init() {
     if ignore_sigpipe().is_err() {
@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn argument_copies_only_selected_unix_bytes() {
         let args = [
-            CString::new("kero-executable").unwrap(),
+            CString::new("vero-executable").unwrap(),
             CString::new(b"\xffarg").unwrap(),
         ];
         let argv = args.each_ref().map(|arg| arg.as_ptr());
@@ -1138,7 +1138,7 @@ mod tests {
                 .unwrap()
                 .as_nanos();
             let path =
-                std::env::temp_dir().join(format!("kero-runtime-{}-{nonce}", std::process::id()));
+                std::env::temp_dir().join(format!("vero-runtime-{}-{nonce}", std::process::id()));
             std::fs::create_dir(&path).unwrap();
             Self(path)
         }
@@ -1227,7 +1227,7 @@ mod tests {
     fn probe(mode: &str) -> Output {
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "tests::process_probe", "--nocapture", "--quiet"])
-            .env("KERO_RUNTIME_TEST_PROBE", mode)
+            .env("VERO_RUNTIME_TEST_PROBE", mode)
             .output()
             .unwrap()
     }
@@ -1256,7 +1256,7 @@ mod tests {
 
     #[test]
     fn process_probe() {
-        let Ok(mode) = std::env::var("KERO_RUNTIME_TEST_PROBE") else {
+        let Ok(mode) = std::env::var("VERO_RUNTIME_TEST_PROBE") else {
             return;
         };
         // SAFETY: each mode builds live owners and matching layouts. Deliberately
@@ -1279,7 +1279,7 @@ mod tests {
                     let mut list = Box::new(RawList::new(ptr::null_mut(), 0, 1, None));
                     list.len = usize::MAX;
                     let mut handle = Box::into_raw(list).cast();
-                    let location = b"huge.kero:4:9";
+                    let location = b"huge.vro:4:9";
                     k_rt_list_push(
                         &mut handle,
                         ptr::null_mut(),
@@ -1348,13 +1348,13 @@ mod tests {
             let result = probe(mode);
             assert_eq!(result.status.code(), Some(70), "{mode}: {result:?}");
             let site = if mode == "overflow" {
-                "  at huge.kero:4:9\n"
+                "  at huge.vro:4:9\n"
             } else {
                 ""
             };
             assert_eq!(
                 result.stderr,
-                format!("kero trap: {message}\n{site}").as_bytes()
+                format!("vero trap: {message}\n{site}").as_bytes()
             );
         }
     }

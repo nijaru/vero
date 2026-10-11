@@ -1,6 +1,6 @@
 # Language constitution
 
-This document sets Kero's purpose and design constraints. The
+This document sets Vero's purpose and design constraints. The
 [core design](core-design.md) defines the accepted language contract;
 [language.md](language.md) describes the implemented subset. Current
 implementation choices do not define the accepted design.

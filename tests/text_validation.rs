@@ -27,7 +27,7 @@ fn main()->Result[I64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]
         r#"fn main()->I64{var raw=bytes();raw.push(255);match TextView.validate(raw.view()){
 Ok(text)=>{I64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{I64.from(offset)}}}}}"#,
     ] {
-        kero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     for source in [
         r#"fn decode['a](raw:&'a Bytes)->Result[TextView['a],Utf8Error]{TextView.validate(raw.view())}
@@ -45,7 +45,7 @@ fn main()->I64{var raw=bytes();let text=choose("é",&raw);raw.push(255);I64.from
 fn main()->I64{var raw=bytes();let text=choose("é",raw.view());raw.push(255);I64.from(text.count_scalars())}"#,
     ] {
         assert!(
-            kero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
+            vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
             "must reject invalid source lifetime/access: {source}"
         );
     }
@@ -62,7 +62,7 @@ fn main()->I64{0}"#,
         r#"fn main()->I64{let _=TextView.validate();0}"#,
         r#"fn main()->I64{let _=Utf8Error.InvalidSequence();0}"#,
     ] {
-        assert!(kero::check_source(source).is_err(), "{source}");
+        assert!(vero::check_source(source).is_err(), "{source}");
     }
 }
 

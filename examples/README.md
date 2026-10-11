@@ -1,14 +1,14 @@
 # Owned record parser
 
-`records/main.kero` imports `records/rows.kero`, reads a bounded file, transfers
+`records/main.vro` imports `records/rows.vro`, reads a bounded file, transfers
 the input into a parser, retains owned bytes and record offsets, then prints
 the count and borrowed key slices. This is the CPU qualification workload.
 
 ```sh
-cargo run --locked -- check examples/records/main.kero
-cargo run --locked -- build examples/records/main.kero -o target/records
+cargo run --locked -- check examples/records/main.vro
+cargo run --locked -- build examples/records/main.vro -o target/records
 target/records examples/records/input.txt
-cargo run --locked -- run examples/records/main.kero -- examples/records/input.txt
+cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
 ```
 
 ## Input and results

@@ -82,19 +82,19 @@ fn implicit_field_cleanup_requires_supplied_unsuspended_referents() {
         "var n=0;{let edit=Edit{value:&mut n};let relocated=move edit};n",
         "var n=0;let _=*Edit{value:&mut n}.value;n",
     ] {
-        kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}")).unwrap();
     }
     let read = r#"
 struct Read['a]{value:&'a I64}
 impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{let _=print_i64(*self.value)}}
 "#;
     // The child's implicit last use occurs before the parent's cleanup.
-    kero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}};n}}")).unwrap();
+    vero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}};n}}")).unwrap();
     for body in [
         "var n=0;let edit=Edit{value:&mut n};n",
         "var n=0;let result={let edit=Edit{value:&mut n};&*edit.value};*result",
     ] {
-        let error = kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, "B002", "{body}: {}", error.message);
@@ -108,21 +108,21 @@ fn add(a:I64,b:I64)->I64{a+b}
         "take_later(Edit{value:&mut n},n)",
         "let _=add(Edit{value:&mut n}.read(),n)",
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             "{EDIT}\n{preparations}\nfn main()->I64{{var n=0;{expression};0}}"
         ))
         .err()
         .unwrap();
         assert_eq!(error.code, "B002", "{expression}: {}", error.message);
     }
-    kero::check_source(&format!(
+    vero::check_source(&format!(
         "{EDIT}\n{preparations}\nfn main()->I64{{var n=0;let _=Edit{{value:&mut n}}.read();n}}"
     ))
     .unwrap();
     let ghost = format!(
         "{EDIT}\nfn ghost()->Edit['static]{{ghost()}}\nfn main()->I64{{let edit=ghost();0}}"
     );
-    assert_eq!(kero::check_source(&ghost).err().unwrap().code, "B002");
+    assert_eq!(vero::check_source(&ghost).err().unwrap().code, "B002");
     let grow = r#"
 struct Read['a]{value:ByteView['a]}
 impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}
@@ -138,7 +138,7 @@ fn main()->I64{
 "#;
     // Reverse declaration order would destroy the parent before a child whose
     // only remaining use is another destructor. Owning the parent is no repair.
-    assert_eq!(kero::check_source(grow).err().unwrap().code, "B002");
+    assert_eq!(vero::check_source(grow).err().unwrap().code, "B002");
 }
 
 #[test]
@@ -150,14 +150,14 @@ fn full_expression_cleanup_observes_newly_stored_child_demand() {
         "var n=0;var p=&n;p=&*Edit{value:&mut n}.value;*p",
         "var n=0;var spare=0;var p=&mut spare;p=&mut *Edit{value:&mut n}.value;*p",
     ] {
-        let error = kero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, "B002", "{body}: {}", error.message);
     }
     // No continuation demand means the child is no longer used; last use is
     // still distinct from lexical descriptor destruction.
-    kero::check_source(&format!(
+    vero::check_source(&format!(
         "{EDIT}\nfn main()->I64{{var n=0;let p=&*Edit{{value:&mut n}}.value;n}}"
     ))
     .unwrap();
@@ -165,19 +165,19 @@ fn full_expression_cleanup_observes_newly_stored_child_demand() {
 
 #[test]
 fn destructor_writes_keep_surviving_caller_slots_valid() {
-    kero::check_source(&format!("{PUBLISH}\nfn main()->I64{{let source=bytes();var view:ByteView=b\"S\";{{let publish=Publish{{target:&mut view,source:&source}}}};I64.from(view.len())}}")).unwrap();
+    vero::check_source(&format!("{PUBLISH}\nfn main()->I64{{let source=bytes();var view:ByteView=b\"S\";{{let publish=Publish{{target:&mut view,source:&source}}}};I64.from(view.len())}}")).unwrap();
     let bad = format!(
         "{PUBLISH}\nfn main()->I64{{var view:ByteView=b\"S\";{{let source=bytes();let publish=Publish{{target:&mut view,source:&source}}}};I64.from(view.len())}}"
     );
-    assert_eq!(kero::check_source(&bad).err().unwrap().code, "B003");
+    assert_eq!(vero::check_source(&bad).err().unwrap().code, "B003");
     let immutable = format!(
         "{PUBLISH}\nfn main()->I64{{let source=bytes();let view=b\"S\";let publish=Publish{{target:&mut view,source:&source}};0}}"
     );
-    assert_eq!(kero::check_source(&immutable).err().unwrap().code, "B004");
+    assert_eq!(vero::check_source(&immutable).err().unwrap().code, "B004");
     let taken = format!(
         "{PUBLISH}\nfn bad['a](mut view:ByteView['a],move source:Bytes)->Unit{{let publish=Publish{{target:&mut view,source:&source}}}}\nfn main()->I64{{0}}"
     );
-    assert_eq!(kero::check_source(&taken).err().unwrap().code, "B003");
+    assert_eq!(vero::check_source(&taken).err().unwrap().code, "B003");
 }
 
 #[test]
@@ -186,18 +186,18 @@ fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
     let read = format!(
         "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(mut self:Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
     );
-    kero::check_source(&read).unwrap();
+    vero::check_source(&read).unwrap();
     let write = format!(
         "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(mut self:Inspect['a,'b])->Unit{{*self.inner.value=1}}}}\nfn main()->I64{{0}}"
     );
-    assert_eq!(kero::check_source(&write).err().unwrap().code, "B004");
+    assert_eq!(vero::check_source(&write).err().unwrap().code, "B004");
     for declarations in [
         "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
         "struct E['a]{items:List[Edit['a]]}",
     ] {
         assert_eq!(
-            kero::check_source(&format!("{EDIT}\n{declarations}\nfn main()->I64{{0}}"))
+            vero::check_source(&format!("{EDIT}\n{declarations}\nfn main()->I64{{0}}"))
                 .err()
                 .unwrap()
                 .code,

@@ -151,7 +151,7 @@ the origin of an escaping reference. An API that lends storage beyond the call
 uses an explicit reference or borrowed-view parameter type. Borrowed values
 already carried by an argument may be forwarded with their declared origins.
 
-```kero
+```vero
 fn size(data: Bytes) -> U64 { data.len() }
 fn append(mut data: Bytes, byte: U8) -> Unit { data.push(byte) }
 fn normalize(move mut data: Bytes) -> Bytes { data }
@@ -218,7 +218,7 @@ not alias; different origin names do not prove disjointness.
 Origin parameters use apostrophe names in existing bracket syntax. Explicit
 bounds use `where`; aggregate definitions expose the origins their fields use.
 
-```kero
+```vero
 pub struct Entry['a] {
     pub piece: ByteView['a]
 }
@@ -242,7 +242,7 @@ Nominal type definitions must declare field origins; local annotations may
 use `'_` or omit origins for inference. Do not add a second `from` contract
 notation: elision handles the simple cases and named origins handle storage.
 
-```kero
+```vero
 fn prefix(data: ByteView, end: U64) -> ByteView { data.slice(0, end) }
 fn field(row: &Row) -> &Bytes { &row.payload }
 fn forward['a](entry: Entry['a]) -> ByteView['a] { entry.piece }
@@ -285,7 +285,7 @@ writes and exclusive access. Compatible shared reads remain possible. A shared
 loan cannot manufacture exclusivity. Copying a shared child preserves these
 restrictions.
 
-```kero
+```vero
 let whole = &mut data
 edit(&mut *whole)
 whole.push(66)
@@ -315,7 +315,7 @@ be a checked parent or child of a returned descriptor. Preserve that lineage:
 the child is usable while conflicting parent access remains suspended until
 the child ends. Replacing a slot never retargets children of its previous value.
 
-```kero
+```vero
 fn replace_parent['a](mut parent: &'a mut I64, move replacement: &'a mut I64)
     -> &'a mut I64 {
     parent = move replacement
@@ -361,7 +361,7 @@ through indirection; recursive data requires nominal declaration identity.
 
 The standard collection vocabulary shares one model:
 
-```kero
+```vero
 type Bytes = List[U8]
 type ByteView['a] = Slice['a, U8]
 type ByteViewMut['a] = SliceMut['a, U8]
@@ -439,7 +439,7 @@ whether the descriptor slot or its referent was intended. Types with custom
 Drop cannot undergo consuming record or enum-payload destructuring. Fresh
 owned values may be moved explicitly; no match clones a payload.
 
-```kero
+```vero
 match message {
     Message.Data(data) => { inspect(*data) },
     Message.Empty => { () }
@@ -457,7 +457,7 @@ Branch result types must agree except for nonreturning paths.
 Whole-record bindings use ordinary acquisition: Copy records copy; whole affine
 records transfer. An explicit `move` is optional:
 
-```kero
+```vero
 let Packet { header, payload } = packet
 let Envelope { packet: Packet { payload: data, .. }, .. } = envelope
 ```
@@ -512,7 +512,7 @@ constant-condition branches instead of silently deleting them.
 
 Use bracket arguments for types, origins, and explicit call specialization:
 
-```kero
+```vero
 struct Pair[T] { first: T, second: T }
 fn duplicate[T: Copy](value: T) -> Pair[T] {
     Pair[T] { first: value, second: value }
@@ -553,7 +553,7 @@ constructors cannot collide with inherent members. Trait member sets
 are separate, as specified below. Do not select overloads by argument type or
 import order.
 
-```kero
+```vero
 impl Counter {
     pub fn get(self: Counter) -> I64 { self.value }
     pub fn add(mut self: Counter, amount: I64) -> Unit {
@@ -623,7 +623,7 @@ explicit trait parameters and callbacks cover the intended initial abstractions.
 names. Standard containers, aliases, Result/Option, and their constructors are
 prelude declarations with resolved identities, not name-shaped backend rules.
 
-```kero
+```vero
 trait Equal {
     fn equals(self: Self, other: Self) -> Bool
 }
@@ -680,7 +680,7 @@ explicit complete list. An explicitly written list is exhaustive, even if empty;
 reject undeclared captures and construct listed captures in written order.
 Captures follow the same access meanings as parameters:
 
-```kero
+```vero
 let larger = fn [limit](value: I64) -> Bool { value > limit }
 var count = 0
 var observe = mut fn [mut count](value: I64) -> Unit { count = count + 1 }
@@ -735,7 +735,7 @@ invocation binders. Explicit named free origins remain fixed. A closure's captur
 origins are not output-elision candidates. A local explicit `'_` result origin
 may be inferred from its captures/expected type, without extending those loans.
 
-```kero
+```vero
 let identity_ref: for['a] fn(value: &'a I64) -> &'a I64 = ref_identity[I64]
 
 # In a scope declaring 'saved:
@@ -745,7 +745,7 @@ let fixed = fn [piece](value: &I64) -> ByteView['saved] { piece }
 
 Copying a captured shared view can return its declared external origin:
 
-```kero
+```vero
 fn example['saved](piece: ByteView['saved]) -> U64 {
     let forward = fn [piece]() -> ByteView['saved] { piece }
     forward().len()
@@ -775,7 +775,7 @@ concrete type, not a caller-chosen type or an erased interface. The closed form
 is `-> impl fn(value: I64) -> Bool`; `mut fn` and `move fn` describe the public
 environment requirement in the same way as callable bounds.
 
-```kero
+```vero
 fn above(limit: I64) -> impl fn(value: I64) -> Bool {
     fn(value) { value > limit }
 }
@@ -998,7 +998,7 @@ once, with a taking error argument, only on Err; Ok forwards its success owner
 unchanged and cleans up the unused callback. Callback/environment cleanup follows
 the ordinary rules.
 
-```kero
+```vero
 let input = io.read_file(path, limit).map_err(AppError.Input)?
 ```
 

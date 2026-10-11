@@ -44,7 +44,7 @@ fn pair(left: I64, right: I64) -> I64 { left + right }
         "var data=bytes();var saved=list();saved.push(data.view());saved.push(b\"A\");I64.from(saved.at(0).len())",
         "let error=Err(false);var values=list();values.push(error);let _:List[Result[I64,Bool]]=values;0",
     ] {
-        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
     }
 }
@@ -60,7 +60,7 @@ fn unresolved_conflicting_and_recursive_components_diagnose_without_defaults() {
         "var values=list();values.push(values);0",
         "var a=list();var b=list();a.push(b);b.push(a);0",
     ] {
-        let error = kero::check_source(&format!("fn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, "T001", "{body}: {}", error.message);
@@ -91,7 +91,7 @@ fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
             "B001",
         ),
     ] {
-        let error = kero::check_source(&format!("fn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {}", error.message);

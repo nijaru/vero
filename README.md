@@ -1,6 +1,6 @@
-# Kero
+# Vero
 
-Kero is an experimental systems language with affine owned data, explicit
+Vero is an experimental systems language with affine owned data, explicit
 references, borrowed byte views, and typed errors. Its Rust compiler checks a
 program before lowering it through MLIR/LLVM to a native executable.
 The language and its APIs are unstable.
@@ -28,10 +28,10 @@ Build and run the two-module record parser:
 
 ```sh
 cargo build --locked
-cargo run --locked -- check examples/records/main.kero
-cargo run --locked -- build examples/records/main.kero -o target/records
+cargo run --locked -- check examples/records/main.vro
+cargo run --locked -- build examples/records/main.vro -o target/records
 target/records examples/records/input.txt
-cargo run --locked -- run examples/records/main.kero -- examples/records/input.txt
+cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
 ```
 
 It reads `key=value\n` records, retains the owned input and record offsets,

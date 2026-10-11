@@ -17,7 +17,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         "let read=Read{view:b\"static\"};let moved=move read;0",
         "var reads:List[Read['static]]=list();reads.push(Read{view:b\"static\"});0",
     ] {
-        kero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         (
@@ -38,18 +38,18 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
             "B001",
         ),
     ] {
-        let error = kero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     // Even an empty hook conservatively uses borrowed referents.
     let empty = "struct Read['a]{view:ByteView['a]}\nimpl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}";
-    let error=kero::check_source(&format!("{empty}\nfn main()->I64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
+    let error=vero::check_source(&format!("{empty}\nfn main()->I64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
     assert_eq!(error.code, "B002");
     // A scalar result does not release a temporary receiver's cleanup loans.
     let method = "impl['a] Read['a]{fn size(self:Read['a])->U64{self.view.len()}}\nfn add(a:U64,b:U64)->U64{a+b}";
-    let error=kero::check_source(&format!("{SHARED}\n{method}\nfn main()->I64{{let data=bytes();I64.from(add(Read{{view:data.view()}}.size(),{{let taken=move data;0}}))}}")).err().unwrap();
+    let error=vero::check_source(&format!("{SHARED}\n{method}\nfn main()->I64{{let data=bytes();I64.from(add(Read{{view:data.view()}}.size(),{{let taken=move data;0}}))}}")).err().unwrap();
     assert_eq!(error.code, "B002");
 }
 
@@ -65,14 +65,14 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
         "let outer=Outer{inner:Read{view:b\"S\"}};0",
         "var data=bytes();let reads={var reads:List[Read]=list();reads.push(Read{view:data.view()});move reads};0",
     ] {
-        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for wrapper in [
         "let held=Choice.Full(Read{view:data.view()})",
         "var held:List[Read]=list();held.push(Read{view:data.view()})",
         "let held=Outer{inner:Read{view:data.view()}}",
     ] {
-        let error = kero::check_source(&format!(
+        let error = vero::check_source(&format!(
             "{declarations}\nfn main()->I64{{var data=bytes();{wrapper};data.push(65);0}}"
         ))
         .err()
@@ -89,7 +89,7 @@ fn borrowed_drop_keeps_element_exclusives_and_readonly_dependencies_guarded() {
         "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(mut self:R['a,'b])->Unit{}}",
     ] {
         assert_eq!(
-            kero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
+            vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
                 .err()
                 .unwrap()
                 .code,
@@ -97,19 +97,19 @@ fn borrowed_drop_keeps_element_exclusives_and_readonly_dependencies_guarded() {
         );
     }
     let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(mut self:R['a])->Unit{match self{R.Full(p)=>{*p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
-    assert_eq!(kero::check_source(readonly).err().unwrap().code, "B004");
+    assert_eq!(vero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"
 struct Via['a,'b]{view:&'a ByteView['b]}
 impl['a,'b] Drop for Via['a,'b]{fn drop(mut self:Via['a,'b])->Unit{let _=print_view(*self.view)}}
 fn main()->I64{var data=bytes();let carrier=data.view();let via=Via{view:&carrier};data.push(65);0}
 "#;
-    assert_eq!(kero::check_source(via).err().unwrap().code, "B002");
+    assert_eq!(vero::check_source(via).err().unwrap().code, "B002");
     let hidden = r#"
 struct Read['a]{p:&'a I64}
 impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{}}
 fn main()->I64{var n=0;let parent=&mut n;let read=Read{p:&*parent};*parent=1;0}
 "#;
-    assert_eq!(kero::check_source(hidden).err().unwrap().code, "B002");
+    assert_eq!(vero::check_source(hidden).err().unwrap().code, "B002");
 }
 
 #[test]
@@ -136,7 +136,7 @@ impl['a] Drop for Maybe['a]{{fn drop(mut self:Maybe['a])->Unit{{}}}}
         "let choice=Choice.Full(Read{view:b\"S\"});let moved=move choice;0",
         "var data=bytes();{let choice=Choice.Full(Read{view:data.view()})};data.push(65);0",
     ] {
-        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for (body, code) in [
         (
@@ -168,7 +168,7 @@ impl['a] Drop for Maybe['a]{{fn drop(mut self:Maybe['a])->Unit{{}}}}
             "B001",
         ),
     ] {
-        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);

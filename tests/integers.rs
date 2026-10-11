@@ -1,9 +1,9 @@
 mod support;
 #[path = "support/trap.rs"]
 mod trap;
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 const TYPES: [(&str, u32, bool); 8] = [
     ("I8", 8, true),
@@ -238,7 +238,7 @@ fn integer_failures_trap_after_evaluation_without_backend_poison() {
             &output,
             70,
             b"A",
-            trap::message(&binary.with_extension("kero"), operation, message).as_bytes(),
+            trap::message(&binary.with_extension("vro"), operation, message).as_bytes(),
         );
     }
 }

@@ -13,7 +13,7 @@ pub fn message(path: &Path, operation: &str, message: &str) -> String {
     let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
     let column = before.rsplit('\n').next().unwrap().len() + 1;
     format!(
-        "kero trap: {message}\n  at {}:{line}:{column}\n",
+        "vero trap: {message}\n  at {}:{line}:{column}\n",
         path.canonicalize().unwrap().display()
     )
 }

@@ -1,4 +1,4 @@
-use kero::check_source;
+use vero::check_source;
 
 fn rejects(source: &str, code: &str) {
     let error = match check_source(source) {

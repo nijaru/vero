@@ -150,7 +150,7 @@ impl Temporary {
     fn new(parent: &Path) -> Result<Self, String> {
         loop {
             let id = TEMPORARY_ID.fetch_add(1, Ordering::Relaxed);
-            let path = parent.join(format!(".kero-{}-{id}", std::process::id()));
+            let path = parent.join(format!(".vero-{}-{id}", std::process::id()));
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
             {

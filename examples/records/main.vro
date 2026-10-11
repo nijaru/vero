@@ -1,4 +1,4 @@
-import "rows.kero"
+import "rows.vro"
 
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?

@@ -1638,7 +1638,7 @@ mod tests {
 
     #[test]
     fn records_enums_modes_imports_matches_and_typed_calls() {
-        let text = r#"import "rows.kero"
+        let text = r#"import "rows.vro"
 pub struct Entry {
     pub
     index: rows.Index
@@ -1661,7 +1661,7 @@ pub fn handle(mut
 }
 "#;
         let module = parse(text, 4).unwrap();
-        assert_eq!(module.imports[0].path, ImportPath::File("rows.kero".into()));
+        assert_eq!(module.imports[0].path, ImportPath::File("rows.vro".into()));
         let Decl::Record {
             fields,
             public,
@@ -2370,7 +2370,7 @@ pub fn handle(mut
             "fn f() -> Int { 1 2 }",
             "fn f() -> Int { if X{value: true} { 1 } }",
             "fn f() -> Int:\n    1",
-            "pub import \"x.kero\"",
+            "pub import \"x.vro\"",
         ] {
             let error = parse(text, 3).unwrap_err();
             assert_eq!(error.span.source, 3, "{text}");

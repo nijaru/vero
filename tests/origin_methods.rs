@@ -30,7 +30,7 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
         "var row=Row.new(b\"S\");row.bump();let p=row.borrow();*p",
         "Token['static].count()+Token.count()",
     ] {
-        kero::check_source(&format!("{DECLARATIONS}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{DECLARATIONS}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
     for (source, code) in [
@@ -57,7 +57,7 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
         ("impl['_] Row['_]{}", "N001"),
         ("impl Row['_]{}", "T001"),
     ] {
-        let error = kero::check_source(&format!("{DECLARATIONS}\n{source}\nfn main()->I64{{0}}"))
+        let error = vero::check_source(&format!("{DECLARATIONS}\n{source}\nfn main()->I64{{0}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}: {}", error.message);
@@ -88,7 +88,7 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
             "T001",
         ),
     ] {
-        let result = kero::check_source(&format!("{source}\nfn main()->I64{{0}}"));
+        let result = vero::check_source(&format!("{source}\nfn main()->I64{{0}}"));
         if code.is_empty() {
             result.unwrap_or_else(|error| panic!("{source}: {}", error.message));
         } else {
@@ -100,7 +100,7 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
 #[test]
 fn native_origin_methods_keep_lending_slot_cleanup_and_prefix_contracts() {
     let directory = Directory::new();
-    directory.write("row.kero", r#"
+    directory.write("row.vro", r#"
 pub struct Row['a] { data:ByteView['a], n:I64, owned:Bytes }
 pub type Alias['a]=Row['a]
 impl['data] Row['data] {
@@ -123,7 +123,7 @@ impl['data] Signal['data] {
 "#);
     let binary = directory.build(
         r#"
-import "row.kero" as r
+import "row.vro" as r
 fn fail['a](move row:r.Row['a])->Result[I64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
@@ -154,10 +154,10 @@ fn main()->Result[I64,IoError]{
         b"",
     );
     let hidden = directory.write(
-        "hidden.kero",
-        "import \"row.kero\" as r\nfn main()->I64{r.Row.new(b\"A\").hidden(unknown)}",
+        "hidden.vro",
+        "import \"row.vro\" as r\nfn main()->I64{r.Row.new(b\"A\").hidden(unknown)}",
     );
-    assert!(kero::compile(&hidden).err().unwrap().contains("N003"));
-    let foreign = directory.write("foreign.kero", "import \"row.kero\" as r\nimpl['a] r.Alias['a]{fn steal(self:r.Row['a])->I64{0}}\nfn main()->I64{0}");
-    assert!(kero::compile(&foreign).err().unwrap().contains("N003"));
+    assert!(vero::compile(&hidden).err().unwrap().contains("N003"));
+    let foreign = directory.write("foreign.vro", "import \"row.vro\" as r\nimpl['a] r.Alias['a]{fn steal(self:r.Row['a])->I64{0}}\nfn main()->I64{0}");
+    assert!(vero::compile(&foreign).err().unwrap().contains("N003"));
 }

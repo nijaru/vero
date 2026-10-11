@@ -10,7 +10,7 @@ pub struct Directory(PathBuf);
 impl Directory {
     pub fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "kero-numbers-{}-{}",
+            "vero-numbers-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -24,9 +24,9 @@ impl Directory {
         path
     }
     pub fn build(&self, source: &str, name: &str) -> PathBuf {
-        let path = self.write(&format!("{name}.kero"), source);
+        let path = self.write(&format!("{name}.vro"), source);
         let binary = self.0.join(name);
-        let output = Command::new(env!("CARGO_BIN_EXE_kero"))
+        let output = Command::new(env!("CARGO_BIN_EXE_vero"))
             .arg("build")
             .arg(path)
             .arg("-o")

@@ -1,9 +1,9 @@
 mod support;
 #[path = "support/trap.rs"]
 mod trap;
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 #[test]
 fn collection_counts_offsets_and_byte_elements_require_unsigned_types() {
@@ -200,7 +200,7 @@ fn high_unsigned_offsets_trap_after_operands_without_unwinding() {
             70,
             stdout.as_bytes(),
             trap::message(
-                &binary.with_extension("kero"),
+                &binary.with_extension("vro"),
                 body.strip_prefix("let _=").unwrap_or(body),
                 message,
             )

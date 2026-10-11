@@ -38,7 +38,7 @@ fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
         "var n=1;edit(n);scalar(&mut n);n",
         "var n=1;var m=2;var p=&mut n;let q=&mut m;redirect(p,q);*p=7;*q",
     ] {
-        kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
     }
 }
@@ -98,12 +98,12 @@ fn redirect['a](mut slot: &'a mut I64, move other: &'a mut I64) -> Unit { slot =
         ("var n=1;var m=2;let p=&mut n;redirect(p,&mut m);0", "B004"),
         ("var n=1;var m=2;redirect(n,&mut m);0", "T001"),
     ] {
-        let error = kero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
-    let error = kero::check_source("fn steal(input:Bytes)->Bytes{input}\nfn main()->I64{0}")
+    let error = vero::check_source("fn steal(input:Bytes)->Bytes{input}\nfn main()->I64{0}")
         .err()
         .expect("read parameter is borrowed storage");
     assert_eq!(error.code, "B001");

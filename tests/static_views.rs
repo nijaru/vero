@@ -12,7 +12,7 @@ fn main()->I64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff"
         r#"fn choose['a,'b](text:TextView['a],raw:&'b Bytes)->TextView['a]{text}
 fn main()->I64{var raw=bytes();let text=choose("é",&raw);raw.push(255);I64.from(text.count_scalars())}"#,
     ] {
-        kero::check_source(source).unwrap();
+        vero::check_source(source).unwrap();
     }
     for source in [
         r#"fn main()->I64{let x:ByteView['static]="x";let _=x;0}"#,
@@ -23,7 +23,7 @@ fn main()->I64{0}"#,
         r#"fn main()->I64{let _=b"é".count_scalars();0}"#,
     ] {
         assert_eq!(
-            kero::check_source(source)
+            vero::check_source(source)
                 .err()
                 .expect("rejected type mismatch")
                 .code,
@@ -40,7 +40,7 @@ fn main()->I64{0}"#,
     ] {
         let invalid = format!(r#"fn main()->I64{{let _="{bytes}";0}}"#);
         assert_eq!(
-            kero::check_source(&invalid)
+            vero::check_source(&invalid)
                 .err()
                 .expect("rejected invalid UTF-8")
                 .code,
@@ -48,12 +48,12 @@ fn main()->I64{0}"#,
             "{bytes}"
         );
         let raw = format!(r#"fn main()->I64{{let _=b"{bytes}";0}}"#);
-        kero::check_source(&raw).unwrap();
+        vero::check_source(&raw).unwrap();
     }
     for malformed in [r"\x", r"\xz0", r"\x1"] {
         let source = format!(r#"fn main()->I64{{let _=b"{malformed}";0}}"#);
         assert_eq!(
-            kero::check_source(&source)
+            vero::check_source(&source)
                 .err()
                 .expect("malformed hex escape")
                 .code,
@@ -61,7 +61,7 @@ fn main()->I64{0}"#,
         );
     }
     assert_eq!(
-        kero::check_source("fn old(x:View['static])->Unit{}\nfn main()->I64{0}")
+        vero::check_source("fn old(x:View['static])->Unit{}\nfn main()->I64{0}")
             .err()
             .expect("no obsolete View alias")
             .code,

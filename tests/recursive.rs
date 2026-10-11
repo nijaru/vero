@@ -1,7 +1,7 @@
 mod support;
-use kero::check_source;
 use std::process::Command;
 use support::{Directory, expect};
+use vero::check_source;
 
 #[test]
 fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {

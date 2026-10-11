@@ -15,7 +15,7 @@ rustfmt --edition=2024 --check src/runtime.rs
 cargo test --locked --workspace
 cargo test --locked --workspace --release
 cargo clippy --locked --workspace --all-targets -- -D warnings
-clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/kero-runtime.rmeta -D warnings
+clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/vero-runtime.rmeta -D warnings
 ```
 
 Native tests need Rust and LLVM 23. Set `LLVM_BIN_DIR` to the LLVM tool directory,
@@ -29,7 +29,7 @@ results, not current compatibility requirements.
 Exercise the actual parser CLI as well:
 
 ```sh
-cargo run --locked -- run examples/records/main.kero -- examples/records/input.txt
+cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
 ```
 
 ## Coverage
@@ -114,7 +114,7 @@ independence. Native cases observe accepted-byte conversion, rejected-owner
 recovery, consuming conversion back to Bytes, multibyte/NUL/combining appends,
 shared slicing, and early-error cleanup/reporting. A nested-file case requires
 one standard Text identity across import aliases; a user file named
-`std/text.kero` must fail to resolve the trusted primitive. Standalone runtime
+`std/text.vro` must fail to resolve the trusted primitive. Standalone runtime
 checks exercise independent explicit copies and nonaliasing append, including
 empty input. These cases ran on macOS arm64; no other-host or fallible-allocation
 qualification is implied.
@@ -597,8 +597,8 @@ does not qualify bare-metal Linux, other distributions, or other libcs.
 
 The translated x86-64 runner reports a missing executable as child exit 127
 with empty output rather than a `NotFound` spawn error. A standalone Rust
-`Command::output` probe reproduced this outside Kero; native Linux arm64 returned
-`NotFound`. The Kero assertion remains unchanged. That runner passed formatting,
+`Command::output` probe reproduced this outside Vero; native Linux arm64 returned
+`NotFound`. The Vero assertion remains unchanged. That runner passed formatting,
 Clippy, checking/layout suites, eight native tests, the standalone runtime suite,
 and the parser CLI, but failed debug, release, and minimum-Rust workspace gates.
 

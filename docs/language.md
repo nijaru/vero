@@ -13,7 +13,7 @@ no meaning. Newlines or semicolons separate statements. A final expression is
 a block's value even with a trailing newline; a semicolon discards that value.
 Use parentheses to continue a multiline expression.
 
-`kero fmt SOURCE` prints a formatted copy of one parsed file. `--check` exits 1
+`vero fmt SOURCE` prints a formatted copy of one parsed file. `--check` exits 1
 when layout would change; `--write` replaces that file after successful parsing
 and staging. The two flags conflict. It does not load imports, type-check bodies,
 or invoke native tools. Malformed syntax produces the ordinary source-located
@@ -29,7 +29,7 @@ line-width-based wrapping. Replacement follows symlinks to a regular file,
 preserves permission bits, and detects changed contents before installation; it
 is not a concurrent editor lock.
 
-```kero
+```vero
 fn write(input: ByteView) -> Result[Unit, IoError] {
     print_view(input)
 }
@@ -62,7 +62,7 @@ one complete destructuring pattern must be distinct, except anonymous `_` leaves
 
 Records and variants are nominal:
 
-```kero
+```vero
 pub struct Row { pub start: I64, pub end: I64 }
 pub enum Error { Invalid(I64), Empty }
 ```
@@ -113,8 +113,8 @@ use declared parameters or `'static`. Type parameters are not implemented. The
 compiler limits each expanded alias type expression to 65,536 nodes to bound
 growth from compact alias graphs.
 
-`import "rows.kero"` loads a file relative to the importing source. Its
-filename stem supplies the ASCII alias; `import "rows.kero" as records` chooses
+`import "rows.vro"` loads a file relative to the importing source. Its
+filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses
 an explicit alias. Exported names use `rows.parse` or `records.Row`. `pub` exports
 a declaration. Files are canonicalized and checked once; duplicate aliases are
 rejected. Import cycles are allowed because imports execute no initialization.
@@ -126,7 +126,7 @@ build script.
 `import std.text as words` chooses another alias. It is parsed and checked as
 ordinary source in the same program, once per source graph. Only `std.text` is
 currently shipped; unknown standard modules diagnose. A quoted file path, even
-one named `std/text.kero`, remains an ordinary user module and gains no trusted
+one named `std/text.vro`, remains an ordinary user module and gains no trusted
 operations. In-memory `check_source` supports standard imports without a project
 path; relative file imports still require one.
 
@@ -151,7 +151,7 @@ destroys its referent.
 
 Parameter access is explicit at the declaration:
 
-```kero
+```vero
 fn size(input: Bytes) -> U64 { input.len() }
 fn append(mut input: Bytes, byte: U8) -> Unit { input.push(byte) }
 fn consume(move input: Bytes) -> U64 { input.len() }
@@ -193,7 +193,7 @@ right)` exchanges two nonoverlapping initialized writable places and returns Uni
 Omit `[T]` to infer it from the places. Embedded origins must agree invariantly;
 these operations do not convert values, clone owners, or allocate heap storage.
 
-```kero
+```vero
 var payload = bytes()
 let old = replace[Bytes](payload, bytes())
 let _ = move old
@@ -223,7 +223,7 @@ opaque or repeated-address summaries may still diagnose conservatively.
 
 Whole-record bindings acquire every field:
 
-```kero
+```vero
 let Packet { header, payload } = move packet
 var Packet { payload: data, header: _ } = make_packet()
 let Envelope { packet: Packet { payload: data, .. }, .. } = move envelope
@@ -268,7 +268,7 @@ Member names must be unique across all implementation blocks and cannot collide
 with fields or variant constructors. Members are private unless individually
 `pub`; public signatures obey the usual type-visibility rules.
 
-```kero
+```vero
 struct Counter { value: I64 }
 impl Counter {
     fn new(value: I64) -> Counter { Counter { value: value } }
@@ -282,7 +282,7 @@ impl Counter {
 
 Implementations may bind origins and declare outlives bounds:
 
-```kero
+```vero
 struct Row['data] { view: ByteView['data] }
 impl['data] Row['data] {
     fn new(view: ByteView['data]) -> Row['data] { Row { view: view } }
@@ -339,7 +339,7 @@ creates exclusive access. `*reference` denotes storage, not an owned value.
 Field access and method lookup follow references automatically. Reference
 receiver acquisition still obeys the declared adjustment above.
 
-```kero
+```vero
 struct Row { payload: Bytes }
 fn field(row: &Row) -> &Bytes { &row.payload }
 fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
@@ -361,7 +361,7 @@ peer guarantees.
 
 Function origin binders and outlives bounds express borrowing across calls:
 
-```kero
+```vero
 fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
 where 'a: 'out, 'b: 'out {
     if first { a } else { b }
@@ -409,7 +409,7 @@ shorten independently. `?` checks escaping error origins
 and may shorten an extracted shared success descriptor without reinterpreting a
 rigid Result application.
 
-```kero
+```vero
 fn wrap['a](input: ByteView['a]) -> Result[ByteView['a], Unit] { Ok(input) }
 fn save['a](mut target: Result[ByteView['a], Unit], input: ByteView['a]) -> Unit {
     target = Ok(input)
@@ -427,7 +427,7 @@ descriptor slot. Borrowing owned element data, however, prevents conflicting
 list growth or movement. Direct insertion and signature-permitted callee stores
 cannot retain temporary owners; bind the owner first.
 
-```kero
+```vero
 fn append['a](mut saved: List[ByteView['a]], value: ByteView['a]) -> Unit {
     saved.push(value)
 }
@@ -439,7 +439,7 @@ well-formedness requirements from all fields and variants, even inactive or
 phantom positions. Inputs supply these assumptions; outputs must prove them
 without inventing caller requirements from the body.
 
-```kero
+```vero
 struct Link['a, 'b] where 'a: 'b {
     first: ByteView['a]
     second: ByteView['b]
@@ -465,7 +465,7 @@ forwards its data loans; borrowing its slot retains the slot's storage instead.
 For `&'slot Link['a, 'b]`, input well-formedness supplies `'a: 'slot` and
 `'b: 'slot`, not their converses.
 
-```kero
+```vero
 fn copy['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> ByteView['a] { row.first }
 fn slot['slot, 'a, 'b](row: &'slot Link['a, 'b]) -> &'slot ByteView['a] {
     &row.first
@@ -547,7 +547,7 @@ Transferred break values retain ownership and loan obligations.
 Match arms are braced and exhaustive. A variant's single payload can bind a
 name or a nested complete record pattern:
 
-```kero
+```vero
 match result {
     Ok(value) => { value },
     Err(error) => { match error {
@@ -864,7 +864,7 @@ APIs are not implemented.
 
 A defining module may implement the compiler-known `Drop` trait:
 
-```kero
+```vero
 struct Resource { number: I64 }
 impl Drop for Resource {
     fn drop(mut self: Resource) -> Unit {
@@ -922,7 +922,7 @@ Scalar, record, enum, and owned-container errors need not be IoError.
 
 An entry error exits 1 after reporting its canonical type name and, for an enum,
 its outer variant to stderr. It does not print payloads or invoke user formatting.
-For example, an imported `errors/fault.kero` enum reports
+For example, an imported `errors/fault.vro` enum reports
 `errors::fault.Failure.Read`, regardless of the import alias; transparent type
 aliases use the canonical type name. Builtins report names such as `IoError.Open`
 and `NumericError.Inexact`. Reporting uses static labels and allocates no message.

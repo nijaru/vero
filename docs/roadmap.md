@@ -4,7 +4,7 @@ Development is CPU-first. The [core design](core-design.md) defines accepted
 contracts; the [language reference](language.md) describes current behavior.
 Later workloads identify constraints to test, not promised features or dates.
 
-Kero should eventually serve ordinary tools, resource-conscious services,
+Vero should eventually serve ordinary tools, resource-conscious services,
 compute runtimes, and low-level systems code. Those workloads should expose
 architectural mistakes, not combine into an enormous first release.
 
@@ -121,7 +121,7 @@ These are qualification goals, not arbitrary coverage or performance thresholds.
 
 ## 3. Build a practical library and interoperability boundary
 
-After core foundations are qualified, build out ordinary Kero collections,
+After core foundations are qualified, build out ordinary Vero collections,
 byte/text processing, structured errors, files, writers, and explicit resource
 completion. Move public API policy out of compiler-reserved operations; retain
 only necessary checked primitives and trusted runtime boundaries. Qualify useful
@@ -153,7 +153,7 @@ allocation/destruction, callback retention, and failure/no-unwind behavior.
 Header generation and allocator pairing are separate from scalar calling shape.
 The current hosted runtime owns process signal/trap policy and borrows its entry
 context; embedding must explicitly resolve those assumptions before owners or
-callbacks escape. Internal `extern "C"` calls are not a public C or stable Kero ABI.
+callbacks escape. Internal `extern "C"` calls are not a public C or stable Vero ABI.
 Source FFI syntax and a general ABI are not specified by this roadmap.
 
 ## 4. Probe later constraints before stabilizing affected contracts
@@ -166,7 +166,7 @@ before the indicated interfaces become difficult to change:
 | Compute runtime | One real kernel/host boundary; representation and buffer access held through actual completion | Tensor framework, all vendors, distributed training |
 | Freestanding/OS code | One payload with explicit entry/linking, runtime dependencies, layout, and volatile/raw access | OS stdlib, driver framework, complete privileged API |
 | Concurrent services/tools | One bounded queue/resource handoff with cancellation and fallible shutdown | Universal scheduler, async syntax, actors |
-| Foreign embedding | One import and export with ownership and allocator pairing | Native package imports, stable Kero ABI |
+| Foreign embedding | One import and export with ownership and allocator pairing | Native package imports, stable Vero ABI |
 | Agent-assisted development | Structured diagnostics and symbols from the ordinary compiler | Persistent semantic service, plugin ABI, semantic-diff platform |
 
 A bounded accelerator probe should precede freezing layout, device eligibility,
