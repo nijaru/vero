@@ -43,7 +43,9 @@ fn main() -> Result[I64, IoError] {
 ```
 
 Functions have explicit parameter and return types. Declaration headers allow
-newlines through their types and `where` bounds, up to the body. `let` binds
+newlines through their types and `where` bounds, up to the body. An alias target
+may start after a newline and continue through a qualified name or type arguments;
+a newline after its complete target and bounds ends that declaration. `let` binds
 immutable storage; `var` permits assignment and exclusive mutation. Type annotations
 are optional when the initializer or local type/origin constraints supply
 an unambiguous type. Missing List/Result components may resolve from later local
@@ -442,8 +444,8 @@ its arguments. Caller-bound names and `'static` fix an argument; `'_` retains
 ordinary call inference. Supplied origins still require all signature bounds
 and actual borrow suppliers to hold; they grant no DATA or access authority.
 Type arguments in value applications are supported by transparent aliases and
-the checked `replace`/`swap` primitives. Generic function and nominal declarations
-remain unsupported.
+the checked `replace`/`swap` primitives and parameterized records/enums.
+Generic executable bodies remain unsupported.
 
 Each omitted input origin is distinct. An omitted output origin requires exactly
 one distinct origin in explicit incoming references/views, including embedded
@@ -578,7 +580,9 @@ Exclusive descriptors in finite enum/Result payloads are supported, including
 payloads accessed through references. Every reference ancestor must preserve DATA
 validity; a root reference cannot invent its referent's stored descriptors or lineage.
 Empty forwarding needs no physical supplier; active missing DATA diagnoses `B002`.
-Exclusive collection elements and recursive referent schemas remain unsupported. Generic functions/nominal data and generic slices are not implemented.
+Exclusive collection elements and recursive referent schemas remain unsupported.
+Generic executable bodies, recursively parameterized data, parameterized
+implementations, and generic slices are not implemented.
 ByteView and TextView use dedicated descriptor types rather than ordinary
 generic library aliases. Lexing always treats `&&` as logical-and,
 so nested reference tokens must be separated.
@@ -596,7 +600,12 @@ borrow/dereference/move; `* / %`; `+ -`; `<< >>`; `&`; `^`; `|`;
 `== != < <= > >=`; `&&`; `||`. Comparisons cannot chain; group them explicitly.
 Prefix `&` borrows a place; infix `&` is integer bitwise-and.
 
-`if condition { value } else { value }` and `match` are expressions. `while`
+`if condition { value } else { value }` and `match` are expressions.
+`else if condition { value }` chains ordinary nested branching, with the same
+result typing and cleanup as `else { if ... }`. Record constructors in an
+`if`/`while` condition or `match` scrutinee must be grouped, as in
+`if (Flag { value: true }).value { ... }`, or occur inside call arguments;
+ungrouped braces start the control-flow body. `while`
 is a statement with a Boolean condition and a Unit-valued continuing body.
 `loop { ... }` is an expression whose result comes from its reachable `break`
 values, which must agree in type. Bare `break` supplies Unit. A continuing loop
@@ -610,7 +619,11 @@ an enclosing target: `'outer: loop { ... }`, `'scan: while condition { ... }`,
 namespace within each function; a while target includes its condition.
 Transferred break values retain ownership and loan obligations.
 
-Match arms are braced and exhaustive. A variant's single payload can bind a
+Match arms are braced and exhaustive. A final `_ => { ... }` arm explicitly
+covers remaining variants without binding a payload. Without a catchall, every
+inhabited variant must be named. Named arms preserve the compiler's reminder
+when a new variant is added; a catchall deliberately opts out. Duplicate arms
+and arms after a catchall diagnose. A variant's single payload can bind a
 name or a nested complete record pattern:
 
 ```vero
@@ -633,7 +646,12 @@ payload, including embedded loans. Fresh owned values are accepted; reference
 descriptors and borrowed affine storage cannot be consumed. `match mut place`
 requires writable nominal storage and binds an exclusive payload reference,
 even for Copy payloads. Use `match mut *reference` to select a referent explicitly.
-Neither reading nor mutable matching clones or clears the owner.
+Neither reading nor mutable matching clones or clears the owner. Their catchalls
+introduce no payload binding. A consuming catchall transfers the whole value to
+an anonymous arm-local owner, retains its loans through the arm, and destroys
+it after later arm locals on normal or early exits. This whole-value discard
+can run custom Drop without destructuring its representation. `_` still means
+an anonymous binding in `let _` and payload patterns such as `Err(_)`.
 
 Record patterns compose inside payloads, for example
 `Event.Data(Packet { header, payload: Body { bytes, .. }, .. })`.
@@ -647,8 +665,9 @@ binding that entire field as a name still transfers its whole owner.
 Empty enums are uninhabited. A record needs inhabited fields, an enum needs an
 inhabited alternative, and a reference needs an inhabited referent. Lists remain
 inhabited through their empty form. Matches cover only inhabited alternatives:
-`Result[Never, E]` needs only `Err` when `E` is inhabited. Written impossible arms
-are still checked, but contribute no continuing state or result type.
+`Result[Never, E]` needs only `Err` when `E` is inhabited. Written impossible arms,
+including a catchall with no remaining inhabited variants, are still checked,
+but contribute no continuing state or result type.
 `match value {}` is allowed only for a proved uninhabited scrutinee.
 
 Branch value types must agree, except for nonreturning paths. A return inside a
@@ -692,7 +711,10 @@ Hypothetical source still contributes type constraints, not runtime loan evidenc
 Range checking follows selection and mathematical literal negation, including
 harmless parentheses: `let n: I8 = -(128)` is valid minimum. Negating a bound
 minimum is an arithmetic operation and still traps. Unsigned unary negation
-diagnoses; explicit negation methods follow their stated policies.
+diagnoses, including `-0` and `-(0)`; explicit negation methods follow their
+stated policies. Postfix precedence also applies to literals:
+`-1.wrapping_add(2)` is `-(1.wrapping_add(2))`; use `(-1).wrapping_add(2)`
+for a negative receiver.
 
 Integers have their named fixed width. Signed representations are two's complement.
 Ordinary operator overflow, division/remainder by zero, and signed minimum
@@ -853,6 +875,11 @@ Negative source inputs diagnose unless explicitly checked-converted; a failed
 conversion is a numeric trap/error, not an IoError. Unix arguments and paths
 preserve bytes.
 
+Printing guarantees exact output and flushing on success, not atomic writes.
+`IoError.Write` may follow partial output or a failed flush after all bytes were
+written. It carries no progress count; retrying the original input can duplicate
+output. Progress-bearing writers are not implemented.
+
 | Method | Receivers | Contract |
 |---|---|---|
 | `.len()` | Bytes, ByteView, TextView, List | U64 byte/element length |
@@ -1004,7 +1031,8 @@ later fields. If any exclusive descriptor is reachable, Element dependencies rem
 unsupported, including through references. Finite referenced payloads use ordinary
 ancestor validity and entitlement checks; recursive borrowed schemas remain restricted. Automatic cleanup does not dereference plain
 borrow descriptors. General traits and generic executable bodies remain
-unsupported; type parameters currently scope only over transparent aliases.
+unsupported; type parameters currently scope over transparent aliases and
+finite parameterized records/enums, not executable bodies.
 
 `main()` has no parameters and returns `Unit`, `I64`, `Result[Unit, E]`, or
 `Result[I64, E]`. Unit success exits zero; I64 success must be 0–255 or trap.
@@ -1030,8 +1058,8 @@ abort, and process termination have no cleanup guarantee.
 
 ## Accepted core work not yet implemented
 
-Generic functions and nominal data, type-argument inference, general traits
-with qualified member composition,
+Generic executable bodies, parameterized implementations, recursively
+parameterized data, and general traits with qualified member composition,
 contextual closures/read captures, concrete opaque callable returns,
 constructor callable values, `map_err`, and scoped resource-completion helpers
 are unimplemented. Their accepted

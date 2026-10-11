@@ -31,15 +31,28 @@ impl Elaborator<'_> {
         &mut self,
         operator: Unary,
         syntax: &ast::Expr,
+        expected: Option<&Ty>,
         span: Span,
         admitted: bool,
     ) -> Result<Ty> {
         if operator == Unary::Neg
             && let ast::ExprKind::Number(literal) = &syntax.kind
         {
-            let ty = self
-                .numbers
-                .literal_source(span, literal, !literal.negative)?;
+            if matches!(expected, Some(Ty::Integer(kind)) if !kind.signed()) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "unary negation requires a signed integer or float",
+                ));
+            }
+            let ty = self.numbers.literal_source(span, literal, true)?;
+            if !self.numbers.negatable(&ty) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "unary negation requires a signed integer or float",
+                ));
+            }
             // Mathematical negation is selected as one literal. Its source
             // child has a type fact, but is not independently range-checked.
             self.facts.types.insert(syntax.span, ty.clone());

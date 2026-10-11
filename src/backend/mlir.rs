@@ -956,17 +956,25 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
-                    let number = self.constant(tag_number(arm.tag) as i64);
-                    let test = self.cmp("eq", &tag, &number);
-                    self.cond(&test, &selected, &next);
+                    if let Some(pattern) = arm.tag {
+                        let number = self.constant(tag_number(pattern) as i64);
+                        let test = self.cmp("eq", &tag, &number);
+                        self.cond(&test, &selected, &next);
+                    } else {
+                        self.br(&selected);
+                    }
                     self.mark(&selected);
                     self.push_region();
                     for binding in &arm.bindings {
                         self.regions.register(self.locals[binding.local].clone());
                     }
-                    if let Some(ty) = self.module.payload(&value.ty, arm.tag) {
-                        let payload = self.payload(&value, &ty);
-                        self.install_pattern(&payload, &arm.bindings);
+                    if let Some(pattern) = arm.tag {
+                        if let Some(ty) = self.module.payload(&value.ty, pattern) {
+                            let payload = self.payload(&value, &ty);
+                            self.install_pattern(&payload, &arm.bindings);
+                        }
+                    } else {
+                        self.install_pattern(&value, &arm.bindings);
                     }
                     if *consuming {
                         // All leaves, including anonymous remainder owners,

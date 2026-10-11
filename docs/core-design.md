@@ -33,7 +33,15 @@ explicit semicolon discards it. The formatter must preserve this distinction.
 Declaration headers treat newlines as whitespace until their body or signature
 terminator; this includes generic bounds and `where`. Newlines may precede a
 required block opening or the `else` of the immediately preceding if. They do
-not permit a separate statement between that block and else.
+not permit a separate statement between that block and else. `else if` is
+ordinary nested branching, equivalent to `else { if ... }`, not a separate
+control-flow or ownership operation. A record constructor in an `if`, `while`,
+or `match` condition/scrutinee must be inside parentheses or call arguments:
+`if (Flag { value: true }).value { ... }`. Its ungrouped braces would otherwise
+start the required control-flow body.
+An alias has no body: its required target may start on the next line, and
+newlines may occur within a continued type or before `where`. A newline after
+its complete target and bounds terminates the declaration.
 Calls, operands, captures, and written record initializers evaluate once,
 left-to-right. `&&` and `||` short-circuit. Lexing uses maximal munch: `&&` is
 always logical-and, not two reference tokens. Nested reference types/expressions
@@ -451,7 +459,23 @@ match move message {
 }
 ```
 
-Arms remain braced and exhaustive, with no fallthrough. Duplicate arms diagnose.
+Arms remain braced and exhaustive, with no fallthrough. A final `_ => { ... }`
+arm explicitly covers every remaining variant without binding a payload. It is
+optional: without it, every inhabited variant must be named. A catchall opts
+out of diagnostics when new variants are added; use named arms when that reminder
+matters. Duplicate arms, multiple catchalls, and arms after a catchall diagnose.
+A catchall with no remaining inhabited variant is still checked, but contributes
+no continuing edge or result type, like a written impossible constructor arm.
+
+A plain or mutable catchall preserves the scrutinee and acquires no payload
+binding; mutable matching still requires writable nominal storage. A consuming
+catchall transfers the whole scrutinee into an anonymous arm-local owner, like
+`let _ = move value`, rather than destructuring it or dropping it before the
+arm body. Normal and early arm exits clean up that owner after later arm locals.
+Whole-value discard therefore permits custom Drop; consuming constructor
+patterns still cannot destructure its owner. `_` does not clone, release loans
+early, or suppress cleanup, and remains an anonymous binding in `let _` and
+constructor payload patterns such as `Err(_)`.
 Branch result types must agree except for nonreturning paths.
 
 Whole-record bindings use ordinary acquisition: Copy records copy; whole affine
@@ -876,7 +900,9 @@ Integer literals are mathematical values until selected. Context may choose
 an integer or floating type; this is literal typing, not conversion of a runtime
 value. Reject an integer literal outside its selected integer range. Unary
 negation of a literal, with harmless parentheses, participates before range
-checking (`-(128)` can be I8 minimum); negating an already typed I8 minimum
+checking (`-(128)` can be I8 minimum). A minus is a prefix operator, not part
+of the literal token: `-1.wrapping_add(2)` means `-(1.wrapping_add(2))`, while
+`(-1).wrapping_add(2)` calls the method on negative one. Negating an already typed I8 minimum
 still traps. Support decimal, `0x`, `0b`, and separators only between digits.
 
 Floating literals use decimal digits with a fractional part or exponent:
@@ -1032,7 +1058,11 @@ operations. The compiler owns only necessary checked primitives and trusted
 runtime boundaries, identified before lowering. `check` executes no build or
 user initialization code.
 
-Keep exact-byte and decimal-plus-LF flushed print conveniences. Also provide
+Keep exact-byte and decimal-plus-LF flushed print conveniences. Exact output
+and flushing are success guarantees, not atomicity guarantees. A printing error
+may follow partial output or a failed flush after all bytes were written; it
+provides no retry offset, so retrying the original input may duplicate output.
+Also provide
 explicit owned writers and buffered writers. `buffered(writer, capacity)` takes
 its writer and is fallible; allocation failure returns the still-valid underlying
 writer in its error.

@@ -18,11 +18,8 @@ impl Elaborator<'_> {
             && self.flow.local(callee).is_none()
         {
             if path.names.len() == 1
-                && let Some(builtin) = match path.names[0].as_str() {
-                    "replace" => Some(Builtin::Replace),
-                    "swap" => Some(Builtin::Swap),
-                    _ => None,
-                }
+                && let Some(builtin @ (Builtin::Replace | Builtin::Swap)) =
+                    Builtin::free_function(&path.names[0])
             {
                 let explicit = path.arguments(1, span)?;
                 if args.len() != 2 {
@@ -160,18 +157,11 @@ impl Elaborator<'_> {
             }
             if path.names.len() == 1
                 && path.applications.is_empty()
-                && let Some(builtin) = match path.names[0].as_str() {
-                    "bytes" => Some(Builtin::Bytes),
-                    "list" => Some(Builtin::List),
-                    "argument" => Some(Builtin::Argument),
-                    "read_file" => Some(Builtin::ReadFile),
-                    "print_view" => Some(Builtin::PrintView),
-                    "print_i64" => Some(Builtin::PrintI64),
-                    "print_u64" => Some(Builtin::PrintU64),
-                    name => self.values.names.inputs[self.values.module]
+                && let Some(builtin) = Builtin::free_function(&path.names[0]).or_else(|| {
+                    self.values.names.inputs[self.values.module]
                         .standard
-                        .and_then(|module| module.intrinsic(name)),
-                }
+                        .and_then(|module| module.intrinsic(&path.names[0]))
+                })
             {
                 return self.builtin(builtin, None, args, span, expected, admitted);
             }

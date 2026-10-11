@@ -848,6 +848,23 @@ pub(crate) enum Builtin {
     },
 }
 
+impl Builtin {
+    pub fn free_function(name: &str) -> Option<Self> {
+        Some(match name {
+            "replace" => Self::Replace,
+            "swap" => Self::Swap,
+            "bytes" => Self::Bytes,
+            "list" => Self::List,
+            "argument" => Self::Argument,
+            "read_file" => Self::ReadFile,
+            "print_view" => Self::PrintView,
+            "print_i64" => Self::PrintI64,
+            "print_u64" => Self::PrintU64,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IntegerOperation {
     Add,
@@ -937,7 +954,8 @@ pub(crate) struct PatternBinding {
     pub span: Span,
 }
 pub(crate) struct Arm {
-    pub tag: Tag,
+    // None is the declaration-checked final catchall, with no payload projection.
+    pub tag: Option<Tag>,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
     pub body: Block,

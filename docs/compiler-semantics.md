@@ -182,8 +182,12 @@ between displacement and installation; ordinary assignment still destroys its
 old value. Primitive identity and concrete operand types are checked facts, not
 native spelling dispatch or a generic-body specialization.
 
-Numeric syntax retains digits, radix, sign, and integer/floating literal class
-in the AST without machine-range clipping. Function elaboration owns one finite
+Numeric syntax retains unsigned digits, radix, and integer/floating literal
+class without machine-range clipping. Minus is always an ordinary prefix AST
+operation, so postfix precedence does not depend on whether its operand starts
+with a literal. Elaboration folds negation of a direct literal before range
+selection, including harmless parentheses, while restricting its type to signed
+integers or floats; mathematical negative zero cannot admit unsigned negation. Function elaboration owns one finite
 numeric constraint graph and its mathematical literal facts, independently of
 origin evidence.
 Annotations, assignments, operators, and declared signatures constrain one type
@@ -522,6 +526,21 @@ an undestructured named leaf may own a type with Drop. Lowering relocates every
 consuming leaf before disabling aggregate cleanup. Anonymous bindings retain
 owners and destructor dependencies until lexical cleanup; normal and error exits
 exclude transferred leaves and destroy remaining owners in reverse binding order.
+
+A final wildcard is checked once against the remaining inhabited tags. It has no
+constructor or payload projection; its checked IR tag is absent. Read/mut
+wildcards preserve the owner without binding a payload. A consuming wildcard
+binds the entire acquired enum to one anonymous arm-local owner before checking
+the body. Full borrowing/presence state and the runtime tag survive that transfer,
+and normal or early exits destroy it after later locals. Whole-value custom Drop
+is permitted; consuming constructor patterns still reject custom Drop owners.
+Native lowering emits one default branch, installs the whole value before
+disabling source cleanup, and never emits an impossible wildcard.
+
+The parser represents `else if` as a nested if in an otherwise empty else block,
+with the nested if as its value-producing tail. The implicit block has no source
+braces; formatting distinguishes it using source delimiter spans. Checking and
+lowering use ordinary branch typing, transfer, and cleanup.
 
 Declaration-owned inhabitation is the least fixed point of record fields and
 enum alternatives. References require inhabited referents; empty lists do not

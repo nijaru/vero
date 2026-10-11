@@ -638,10 +638,7 @@ impl Elaborator<'_> {
         let expected = expected.map(|ty| self.resolved(ty));
         let expected = expected.as_ref();
         let ty = match &syntax.kind {
-            ast::ExprKind::Number(literal) => {
-                self.numbers
-                    .literal_source(span, literal, literal.negative)?
-            }
+            ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,
             ast::ExprKind::Bytes(_) => Ty::ByteView(Origin::Static),
@@ -686,7 +683,7 @@ impl Elaborator<'_> {
                 }
             }
             ast::ExprKind::Unary(operator, inner) => {
-                self.unary(*operator, inner, span, admitted)?
+                self.unary(*operator, inner, expected, span, admitted)?
             }
             ast::ExprKind::Binary(operator, left, right) => {
                 self.binary(*operator, left, right, span, admitted)?

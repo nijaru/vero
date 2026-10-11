@@ -456,6 +456,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
     ir::BuiltinEnum::named(name).is_some()
         || ir::IntegerType::named(name).is_some()
         || ir::FloatType::named(name).is_some()
+        || ir::Builtin::free_function(name).is_some()
         || matches!(
             name,
             "Copy"
@@ -471,14 +472,6 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "Result"
                 | "Ok"
                 | "Err"
-                | "bytes"
-                | "list"
-                | "replace"
-                | "swap"
-                | "argument"
-                | "read_file"
-                | "print_view"
-                | "print_i64"
         )
 }
 

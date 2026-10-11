@@ -184,6 +184,14 @@ impl<'a> Parser<'a> {
         while self.eat(&Kind::Newline).is_some() {}
     }
 
+    fn at_after_newlines(&self, kind: &Kind<'_>) -> bool {
+        self.tokens
+            .as_slice()
+            .iter()
+            .find(|token| token.kind != Kind::Newline)
+            .is_some_and(|token| &token.kind == kind)
+    }
+
     fn separators(&mut self) {
         while self.at(&Kind::Newline) || self.at(&Kind::Semi) {
             self.bump();
@@ -295,7 +303,7 @@ impl<'a> Parser<'a> {
         } else {
             false
         };
-        let ty = self.ty(false)?;
+        let ty = self.ty(true)?;
         self.newlines();
         let bounds = self.origin_bounds()?;
         self.newlines();
@@ -361,7 +369,7 @@ impl<'a> Parser<'a> {
         let (parameters, mut bounds) = self.generic_binders()?;
         self.newlines();
         self.expect(&Kind::Assign, "'=' after type alias name or parameters")?;
-        let ty = self.ty(false)?;
+        let ty = self.ty(true)?;
         bounds.extend(self.outlives_bounds(true)?);
         let end = bounds
             .last()
@@ -527,7 +535,7 @@ impl<'a> Parser<'a> {
         let (name, mut span) = self.name()?;
         let mut path = vec![name];
         loop {
-            if multiline {
+            if multiline && self.at_after_newlines(&Kind::Dot) {
                 self.newlines();
             }
             if self.eat(&Kind::Dot).is_none() {
@@ -603,6 +611,9 @@ impl<'a> Parser<'a> {
             });
         }
         let (path, mut span) = self.path(multiline)?;
+        if multiline && self.at_after_newlines(&Kind::LBracket) {
+            self.newlines();
+        }
         let mut args = Vec::new();
         if self.eat(&Kind::LBracket).is_some() {
             self.newlines();
@@ -618,9 +629,6 @@ impl<'a> Parser<'a> {
                 self.newlines();
             }
             span = span.join(self.expect(&Kind::RBracket, "']' after type arguments")?);
-        }
-        if multiline {
-            self.newlines();
         }
         Ok(TypeExpr {
             kind: TypeExprKind::Named { path, args },
@@ -985,7 +993,7 @@ impl<'a> Parser<'a> {
                     Kind::Float(digits) => (digits, true),
                     _ => unreachable!(),
                 };
-                return Ok(number(digits, false, floating, token.span));
+                return Ok(number(digits, floating, token.span));
             }
             Kind::Bytes(_) | Kind::Text(_) => {
                 let token = self.bump();
@@ -1011,17 +1019,6 @@ impl<'a> Parser<'a> {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
-                }
-                if token.kind == Kind::Minus
-                    && matches!(self.peek().kind, Kind::Int(_) | Kind::Float(_))
-                {
-                    let token = self.bump();
-                    let (digits, floating) = match token.kind {
-                        Kind::Int(digits) => (digits, false),
-                        Kind::Float(digits) => (digits, true),
-                        _ => unreachable!(),
-                    };
-                    return Ok(number(digits, true, floating, start.join(token.span)));
                 }
                 let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
                 let value = self.expr(19, records, multiline)?;
@@ -1086,7 +1083,18 @@ impl<'a> Parser<'a> {
             self.newlines();
             self.bump(); // else
             self.newlines();
-            Some(self.block()?)
+            Some(if self.at(&Kind::If) {
+                let nested = self.if_expr(multiline)?;
+                // Source sugar for else { if ... }; keep the nested expression's
+                // span rather than inventing brace positions.
+                Block {
+                    span: nested.span,
+                    statements: Vec::new(),
+                    tail: Some(Box::new(nested)),
+                }
+            } else {
+                self.block()?
+            })
         } else {
             None
         };
@@ -1120,20 +1128,22 @@ impl<'a> Parser<'a> {
         while !self.at(&Kind::RBrace) {
             let path = self.value_path()?;
             let mut span = path.span;
-            if path
-                .path()
-                .expect("parsed value path")
-                .names
-                .iter()
-                .any(|part| part == "_")
+            let wildcard = matches!(&path.kind, ExprKind::Name(name) if name == "_");
+            if !wildcard
+                && path
+                    .path()
+                    .expect("parsed value path")
+                    .names
+                    .iter()
+                    .any(|part| part == "_")
             {
                 return Err(Diagnostic::new(
                     span,
                     "parse",
-                    "match patterns require a constructor path, not a catchall",
+                    "'_' is a whole catchall, not a constructor path",
                 ));
             }
-            let payload = if self.eat(&Kind::LParen).is_some() {
+            let payload = if !wildcard && self.eat(&Kind::LParen).is_some() {
                 self.newlines();
                 let binding = if self.at(&Kind::RParen) {
                     None
@@ -1153,8 +1163,11 @@ impl<'a> Parser<'a> {
             let body = self.block()?;
             arms.push(Arm {
                 pattern: Pattern {
-                    path,
-                    payload,
+                    kind: if wildcard {
+                        PatternKind::Wildcard
+                    } else {
+                        PatternKind::Constructor { path, payload }
+                    },
                     span,
                 },
                 body,
@@ -1202,7 +1215,7 @@ fn is_path(expr: &Expr) -> bool {
     }
 }
 
-fn number(text: &str, negative: bool, floating: bool, span: Span) -> Expr {
+fn number(text: &str, floating: bool, span: Span) -> Expr {
     let (radix, digits) = if let Some(digits) = text.strip_prefix("0x") {
         (16, digits)
     } else if let Some(digits) = text.strip_prefix("0b") {
@@ -1215,7 +1228,6 @@ fn number(text: &str, negative: bool, floating: bool, span: Span) -> Expr {
             floating,
             digits: digits.into(),
             radix,
-            negative,
         }),
         span,
     }
@@ -1508,7 +1520,7 @@ mod tests {
                 StmtKind::Break { value: None, .. }
             ));
             assert!(
-                matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="42" && !literal.negative)
+                matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="42")
             );
         }
         let block = body("break 42\n7");
@@ -1520,10 +1532,10 @@ mod tests {
                     ..
                 }),
                 ..
-            } if literal.digits=="42" && !literal.negative
+            } if literal.digits=="42"
         ));
         assert!(
-            matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="7" && !literal.negative)
+            matches!(block.tail.unwrap().kind, ExprKind::Number(literal) if literal.digits=="7")
         );
         // Even in a multiline call argument, the block's jump obeys statement rules.
         let block = body("f(loop { break\n42 })");
@@ -1798,14 +1810,19 @@ pub fn handle(mut
         };
         assert!(matches!(args[0].kind, ExprKind::Move(_)));
         assert_eq!(arms.len(), 3);
-        assert!(
-            matches!(&arms[1].pattern.payload.as_ref().unwrap().kind, BindingPatternKind::Name(name) if name == "_")
-        );
-        assert_eq!(
-            arms[2].pattern.path.path().unwrap().names,
-            ["Event", "Empty"]
-        );
-        assert!(arms[2].pattern.payload.is_none());
+        let PatternKind::Constructor {
+            payload: Some(payload),
+            ..
+        } = &arms[1].pattern.kind
+        else {
+            panic!()
+        };
+        assert!(matches!(&payload.kind, BindingPatternKind::Name(name) if name == "_"));
+        let PatternKind::Constructor { path, payload } = &arms[2].pattern.kind else {
+            panic!()
+        };
+        assert_eq!(path.path().unwrap().names, ["Event", "Empty"]);
+        assert!(payload.is_none());
         assert_eq!(
             &text[function.span.start..function.span.end],
             text[text.find("pub fn").unwrap()..].trim_end()
@@ -2389,13 +2406,21 @@ pub fn handle(mut
             ("-0b10_01", "10_01", 2, true),
         ] {
             let expression = body(text).tail.unwrap();
-            let ExprKind::Number(literal) = expression.kind else {
-                panic!()
+            let literal = if negative {
+                let ExprKind::Unary(Unary::Neg, inner) = &expression.kind else {
+                    panic!()
+                };
+                let ExprKind::Number(literal) = &inner.kind else {
+                    panic!()
+                };
+                literal
+            } else {
+                let ExprKind::Number(literal) = &expression.kind else {
+                    panic!()
+                };
+                literal
             };
-            assert_eq!(
-                (literal.digits.as_str(), literal.radix, literal.negative),
-                (digits, radix, negative)
-            );
+            assert_eq!((literal.digits.as_str(), literal.radix), (digits, radix));
             assert_eq!(expression.span.end - expression.span.start, text.len());
         }
         let expression = body("-(9223372036854775808)").tail.unwrap();
@@ -2416,7 +2441,6 @@ pub fn handle(mut
             "enum E { A(Int, Int) }",
             "fn f() -> Int { match x { Ok(x,y) => { 1 } } }",
             "fn f() -> Int { match x { Ok(x) => 1 } }",
-            "fn f() -> Int { match x { _ => { 1 } } }",
             "fn f[T]() -> Int {}",
             "fn f() -> Int { 1 = 2 }",
             "fn f() -> Int { 1 2 }",

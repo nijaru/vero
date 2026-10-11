@@ -246,7 +246,11 @@ impl Flow {
                 let mut continuation = Live::new();
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
-                    if let Some(pattern) = &arm.pattern.payload {
+                    if let ast::PatternKind::Constructor {
+                        payload: Some(pattern),
+                        ..
+                    } = &arm.pattern.kind
+                    {
                         self.kill_pattern(pattern, &mut before);
                     }
                     continuation.extend(before);
@@ -446,12 +450,21 @@ impl Resolver {
                     self.block(body)?;
                 }
             }
-            ExprKind::Match { value, arms, .. } => {
+            ExprKind::Match { mode, value, arms } => {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());
-                    if let Some(pattern) = &arm.pattern.payload {
-                        self.pattern(pattern, false, &mut BTreeSet::new())?;
+                    match &arm.pattern.kind {
+                        ast::PatternKind::Constructor {
+                            payload: Some(pattern),
+                            ..
+                        } => {
+                            self.pattern(pattern, false, &mut BTreeSet::new())?;
+                        }
+                        ast::PatternKind::Wildcard if *mode == ast::MatchMode::Move => {
+                            self.bind("_", false, arm.pattern.span);
+                        }
+                        _ => {}
                     }
                     self.block(&arm.body)?;
                     self.scopes.pop();

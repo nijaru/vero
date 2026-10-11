@@ -10,9 +10,8 @@ The language and its APIs are unstable.
 Use the latest stable Rust toolchain with Cargo, and LLVM 23 with MLIR tools.
 Run `rustup update stable` before building; the repository selects `stable`.
 Older Rust compatibility is not maintained. Native
-execution currently supports 64-bit Unix hosts. The current subset is tested
-on macOS arm64; earlier backend qualification also covered Debian 13 Linux
-arm64. See [verification](docs/conformance.md) for platform evidence and gaps.
+execution currently supports 64-bit Unix hosts. Native qualification covers
+macOS arm64 and Debian 13 Linux arm64/x86-64, with feature-specific checkpoints. See [verification](docs/conformance.md) for platform evidence and gaps.
 
 On macOS with Homebrew:
 
@@ -78,9 +77,13 @@ Exclusive descriptors in finite records, enums, and Results support relocation,
 access through references, borrowed slot rebinding, and checked parent/child transport.
 Initialized `replace`/`swap`, origin-parameterized methods, and custom Drop for
 finite owned borrowed schemas are supported, including conditional payload cleanup.
-Application entry errors may use closed value types.
+Application entry errors may use closed value types. Transparent generic aliases
+and finite parameterized records/enums support local type-argument inference
+and checked Copy requirements. Branching supports `else if` and explicit final
+catchall arms; matches without a catchall remain exhaustive by named variant.
 Arbitrary partial moves, exclusive collection elements, recursive borrowed data,
-user type generics, general traits, closures,
+generic executable bodies, parameterized implementations, recursively
+parameterized data, general traits, closures,
 FFI, concurrency, hardware access, and freestanding execution are not implemented. The hosted runtime does not support Windows or 32-bit targets.
 
 See the [language reference](docs/language.md) for syntax, builtins, ownership,

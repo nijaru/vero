@@ -175,6 +175,10 @@ fn integer_arithmetic_methods_use_explicit_policies_and_ordinary_reads() {
 
 #[test]
 fn integer_literal_ranges_follow_radix_and_parenthesized_negation() {
+    // Mathematical zero still cannot make an unsigned unary operation valid.
+    for literal in ["-0", "-(0)", "-0x0", "-0b0"] {
+        rejects(&format!("fn main()->I64{{let n:U8={literal};0}}"), "T001");
+    }
     for literal in [
         "0x7fff_ffff_ffff_ffff",
         "-0x8000_0000_0000_0000",

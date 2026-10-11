@@ -321,7 +321,6 @@ pub struct NumberLiteral {
     pub floating: bool,
     pub digits: String,
     pub radix: u32,
-    pub negative: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -424,7 +423,15 @@ pub struct Arm {
 
 #[derive(Clone, Debug)]
 pub struct Pattern {
-    pub path: Expr,
-    pub payload: Option<BindingPattern>,
+    pub kind: PatternKind,
     pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatternKind {
+    Constructor {
+        path: Expr,
+        payload: Option<BindingPattern>,
+    },
+    Wildcard,
 }

@@ -226,13 +226,17 @@ impl Elaborator<'_> {
         }
         let unresolved = matches!(value_ty, Ty::TypeVariable(_));
         if unresolved {
-            let Some(arm) = arms.first() else {
+            let Some((arm, path)) = arms.iter().find_map(|arm| match &arm.pattern.kind {
+                ast::PatternKind::Constructor { path, .. } => Some((arm, path)),
+                ast::PatternKind::Wildcard => None,
+            }) else {
+                // A catchall covers variants, but cannot guess a scrutinee type.
                 return Ok(self.deferred(span));
             };
             let shape = if let Some(shape) = self.match_shapes.get(&span) {
                 self.resolved(shape)
             } else {
-                let path = arm.pattern.path.path().expect("parsed pattern path");
+                let path = path.path().expect("parsed pattern path");
                 let shape =
                     if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
                         Ty::Result(
@@ -267,59 +271,85 @@ impl Elaborator<'_> {
                 _ => false,
             };
         let mut seen = Vec::new();
+        let mut catchall = false;
         let mut ty = Ty::Never;
         for arm in arms {
-            let constructor = self
-                .values
-                .constructor(
-                    &arm.pattern.path.path().expect("parsed pattern path"),
-                    arm.pattern.span,
-                    Some(&value_ty),
-                )?
-                .ok_or_else(|| {
-                    Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
-                })?;
-            self.prepare_use(&constructor.owner)?;
-            self.constrain(
-                &constructor.owner.application.ty,
-                &value_ty,
-                arm.pattern.span,
-            )?;
-            if seen.contains(&constructor.tag) {
+            if catchall {
                 return Err(Diagnostic::new(
                     arm.pattern.span,
                     "T004",
-                    "duplicate match arm",
+                    "a catchall must be the final match arm",
                 ));
             }
-            seen.push(constructor.tag);
-            let readiness = if unresolved {
-                None
-            } else {
-                constructor
-                    .payload
-                    .as_ref()
-                    .map_or(Some(true), |ty| self.inhabited(ty))
-            };
-            uncertain |= readiness.is_none();
-            let reachable = readiness == Some(true)
-                && self.inhabited(&value_ty) != Some(false)
-                && tags.contains(&constructor.tag);
-            let pattern = match (&constructor.payload, &arm.pattern.payload) {
-                (Some(payload), Some(pattern)) => self.resolve_pattern(pattern, payload, mode)?,
-                (None, None) => super::ResolvedPattern::default(),
-                _ => {
+            let (reachable, pattern) = if let ast::PatternKind::Constructor { path, payload } =
+                &arm.pattern.kind
+            {
+                let constructor = self
+                    .values
+                    .constructor(
+                        &path.path().expect("parsed pattern path"),
+                        arm.pattern.span,
+                        Some(&value_ty),
+                    )?
+                    .ok_or_else(|| {
+                        Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
+                    })?;
+                self.prepare_use(&constructor.owner)?;
+                self.constrain(
+                    &constructor.owner.application.ty,
+                    &value_ty,
+                    arm.pattern.span,
+                )?;
+                if seen.contains(&constructor.tag) {
                     return Err(Diagnostic::new(
                         arm.pattern.span,
-                        "T001",
-                        "pattern payload does not match the variant",
+                        "T004",
+                        "duplicate match arm",
                     ));
                 }
+                seen.push(constructor.tag);
+                let readiness = if unresolved {
+                    None
+                } else {
+                    constructor
+                        .payload
+                        .as_ref()
+                        .map_or(Some(true), |ty| self.inhabited(ty))
+                };
+                uncertain |= readiness.is_none();
+                let reachable = readiness == Some(true)
+                    && self.inhabited(&value_ty) != Some(false)
+                    && tags.contains(&constructor.tag);
+                let pattern = match (&constructor.payload, payload) {
+                    (Some(payload), Some(pattern)) => {
+                        self.resolve_pattern(pattern, payload, mode)?
+                    }
+                    (None, None) => super::ResolvedPattern::default(),
+                    _ => {
+                        return Err(Diagnostic::new(
+                            arm.pattern.span,
+                            "T001",
+                            "pattern payload does not match the variant",
+                        ));
+                    }
+                };
+                self.facts
+                    .constructors
+                    .insert(arm.pattern.span, constructor);
+                (reachable, pattern)
+            } else {
+                catchall = true;
+                let reachable = !unresolved
+                    && self.inhabited(&value_ty) != Some(false)
+                    && tags.iter().any(|tag| !seen.contains(tag));
+                let mut pattern = super::ResolvedPattern::default();
+                if mode == MatchMode::Move {
+                    let local = self.flow.bindings[&arm.pattern.span];
+                    self.pattern_leaf(local, arm.pattern.span, &value_ty, mode, &[], &mut pattern)?;
+                }
+                (reachable, pattern)
             };
             self.facts.patterns.insert(arm.pattern.span, pattern);
-            self.facts
-                .constructors
-                .insert(arm.pattern.span, constructor);
             let inferred = (ty != Ty::Never).then_some(&ty);
             let body = self.block(
                 &arm.body,
@@ -335,7 +365,7 @@ impl Elaborator<'_> {
                 ty = self.joined(&ty, &body, span)?;
             }
         }
-        if !uncertain && tags.iter().any(|tag| !seen.contains(tag)) {
+        if !uncertain && !catchall && tags.iter().any(|tag| !seen.contains(tag)) {
             return Err(Diagnostic::new(
                 span,
                 "T004",

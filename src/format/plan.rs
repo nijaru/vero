@@ -97,6 +97,11 @@ impl Plan {
     }
 
     fn block(&mut self, block: &Block, tokens: &Tokens) {
+        if !tokens.braced(block.span) {
+            // An else-if's implicit else block has no source braces.
+            self.expr(block.tail.as_ref().expect("implicit else-if tail"), tokens);
+            return;
+        }
         self.after.insert(block.span.start + 1);
         self.before.insert(block.span.end - 1);
         for statement in &block.statements {
@@ -228,9 +233,11 @@ impl Plan {
                 self.before.insert(tokens.closing_brace(open).start);
                 for arm in arms {
                     self.before.insert(arm.pattern.span.start);
-                    self.expr(&arm.pattern.path, tokens);
-                    if let Some(pattern) = &arm.pattern.payload {
-                        self.pattern(pattern, tokens);
+                    if let PatternKind::Constructor { path, payload } = &arm.pattern.kind {
+                        self.expr(path, tokens);
+                        if let Some(pattern) = payload {
+                            self.pattern(pattern, tokens);
+                        }
                     }
                     self.block(&arm.body, tokens);
                 }

@@ -76,6 +76,12 @@ impl Tokens {
         self.parentheses.get(&span.start) == Some(&span.end)
     }
 
+    pub fn braced(&self, span: Span) -> bool {
+        self.braces
+            .get(&span.start)
+            .is_some_and(|close| close.end == span.end)
+    }
+
     pub fn first_brace(&self, span: Span) -> Span {
         self.in_span(span.start, span.end)
             .find(|token| token.class == Class::Open('{'))

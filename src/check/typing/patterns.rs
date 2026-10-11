@@ -154,7 +154,7 @@ impl Elaborator<'_> {
         Ok(())
     }
 
-    fn pattern_leaf(
+    pub(super) fn pattern_leaf(
         &mut self,
         local: usize,
         span: Span,

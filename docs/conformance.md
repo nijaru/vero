@@ -44,6 +44,20 @@ observes operand effects, selected-format literals, borrowing, matching,
 exchange, targeted loops, and reverse-lexical custom Drop order. These checks ran
 on macOS arm64; source formatting has not been freshly qualified on other hosts.
 
+`tests/branching.rs` checks `else if`, final wildcard coverage, impossible-arm
+isolation, mutable/read access, and consuming whole-value discard. Its native
+case observes prefix/postfix precedence and normal/early-error cleanup order,
+including custom Drop on an ignored whole enum. Header cases cover multiline
+alias/implementation types without swallowing declaration separators; builtin
+cases ensure reservation and call resolution share the same public names.
+`tests/checking.rs` and `tests/integers.rs` also reject unsigned literal
+negation, including zero; the former accepted `U8 = -0` case contradicted the
+numeric contract and is now a rejection case. The audit changes passed the full
+required debug/release, strict Clippy, formatting, standalone runtime, and records
+CLI gates on macOS arm64 (Rust 1.99/LLVM 23.1.3) and Debian 13 Linux arm64
+(Rust 1.99/LLVM 23.1.2), without skips. Native Linux x86-64 was not refreshed
+for these changes; its prior checkpoint remains below.
+
 Tests use source checking, native execution, and independent expected results.
 Per-suite platform notes below record each feature's delivery checks. The latest
 whole-workspace qualification is listed under [platform evidence](#platform-evidence).
@@ -636,7 +650,7 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | Stable 1.99 | Subset at `b301cf8`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Linux arm64 | Stable 1.99 | Subset including branching/parser audit: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
 | Native Linux x86-64 | Stable 1.99 | Subset at `b301cf8`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
@@ -650,8 +664,9 @@ changes since the backend baseline, plus the shared incoming and destruction
 schemas, consolidated descriptor occurrences, checked-library fallible Bytes
 reservation, rigid generic alias substitution, local alias argument inference,
 parameterized nominal data with actual layouts and value properties,
-and Copy requirements. The complete debug/release suites passed without skips on
-both routes. Native x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
+and Copy requirements. Both routes passed those complete debug/release suites
+without skips. Linux arm64 additionally passed the branching/parser audit above;
+native x86-64 retains its `b301cf8` checkpoint for that refresh. Native x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
 not resolve or qualify the translated runner below. Miri was not rerun.
 Container evidence does not qualify bare-metal Linux, other distributions,
 or other libcs.

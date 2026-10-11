@@ -30,7 +30,11 @@ impl FunctionChecker<'_> {
         let tags = self.typing.match_tags(span).to_vec();
         let consuming = mode == MatchMode::Move;
         if consuming {
-            if self.program.destructor(&value.ty).is_some() {
+            if self.program.destructor(&value.ty).is_some()
+                && arms
+                    .iter()
+                    .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }))
+            {
                 return Err(Diagnostic::new(
                     span,
                     "B001",
@@ -70,24 +74,34 @@ impl FunctionChecker<'_> {
         let mut paths = Vec::new();
         let mut checked_arms = Vec::new();
         let mut ty = Ty::Never;
+        let mut seen = Vec::new();
         for arm in arms {
             self.restore(before.clone());
-            let (tag, owner, payload) = self.constructor(arm.pattern.span)?;
-            // An explicit pattern may anchor a still-inferred scrutinee argument.
-            // Compare their current constraints; Draft canonicalization happens once.
-            if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
-                return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
-            }
-            let reachable = self.program.inhabited(&value.ty) && tags.contains(&tag);
+            let (tag, payload) = match arm.pattern.kind {
+                ast::PatternKind::Constructor { .. } => {
+                    let (tag, owner, payload) = self.constructor(arm.pattern.span)?;
+                    if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
+                        return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
+                    }
+                    seen.push(tag);
+                    (Some(tag), payload)
+                }
+                ast::PatternKind::Wildcard => (None, None),
+            };
+            let reachable = self.program.inhabited(&value.ty)
+                && tag.map_or_else(
+                    || tags.iter().any(|tag| !seen.contains(tag)),
+                    |tag| tags.contains(&tag),
+                );
             let isolated = (!reachable).then(|| self.hypothetical());
-            if let Some(place) = &place {
+            if let (Some(place), Some(tag)) = (&place, tag) {
                 self.select_variant(place, tag.component());
             }
             self.depth += 1;
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern, consuming)?;
-            let bindings = if payload.is_some() {
+            let bindings = if let (Some(tag), Some(_)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(tag.component());
@@ -99,6 +113,10 @@ impl FunctionChecker<'_> {
                     .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
                     .project(tag.component());
                 self.bind_pattern(pattern, &borrowing, payload_place.as_ref())?
+            } else if tag.is_none() {
+                // Only consuming catchalls bind: the whole owner, not an
+                // arbitrarily selected or copied payload.
+                self.bind_pattern(pattern, &value.borrowing, None)?
             } else {
                 Vec::new()
             };

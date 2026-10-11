@@ -31,10 +31,12 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
             let source = format!("fn main()->I64{{let n:{name}={value};0}}");
             let error = check_source(&source).err().expect("range failure");
             assert_eq!(error.code, "T001");
-            assert_eq!(
-                error.message,
+            let expected = if !signed && value < 0 {
+                "unary negation requires a signed integer or float".into()
+            } else {
                 format!("integer literal is outside the {name} range")
-            );
+            };
+            assert_eq!(error.message, expected);
         }
     }
     for source in [
@@ -46,7 +48,6 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "type Byte=U8\nstruct Pair{a:I8,b:Byte}\nfn main()->I64{let p=Pair{a:-128,b:255};let Pair{a,b}=p;I64.from(a)+I64.from(b)}",
         "fn main()->I64{var values:List[U16]=list();let n=65535;values.push(n);I64.from(values.at(0))}",
         "fn main()->I64{let _=U8.try_from(300);let _=U8.from(-1);0}",
-        "fn main()->I64{let n:U8=-0;I64.from(n)}",
         "fn main()->I64{let n:U8=1;let _=I64.from(&n);0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
@@ -57,6 +58,8 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "fn stop()->Never{loop{}}\nfn eat(a:I64,b:U8,c:I64)->Unit{()}\nfn main()->I64{let n=1;eat(stop(),n,n)}",
         "fn stop()->Never{loop{}}\nfn eat(a:I64,b:U8)->I64{a}\nfn wide(n:I64)->Unit{()}\nfn main()->I64{let n=1;if true{eat(stop(),n)}else{wide(n);0}}",
         "fn main()->I64{let n:U8=1;let _=-n;0}",
+        "fn main()->I64{let n:U8=-0;I64.from(n)}",
+        "fn f(n:U8)->Unit{()}\nfn main()->I64{let n=-0;f(n);0}",
         "fn main()->I64{let n:U8=1;let m:I8=1;let _=n+m;0}",
         "fn main()->I64{let n:U8=1;let _=n==true;0}",
         "fn main()->I64{let _=U8.from(true);0}",
