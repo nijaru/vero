@@ -104,6 +104,11 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
+        if passing == Passing::Take {
+            // Acquire before reserving the prepared operand, just as an
+            // explicit move does during source evaluation.
+            value = self.own(value)?;
+        }
         if passing == Passing::Exclusive
             && let Some(place) = &value.place
         {
@@ -134,16 +139,12 @@ impl FunctionChecker<'_> {
         if passing == Passing::ReadCopy {
             value.borrowing = self.freeze_value(&value.borrowing, value.span);
         }
-        if passing == Passing::Take {
-            self.own(value)
-        } else {
-            if passing.borrowed() {
-                // Later operands may rebind the descriptor which supplied this
-                // already-evaluated address. Keep reservations unchanged.
-                self.freeze_address(&mut value);
-            }
-            Ok(value)
+        if passing.borrowed() {
+            // Later operands may rebind the descriptor which supplied this
+            // already-evaluated address. Keep reservations unchanged.
+            self.freeze_address(&mut value);
         }
+        Ok(value)
     }
 
     pub(super) fn prepare_argument(
@@ -352,7 +353,9 @@ impl FunctionChecker<'_> {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), args.len()));
             }
-            let value = self.expr(syntax, Some(&ty))?;
+            let value = self.expr(syntax, None)?;
+            let value = self.adjust_argument(value, &ty, pass, syntax.span)?;
+            let value = self.coerce(value, &ty)?;
             let value = self.argument(value, pass)?;
             stopped |= !self.program.inhabited(&value.ty);
             args.push(value);

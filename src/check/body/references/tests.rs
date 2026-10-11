@@ -170,7 +170,11 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         }
         // Granting the outer pointer's storage is not granting only that
         // storage: calls must also check the referenced descriptor's DATA.
+        let before_call = checker.snapshot();
         for passing in [Passing::Take, Passing::Shared] {
+            // Failed source checking aborts rather than rolling back a prepared
+            // transfer. Each isolated attempt must start from the same frame.
+            checker.restore(before_call.clone());
             let ty = program.signatures[0].params[0].ty.clone();
             let mut argument = checker.expression(ty, ExprKind::Local(0), span(108));
             argument.place = Some(Place {
@@ -204,6 +208,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             }
             checker.active_arguments.clear();
         }
+        checker.restore(before_call);
         // The parent still permits its child; the waiver did not erase either
         // the descendant's obligation or its directed authority.
         let mut child =

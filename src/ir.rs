@@ -402,6 +402,13 @@ impl Ty {
         }
     }
 
+    pub fn reference_depth(&self) -> usize {
+        match self {
+            Self::Reference { referent, .. } => 1 + referent.reference_depth(),
+            _ => 0,
+        }
+    }
+
     // Physical erasure is used only by native layout after checking. It never
     // participates in semantic equality, access classification, or substitution.
     pub fn physical(&self) -> Self {

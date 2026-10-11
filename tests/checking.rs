@@ -410,6 +410,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
         "enum Wrapper{from(I64)}\ntype Alias=Wrapper\nfn main()->I64{match Alias.from(7){Alias.from(n)=>{n}}}",
         "type Gate['a]=I64 where 'a:'static\nfn main()->I64{Gate.from(1)}",
         "fn main()->I64{let I64=1;I64.wrapping_add(2)}",
+        "fn main()->I64{let n=1;I64.from(&n)}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
@@ -423,7 +424,6 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
             "fn main()->Result[I64,IoError]{Ok(I64.try_from(1)?)}",
             "T001",
         ),
-        ("fn main()->I64{let n=1;I64.from(&n)}", "T001"),
         (
             "fn main()->I64{var n=1;let p=&mut n;let answer=I64.from(n);*p=2;answer}",
             "B002",
@@ -555,7 +555,7 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
         ("type A=ByteView['missing]\nfn main()->I64{0}", "N002"),
         ("type A[T]=List[T]\nfn main()->I64{0}", "parse"),
         (
-            "type Chunk=Bytes\nfn take(move b:Chunk)->I64{I64.from(b.len())}\nfn main()->I64{let b=bytes();take(b)}",
+            "type Chunk=Bytes\nfn take(move b:Chunk)->I64{I64.from(b.len())}\nfn main()->I64{let b=bytes();let n=take(b);n+I64.from(b.len())}",
             "B001",
         ),
         (
@@ -692,7 +692,7 @@ fn resolved_types_calls_and_exhaustive_patterns() {
 #[test]
 fn affine_transfer_and_exclusive_access() {
     for source in [
-        "fn use(move x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nuse(x) }",
+        "fn use(move x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n=use(x)\nn+I64.from(x.len()) }",
         "fn use(move x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n = use(move x)\nI64.from(x.len()) }",
         "fn steal(x: Bytes) -> Bytes { move x }\nfn main() -> I64 { 0 }",
         "struct Packet { data: Bytes }\nfn steal() -> Bytes { Packet { data: bytes() }.data }\nfn main() -> I64 { 0 }",
@@ -733,7 +733,7 @@ fn taking_writable_storage_preserves_ownership_and_view_rules() {
             "B004",
         ),
         (
-            "fn edit(move mut input: Bytes) -> Bytes { input }\nfn main() -> I64 { let input = bytes()\nlet output = edit(input)\nI64.from(output.len()) }",
+            "fn edit(move mut input: Bytes) -> Bytes { input }\nfn forward(input:Bytes)->Bytes{edit(input)}\nfn main()->I64{0}",
             "B001",
         ),
         (
@@ -890,7 +890,7 @@ fn references_preserve_authority_origins_and_retained_candidates() {
             "B004",
         ),
         (
-            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet copy = p\n*copy }",
+            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet relocated = p\n*relocated + *p }",
             "B001",
         ),
         (
@@ -1070,7 +1070,7 @@ fn reset['a](move slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choic
     for (body, code) in [
         (
             "let packet=factory();match packet{Packet.Data(data)=>{consume(move data)}}",
-            "T001",
+            "B001",
         ),
         (
             "let packet=factory();match move packet{Packet.Data(data)=>{data.len()}};I64.from(read(&packet).len())",
@@ -1368,7 +1368,7 @@ fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
         "T001",
     );
     rejects(
-        "struct Leaf { data: Bytes }\nstruct Pair { left: Leaf, right: Leaf }\nfn consume(move p: Pair) -> I64 { 0 }\nfn main() -> I64 { let p = Pair { left: Leaf { data: bytes() }, right: Leaf { data: bytes() } }\nconsume(p) }",
+        "struct Leaf { data: Bytes }\nstruct Pair { left: Leaf, right: Leaf }\nfn consume(move p: Pair) -> I64 { 0 }\nfn main() -> I64 { let p = Pair { left: Leaf { data: bytes() }, right: Leaf { data: bytes() } }\nlet n=consume(p)\nn+I64.from(p.left.data.len()) }",
         "B001",
     );
 }
@@ -2134,7 +2134,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
             "T001",
         ),
         (
-            "struct Owned{a:Bytes}\nfn main()->I64{let p=Owned{a:bytes()};let Owned{a}=p;I64.from(a.len())}",
+            "struct Owned{a:Bytes}\nfn main()->I64{let p=Owned{a:bytes()};let Owned{a}=p;I64.from(a.len()+p.a.len())}",
             "B001",
         ),
         (

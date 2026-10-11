@@ -44,7 +44,7 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
+            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) if *owner == span))
             .cloned()
             .collect::<BTreeSet<_>>();
         self.forget(&removed);

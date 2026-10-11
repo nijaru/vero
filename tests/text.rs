@@ -33,7 +33,7 @@ fn main()->I64{let part=text.Text.from_view("A").view();I64.from(part.len())}"#,
         r#"import std.text
 fn main()->I64{var value=text.Text.from_view("A");value.append(value.view());0}"#,
         r#"import std.text
-fn main()->I64{let value=text.Text.from_view("A");let again=value;let _=again;0}"#,
+fn main()->I64{let value=text.Text.from_view("A");let again=value;I64.from(value.len()+again.len())}"#,
     ] {
         assert!(
             kero::check_source(source).is_err_and(|error| error.code.starts_with('B')),

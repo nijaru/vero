@@ -46,6 +46,13 @@ on macOS arm64; source formatting has not been freshly qualified on other hosts.
 
 Tests use source checking, native execution, and independent expected results.
 
+`tests/acquisition.rs` checks signature-directed ownership transfer and argument
+borrowing/reborrowing, including nested descriptors, slot rebinding, child
+suspension, readonly routes, borrowed-storage extraction, and use-after-transfer.
+Native implicit/explicit cases require identical once-only destruction and
+referent updates. No clone, lifetime extension, or early destruction repairs
+rejected programs.
+
 | Area | Protection |
 |---|---|
 | Lexer and parser | UTF-8 byte spans, precedence, reference/operator boundaries, declarations, origin headers, separators, and rejected syntax |

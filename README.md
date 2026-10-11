@@ -65,8 +65,9 @@ The implemented subset has functions and inherent methods, relative file imports
 records and enums, exhaustive matches, targeted loops, all eight fixed-width
 integers, IEEE F32/F64, and `Result[T, E]` with `?`. `Bytes` and `List[T]` own storage. Views and references borrow it; records,
 enums, and containers can retain shared borrowed components with checked origin
-contracts. Existing affine owners transfer with `move`; `move mut` also gives
-the receiving binding writable storage. Normal exits clean up lexical owners.
+contracts. Ownership-receiving contexts transfer affine owners automatically;
+optional `move` makes acquisition explicit, and `move mut` parameters receive
+writable owned storage. Normal exits clean up lexical owners.
 The embedded `std.text` library provides owning UTF-8 Text, zero-copy byte
 conversion, borrowed views, and explicit copying and appending.
 

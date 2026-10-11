@@ -9,12 +9,37 @@ use crate::ir::{
 };
 use crate::source::{Diagnostic, Result, Span};
 
+#[derive(Clone, Copy)]
+enum BorrowSite {
+    Source,
+    Argument,
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn borrow_value(
         &mut self,
         value: Expr,
         exclusive: bool,
         span: Span,
+    ) -> Result<Expr> {
+        self.borrow_value_at(value, exclusive, span, BorrowSite::Source)
+    }
+
+    pub(super) fn borrow_argument(
+        &mut self,
+        value: Expr,
+        exclusive: bool,
+        span: Span,
+    ) -> Result<Expr> {
+        self.borrow_value_at(value, exclusive, span, BorrowSite::Argument)
+    }
+
+    fn borrow_value_at(
+        &mut self,
+        value: Expr,
+        exclusive: bool,
+        span: Span,
+        site: BorrowSite,
     ) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
@@ -42,9 +67,12 @@ impl FunctionChecker<'_> {
             .place
             .clone()
             .unwrap_or_else(|| self.temporary_place(value.span, &value.ty, &value.borrowing));
-        let borrowing = self.borrow_place(&place, access, span);
+        let borrowing = self.borrow_place_at(&place, access, span, site);
         let ty = Ty::Reference {
-            origin: Origin::inferred(self.function, span, 0),
+            origin: match site {
+                BorrowSite::Source => Origin::inferred(self.function, span, 0),
+                BorrowSite::Argument => Origin::adjustment(self.function, span),
+            },
             access,
             referent: Box::new(value.ty.clone()),
         };
@@ -59,6 +87,16 @@ impl FunctionChecker<'_> {
         access: Access,
         span: Span,
     ) -> crate::ir::borrowing::Borrowing {
+        self.borrow_place_at(place, access, span, BorrowSite::Source)
+    }
+
+    fn borrow_place_at(
+        &mut self,
+        place: &Place,
+        access: Access,
+        span: Span,
+        site: BorrowSite,
+    ) -> crate::ir::borrowing::Borrowing {
         let (parents, positions) = match &place.root {
             PlaceRoot::Through {
                 loans, positions, ..
@@ -67,12 +105,18 @@ impl FunctionChecker<'_> {
         };
         let physical = self.physical(place);
         let id = self.loans.issue(
-            crate::ir::loans::Site::Borrow(span),
+            match site {
+                BorrowSite::Source => crate::ir::loans::Site::Borrow(span),
+                BorrowSite::Argument => crate::ir::loans::Site::Adjustment(span),
+            },
             access,
             Some(Target::Storage(place.clone())),
             parents,
         );
-        let position = crate::ir::capabilities::Position::Expression(span, vec![]);
+        let position = match site {
+            BorrowSite::Source => crate::ir::capabilities::Position::Expression(span, vec![]),
+            BorrowSite::Argument => crate::ir::capabilities::Position::Adjustment(span, vec![]),
+        };
         self.capabilities
             .borrow(position.clone(), access, physical, &positions);
         let mut borrowing = crate::ir::borrowing::Borrowing::default();

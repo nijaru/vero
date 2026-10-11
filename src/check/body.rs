@@ -1,4 +1,5 @@
 mod applications;
+mod arguments;
 mod assignment;
 mod calls;
 mod capabilities;
@@ -13,7 +14,6 @@ mod inputs;
 mod joins;
 mod matching;
 mod memory;
-mod methods;
 mod operators;
 mod outgoing;
 mod reachability;
@@ -267,29 +267,23 @@ impl<'a> FunctionChecker<'a> {
         acquired
     }
 
+    // Every ownership-receiving context uses the same acquisition rule.
+    // Borrowed affine storage and partial places are never transferable values.
     fn own(&mut self, value: Expr) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) || value.is_value() {
-            Ok(value)
-        } else if self.program.copyable(&value.ty) {
-            Ok(self.acquisition(value, ExprKind::Copy))
-        } else {
-            Err(Diagnostic::new(
-                value.span,
-                "B001",
-                "ownership transfer requires move on an existing owner",
-            ))
+            return Ok(value);
         }
-    }
-
-    // Returns, block results, propagation, and consuming matches inherently
-    // acquire a value: copy proven-Copy storage, or take a whole affine owner.
-    // Borrowed affine storage is never a transferable value.
-    fn extract(&mut self, value: Expr) -> Result<Expr> {
-        if !self.program.inhabited(&value.ty)
-            || value.is_value()
-            || self.program.copyable(&value.ty)
-        {
-            return self.own(value);
+        if let Some(place) = &value.place {
+            // Receiver and argument adjustment can expose storage without
+            // reading it. Acquisition must validate that original place before
+            // freezing its address/roles into an owned value.
+            self.available(place, value.span)?;
+            if self.program.copyable(&value.ty) {
+                self.conflict(place, false, value.span)?;
+            }
+        }
+        if self.program.copyable(&value.ty) {
+            return Ok(self.acquisition(value, ExprKind::Copy));
         }
         let place = value.place.as_ref().ok_or_else(|| {
             Diagnostic::new(
@@ -594,7 +588,7 @@ impl<'a> FunctionChecker<'a> {
                 ast::StmtKind::Return(value) => {
                     let value =
                         self.expr(value, Some(&self.program.signatures[self.function].result))?;
-                    let value = self.extract(value)?;
+                    let value = self.own(value)?;
                     self.observe_return(&value)?;
                     ir::Stmt::Return(value)
                 }
@@ -662,7 +656,7 @@ impl<'a> FunctionChecker<'a> {
                 return Err(Diagnostic::new(tail.span, "T002", "unreachable expression"));
             }
             let value = self.expr_context(tail, expected, true, required)?;
-            let mut value = self.extract(value)?;
+            let mut value = self.own(value)?;
             if !value.borrowing.is_empty()
                 && (self.temporary_escapes(&value.borrowing)
                     || self
@@ -840,16 +834,9 @@ impl<'a> FunctionChecker<'a> {
                     value.span = span;
                     value
                 } else {
-                    if inner.place.is_none() {
-                        return Err(Diagnostic::new(
-                            span,
-                            "B001",
-                            "fresh values already transfer ownership",
-                        ));
-                    }
                     let mut inner = inner;
                     inner.span = span;
-                    self.extract(inner)?
+                    self.own(inner)?
                 }
             }
             ast::ExprKind::Unary(operator, inner) => self.unary(*operator, inner, span)?,
@@ -973,7 +960,7 @@ impl<'a> FunctionChecker<'a> {
                     self.validate_inference(span)?;
                 }
                 let ok = *ok.clone();
-                let inner = self.extract(inner)?;
+                let inner = self.own(inner)?;
                 if error_returns {
                     self.observe_error(&inner, span)?;
                 }

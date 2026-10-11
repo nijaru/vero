@@ -10,8 +10,15 @@ pub(crate) enum Owner {
     Enum(usize),
 }
 
-// Declaration parameters are rigid. Inferred origins identify a local use or
-// call substitution, not an owner or a runtime capability.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Site {
+    Source(Span),
+    Adjustment(Span),
+}
+
+// Declaration parameters are rigid. Inferred origins identify a semantic use
+// or call substitution, not an owner or a runtime capability. An implicit
+// adjustment cannot alias the source call's indexed origin substitutions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Origin {
     Static,
@@ -21,7 +28,7 @@ pub(crate) enum Origin {
     },
     Inferred {
         function: usize,
-        site: Span,
+        site: Site,
         index: usize,
     },
 }
@@ -39,8 +46,16 @@ impl Origin {
     pub fn inferred(function: usize, site: Span, index: usize) -> Self {
         Self::Inferred {
             function,
-            site,
+            site: Site::Source(site),
             index,
+        }
+    }
+
+    pub fn adjustment(function: usize, site: Span) -> Self {
+        Self::Inferred {
+            function,
+            site: Site::Adjustment(site),
+            index: 0,
         }
     }
 }

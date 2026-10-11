@@ -42,7 +42,10 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
             "var p=Pair{a:bytes(),b:bytes()};let q=move p;let _=replace(p.a,bytes());I64.from(q.a.len())",
             "B001",
         ),
-        ("var a=bytes();var b=bytes();let _=replace(a,b);0", "B001"),
+        (
+            "var a=bytes();var b=bytes();let _=replace(a,b);I64.from(b.len())",
+            "B001",
+        ),
         ("var x=1;swap(x,x);x", "B002"),
         (
             "var x=1;var r=&mut x;let child=&mut *r;let old=replace(r,move child);*old=2;*r=3;x",

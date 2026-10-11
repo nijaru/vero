@@ -29,7 +29,7 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
         ),
         ("struct R['a]{next:&'a R['a]}\nfn main()->I64{0}", "T010"),
         (
-            "struct R{next:List[R]}\nfn take(move r:R)->Unit{}\nfn main()->I64{let r=R{next:list()};take(r);0}",
+            "struct R{next:List[R]}\nfn take(move r:R)->Unit{}\nfn main()->I64{let r=R{next:list()};take(r);I64.from(r.next.len())}",
             "B001",
         ),
         (

@@ -31,6 +31,7 @@ fn conversions_keep_source_typing_policies_and_result_obligations_explicit() {
         "type Small=F32\nfn main()->I64{let _:Result[Small,NumericError]=Small.try_from(1.0);let _=U8.try_from(1.0);let _=U8.try_from_trunc(-0.5);0}",
         "fn use32(x:F32)->Unit{()}\nfn main()->I64{let x=1.0;let _=I64.try_from(x);use32(x);0}",
         "fn stop()->Never{loop{}}\nfn main()->I64{F32.round_from(stop())}",
+        "fn main()->I64{let n:F32=1;let _=F64.round_from(&n);0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }
@@ -44,7 +45,6 @@ fn conversions_keep_source_typing_policies_and_result_obligations_explicit() {
         "fn main()->I64{let _=U8.wrapping_from(1.0);0}",
         "fn main()->I64{let n:I64=1;let _=U8.from_trunc(n);0}",
         "fn main()->I64{let _=F32.try_from(true);0}",
-        "fn main()->I64{let n:F32=1;let _=F64.round_from(&n);0}",
         "fn main()->I64{let _=F32.round_from(1,2);0}",
         "fn main()->I64{let _:I64=F32.round_from(1);0}",
         "fn main()->I64{let _=F32.round_from(18446744073709551615);0}",

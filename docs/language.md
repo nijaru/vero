@@ -159,12 +159,13 @@ without modifying its read-only referent or invalidating copied descriptors.
 Mutably borrowed descriptor slots may be replaced under their declared origin
 contract; this does not grant mutation of a shared descriptor's referent.
 
-Calls use ordinary expressions: `append(buffer, 65)` and
-`consume(move buffer)`. Fresh affine values transfer directly. Existing affine
-owners require `move` when passed to take parameters, bound to another owner,
-or stored in constructors. Return and break values, block results, `?`, and consuming
-matches inherently acquire their results: Copy storage is copied, while whole
-affine owners transfer ownership.
+Calls use ordinary expressions: `append(buffer, 65)` and `consume(buffer)`.
+The declared contract selects borrowing or ownership acquisition. Bindings,
+constructor fields, taking arguments, return and break values, block results,
+`?`, and consuming matches acquire values: Copy storage copies; whole affine
+owners transfer. Existing and fresh owners follow the same rule. `move` remains
+an optional explicit acquisition operator; later uses never turn a required
+transfer into borrowing or cloning.
 A moved owner cannot be read or transferred until its whole writable storage
 (`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
 still requires an initialized record, including after evaluation of the RHS.
@@ -189,8 +190,8 @@ let _ = move old
 Targets and values prepare left-to-right, with exclusive storage reservations
 active during later preparation. No exchange occurs if preparation returns,
 propagates an error, or diverges. A moved target cannot be repaired by replace;
-use whole assignment to reinitialize it first. Existing affine replacement values
-require `move`; fresh owners transfer directly. Borrow-containing values retain
+use whole assignment to reinitialize it first. Replacement values acquire
+ownership whether existing or fresh; explicit `move` is optional. Borrow-containing values retain
 both their dependencies and suspension through exchange. Moving a suspended
 exclusive descriptor does not grant access to its referent. These checked
 primitives do not make user type-generic declarations available.
@@ -217,8 +218,8 @@ var Packet { payload: data, header: _ } = make_packet()
 
 List every field exactly once, in any order. `field: name` renames a binding;
 `field: _` retains an unwanted owner for lexical cleanup. Bindings are created
-in written order; `var` makes each binding writable. Copy records may copy;
-existing affine records require `move`, and fresh records transfer directly.
+in written order; `var` makes each binding writable. Copy records copy;
+whole affine records transfer, with optional explicit `move`.
 External patterns require access to every field. Descriptor fields retain their
 loans and suspension relationships; relocation does not grant referent access.
 Partial moves and consuming borrowed parameters or borrowed list elements are
@@ -282,10 +283,11 @@ An associated function has no `self` parameter and uses `Counter.new(1)`.
 A method's first parameter is explicitly named and typed `self`, and uses
 `counter.get()`. Its receiver copies or borrows according to the declared pass
 kind, before explicit arguments evaluate. `mut self: Counter` requires writable
-storage. Taking an owning receiver requires `(move counter).method()` for an
-existing value; fresh owners can transfer directly.
+storage. Taking an owning receiver acquires it at `counter.method()`;
+`(move counter).method()` remains an explicit alternative.
 
-Reference receiver adjustment follows the signature:
+Reference argument adjustment follows the same signature rules for methods,
+ordinary functions, and associated functions:
 - `self: &Counter` copies a shared descriptor or borrows the referent shared.
 - `self: &mut Counter` reads an existing exclusive descriptor without granting
   exclusive referent use.
@@ -295,8 +297,12 @@ Reference receiver adjustment follows the signature:
   never invents a temporary slot.
 
 Returned references retain the adjusted referent's loans, not an implicit
-parameter-slot loan. Shared descriptor routes remain read-only. Ordinary
-function/associated-function arguments do not get receiver adjustment.
+parameter-slot loan. Shared descriptor routes remain read-only. Extra reference
+shells may dereference to the declared argument type. A taking exclusive-reference
+argument reborrows an existing descriptor; explicit `move` transfers it instead.
+Writable descriptor-slot arguments retain their original slots and cannot receive
+invented temporaries. Adjustment is call-local, not a general coercion for
+bindings, fields, or returned values.
 Methods can declare origins and accept explicit full function-origin vectors,
 such as `counter.peek['_]()`. The vector contains implementation binders first,
 then method binders, then distinct elided input origins, each in declaration order. Alias arguments on an associated-function prefix

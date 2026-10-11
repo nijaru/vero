@@ -189,7 +189,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     }
     for (body, code) in [
         ("Log{n:1};0", "T003"),
-        ("let l=Log{n:1};let other=l;0", "B001"),
+        ("let l=Log{n:1};let other=l;l.n+other.n", "B001"),
         ("let l=Log{n:1};l.drop(unknown);0", "T001"),
         ("Log.drop(unknown);0", "T001"),
         ("let Log{n}=Log{n:1};n", "B001"),

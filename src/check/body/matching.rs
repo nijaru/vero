@@ -37,7 +37,7 @@ impl FunctionChecker<'_> {
                     "cannot destructure a type with custom Drop",
                 ));
             }
-            value = self.extract(value)?;
+            value = self.own(value)?;
             self.consume_temporary(&value);
         } else if let Some(place) = &value.place {
             self.available(place, span)?;

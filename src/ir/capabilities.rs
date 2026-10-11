@@ -91,6 +91,8 @@ pub enum Position {
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
     Expression(Span, Vec<Component>),
+    // A signature-directed borrow, distinct from source operations at this span.
+    Adjustment(Span, Vec<Component>),
     // An evaluated borrowed operand address, separate from its descriptors.
     Address(Span),
     // A current storage view qualified by the lending descriptor's DATA.
@@ -118,6 +120,7 @@ impl Position {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
             (Self::Temporary(x, a), Self::Temporary(y, b))
             | (Self::Expression(x, a), Self::Expression(y, b))
+            | (Self::Adjustment(x, a), Self::Adjustment(y, b))
             | (Self::Exit(x, a), Self::Exit(y, b))
                 if x == y =>
             {

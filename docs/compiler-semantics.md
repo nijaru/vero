@@ -113,11 +113,11 @@ incoming grants. Associated-function alias arguments and function arguments use
 distinct source sites. A bound on a phantom alias parameter cannot anchor an unrelated function
 origin merely because both applications occur in one call.
 
-Receiver adjustment uses the declared type and frozen Passing, not the member
-name. It constructs the same borrow/dereference operations as source expressions,
-retaining read-only clamps and original descriptor-slot identity. Adjustment has
-a source site distinct from both the original receiver and the call, so its loan
-and inferred-origin identities cannot collide with either. The adjusted receiver
+Argument adjustment uses the declared type and frozen Passing, not the member
+name, for both receivers and ordinary arguments. It constructs the same borrow/dereference operations as source expressions,
+retaining read-only clamps and original descriptor-slot identity. Source borrows and argument adjustments have distinct loan, current-value, and
+inferred-origin identities even when they share a source span. No fabricated
+span is needed to distinguish implicit operations. The adjusted receiver
 is the first prepared argument in the ordinary call path; outgoing authority,
 all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
 No executable method wrapper or hidden bound-method environment is introduced.
@@ -214,10 +214,12 @@ borrow writable storage exclusively. Taken parameters receive owned values;
 slots are local to the callee; borrowed slots remain caller storage. Caller-backed
 ByteView loans are distinct from copied descriptor slots.
 
-The checker emits Copy acquisition only after proving Copy. Whole affine
-extraction checks ownership, availability, and conflicts. Existing affine owners
-require explicit `move` in bindings, take arguments, and constructors; consuming
-return/block results, `match move`, and `?` acquire their values directly. Fields and
+The checker emits Copy acquisition only after proving Copy. One acquisition
+rule checks whole affine ownership, availability, and conflicts for bindings,
+taking arguments, constructors, return/block results, `match move`, and `?`.
+Explicit `move` uses that same rule. Taking arguments acquire before reservation,
+so subsequent argument evaluation observes the transfer exactly as with an
+explicit source move. Fields and
 list elements denote storage until a checked acquisition copies them. Partial
 moves and mutable list-element access are unsupported.
 

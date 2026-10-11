@@ -109,7 +109,7 @@ impl FunctionChecker<'_> {
                 .expect("continuing break type");
             value = self.coerce(value, &ty)?;
         }
-        value = self.extract(value)?;
+        value = self.own(value)?;
         // Like native lowering, prepare the result outside the crossed regions
         // before taking the exit snapshot. Continue leaves it uninitialized.
         self.transfer_temporary(

@@ -47,6 +47,7 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "fn main()->I64{var values:List[U16]=list();let n=65535;values.push(n);I64.from(values.at(0))}",
         "fn main()->I64{let _=U8.try_from(300);let _=U8.from(-1);0}",
         "fn main()->I64{let n:U8=-0;I64.from(n)}",
+        "fn main()->I64{let n:U8=1;let _=I64.from(&n);0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }
@@ -59,7 +60,6 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "fn main()->I64{let n:U8=1;let m:I8=1;let _=n+m;0}",
         "fn main()->I64{let n:U8=1;let _=n==true;0}",
         "fn main()->I64{let _=U8.from(true);0}",
-        "fn main()->I64{let n:U8=1;let _=I64.from(&n);0}",
         "fn main()->I64{let n=18446744073709551615;let _=U64.from(n);0}",
         "fn stop()->Never{loop{}}\nfn eat(a:I64,b:U8)->Unit{()}\nfn main()->I64{eat(stop(),256)}",
         "fn main()->I64{if false{let n:U8=256};0}",

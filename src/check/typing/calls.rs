@@ -266,13 +266,19 @@ impl Elaborator<'_> {
             let actual = if id == 0
                 && let Some((ty, _)) = &receiver
             {
-                // Receiver adjustment changes only the descriptor shell. It
-                // grants no permission here; access checks that at invocation.
-                self.receiver_type(ty, &expected, span)?
+                ty.clone()
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                self.expr(syntax, Some(&expected), true, admitted && continuing)?
+                let context = if let Ty::Reference { referent, .. } = &expected {
+                    referent.as_ref()
+                } else {
+                    &expected
+                };
+                self.expr(syntax, Some(context), false, admitted && continuing)?
             };
+            // Adjustment resolves only descriptor shells here; operational
+            // checking must still prove the required storage and authority.
+            let actual = self.argument_type(&actual, &expected, span)?;
             self.constrain(&actual, &expected, span)?;
             continuing &= self.values.program.inhabited(&actual);
         }
@@ -293,24 +299,32 @@ impl Elaborator<'_> {
         Ok(output)
     }
 
-    fn receiver_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
+    fn argument_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
         if !self.values.program.inhabited(actual) {
             return Ok(actual.clone());
         }
         let mut actual = actual;
+        while actual.reference_depth() > expected.reference_depth() {
+            let Ty::Reference { referent, .. } = actual else {
+                unreachable!("reference depth");
+            };
+            actual = referent;
+        }
         if let Ty::Reference { referent, .. } = expected {
-            while let Ty::Reference { referent, .. } = actual {
-                actual = referent;
+            if actual.reference_depth() == expected.reference_depth() {
+                let Ty::Reference {
+                    referent: inner, ..
+                } = actual
+                else {
+                    unreachable!("reference argument shell");
+                };
+                actual = inner;
             }
             self.constrain(actual, referent, span)?;
-            Ok(expected.clone())
         } else {
-            while let Ty::Reference { referent, .. } = actual {
-                actual = referent;
-            }
             self.constrain(actual, expected, span)?;
-            Ok(expected.clone())
         }
+        Ok(expected.clone())
     }
 
     fn builtin(
@@ -342,7 +356,13 @@ impl Elaborator<'_> {
             .as_ref()
             .is_none_or(|ty| self.values.program.inhabited(ty));
         for (syntax, (_, expected)) in args.iter().zip(&header.parameters) {
-            let ty = self.expr(syntax, Some(expected), true, admitted && continuing)?;
+            let context = if let Ty::Reference { referent, .. } = expected {
+                referent.as_ref()
+            } else {
+                expected
+            };
+            let ty = self.expr(syntax, Some(context), false, admitted && continuing)?;
+            let ty = self.argument_type(&ty, expected, syntax.span)?;
             continuing &= self.values.program.inhabited(&ty);
         }
         let output = if continuing {
