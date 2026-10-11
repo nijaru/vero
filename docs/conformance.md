@@ -619,8 +619,8 @@ LLVM 23.1.2 was used for these checks:
 | Route | Rust versions | Evidence |
 |---|---|---|
 | macOS arm64 | Stable 1.99 | Current subset: full debug/release gates, strict Clippy, and parser CLI |
-| Linux arm64 | Stable 1.99 | Subset at `e34844c`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | Stable 1.99 | Subset at `e34844c`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
+| Linux arm64 | Stable 1.99 | Subset at `92910c5`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 on OrbStack's ARM Linux VM |
+| Native Linux x86-64 | Stable 1.99 | Subset at `92910c5`: full debug/release gates, strict Clippy, standalone runtime checks, and parser CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | 1.91 and baseline toolchain | Partial execution only; workspace gates fail at the missing-runtime-compiler assertion |
 
 Both native Linux routes used tools from the signed `llvm-toolchain-trixie-23` repository at
@@ -631,7 +631,8 @@ The native Linux refreshes include the ownership, origin, stored-borrowing,
 alias, numeric, formatting, local-inference, and declaration-scoped application
 changes since the backend baseline, plus the shared incoming and destruction
 schemas, consolidated descriptor occurrences, checked-library fallible Bytes
-reservation, and rigid generic alias substitution. The complete debug/release
+reservation, rigid generic alias substitution, and local alias argument inference.
+The complete debug/release
 suites passed without skips on
 both routes. Native
 x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
