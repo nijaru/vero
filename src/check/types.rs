@@ -21,26 +21,26 @@ impl Names<'_> {
         clippy::too_many_arguments,
         reason = "a declaration application needs its lexical and type contexts"
     )]
-    pub(super) fn alias_arguments(
+    pub(super) fn type_arguments(
         &self,
         program: &crate::ir::CheckedProgram,
         module: usize,
-        id: usize,
+        owner: Owner,
         arguments: &[TypeArg],
         scope: &mut Scope,
         position: Position,
         span: Span,
     ) -> Result<super::aliases::Arguments> {
-        let parameters = &program.alias_parameters[id];
+        let parameters = program.parameters(owner);
         let omitted = arguments.is_empty() && matches!(position, Position::Local);
         if !omitted && arguments.len() != parameters.order.len() {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "wrong number of alias arguments",
+                "wrong number of declaration arguments",
             ));
         }
-        let (values, retained) = scope.arguments(|scope| {
+        let (values, retained): (Vec<Argument>, Vec<Ty>) = scope.arguments(|scope| {
             if omitted {
                 return Ok(parameters.order.iter().enumerate().map(|(index, parameter)| {
                     match parameter {
@@ -84,6 +84,36 @@ impl Names<'_> {
                 })
                 .collect()
         })?;
+        if matches!(owner, Owner::Record(_) | Owner::Enum(_)) {
+            let substitution = crate::ir::parameters::Substitution::new(owner, parameters, &values);
+            let mut nodes = 1usize;
+            let mut charge = |count: Option<usize>| -> Result<()> {
+                nodes = count
+                    .and_then(|count| nodes.checked_add(count))
+                    .filter(|count| *count <= super::aliases::MAX_EXPANDED_NODES)
+                    .ok_or_else(|| super::aliases::size_limit(span))?;
+                Ok(())
+            };
+            // The output application and retained validation terms both exist.
+            for argument in &values {
+                if let Argument::Type(ty) = argument {
+                    let count = substitution.node_count(ty, super::aliases::MAX_EXPANDED_NODES);
+                    charge(count)?;
+                    charge(count)?;
+                }
+            }
+            for ty in &retained {
+                charge(substitution.node_count(ty, super::aliases::MAX_EXPANDED_NODES))?;
+            }
+            let requirements = match owner {
+                Owner::Record(id) => &program.records[id].type_requirements,
+                Owner::Enum(id) => &program.enums[id].type_requirements,
+                _ => unreachable!(),
+            };
+            for required in requirements {
+                charge(substitution.node_count(required.ty(), super::aliases::MAX_EXPANDED_NODES))?;
+            }
+        }
         Ok(super::aliases::Arguments { values, retained })
     }
 
@@ -195,10 +225,10 @@ impl Names<'_> {
                             super::Symbol::Enum(id) => Owner::Enum(id),
                             super::Symbol::Alias(id) => {
                                 let template = self.alias_template(program, id, syntax.span)?;
-                                let arguments = self.alias_arguments(
+                                let arguments = self.type_arguments(
                                     program,
                                     module,
-                                    id,
+                                    Owner::Alias(id),
                                     args,
                                     origins,
                                     position,
@@ -245,44 +275,40 @@ impl Names<'_> {
                                 ));
                             }
                         };
-                        let arity = program.origin_labels(owner).len();
-                        let omitted = args.is_empty() && matches!(position, Position::Local);
-                        if !omitted && args.len() != arity {
-                            return Err(Diagnostic::new(
-                                syntax.span,
-                                "T001",
-                                "wrong number of nominal origin arguments",
-                            ));
-                        }
-                        let arguments = if omitted {
-                            let origin = origins.resolve(None, syntax.span, position)?;
-                            let Origin::Inferred { function, .. } = origin else {
-                                unreachable!("local nominal inference");
-                            };
-                            (0..arity)
-                                .map(|index| Origin::inferred(function, syntax.span, index))
-                                .collect()
-                        } else {
-                            args.iter()
-                                .map(|argument| match argument {
-                                    TypeArg::Origin(origin) => {
-                                        origins.resolve(Some(origin), origin.span, position)
-                                    }
-                                    TypeArg::Type(ty) => Err(Diagnostic::new(
-                                        ty.span,
-                                        "T001",
-                                        "nominal applications require origin arguments",
-                                    )),
-                                })
-                                .collect::<Result<Vec<_>>>()?
-                        };
-                        match owner {
-                            Owner::Record(id) => Ty::Record(id, arguments),
-                            Owner::Enum(id) => Ty::Enum(id, arguments),
-                            Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
-                                unreachable!("resolved nominal declaration")
+                        let application = self.type_arguments(
+                            program,
+                            module,
+                            owner,
+                            args,
+                            origins,
+                            position,
+                            syntax.span,
+                        )?;
+                        for argument in application.retained.into_iter().chain(
+                            application
+                                .values
+                                .iter()
+                                .filter_map(|argument| match argument {
+                                    Argument::Type(ty) => Some(ty.clone()),
+                                    Argument::Origin(_) => None,
+                                }),
+                        ) {
+                            if !origins.type_arguments.contains(&argument) {
+                                origins.type_arguments.push(argument);
                             }
                         }
+                        let ty = match owner {
+                            Owner::Record(id) => Ty::Record(id, application.values),
+                            Owner::Enum(id) => Ty::Enum(id, application.values),
+                            _ => unreachable!("resolved nominal declaration"),
+                        };
+                        for required in program.application_type_requirements(&ty) {
+                            origins.require(required);
+                        }
+                        if matches!(position, Position::Input) {
+                            origins.include_type(&ty);
+                        }
+                        ty
                     }
                 }
             }
@@ -292,6 +318,9 @@ impl Names<'_> {
 }
 
 pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
+    if ty.is_open() {
+        return super::aliases::template_supported(program, ty, span, false);
+    }
     fn visit(
         program: &crate::ir::CheckedProgram,
         ty: &Ty,
@@ -344,7 +373,13 @@ pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {
             origins.extend(embedded_origins(referent));
             origins
         }
-        Ty::Record(_, args) | Ty::Enum(_, args) => args.clone(),
+        Ty::Record(_, args) | Ty::Enum(_, args) => args
+            .iter()
+            .flat_map(|argument| match argument {
+                Argument::Origin(origin) => vec![*origin],
+                Argument::Type(ty) => embedded_origins(ty),
+            })
+            .collect(),
         Ty::List(item) => embedded_origins(item),
         Ty::Result(ok, error) => {
             let mut origins = embedded_origins(ok);

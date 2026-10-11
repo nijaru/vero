@@ -49,10 +49,10 @@ impl Elaborator<'_> {
                         .insert(span, self.facts.type_use(syntax.span).clone());
                 }
                 let left = self.expr(&args[0], annotation.as_ref(), true, admitted)?;
-                let continuing = self.values.program.inhabited(&left);
+                let continuing = self.inhabited(&left) != Some(false);
                 let context = annotation.as_ref().or_else(|| continuing.then_some(&left));
                 let right = self.expr(&args[1], context, true, admitted && continuing)?;
-                let output = if !continuing || !self.values.program.inhabited(&right) {
+                let output = if !continuing || !(self.inhabited(&right) != Some(false)) {
                     Ty::Never
                 } else if matches!(builtin, Builtin::Replace) {
                     left
@@ -140,7 +140,7 @@ impl Elaborator<'_> {
                     }
                 };
                 if let Some(payload) = payload {
-                    if !self.values.program.inhabited(&payload) {
+                    if !(self.inhabited(&payload) != Some(false)) {
                         ty = Ty::Never;
                     } else {
                         ty = match (constructor.tag, ty) {
@@ -311,7 +311,7 @@ impl Elaborator<'_> {
             // checking must still prove the required storage and authority.
             let actual = self.argument_type(&actual, &expected, span)?;
             self.constrain(&actual, &expected, span)?;
-            continuing &= self.values.program.inhabited(&actual);
+            continuing &= self.inhabited(&actual) != Some(false);
         }
         let output = if continuing {
             header.ty(&header.signature.result)
@@ -377,7 +377,7 @@ impl Elaborator<'_> {
         }
         let mut continuing = receiver
             .as_ref()
-            .is_none_or(|ty| self.values.program.inhabited(ty));
+            .is_none_or(|ty| self.inhabited(ty) != Some(false));
         for (syntax, (_, expected)) in args.iter().zip(&header.parameters) {
             let context = if let Ty::Reference { referent, .. } = expected {
                 referent.as_ref()
@@ -386,7 +386,7 @@ impl Elaborator<'_> {
             };
             let ty = self.expr(syntax, Some(context), false, admitted && continuing)?;
             let ty = self.argument_type(&ty, expected, syntax.span)?;
-            continuing &= self.values.program.inhabited(&ty);
+            continuing &= self.inhabited(&ty) != Some(false);
         }
         let output = if continuing {
             header.output.clone()

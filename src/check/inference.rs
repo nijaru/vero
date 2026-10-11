@@ -166,7 +166,17 @@ impl Inference {
             (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
                 a == b
                     && x.len() == y.len()
-                    && x.iter().zip(y).all(|(&x, &y)| self.equate(x, y, bounds))
+                    && x.iter().zip(y).all(|(x, y)| match (x, y) {
+                        (
+                            crate::ir::parameters::Argument::Origin(x),
+                            crate::ir::parameters::Argument::Origin(y),
+                        ) => self.equate(*x, *y, bounds),
+                        (
+                            crate::ir::parameters::Argument::Type(x),
+                            crate::ir::parameters::Argument::Type(y),
+                        ) => self.applications(x, y, true, bounds),
+                        _ => false,
+                    })
             }
             _ => actual == expected,
         }
@@ -424,14 +434,38 @@ mod tests {
         inference.supply(a, [1]);
         inference.supply(b, [2]);
         assert!(inference.applications(
-            &Ty::Record(0, vec![a, b]),
-            &Ty::Record(0, vec![b, rigid]),
+            &Ty::Record(
+                0,
+                vec![
+                    crate::ir::parameters::Argument::Origin(a),
+                    crate::ir::parameters::Argument::Origin(b)
+                ]
+            ),
+            &Ty::Record(
+                0,
+                vec![
+                    crate::ir::parameters::Argument::Origin(b),
+                    crate::ir::parameters::Argument::Origin(rigid)
+                ]
+            ),
             false,
             &bounds
         ));
         assert_eq!(
-            inference.ty(&Ty::Record(0, vec![a, b])),
-            Ty::Record(0, vec![rigid, rigid])
+            inference.ty(&Ty::Record(
+                0,
+                vec![
+                    crate::ir::parameters::Argument::Origin(a),
+                    crate::ir::parameters::Argument::Origin(b)
+                ]
+            )),
+            Ty::Record(
+                0,
+                vec![
+                    crate::ir::parameters::Argument::Origin(rigid),
+                    crate::ir::parameters::Argument::Origin(rigid)
+                ]
+            )
         );
         assert_eq!(
             inference
@@ -442,8 +476,8 @@ mod tests {
             [(rigid, vec![1]), (rigid, vec![2])]
         );
         assert!(!inference.applications(
-            &Ty::Enum(0, vec![rigid]),
-            &Ty::Enum(0, vec![other]),
+            &Ty::Enum(0, vec![crate::ir::parameters::Argument::Origin(rigid)]),
+            &Ty::Enum(0, vec![crate::ir::parameters::Argument::Origin(other)]),
             false,
             &bounds
         ));
@@ -460,8 +494,8 @@ mod tests {
         );
         let revision = inference.revision();
         assert!(inference.applications(
-            &Ty::Record(0, vec![b]),
-            &Ty::Record(0, vec![a]),
+            &Ty::Record(0, vec![crate::ir::parameters::Argument::Origin(b)]),
+            &Ty::Record(0, vec![crate::ir::parameters::Argument::Origin(a)]),
             false,
             &bounds
         ));

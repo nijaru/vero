@@ -36,12 +36,17 @@ impl Obligations {
         while let Some(ty) = pending.pop() {
             match ty {
                 Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                    obligations.applications.extend(
-                        arguments
-                            .iter()
-                            .copied()
-                            .filter(|origin| matches!(origin, Origin::Inferred { .. })),
-                    );
+                    for argument in arguments {
+                        match argument {
+                            Argument::Origin(origin)
+                                if matches!(origin, Origin::Inferred { .. }) =>
+                            {
+                                obligations.applications.insert(*origin);
+                            }
+                            Argument::Type(ty) => pending.push(ty),
+                            _ => {}
+                        }
+                    }
                 }
                 Ty::List(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
@@ -84,6 +89,12 @@ impl TypeApplication {
                 }
                 Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                    pending.extend(arguments.iter().filter_map(|argument| match argument {
+                        Argument::Type(ty) => Some(ty),
+                        _ => None,
+                    }))
+                }
                 _ => {}
             }
         }
@@ -97,6 +108,11 @@ impl TypeApplication {
             }
         }
         let mut scope = Scope::body(function, &program.signatures[function].origins);
+        for ty in std::iter::once(&self.ty).chain(&self.arguments) {
+            for required in program.type_requirements(ty) {
+                scope.require(required);
+            }
+        }
         for required in std::mem::take(&mut self.type_requirements) {
             scope.require(match required {
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
@@ -146,34 +162,82 @@ impl TypeApplication {
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a construction has declaration and lexical contexts"
+    )]
     pub fn nominal(
         program: &CheckedProgram,
+        names: &Names<'_>,
+        module: usize,
         function: usize,
         owner: Owner,
         explicit: Option<&[ast::TypeArg]>,
         expected: Option<&Ty>,
         span: Span,
-    ) -> Result<Ty> {
-        if explicit.is_none()
-            && let Some(ty) = expected
-        {
-            match (owner, ty) {
-                (Owner::Record(id), Ty::Record(other, _))
-                | (Owner::Enum(id), Ty::Enum(other, _))
-                    if id == *other =>
-                {
-                    return Ok(ty.clone());
-                }
-                _ => {}
+    ) -> Result<Self> {
+        let mut scope = Scope::body(function, &program.signatures[function].origins);
+        let contextual = explicit.is_none().then_some(expected).flatten().filter(|ty| matches!((owner, ty),
+            (Owner::Record(id), Ty::Record(other, _)) | (Owner::Enum(id), Ty::Enum(other, _)) if id == *other));
+        let ty = if let Some(ty) = contextual {
+            ty.clone()
+        } else {
+            if explicit.is_some_and(|arguments| arguments.is_empty())
+                && !program.parameters(owner).order.is_empty()
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "wrong number of declaration arguments",
+                ));
             }
+            let arguments = names.type_arguments(
+                program,
+                module,
+                owner,
+                explicit.unwrap_or(&[]),
+                &mut scope,
+                Position::Local,
+                span,
+            )?;
+            scope.type_arguments.extend(arguments.retained);
+            scope
+                .type_arguments
+                .extend(
+                    arguments
+                        .values
+                        .iter()
+                        .filter_map(|argument| match argument {
+                            Argument::Type(ty) => Some(ty.clone()),
+                            Argument::Origin(_) => None,
+                        }),
+                );
+            match owner {
+                Owner::Record(id) => Ty::Record(id, arguments.values),
+                Owner::Enum(id) => Ty::Enum(id, arguments.values),
+                _ => unreachable!("nominal construction"),
+            }
+        };
+        for required in program.application_type_requirements(&ty) {
+            scope.require(required);
         }
-        let arguments = value_origins(program, function, owner, explicit, span)?;
-        Ok(match owner {
-            Owner::Record(id) => Ty::Record(id, arguments),
-            Owner::Enum(id) => Ty::Enum(id, arguments),
-            Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
-                unreachable!("nominal construction")
-            }
+        let mut obligations = if explicit.is_some() {
+            Obligations::for_type(program, &ty, span)?
+        } else {
+            Obligations::default()
+        };
+        for (longer, shorter) in scope.requirements.iter() {
+            obligations.requirements.require(longer, shorter);
+        }
+        obligations.applications.extend(scope.alias_arguments);
+        for argument in &scope.type_arguments {
+            obligations.extend(Obligations::for_type(program, argument, span)?);
+        }
+        Ok(Self {
+            ty,
+            arguments: scope.type_arguments,
+            type_requirements: scope.type_requirements,
+            obligations,
         })
     }
 
@@ -197,10 +261,10 @@ impl TypeApplication {
                 "wrong number of alias arguments",
             ));
         }
-        let arguments = names.alias_arguments(
+        let arguments = names.type_arguments(
             program,
             module,
-            id,
+            Owner::Alias(id),
             explicit.unwrap_or(&[]),
             &mut scope,
             Position::Local,
@@ -243,33 +307,4 @@ impl TypeApplication {
             },
         })
     }
-}
-
-fn value_origins(
-    program: &CheckedProgram,
-    function: usize,
-    owner: Owner,
-    explicit: Option<&[ast::TypeArg]>,
-    span: Span,
-) -> Result<Vec<Origin>> {
-    let count = program.origin_labels(owner).len();
-    if explicit.is_some_and(|arguments| arguments.len() != count) {
-        return Err(Diagnostic::new(
-            span,
-            "T001",
-            "wrong number of value origin arguments",
-        ));
-    }
-    let scope = explicit.map(|_| Scope::body(function, &program.signatures[function].origins));
-    (0..count)
-        .map(|index| {
-            if let (Some(arguments), Some(scope)) = (explicit, &scope) {
-                let argument = arguments[index].origin()?;
-                if argument.name != "_" {
-                    return scope.named(argument);
-                }
-            }
-            Ok(Origin::inferred(function, span, index))
-        })
-        .collect()
 }

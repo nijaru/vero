@@ -32,9 +32,7 @@ impl Components {
                     self.variable(*variable);
                     alias |= matches!(variable, TypeVariable::Alias(..));
                 }
-                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                _ => {}
+                _ => pending.extend(ty.terms()),
             }
         }
         if alias {
@@ -60,11 +58,7 @@ impl Components {
                 if count > crate::check::aliases::MAX_EXPANDED_NODES {
                     return Err(crate::check::aliases::size_limit(span));
                 }
-                match ty {
-                    Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
-                    Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                    _ => {}
-                }
+                pending.extend(ty.terms());
             }
         }
         Ok(())
@@ -100,8 +94,27 @@ impl Components {
             },
             Ty::List(item) => Ty::List(Box::new(self.ty(item))),
             Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
+            Ty::Record(id, arguments) => Ty::Record(*id, self.arguments(arguments)),
+            Ty::Enum(id, arguments) => Ty::Enum(*id, self.arguments(arguments)),
             _ => ty.clone(),
         }
+    }
+
+    fn arguments(
+        &self,
+        arguments: &[crate::ir::parameters::Argument],
+    ) -> Vec<crate::ir::parameters::Argument> {
+        arguments
+            .iter()
+            .map(|argument| match argument {
+                crate::ir::parameters::Argument::Type(ty) => {
+                    crate::ir::parameters::Argument::Type(self.ty(ty))
+                }
+                crate::ir::parameters::Argument::Origin(origin) => {
+                    crate::ir::parameters::Argument::Origin(*origin)
+                }
+            })
+            .collect()
     }
 
     pub fn bind(&mut self, variable: TypeVariable, ty: &Ty, function: usize) -> Result<()> {
@@ -158,7 +171,7 @@ impl Components {
             Ty::Result(ok, error) => {
                 Self::contains(ok, variable) || Self::contains(error, variable)
             }
-            _ => false,
+            _ => ty.terms().any(|child| Self::contains(child, variable)),
         }
     }
 

@@ -4,11 +4,8 @@ impl CheckedProgram {
     pub(crate) fn inhabited(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Never => false,
-            Ty::Parameter(_) => {
-                unreachable!("alias parameters are substituted before value checking")
-            }
-            Ty::Record(id, _) => self.records[*id].inhabited,
-            Ty::Enum(id, _) => self.enums[*id].inhabited,
+            Ty::Parameter(_) => true,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).inhabited,
             Ty::Reference { referent, .. } => self.inhabited(referent),
             Ty::Result(ok, error) => self.inhabited(ok) || self.inhabited(error),
             // Empty collections exist even when no element can exist.

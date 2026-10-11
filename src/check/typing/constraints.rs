@@ -38,6 +38,7 @@ impl Elaborator<'_> {
                 (Some(true), Some(true)) => Some(true),
                 _ => None,
             },
+            ty if ty.is_open() => None,
             ty => Some(self.values.program.copyable(&ty)),
         }
     }
@@ -59,7 +60,7 @@ impl Elaborator<'_> {
     pub(super) fn constrain(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
         let actual = self.resolved(actual);
         let expected = self.resolved(expected);
-        if !self.values.program.inhabited(&actual) {
+        if self.inhabited(&actual) == Some(false) {
             return Ok(());
         }
         if actual == expected {
@@ -111,7 +112,20 @@ impl Elaborator<'_> {
                 true
             }
             (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
-                a == b && x.len() == y.len()
+                if a != b || x.len() != y.len() {
+                    false
+                } else {
+                    for (x, y) in x.iter().zip(y) {
+                        if let (
+                            crate::ir::parameters::Argument::Type(x),
+                            crate::ir::parameters::Argument::Type(y),
+                        ) = (x, y)
+                        {
+                            self.constrain_shape(x, y, span)?;
+                        }
+                    }
+                    true
+                }
             }
             _ => actual == expected,
         };
@@ -139,7 +153,7 @@ impl Elaborator<'_> {
 
     pub(super) fn argument_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
         let actual = self.resolved(actual);
-        if !self.values.program.inhabited(&actual) {
+        if self.inhabited(&actual) == Some(false) {
             return Ok(actual);
         }
         let expected = self.resolved(expected);
@@ -175,6 +189,7 @@ impl Elaborator<'_> {
                 (Some(false), Some(false)) => Some(false),
                 _ => None,
             },
+            ty if ty.is_open() => None,
             ty => Some(self.values.program.inhabited(&ty)),
         }
     }

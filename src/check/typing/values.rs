@@ -80,7 +80,7 @@ impl Elaborator<'_> {
             }
             let expected = self.values.program.field_type(&ty, index);
             let value = self.expr(syntax, Some(&expected), true, admitted && continuing)?;
-            continuing &= self.values.program.inhabited(&value);
+            continuing &= self.inhabited(&value) != Some(false);
             selected.push(index);
         }
         if seen.len() != self.values.program.records[record].fields.len() {
@@ -152,7 +152,7 @@ impl Elaborator<'_> {
         while let Ty::Reference { referent, .. } = ty {
             ty = *referent;
         }
-        if !self.values.program.inhabited(&ty) {
+        if !(self.inhabited(&ty) != Some(false)) {
             self.facts.fields.insert(span, Field::Terminal);
             return Ok(ty);
         }
@@ -173,7 +173,7 @@ impl Elaborator<'_> {
         Ok(match ty {
             Ty::Result(ok, error) => [(Tag::Ok, ok), (Tag::Err, error)]
                 .into_iter()
-                .filter(|(_, ty)| self.values.program.inhabited(ty))
+                .filter(|(_, ty)| self.inhabited(ty) != Some(false))
                 .map(|(tag, _)| tag)
                 .collect(),
             Ty::Enum(id, _) => (0..self.values.program.enums[*id].variants.len())
@@ -182,12 +182,12 @@ impl Elaborator<'_> {
                         .program
                         .variant_type(ty, variant)
                         .as_ref()
-                        .is_none_or(|ty| self.values.program.inhabited(ty))
+                        .is_none_or(|ty| self.inhabited(ty) != Some(false))
                 })
                 .map(|variant| Tag::Variant { id: *id, variant })
                 .collect(),
             Ty::BuiltinEnum(kind) => kind.variants().iter().copied().map(Tag::Builtin).collect(),
-            _ if !self.values.program.inhabited(ty) => Vec::new(),
+            _ if !(self.inhabited(ty) != Some(false)) => Vec::new(),
             _ => {
                 return Err(Diagnostic::new(
                     span,
@@ -303,7 +303,7 @@ impl Elaborator<'_> {
             };
             uncertain |= readiness.is_none();
             let reachable = readiness == Some(true)
-                && self.values.program.inhabited(&value_ty)
+                && self.inhabited(&value_ty) != Some(false)
                 && tags.contains(&constructor.tag);
             let pattern = match (&constructor.payload, &arm.pattern.payload) {
                 (Some(payload), Some(pattern)) => self.resolve_pattern(pattern, payload, mode)?,

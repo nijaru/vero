@@ -25,20 +25,32 @@ impl Types {
         types.intern(program, &Ty::Unit)?;
         types.intern(program, &Ty::Integer(crate::ir::IntegerType::I64))?;
         for id in 0..program.records.len() {
+            if !program.records[id].parameters.types.is_empty() {
+                continue;
+            }
             types.intern(
                 program,
                 &Ty::Record(
                     id,
-                    vec![crate::ir::origins::Origin::Static; program.records[id].origins.len()],
+                    vec![
+                        crate::ir::parameters::Argument::Origin(crate::ir::origins::Origin::Static);
+                        program.records[id].parameters.origins.len()
+                    ],
                 ),
             )?;
         }
         for id in 0..program.enums.len() {
+            if !program.enums[id].parameters.types.is_empty() {
+                continue;
+            }
             types.intern(
                 program,
                 &Ty::Enum(
                     id,
-                    vec![crate::ir::origins::Origin::Static; program.enums[id].origins.len()],
+                    vec![
+                        crate::ir::parameters::Argument::Origin(crate::ir::origins::Origin::Static);
+                        program.enums[id].parameters.origins.len()
+                    ],
                 ),
             )?;
         }

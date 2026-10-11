@@ -1,0 +1,157 @@
+//! Argument-dependent nominal value facts. These are type facts, never loan DATA.
+use super::{CheckedProgram, Ty, loans::Access, origins::Owner, parameters::TypeRequirement};
+
+#[derive(Clone, Copy)]
+pub(crate) struct Properties {
+    pub copyable: bool,
+    pub needs_drop: bool,
+    pub has_drop_hook: bool,
+    pub contains_borrow: bool,
+    pub must_use: bool,
+    pub inhabited: bool,
+}
+
+impl Properties {
+    const SCALAR: Self = Self {
+        copyable: true,
+        needs_drop: false,
+        has_drop_hook: false,
+        contains_borrow: false,
+        must_use: false,
+        inhabited: true,
+    };
+
+    fn include(&mut self, child: Self) {
+        self.copyable &= child.copyable;
+        self.needs_drop |= child.needs_drop;
+        self.has_drop_hook |= child.has_drop_hook;
+        self.contains_borrow |= child.contains_borrow;
+        self.must_use |= child.must_use;
+        self.inhabited &= child.inhabited;
+    }
+}
+
+impl CheckedProgram {
+    pub(crate) fn parameter_copyable(&self, parameter: super::parameters::TypeParameter) -> bool {
+        fn entails(ty: &Ty, parameter: super::parameters::TypeParameter) -> bool {
+            match ty {
+                Ty::Parameter(other) => *other == parameter,
+                Ty::Result(ok, error) => entails(ok, parameter) || entails(error, parameter),
+                _ => false,
+            }
+        }
+        let requirements = match parameter.owner {
+            Owner::Record(id) => &self.records[id].type_requirements,
+            Owner::Enum(id) => &self.enums[id].type_requirements,
+            _ => return false,
+        };
+        requirements
+            .iter()
+            .any(|required| matches!(required, TypeRequirement::Copy(ty) if entails(ty, parameter)))
+    }
+
+    pub(crate) fn generic_properties(&self, ty: &Ty) -> Properties {
+        fn visit(
+            program: &CheckedProgram,
+            ty: &Ty,
+            memo: &mut Vec<(Ty, Properties)>,
+        ) -> Properties {
+            if let Some((_, properties)) = memo.iter().find(|(seen, _)| seen == ty) {
+                return *properties;
+            }
+            let mut result = Properties::SCALAR;
+            match ty {
+                Ty::Parameter(parameter) => {
+                    result.copyable = program.parameter_copyable(*parameter);
+                    result.needs_drop = !result.copyable;
+                    result.has_drop_hook = !result.copyable;
+                    result.contains_borrow = true;
+                    result.must_use = true;
+                }
+                Ty::Never => result.inhabited = false,
+                Ty::Bytes => {
+                    result.copyable = false;
+                    result.needs_drop = true;
+                }
+                Ty::ByteView(_) | Ty::TextView(_) => result.contains_borrow = true,
+                Ty::Reference {
+                    access, referent, ..
+                } => {
+                    result.copyable = *access == Access::Shared;
+                    result.contains_borrow = true;
+                    result.inhabited = visit(program, referent, memo).inhabited;
+                }
+                Ty::List(item) => {
+                    let child = visit(program, item, memo);
+                    result.copyable = false;
+                    result.needs_drop = true;
+                    result.has_drop_hook = child.has_drop_hook;
+                    result.contains_borrow = child.contains_borrow;
+                }
+                Ty::Result(ok, error) => {
+                    let ok = visit(program, ok, memo);
+                    let error = visit(program, error, memo);
+                    result.include(ok);
+                    result.include(error);
+                    result.must_use = true;
+                    result.inhabited = ok.inhabited || error.inhabited;
+                }
+                Ty::Record(id, _) if !program.records[*id].parameters.types.is_empty() => {
+                    let declaration = &program.records[*id];
+                    result.copyable = declaration.destructor.is_none();
+                    result.needs_drop = declaration.destructor.is_some();
+                    result.has_drop_hook = declaration.destructor.is_some();
+                    result.must_use = declaration.marker;
+                    for field in 0..declaration.fields.len() {
+                        result.include(visit(program, &program.field_type(ty, field), memo));
+                    }
+                }
+                Ty::Enum(id, _) if !program.enums[*id].parameters.types.is_empty() => {
+                    let declaration = &program.enums[*id];
+                    result.copyable = declaration.destructor.is_none();
+                    result.needs_drop = declaration.destructor.is_some();
+                    result.has_drop_hook = declaration.destructor.is_some();
+                    result.must_use = declaration.marker;
+                    let mut inhabited = false;
+                    for variant in 0..declaration.variants.len() {
+                        if let Some(payload) = program.variant_type(ty, variant) {
+                            let child = visit(program, &payload, memo);
+                            inhabited |= child.inhabited;
+                            result.include(child);
+                        } else {
+                            inhabited = true;
+                        }
+                    }
+                    result.inhabited = inhabited;
+                }
+                Ty::Record(id, _) => {
+                    let declaration = &program.records[*id];
+                    result = Properties {
+                        copyable: declaration.copyable,
+                        needs_drop: declaration.needs_drop,
+                        has_drop_hook: declaration.has_drop_hook,
+                        contains_borrow: declaration.contains_borrow,
+                        must_use: declaration.must_use,
+                        inhabited: declaration.inhabited,
+                    };
+                }
+                Ty::Enum(id, _) => {
+                    let declaration = &program.enums[*id];
+                    result = Properties {
+                        copyable: declaration.copyable,
+                        needs_drop: declaration.needs_drop,
+                        has_drop_hook: declaration.has_drop_hook,
+                        contains_borrow: declaration.contains_borrow,
+                        must_use: declaration.must_use,
+                        inhabited: declaration.inhabited,
+                    };
+                }
+                Ty::TypeVariable(_) => unreachable!("properties follow component resolution"),
+                _ => {}
+            }
+            memo.push((ty.clone(), result));
+            result
+        }
+        visit(self, ty, &mut vec![])
+    }
+}

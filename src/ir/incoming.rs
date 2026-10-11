@@ -205,7 +205,15 @@ mod tests {
             records: vec![Record {
                 module: 0,
                 name: "Row".into(),
-                origins: vec!["middle".into(), "inner".into()],
+                parameters: crate::ir::parameters::Parameters {
+                    types: vec![],
+                    origins: vec!["middle".into(), "inner".into()],
+                    order: (0..2)
+                        .map(crate::ir::parameters::Parameter::Origin)
+                        .collect(),
+                },
+                type_requirements: vec![],
+                marker: false,
                 bounds: Bounds::default(),
                 fields: vec![crate::ir::Field {
                     name: "piece".into(),
@@ -238,7 +246,13 @@ mod tests {
                     ty: Ty::Reference {
                         origin: outer,
                         access: Access::Shared,
-                        referent: Box::new(Ty::Record(0, vec![middle, inner])),
+                        referent: Box::new(Ty::Record(
+                            0,
+                            vec![
+                                crate::ir::parameters::Argument::Origin(middle),
+                                crate::ir::parameters::Argument::Origin(inner),
+                            ],
+                        )),
                     },
                 }],
                 result: Ty::Unit,

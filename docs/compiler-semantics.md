@@ -64,7 +64,7 @@ Result's built-in marker. References do not propagate it. Transparent expansion
 preserves the underlying obligation. Expression statements check the completed
 type property, not a special case for direct Result syntax; this does not change
 Copy acquisition, Passing, cleanup, or native layout. Field and payload access instantiate templates
-from checked declarations. Nominal types retain their full origin vectors,
+from checked declarations. Nominal types retain their full typed argument vectors,
 including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads
 or stored loans. Their finite closure precedes body checking. Body requirements
@@ -111,14 +111,22 @@ Erased holes remain registered and must resolve too. Inferred argument terms and
 Copy/type-outlives facts close before access checking, where their admissibility,
 nominal requirements, origins, and actual suppliers are validated. The alias size
 preflight follows component links without materializing repeated replacements.
-Rigid parameters currently belong only to
-alias templates, never executable bodies or concrete loan/destruction schemas.
+Rigid parameters currently belong to alias and nominal data templates, never
+executable bodies or concrete loan/destruction schemas. Generic record/enum
+fields and payloads instantiate through the same typed substitution. Their value
+properties follow actual owned children; phantom arguments do not add storage,
+borrowing descriptors, or destruction. Declaration requirement closure remains
+independent of source order and is validated after final Drop classification.
+Dependency/property and template-admissibility traversal preserve shared instance
+DAGs. Recursion through type arguments is included in the explicit unsupported
+parameterized-data recursion check before schema expansion. Parameterized nominal
+implementations still require unimplemented generic-body checking.
 Every use substitutes those parameters before consuming the underlying type;
 checked operations, loan schemas, and native layouts have no alias identity.
 Nested expansion carries extra origin bounds even when a parameter disappears
 from the canonical type. Field declarations inherit them, input headers assume them,
 output headers prove them, and local uses feed the existing inference obligations.
-Constructors and patterns infer local alias vectors or accept explicit typed
+Constructors and patterns infer local declaration vectors or accept explicit typed
 vectors without changing fixed origins. One AST application form, using the same type/origin
 argument nodes as type expressions, serves calls, record
 literals, variant paths, complete record bindings, and enum patterns. Its path
@@ -129,7 +137,7 @@ inference representatives when they anchor an unresolved scrutinee argument;
 raw suppliers remain available for revalidation before Draft canonicalization.
 Only origins in the expanded input type participate in output elision.
 A type-expression size guard bounds exponential expansion of compact alias
-DAGs, including retained argument/bound terms. Instantiation counts substituted
+DAGs and nominal argument applications, including retained argument/bound terms. Instantiation counts substituted
 nodes before duplicating arguments; it does not impose an alias-chain or
 nominal-recursion depth limit.
 

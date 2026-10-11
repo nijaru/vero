@@ -186,6 +186,34 @@ impl Numbers {
             },
             Ty::List(item) => Ty::List(Box::new(self.ty(item))),
             Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
+            Ty::Record(id, arguments) => Ty::Record(
+                *id,
+                arguments
+                    .iter()
+                    .map(|argument| match argument {
+                        crate::ir::parameters::Argument::Type(ty) => {
+                            crate::ir::parameters::Argument::Type(self.ty(ty))
+                        }
+                        crate::ir::parameters::Argument::Origin(origin) => {
+                            crate::ir::parameters::Argument::Origin(*origin)
+                        }
+                    })
+                    .collect(),
+            ),
+            Ty::Enum(id, arguments) => Ty::Enum(
+                *id,
+                arguments
+                    .iter()
+                    .map(|argument| match argument {
+                        crate::ir::parameters::Argument::Type(ty) => {
+                            crate::ir::parameters::Argument::Type(self.ty(ty))
+                        }
+                        crate::ir::parameters::Argument::Origin(origin) => {
+                            crate::ir::parameters::Argument::Origin(*origin)
+                        }
+                    })
+                    .collect(),
+            ),
             _ => ty.clone(),
         }
     }

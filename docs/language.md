@@ -139,11 +139,38 @@ argument non-Copy. A Copy bound does not discard MustUse: an alias of a Copy
 `Result` still requires handling or explicit discard.
 
 Alias declarations cannot capture function origins or infer `'_`; targets must
-use declared parameters or `'static`. Generic functions, nominal data,
+use declared parameters or `'static`. Generic functions, parameterized
 implementations, and arbitrary trait requirements remain unimplemented.
-The compiler limits expanded alias types and their retained
-argument/bound terms to 65,536 nodes, checked before written or inferred argument
-duplication.
+The compiler limits expanded types and their retained argument/bound terms to
+65,536 nodes, checked before written or inferred argument duplication.
+
+Records and enums accept the same mixed type/origin binders and Copy/type-outlives
+requirements:
+
+```vero
+struct Hold[T] { value: T }
+enum Maybe[T] { Some(T), None }
+fn main() -> I64 {
+    let a: Hold[_] = Hold { value: 7 }
+    let b = a
+    match Maybe[I64].Some(a.value + b.value) {
+        Maybe[I64].Some(n) => { n },
+        Maybe[I64].None => { 0 }
+    }
+}
+```
+
+Fields and payloads determine each instance's Copy, cleanup, borrowing, MustUse,
+and inhabitation properties. `Hold[I64]` copies; `Hold[Bytes]` moves and drops its
+payload. A phantom type argument does not add storage or cleanup, but still obeys
+bounds, admissibility, visibility, and ambiguity checks. Local nominal annotations,
+constructors, and patterns may infer type arguments; headers require explicit
+vectors. Concrete borrowing arguments retain their actual loans and authority.
+Native layouts use the actual field/payload types, not a shared erased layout.
+
+Recursively parameterized data and implementations on parameterized records or
+enums still diagnose as unsupported. These data declarations do not establish
+generic executable-body checking or symbolic loan/cleanup families.
 
 `import "rows.vro"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses
@@ -364,8 +391,8 @@ belongs to the type or alias; the second belongs to the function.
 receiver and the same signature-directed adjustment as dot syntax.
 
 Taking a method as a value requires an explicit closure, which is not implemented.
-Type-parameterized implementations, generic functions and nominal data, and
-general trait implementations remain unsupported; the compiler-known Drop hook is described
+Type-parameterized implementations, generic functions, and general trait
+implementations remain unsupported; the compiler-known Drop hook is described
 below. See [core design §6](core-design.md#6-generics-methods-and-requirements)
 for the accepted generic and trait application contract.
 

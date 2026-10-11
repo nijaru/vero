@@ -88,23 +88,18 @@ impl ValueTypes<'_> {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<TypeUse> {
-        let ty =
-            TypeApplication::nominal(self.program, self.function, owner, explicit, expected, span)?;
-        if explicit.is_none() && expected == Some(&ty) {
-            return Ok(TypeUse::plain(ty, span));
-        }
-        let obligations = if explicit.is_some() {
-            Obligations::for_type(self.program, &ty, span)?
-        } else {
-            Obligations::default()
-        };
+        let application = TypeApplication::nominal(
+            self.program,
+            self.names,
+            self.module,
+            self.function,
+            owner,
+            explicit,
+            expected,
+            span,
+        )?;
         Ok(TypeUse {
-            application: TypeApplication {
-                ty,
-                obligations,
-                arguments: Vec::new(),
-                type_requirements: Vec::new(),
-            },
+            application,
             context: expected.map(|expected| Context {
                 expected: expected.clone(),
                 message: "nominal application does not match the surrounding origin arguments",

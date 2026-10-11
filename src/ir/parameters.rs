@@ -3,7 +3,7 @@ use super::{
     origins::{Origin, Owner},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TypeParameter {
     pub owner: Owner,
     pub index: usize,
@@ -15,17 +15,35 @@ pub(crate) enum Parameter {
     Origin(usize),
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Parameters {
     pub types: Vec<String>,
     pub origins: Vec<String>,
     pub order: Vec<Parameter>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Argument {
     Type(Ty),
     Origin(Origin),
+}
+
+impl Parameters {
+    pub fn rigid_arguments(&self, owner: Owner) -> Vec<Argument> {
+        self.order
+            .iter()
+            .map(|parameter| match parameter {
+                Parameter::Type(index) => Argument::Type(Ty::Parameter(TypeParameter {
+                    owner,
+                    index: *index,
+                })),
+                Parameter::Origin(index) => Argument::Origin(Origin::Parameter {
+                    owner,
+                    index: *index,
+                }),
+            })
+            .collect()
+    }
 }
 
 // Declaration order defines written slots; indices address separate rigid
@@ -89,7 +107,7 @@ impl<'a> Substitution<'a> {
                 Ty::Result(ok, error) => {
                     pending.extend([(ok.as_ref(), replace), (error.as_ref(), replace)])
                 }
-                _ => {}
+                _ => pending.extend(ty.terms().map(|child| (child, replace))),
             }
         }
         Some(count)
@@ -113,7 +131,7 @@ impl<'a> Substitution<'a> {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TypeRequirement {
     Outlives { ty: Ty, origin: Origin },
     Copy(Ty),

@@ -323,10 +323,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn alias_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
-        self.bump(); // type
-        self.newlines();
-        let (name, _) = self.name()?;
+    fn generic_binders(&mut self) -> Result<(Vec<TypeArg>, Vec<GenericBound>)> {
         self.newlines();
         let mut parameters = Vec::new();
         let mut bounds = Vec::new();
@@ -352,8 +349,16 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            self.expect(&Kind::RBracket, "']' after alias parameters")?;
+            self.expect(&Kind::RBracket, "']' after declaration parameters")?;
         }
+        Ok((parameters, bounds))
+    }
+
+    fn alias_decl(&mut self, start: Span, public: bool) -> Result<Decl> {
+        self.bump(); // type
+        self.newlines();
+        let (name, _) = self.name()?;
+        let (parameters, mut bounds) = self.generic_binders()?;
         self.newlines();
         self.expect(&Kind::Assign, "'=' after type alias name or parameters")?;
         let ty = self.ty(false)?;
@@ -440,8 +445,8 @@ impl<'a> Parser<'a> {
         self.bump(); // struct
         self.newlines();
         let (name, _) = self.name()?;
-        let origins = self.origin_binders()?;
-        let bounds = self.origin_bounds()?;
+        let (parameters, mut bounds) = self.generic_binders()?;
+        bounds.extend(self.outlives_bounds(true)?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before fields")?;
         self.newlines();
@@ -470,7 +475,7 @@ impl<'a> Parser<'a> {
             name,
             public,
             must_use,
-            origins,
+            parameters,
             bounds,
             fields,
             span: start.join(end),
@@ -481,8 +486,8 @@ impl<'a> Parser<'a> {
         self.bump(); // enum
         self.newlines();
         let (name, _) = self.name()?;
-        let origins = self.origin_binders()?;
-        let bounds = self.origin_bounds()?;
+        let (parameters, mut bounds) = self.generic_binders()?;
+        bounds.extend(self.outlives_bounds(true)?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before variants")?;
         self.newlines();
@@ -511,7 +516,7 @@ impl<'a> Parser<'a> {
             name,
             public,
             must_use,
-            origins,
+            parameters,
             bounds,
             variants,
             span: start.join(end),
@@ -1717,7 +1722,7 @@ pub fn handle(mut
         let Decl::Record {
             fields,
             public,
-            origins,
+            parameters: origins,
             bounds,
             ..
         } = &module.declarations[0]
@@ -1735,7 +1740,7 @@ pub fn handle(mut
         let Decl::Enum {
             variants,
             public,
-            origins,
+            parameters: origins,
             bounds,
             ..
         } = &module.declarations[1]
@@ -2023,7 +2028,7 @@ pub fn handle(mut
             let Decl::Record {
                 name,
                 public,
-                origins,
+                parameters: origins,
                 bounds,
                 fields,
                 span,
@@ -2035,11 +2040,11 @@ pub fn handle(mut
             assert_eq!(name, "Entry");
             assert!(*public);
             assert_eq!(origins.len(), 2);
-            check_origin(&origins[0], "a");
-            check_origin(&origins[1], "b");
+            check_origin(origins[0].origin().unwrap(), "a");
+            check_origin(origins[1].origin().unwrap(), "b");
             assert_eq!(bounds.len(), 1);
-            check_origin(&bounds[0].longer, "a");
-            check_origin(&bounds[0].shorter, "b");
+            check_origin(bounds[0].subject.origin().unwrap(), "a");
+            check_origin(bounds[0].requirement.origin().unwrap(), "b");
             assert_eq!(fields.len(), 2);
             for (field, origin_name) in fields.iter().zip(["a", "b"]) {
                 let (path, args) = named(&field.ty);
@@ -2063,7 +2068,7 @@ pub fn handle(mut
             let Decl::Enum {
                 name,
                 public,
-                origins,
+                parameters: origins,
                 bounds,
                 variants,
                 span,
@@ -2075,10 +2080,10 @@ pub fn handle(mut
             assert_eq!(name, "Choice");
             assert!(!public);
             assert_eq!(origins.len(), 1);
-            check_origin(&origins[0], "a");
+            check_origin(origins[0].origin().unwrap(), "a");
             assert_eq!(bounds.len(), 1);
-            check_origin(&bounds[0].longer, "a");
-            check_origin(&bounds[0].shorter, "static");
+            check_origin(bounds[0].subject.origin().unwrap(), "a");
+            check_origin(bounds[0].requirement.origin().unwrap(), "static");
             assert_eq!(variants.len(), 2);
             assert_eq!(variants[0].name, "Good");
             let payload = variants[0].payload.as_ref().unwrap();
@@ -2096,19 +2101,14 @@ pub fn handle(mut
     }
 
     #[test]
-    fn nominal_origin_headers_reject_malformed_and_ordinary_binders() {
+    fn nominal_headers_reject_malformed_syntax() {
         for text in [
             "struct Entry[] {}",
-            "enum Choice[T] {}",
-            "struct Entry['a, T] {}",
-            "enum Choice['a: 'b] {}",
             "struct Entry['a 'b] {}",
             "enum Choice['a {}",
             "struct Entry['a] where {}",
             "enum Choice['a] where 'a {}",
             "struct Entry['a] where 'a: {}",
-            "enum Choice['a] where T:'a {}",
-            "struct Entry['a] where 'a:T {}",
             "enum Choice['a] where 'a:'b 'b:'static {}",
             "struct Entry['a]; {}",
             "enum Choice['a] where 'a:'static",

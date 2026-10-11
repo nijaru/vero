@@ -19,6 +19,34 @@ pub(super) fn nominal_bounds<'a>(
             .chain((0..program.enums.len()).map(Owner::Enum));
         for owner in owners {
             let mut derived = Bounds::default();
+            let mut typed = vec![];
+            let terms = match owner {
+                Owner::Record(id) => program.records[id]
+                    .fields
+                    .iter()
+                    .map(|field| &field.ty)
+                    .collect::<Vec<_>>(),
+                Owner::Enum(id) => program.enums[id]
+                    .variants
+                    .iter()
+                    .filter_map(|(_, payload)| payload.as_ref())
+                    .collect(),
+                _ => unreachable!("nominal owner"),
+            };
+            for ty in terms.into_iter().chain(arguments(owner)) {
+                typed.extend(program.type_requirements(ty));
+            }
+            let retained = match owner {
+                Owner::Record(id) => &mut program.records[id].type_requirements,
+                Owner::Enum(id) => &mut program.enums[id].type_requirements,
+                _ => unreachable!(),
+            };
+            for required in typed {
+                if !retained.contains(&required) {
+                    retained.push(required);
+                    changed = true;
+                }
+            }
             match owner {
                 Owner::Record(id) => {
                     for field in &program.records[id].fields {
@@ -66,7 +94,21 @@ pub(super) fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bound
     for (longer, shorter) in program.application_bounds(ty) {
         bounds.require(longer, shorter);
     }
+    for required in program.application_type_requirements(ty) {
+        if let crate::ir::parameters::TypeRequirement::Outlives { ty, origin } = required {
+            for nested in embedded_origins(&ty) {
+                bounds.require(nested, origin);
+            }
+        }
+    }
     match ty {
+        Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+            for argument in arguments {
+                if let crate::ir::parameters::Argument::Type(ty) = argument {
+                    requirements(program, ty, bounds);
+                }
+            }
+        }
         Ty::List(item) => requirements(program, item, bounds),
         Ty::Result(ok, error) => {
             requirements(program, ok, bounds);
@@ -146,12 +188,26 @@ mod tests {
                 Record {
                     module: 0,
                     name: "Wrapper".into(),
-                    origins: vec!["p".into(), "q".into(), "r".into()],
+                    parameters: crate::ir::parameters::Parameters {
+                        types: vec![],
+                        origins: vec!["p".into(), "q".into(), "r".into()],
+                        order: (0..3)
+                            .map(crate::ir::parameters::Parameter::Origin)
+                            .collect(),
+                    },
+                    type_requirements: vec![],
+                    marker: false,
                     bounds: Bounds::default(),
                     fields: vec![
                         crate::ir::Field {
                             name: "choice".into(),
-                            ty: Ty::Enum(0, vec![p, q]),
+                            ty: Ty::Enum(
+                                0,
+                                vec![
+                                    crate::ir::parameters::Argument::Origin(p),
+                                    crate::ir::parameters::Argument::Origin(q),
+                                ],
+                            ),
                             public: false,
                         },
                         crate::ir::Field {
@@ -159,7 +215,13 @@ mod tests {
                             ty: Ty::Reference {
                                 origin: r,
                                 access: Access::Shared,
-                                referent: Box::new(Ty::Record(1, vec![q, q])),
+                                referent: Box::new(Ty::Record(
+                                    1,
+                                    vec![
+                                        crate::ir::parameters::Argument::Origin(q),
+                                        crate::ir::parameters::Argument::Origin(q),
+                                    ],
+                                )),
                             },
                             public: false,
                         },
@@ -175,7 +237,15 @@ mod tests {
                 Record {
                     module: 0,
                     name: "Token".into(),
-                    origins: vec!["a".into(), "b".into()],
+                    parameters: crate::ir::parameters::Parameters {
+                        types: vec![],
+                        origins: vec!["a".into(), "b".into()],
+                        order: (0..2)
+                            .map(crate::ir::parameters::Parameter::Origin)
+                            .collect(),
+                    },
+                    type_requirements: vec![],
+                    marker: false,
                     bounds: token_bounds,
                     fields: vec![],
                     destructor: None,
@@ -190,7 +260,15 @@ mod tests {
             enums: vec![Enum {
                 module: 0,
                 name: "Choice".into(),
-                origins: vec!["x".into(), "y".into()],
+                parameters: crate::ir::parameters::Parameters {
+                    types: vec![],
+                    origins: vec!["x".into(), "y".into()],
+                    order: (0..2)
+                        .map(crate::ir::parameters::Parameter::Origin)
+                        .collect(),
+                },
+                type_requirements: vec![],
+                marker: false,
                 bounds: Bounds::default(),
                 variants: vec![
                     ("Empty".into(), None),
@@ -198,7 +276,13 @@ mod tests {
                         "Payload".into(),
                         Some(result(
                             Ty::Integer(crate::ir::IntegerType::I64),
-                            Ty::List(Box::new(Ty::Record(1, vec![x, y]))),
+                            Ty::List(Box::new(Ty::Record(
+                                1,
+                                vec![
+                                    crate::ir::parameters::Argument::Origin(x),
+                                    crate::ir::parameters::Argument::Origin(y),
+                                ],
+                            ))),
                         )),
                     ),
                 ],
@@ -229,7 +313,14 @@ mod tests {
             parameter(Owner::Function(0), 1),
             parameter(Owner::Function(0), 2),
         );
-        let application = Ty::Record(0, vec![f, g, h]);
+        let application = Ty::Record(
+            0,
+            vec![
+                crate::ir::parameters::Argument::Origin(f),
+                crate::ir::parameters::Argument::Origin(g),
+                crate::ir::parameters::Argument::Origin(h),
+            ],
+        );
         let span = Span {
             source: 0,
             start: 0,
@@ -246,7 +337,13 @@ mod tests {
         assert!(header.outlives(f, h));
         check(
             &program,
-            &Ty::Record(1, vec![f, h]),
+            &Ty::Record(
+                1,
+                vec![
+                    crate::ir::parameters::Argument::Origin(f),
+                    crate::ir::parameters::Argument::Origin(h),
+                ],
+            ),
             &mut header,
             false,
             span,
@@ -255,7 +352,13 @@ mod tests {
         assert!(
             check(
                 &program,
-                &Ty::Record(1, vec![h, f]),
+                &Ty::Record(
+                    1,
+                    vec![
+                        crate::ir::parameters::Argument::Origin(h),
+                        crate::ir::parameters::Argument::Origin(f)
+                    ]
+                ),
                 &mut header,
                 false,
                 span
@@ -264,7 +367,13 @@ mod tests {
         );
         assert!(
             program
-                .borrow_components(&Ty::Record(1, vec![f, h]))
+                .borrow_components(&Ty::Record(
+                    1,
+                    vec![
+                        crate::ir::parameters::Argument::Origin(f),
+                        crate::ir::parameters::Argument::Origin(h)
+                    ]
+                ))
                 .is_empty(),
             "phantom well-formedness must not manufacture holders"
         );

@@ -106,17 +106,24 @@ impl<'a> CallHeader<'a> {
         let mut origins = vec![None; program.signatures[function].origins.len()];
         // Universal headers cover every binder, including phantom parameters
         // and permutations of the nominal type's origin vector.
-        for (&parameter, &argument) in parameters.iter().zip(arguments) {
+        for (parameter, argument) in parameters.iter().zip(arguments) {
+            let (
+                crate::ir::parameters::Argument::Origin(parameter),
+                crate::ir::parameters::Argument::Origin(argument),
+            ) = (parameter, argument)
+            else {
+                unreachable!("origin-only Drop target");
+            };
             let Origin::Parameter {
                 owner: Owner::Function(id),
                 index,
-            } = parameter
+            } = *parameter
             else {
                 unreachable!("universal Drop origin binder");
             };
             assert_eq!(id, function, "Drop function origin namespace");
             assert!(
-                origins[index].replace(argument).is_none(),
+                origins[index].replace(*argument).is_none(),
                 "unique Drop origin binder"
             );
         }

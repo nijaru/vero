@@ -23,11 +23,11 @@ pub(super) fn bounds(
     };
     let indices = arguments
         .iter()
-        .filter_map(|origin| match origin {
-            Origin::Parameter {
+        .filter_map(|argument| match argument {
+            crate::ir::parameters::Argument::Origin(Origin::Parameter {
                 owner: Owner::Implementation(id),
                 index,
-            } if *id == implementation => Some(*index),
+            }) if *id == implementation => Some(*index),
             _ => None,
         })
         .collect::<std::collections::BTreeSet<_>>();
@@ -42,7 +42,12 @@ pub(super) fn bounds(
         Origin::Parameter {
             owner: scope,
             index,
-        } if scope == owner => arguments[index],
+        } if scope == owner => {
+            let crate::ir::parameters::Argument::Origin(origin) = arguments[index] else {
+                unreachable!("origin-only Drop target");
+            };
+            origin
+        }
         other => other,
     };
     let mut required = Bounds::default();

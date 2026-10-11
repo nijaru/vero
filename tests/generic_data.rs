@@ -1,0 +1,195 @@
+mod support;
+
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+#[test]
+fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
+    for source in [
+        "struct Hold[T]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
+        "struct Hold[T]{value:T}\nfn main()->I64{let a:Hold[_]=Hold{value:7};let b=a;a.value+b.value}",
+        "struct Hold[T]{value:T}\nfn use8(x:Hold[U8])->Unit{}\nfn main()->I64{let a=Hold{value:7};use8(a);0}",
+        "struct Hold[T]{value:T}\nfn use8(x:Hold[List[U8]])->Unit{}\nfn main()->I64{let a=Hold{value:list()};use8(a);0}",
+        "enum Maybe[T]{Some(T),None}\nfn f(x:Maybe[Never])->I64{match x{Maybe[Never].None=>{1}}}\nfn main()->I64{f(Maybe[Never].None)}",
+        "struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
+        "struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        let formatted = vero::format_source(source).unwrap();
+        check_source(&formatted).unwrap();
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    }
+    for (code, source) in [
+        (
+            "B001",
+            "struct Hold[T]{value:T}\nfn main()->I64{let a=Hold[Bytes]{value:bytes()};let b=a;a.value.len();let _=b;0}",
+        ),
+        (
+            "T001",
+            "struct Hold[T:Copy]{value:T}\nfn f(x:Hold[Bytes])->Unit{}\nfn main()->I64{0}",
+        ),
+        (
+            "B001",
+            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(mut self:Guard)->Unit{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
+        ),
+        (
+            "T003",
+            "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
+        ),
+        (
+            "T003",
+            "#[must_use]\nstruct Empty[T]{}\nfn main()->I64{Empty[I64]{};0}",
+        ),
+        (
+            "T001",
+            "struct Empty[T]{}\nfn main()->I64{let _=Empty[_]{};0}",
+        ),
+        (
+            "T001",
+            "struct Hold[T]{value:T}\nfn main()->I64{let _:Hold[U8]=Hold[I64]{value:7};0}",
+        ),
+        (
+            "T010",
+            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut I64]]{};0}",
+        ),
+        (
+            "T001",
+            "struct Wrap{item:Outer[Bytes]}\nstruct Outer[T]{item:Gate[T]}\nstruct Gate[T:Copy]{}\nfn main()->I64{0}",
+        ),
+        (
+            "T010",
+            "struct Node[T]{next:List[Node[T]]}\nfn main()->I64{0}",
+        ),
+        (
+            "T010",
+            "struct Hold[T]{value:T}\nstruct Node[T]{value:Hold[Node[T]]}\nfn main()->I64{0}",
+        ),
+        (
+            "T010",
+            "struct Hold[T]{value:T}\nimpl Hold[I64]{fn value(self:Hold[I64])->I64{self.value}}\nfn main()->I64{0}",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn closed_and_inferred_nominal_arguments_share_the_size_preflight() {
+    let mut declarations = String::from("struct Phantom[A,B]{}\ntype T0=I64\n");
+    for index in 1..=14 {
+        declarations.push_str(&format!(
+            "type T{index}=Result[T{},T{}]\n",
+            index - 1,
+            index - 1
+        ));
+    }
+    check_source(&format!(
+        "{declarations}fn main()->I64{{let _=Phantom[T13,T13]{{}};0}}"
+    ))
+    .unwrap();
+    for application in ["Phantom[T14,T14]{}", "Phantom[T14,T14]=Phantom[_,_]{}"] {
+        let source = if application.contains('=') {
+            format!("{declarations}fn main()->I64{{let _:{application};0}}")
+        } else {
+            format!("{declarations}fn main()->I64{{let _={application};0}}")
+        };
+        assert_eq!(check_source(&source).err().unwrap().code, "T010");
+    }
+}
+
+#[test]
+fn parameterized_declaration_classification_preserves_shared_dags() {
+    for reference in ["", "&'static "] {
+        let mut source = String::from("struct R0[T]{a:I64,b:I64}\n");
+        for index in 1..24 {
+            source.push_str(&format!(
+                "struct R{index}[T]{{a:{reference}R{}[T],b:{reference}R{}[T]}}\n",
+                index - 1,
+                index - 1
+            ));
+        }
+        source.push_str("fn main()->I64{0}");
+        check_source(&source).unwrap();
+    }
+}
+
+#[test]
+fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
+    check_source("struct Hold[T]{value:T}\nfn forward['a](move x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});*h.value=7;n}").unwrap();
+    for (code, source) in [
+        (
+            "B002",
+            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let h=Hold[&mut I64]{value:&mut n};n=2;*h.value}",
+        ),
+        (
+            "B003",
+            "struct Hold[T]{value:T}\nfn bad()->Hold[&'static I64]{let n=1;Hold[&'static I64]{value:&n}}\nfn main()->I64{0}",
+        ),
+        (
+            "B004",
+            "struct Hold[T]{value:T}\nfn bad['a](h:Hold[&'a mut I64])->Unit{*h.value=2}\nfn main()->I64{0}",
+        ),
+        (
+            "B002",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(mut self:Guard['a])->Unit{let _=print_u64(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+        ),
+        (
+            "T010",
+            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let _:List[Hold[&mut I64]]=list();0}",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn native_instances_use_actual_layout_and_ordered_owned_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Hold[T] { value:T }
+enum Maybe[T] { Some(T), None }
+struct Guard { tag:I64 }
+impl Drop for Guard {
+    fn drop(mut self:Guard)->Unit { let _=print_i64(self.tag) }
+}
+fn forward['a](move x:Hold[&'a mut I64])->Hold[&'a mut I64] { x }
+fn main()->I64 {
+    let small=Hold[U8]{value:7}
+    let wide=Hold[U64]{value:18446744073709551615}
+    let _=print_u64(wide.value)
+    let _=print_i64(I64.from(small.value))
+    var n=1
+    let h=forward(Hold[&mut I64]{value:&mut n})
+    *h.value=9
+    let _=print_i64(n)
+    {
+        let a=Hold[Guard]{value:Guard{tag:1}}
+        let b=a
+        let _=b
+    }
+    {
+        var list:List[Maybe[Hold[Guard]]]=list()
+        list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:2}}))
+        list.push(Maybe[Hold[Guard]].None)
+        list.push(Maybe[Hold[Guard]].Some(Hold[Guard]{value:Guard{tag:3}}))
+    }
+    0
+}
+"#,
+        "generic-data",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"18446744073709551615\n7\n9\n1\n2\n3\n",
+        b"",
+    );
+}

@@ -82,7 +82,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     span,
                 } => {
                     let id = alias_defs.len();
-                    let (_, header) = Scope::alias(id, parameters)?;
+                    let (_, header) = Scope::generic(Owner::Alias(id), parameters)?;
                     program.alias_parameters.push(header);
                     alias_defs.push(aliases::Definition {
                         module,
@@ -97,20 +97,21 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     name,
                     public,
                     must_use,
-                    origins,
+                    parameters,
                     bounds,
                     fields,
                     span,
                 } => {
                     let id = program.records.len();
-                    let origin_scope = Scope::declaration(Owner::Record(id), origins)?;
-                    let requirements = origin_scope.bounds(bounds)?;
+                    let (origin_scope, header) = Scope::generic(Owner::Record(id), parameters)?;
                     program.records.push(ir::Record {
                         module,
                         name: name.clone(),
-                        origins: origin_scope.labels.clone(),
-                        bounds: requirements,
+                        parameters: header,
+                        bounds: Default::default(),
+                        type_requirements: vec![],
                         fields: vec![],
+                        marker: *must_use,
                         must_use: *must_use,
                         destructor: None,
                         inhabited: false,
@@ -119,27 +120,28 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         has_drop_hook: false,
                         contains_borrow: false,
                     });
-                    record_defs.push((module, fields, *span, origin_scope));
+                    record_defs.push((module, fields, *span, origin_scope, bounds));
                     (name, *span, Symbol::Record(id), *public)
                 }
                 ast::Decl::Enum {
                     name,
                     public,
                     must_use,
-                    origins,
+                    parameters,
                     bounds,
                     variants,
                     span,
                 } => {
                     let id = program.enums.len();
-                    let origin_scope = Scope::declaration(Owner::Enum(id), origins)?;
-                    let requirements = origin_scope.bounds(bounds)?;
+                    let (origin_scope, header) = Scope::generic(Owner::Enum(id), parameters)?;
                     program.enums.push(ir::Enum {
                         module,
                         name: name.clone(),
-                        origins: origin_scope.labels.clone(),
-                        bounds: requirements,
+                        parameters: header,
+                        bounds: Default::default(),
+                        type_requirements: vec![],
                         variants: vec![],
+                        marker: *must_use,
                         must_use: *must_use,
                         destructor: None,
                         inhabited: false,
@@ -148,7 +150,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                         has_drop_hook: false,
                         contains_borrow: false,
                     });
-                    enum_defs.push((module, variants, *span, origin_scope));
+                    enum_defs.push((module, variants, *span, origin_scope, bounds));
                     (name, *span, Symbol::Enum(id), *public)
                 }
                 ast::Decl::Implementation { .. } => continue,
@@ -188,7 +190,17 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         aliases: aliases::Aliases::new(alias_defs),
     };
     names.resolve_aliases(&program)?;
-    for (id, (module, fields, _, origins)) in record_defs.iter_mut().enumerate() {
+    for (id, (module, _, _, scope, bounds)) in record_defs.iter_mut().enumerate() {
+        names.generic_bounds(&program, *module, bounds, scope)?;
+        program.records[id].bounds = scope.requirements.clone();
+        program.records[id].type_requirements = scope.type_requirements.clone();
+    }
+    for (id, (module, _, _, scope, bounds)) in enum_defs.iter_mut().enumerate() {
+        names.generic_bounds(&program, *module, bounds, scope)?;
+        program.enums[id].bounds = scope.requirements.clone();
+        program.enums[id].type_requirements = scope.type_requirements.clone();
+    }
+    for (id, (module, fields, _, origins, _)) in record_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
         for field in *fields {
             if !seen.insert(&field.name) {
@@ -220,8 +232,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         for (longer, shorter) in origins.requirements.iter() {
             program.records[id].bounds.require(longer, shorter);
         }
+        program.records[id].type_requirements = origins.type_requirements.clone();
     }
-    for (id, (module, variants, _, origins)) in enum_defs.iter_mut().enumerate() {
+    for (id, (module, variants, _, origins, _)) in enum_defs.iter_mut().enumerate() {
         let mut seen = BTreeSet::new();
         for variant in *variants {
             if !seen.insert(&variant.name) {
@@ -247,14 +260,15 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         for (longer, shorter) in origins.requirements.iter() {
             program.enums[id].bounds.require(longer, shorter);
         }
+        program.enums[id].type_requirements = origins.type_requirements.clone();
     }
     let record_spans = record_defs
         .iter()
-        .map(|(_, _, span, _)| *span)
+        .map(|(_, _, span, _, _)| *span)
         .collect::<Vec<_>>();
     let enum_spans = enum_defs
         .iter()
-        .map(|(_, _, span, _)| *span)
+        .map(|(_, _, span, _, _)| *span)
         .collect::<Vec<_>>();
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
     program.resolve_inhabitation();
@@ -265,30 +279,24 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     });
     for (span, scope) in record_defs
         .iter()
-        .map(|(_, _, span, scope)| (span, scope))
-        .chain(enum_defs.iter().map(|(_, _, span, scope)| (span, scope)))
+        .map(|(_, _, span, scope, _)| (span, scope))
+        .chain(enum_defs.iter().map(|(_, _, span, scope, _)| (span, scope)))
     {
         for ty in &scope.type_arguments {
-            types::supported(&program, ty, *span)?;
+            aliases::template_supported(&program, ty, *span, false)?;
         }
     }
-    for (id, (_, _, span, _)) in record_defs.iter().enumerate() {
-        let arguments = (0..program.records[id].origins.len())
-            .map(|index| Origin::Parameter {
-                owner: Owner::Record(id),
-                index,
-            })
-            .collect();
-        types::supported(&program, &Ty::Record(id, arguments), *span)?;
+    for (id, (_, _, span, _, _)) in record_defs.iter().enumerate() {
+        let arguments = program.records[id]
+            .parameters
+            .rigid_arguments(Owner::Record(id));
+        aliases::template_supported(&program, &Ty::Record(id, arguments), *span, false)?;
     }
-    for (id, (_, _, span, _)) in enum_defs.iter().enumerate() {
-        let arguments = (0..program.enums[id].origins.len())
-            .map(|index| Origin::Parameter {
-                owner: Owner::Enum(id),
-                index,
-            })
-            .collect();
-        types::supported(&program, &Ty::Enum(id, arguments), *span)?;
+    for (id, (_, _, span, _, _)) in enum_defs.iter().enumerate() {
+        let arguments = program.enums[id]
+            .parameters
+            .rigid_arguments(Owner::Enum(id));
+        aliases::template_supported(&program, &Ty::Enum(id, arguments), *span, false)?;
     }
     let implementation_requirements = names.register_methods(&mut program, &mut functions)?;
     // Drop hooks change affinity, including every enclosing aggregate. Freeze
@@ -296,12 +304,11 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
     // Copy requirements observe final affinity, including late Drop hooks.
     names.check_aliases(&program)?;
-    for (span, scope) in record_defs
-        .iter()
-        .map(|(_, _, span, scope)| (span, scope))
-        .chain(enum_defs.iter().map(|(_, _, span, scope)| (span, scope)))
-    {
-        scope.validate_copy(&program, *span)?;
+    for (id, declaration) in program.records.iter().enumerate() {
+        parameters::validate_copy(&program, &declaration.type_requirements, record_spans[id])?;
+    }
+    for (id, declaration) in program.enums.iter().enumerate() {
+        parameters::validate_copy(&program, &declaration.type_requirements, enum_spans[id])?;
     }
     for site in implementation_requirements {
         parameters::validate_copy(&program, &site.requirements, site.span)?;

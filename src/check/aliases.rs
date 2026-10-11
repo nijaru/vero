@@ -159,8 +159,51 @@ impl Names<'_> {
         let definition = &self.aliases.definitions[id];
         // A fresh declaration scope owns nested alias obligations; resolving
         // a template never changes the caller's origin/elision context.
-        let (mut scope, _) = Scope::alias(id, definition.parameters)?;
-        for bound in definition.bounds {
+        let (mut scope, _) = Scope::generic(Owner::Alias(id), definition.parameters)?;
+        self.generic_bounds(program, definition.module, definition.bounds, &mut scope)?;
+        let mut requirements = Bounds::default();
+        let ty = self.type_in(
+            program,
+            definition.module,
+            definition.ty,
+            &mut scope,
+            Position::Declaration,
+        )?;
+        for (longer, shorter) in scope.requirements.iter() {
+            requirements.require(longer, shorter);
+        }
+        // Bound expanded size: a short alias DAG can otherwise allocate an
+        // exponential tree, independently of alias-chain or nominal depth.
+        let mut nodes = 0;
+        let mut pending = std::iter::once(&ty)
+            .chain(&scope.type_arguments)
+            .chain(scope.type_requirements.iter().map(TypeRequirement::ty))
+            .collect::<Vec<_>>();
+        while let Some(node) = pending.pop() {
+            nodes += 1;
+            if nodes > MAX_EXPANDED_NODES {
+                return Err(size_limit(span));
+            }
+            pending.extend(node.terms());
+        }
+        let expansion = Expansion {
+            ty,
+            requirements,
+            type_requirements: scope.type_requirements,
+            type_arguments: scope.type_arguments,
+        };
+        self.aliases.states.borrow_mut()[id] = State::Resolved(expansion.clone());
+        Ok(expansion)
+    }
+
+    pub(super) fn generic_bounds(
+        &self,
+        program: &CheckedProgram,
+        module: usize,
+        bounds: &[ast::GenericBound],
+        scope: &mut Scope,
+    ) -> Result<()> {
+        for bound in bounds {
             let shorter = match &bound.requirement {
                 ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
                 ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if path == &["Copy"] && args.is_empty()) => {
@@ -187,13 +230,7 @@ impl Names<'_> {
                     scope.requirements.require(longer, shorter);
                 }
                 ast::TypeArg::Type(ty) => {
-                    let ty = self.type_in(
-                        program,
-                        definition.module,
-                        ty,
-                        &mut scope,
-                        Position::Declaration,
-                    )?;
+                    let ty = self.type_in(program, module, ty, scope, Position::Declaration)?;
                     if let Some(shorter) = shorter {
                         scope.require_type_outlives(&ty, shorter);
                     } else {
@@ -205,43 +242,8 @@ impl Names<'_> {
                 }
             }
         }
-        let mut requirements = Bounds::default();
-        let ty = self.type_in(
-            program,
-            definition.module,
-            definition.ty,
-            &mut scope,
-            Position::Declaration,
-        )?;
-        for (longer, shorter) in scope.requirements.iter() {
-            requirements.require(longer, shorter);
-        }
-        // Bound expanded size: a short alias DAG can otherwise allocate an
-        // exponential tree, independently of alias-chain or nominal depth.
-        let mut nodes = 0;
-        let mut pending = std::iter::once(&ty)
-            .chain(&scope.type_arguments)
-            .chain(scope.type_requirements.iter().map(TypeRequirement::ty))
-            .collect::<Vec<_>>();
-        while let Some(node) = pending.pop() {
-            nodes += 1;
-            if nodes > MAX_EXPANDED_NODES {
-                return Err(size_limit(span));
-            }
-            match node {
-                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                _ => {}
-            }
-        }
-        let expansion = Expansion {
-            ty,
-            requirements,
-            type_requirements: scope.type_requirements,
-            type_arguments: scope.type_arguments,
-        };
-        self.aliases.states.borrow_mut()[id] = State::Resolved(expansion.clone());
-        Ok(expansion)
+
+        Ok(())
     }
 
     pub(super) fn resolve_aliases(&self, program: &CheckedProgram) -> Result<()> {
@@ -260,11 +262,11 @@ impl Names<'_> {
     pub(super) fn check_aliases(&self, program: &CheckedProgram) -> Result<()> {
         for (id, definition) in self.aliases.definitions.iter().enumerate() {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
-            super::parameters::validate_copy(
-                program,
-                &expansion.type_requirements,
-                definition.ty.span,
-            )?;
+            let mut requirements = expansion.type_requirements.clone();
+            for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
+                requirements.extend(program.type_requirements(ty));
+            }
+            super::parameters::validate_copy(program, &requirements, definition.ty.span)?;
             template_supported(program, &expansion.ty, definition.ty.span, false)?;
             for ty in &expansion.type_arguments {
                 template_supported(program, ty, definition.ty.span, false)?;
@@ -277,9 +279,33 @@ impl Names<'_> {
 // Alias templates have no executable operations or loan DATA. Check their
 // known structure without treating an unknown parameter as a borrow-free type.
 // Each closed use still passes the ordinary supported-type checks.
-fn template_supported(program: &CheckedProgram, ty: &Ty, span: Span, element: bool) -> Result<()> {
+pub(super) fn template_supported(
+    program: &CheckedProgram,
+    ty: &Ty,
+    span: Span,
+    element: bool,
+) -> Result<()> {
+    template_visit(
+        program,
+        ty,
+        span,
+        element,
+        &mut std::collections::BTreeSet::new(),
+    )
+}
+
+fn template_visit(
+    program: &CheckedProgram,
+    ty: &Ty,
+    span: Span,
+    element: bool,
+    seen: &mut std::collections::BTreeSet<(Ty, bool)>,
+) -> Result<()> {
+    if !seen.insert((ty.clone(), element)) {
+        return Ok(());
+    }
     match ty {
-        Ty::Parameter(_) => Ok(()),
+        Ty::Parameter(_) | Ty::TypeVariable(_) | Ty::NumericVariable(_) => Ok(()),
         Ty::Reference {
             access, referent, ..
         } => {
@@ -290,12 +316,26 @@ fn template_supported(program: &CheckedProgram, ty: &Ty, span: Span, element: bo
                     "exclusive borrowed components through collection elements are not supported yet",
                 ));
             }
-            template_supported(program, referent, span, element)
+            template_visit(program, referent, span, element, seen)
         }
-        Ty::List(item) => template_supported(program, item, span, true),
+        Ty::List(item) => template_visit(program, item, span, true, seen),
         Ty::Result(ok, error) => {
-            template_supported(program, ok, span, element)?;
-            template_supported(program, error, span, element)
+            template_visit(program, ok, span, element, seen)?;
+            template_visit(program, error, span, element, seen)
+        }
+        Ty::Record(id, _) if ty.is_open() => {
+            for field in 0..program.records[*id].fields.len() {
+                template_visit(program, &program.field_type(ty, field), span, element, seen)?;
+            }
+            Ok(())
+        }
+        Ty::Enum(id, _) if ty.is_open() => {
+            for variant in 0..program.enums[*id].variants.len() {
+                if let Some(payload) = program.variant_type(ty, variant) {
+                    template_visit(program, &payload, span, element, seen)?;
+                }
+            }
+            Ok(())
         }
         _ => {
             if element {

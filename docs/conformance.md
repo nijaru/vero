@@ -409,9 +409,22 @@ size preflight before inferred duplication. Copy requirements cover written and
 inferred arguments, nested/erased terms, fields and implementation targets,
 late Drop classification, unchanged MustUse, and formatter round trips.
 The native imported case also copies an inferred Copy-bounded shared reference.
-Header arguments remain explicit;
-these cases do not qualify generic executable bodies,
-nominal type parameters, traits, or symbolic loan/cleanup families. Full stable
+Header arguments remain explicit; these alias cases do not qualify generic
+executable bodies, traits, or symbolic loan/cleanup families.
+
+`tests/generic_data.rs` qualifies nonrecursive parameterized records and enums:
+explicit/inferred arguments, structural Copy versus ownership, custom Drop and
+MustUse propagation, actual Never payload inhabitation, borrowing/readonly
+permissions, and exclusive transport. Phantom arguments retain shape/size/bound
+obligations; forward declarations preserve propagated Copy constraints. Regression
+cases reject recursion hidden in an argument and preserve a 24-declaration shared
+DAG during classification/admissibility checking. A native case exercises distinct
+U8/U64 field layouts and insertion-order owned cleanup through List/enum/record
+shells. Full debug/release, formatting/strict Clippy and standalone runtime gates,
+and the records CLI passed on macOS arm64 and native Debian 13 Linux arm64/x86-64
+without skips. Recursively parameterized data and parameterized implementations
+remain explicit unsupported diagnostics; this is not generic-body or symbolic
+loan/cleanup qualification. Full stable
 Rust debug/release and standalone runtime gates, the records CLI, and an alias
 formatter/check/run probe passed on macOS arm64. Full gates and records CLI also
 passed on native Debian 13 Linux arm64/x86-64 without skips. Explicit
@@ -636,6 +649,7 @@ alias, numeric, formatting, local-inference, and declaration-scoped application
 changes since the backend baseline, plus the shared incoming and destruction
 schemas, consolidated descriptor occurrences, checked-library fallible Bytes
 reservation, rigid generic alias substitution, local alias argument inference,
+parameterized nominal data with actual layouts and value properties,
 and Copy requirements. The complete debug/release suites passed without skips on
 both routes. Native x86-64 passed the existing missing-runtime-compiler assertion unchanged; it does
 not resolve or qualify the translated runner below. Miri was not rerun.

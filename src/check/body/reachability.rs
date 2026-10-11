@@ -139,7 +139,11 @@ fn main()->I64{0}
             let Ty::Record(_, origins) = &local.ty else {
                 panic!("Token binding")
             };
-            assert_eq!(origins.as_slice(), &[Origin::Static], "{name}");
+            assert_eq!(
+                origins.as_slice(),
+                &[crate::ir::parameters::Argument::Origin(Origin::Static)],
+                "{name}"
+            );
         }
     }
 }

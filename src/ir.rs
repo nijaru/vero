@@ -13,6 +13,7 @@ pub(crate) mod loans;
 pub(crate) mod origins;
 pub(crate) mod parameters;
 mod presence;
+mod properties;
 
 use crate::ast::{Binary, Unary};
 use crate::source::Span;
@@ -44,7 +45,7 @@ impl TypeVariable {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Ty {
     Unit,
     Never,
@@ -65,17 +66,19 @@ pub(crate) enum Ty {
     BuiltinEnum(BuiltinEnum),
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
-    Record(usize, Vec<Origin>),
-    Enum(usize, Vec<Origin>),
+    Record(usize, Vec<parameters::Argument>),
+    Enum(usize, Vec<parameters::Argument>),
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Record {
     pub module: usize,
     pub name: String,
-    pub origins: Vec<String>,
+    pub parameters: parameters::Parameters,
     pub bounds: origins::Bounds,
+    pub type_requirements: Vec<parameters::TypeRequirement>,
     pub fields: Vec<Field>,
+    pub marker: bool,
     pub destructor: Option<usize>,
     pub inhabited: bool,
     pub copyable: bool,
@@ -96,9 +99,11 @@ pub(crate) struct Field {
 pub(crate) struct Enum {
     pub module: usize,
     pub name: String,
-    pub origins: Vec<String>,
+    pub parameters: parameters::Parameters,
     pub bounds: origins::Bounds,
+    pub type_requirements: Vec<parameters::TypeRequirement>,
     pub variants: Vec<(String, Option<Ty>)>,
+    pub marker: bool,
     pub destructor: Option<usize>,
     pub inhabited: bool,
     pub copyable: bool,
@@ -214,8 +219,7 @@ impl CheckedProgram {
                 unreachable!("alias parameters are substituted before value checking")
             }
             Ty::Reference { access, .. } => *access == Access::Shared,
-            Ty::Record(id, _) => self.records[*id].copyable,
-            Ty::Enum(id, _) => self.enums[*id].copyable,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).copyable,
             Ty::Result(ok, error) => self.copyable(ok) && self.copyable(error),
             _ => true,
         }
@@ -227,8 +231,7 @@ impl CheckedProgram {
                 unreachable!("alias parameters are substituted before value checking")
             }
             Ty::Result(..) => true,
-            Ty::Record(id, _) => self.records[*id].must_use,
-            Ty::Enum(id, _) => self.enums[*id].must_use,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).must_use,
             _ => false,
         }
     }
@@ -241,8 +244,7 @@ impl CheckedProgram {
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
-            Ty::Record(id, _) => self.records[*id].contains_borrow,
-            Ty::Enum(id, _) => self.enums[*id].contains_borrow,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).contains_borrow,
             _ => false,
         }
     }
@@ -253,8 +255,7 @@ impl CheckedProgram {
                 unreachable!("alias parameters are substituted before value checking")
             }
             Ty::Bytes | Ty::List(_) => true,
-            Ty::Record(id, _) => self.records[*id].needs_drop,
-            Ty::Enum(id, _) => self.enums[*id].needs_drop,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).needs_drop,
             Ty::Result(ok, error) => self.needs_drop(ok) || self.needs_drop(error),
             _ => false,
         }
@@ -266,8 +267,7 @@ impl CheckedProgram {
             Ty::Parameter(_) => {
                 unreachable!("alias parameters are substituted before value checking")
             }
-            Ty::Record(id, _) => self.records[*id].has_drop_hook,
-            Ty::Enum(id, _) => self.enums[*id].has_drop_hook,
+            Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).has_drop_hook,
             Ty::List(item) => self.has_drop_hook(item),
             Ty::Result(ok, error) => self.has_drop_hook(ok) || self.has_drop_hook(error),
             _ => false,
@@ -282,10 +282,9 @@ impl CheckedProgram {
             Ty::Float(kind) => kind.name().into(),
             Ty::NumericVariable(_) => "number".into(),
             Ty::TypeVariable(_) => "_".into(),
-            Ty::Parameter(parameter) => match parameter.owner {
-                Owner::Alias(id) => self.alias_parameters[id].types[parameter.index].clone(),
-                _ => unreachable!("type parameter declaration"),
-            },
+            Ty::Parameter(parameter) => {
+                self.parameters(parameter.owner).types[parameter.index].clone()
+            }
             Ty::Bool => "Bool".into(),
             Ty::Bytes => "Bytes".into(),
             Ty::ByteView(origin) => format!("ByteView[{}]", self.origin_name(*origin)),
@@ -314,14 +313,17 @@ impl CheckedProgram {
         }
     }
 
-    fn application_name(&self, name: &str, args: &[Origin]) -> String {
+    fn application_name(&self, name: &str, args: &[parameters::Argument]) -> String {
         if args.is_empty() {
             return name.to_owned();
         }
         format!(
             "{name}[{}]",
             args.iter()
-                .map(|&origin| self.origin_name(origin))
+                .map(|argument| match argument {
+                    parameters::Argument::Type(ty) => self.type_name(ty),
+                    parameters::Argument::Origin(origin) => self.origin_name(*origin),
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         )
@@ -332,24 +334,22 @@ impl CheckedProgram {
             Owner::Alias(id) => &self.alias_parameters[id].origins,
             Owner::Implementation(id) => &self.implementations[id].origins,
             Owner::Function(id) => &self.signatures[id].origins,
-            Owner::Record(id) => &self.records[id].origins,
-            Owner::Enum(id) => &self.enums[id].origins,
+            Owner::Record(id) => &self.records[id].parameters.origins,
+            Owner::Enum(id) => &self.enums[id].parameters.origins,
         }
     }
 
-    pub(crate) fn instantiate(&self, ty: &Ty, owner: Owner, args: &[Origin]) -> Ty {
-        assert_eq!(
-            self.origin_labels(owner).len(),
-            args.len(),
-            "checked application arity"
-        );
-        ty.substitute(&|origin| match origin {
-            Origin::Parameter {
-                owner: declaration,
-                index,
-            } if declaration == owner => args[index],
-            other => other,
-        })
+    pub(crate) fn parameters(&self, owner: Owner) -> &parameters::Parameters {
+        match owner {
+            Owner::Alias(id) => &self.alias_parameters[id],
+            Owner::Record(id) => &self.records[id].parameters,
+            Owner::Enum(id) => &self.enums[id].parameters,
+            _ => unreachable!("type declaration parameters"),
+        }
+    }
+
+    pub(crate) fn instantiate(&self, ty: &Ty, owner: Owner, args: &[parameters::Argument]) -> Ty {
+        parameters::Substitution::new(owner, self.parameters(owner), args).ty(ty)
     }
 
     pub(crate) fn field_type(&self, ty: &Ty, field: usize) -> Ty {
@@ -379,22 +379,49 @@ impl CheckedProgram {
             Ty::Enum(id, args) => (Owner::Enum(*id), args, &self.enums[*id].bounds),
             _ => return vec![],
         };
-        assert_eq!(
-            self.origin_labels(owner).len(),
-            args.len(),
-            "checked application arity"
-        );
-        let instantiate = |origin| match origin {
-            Origin::Parameter {
-                owner: declaration,
-                index,
-            } if declaration == owner => args[index],
-            other => other,
-        };
+        let substitution = parameters::Substitution::new(owner, self.parameters(owner), args);
         bounds
             .iter()
-            .map(|(longer, shorter)| (instantiate(longer), instantiate(shorter)))
+            .map(|(longer, shorter)| (substitution.origin(longer), substitution.origin(shorter)))
             .collect()
+    }
+
+    pub(crate) fn application_type_requirements(
+        &self,
+        ty: &Ty,
+    ) -> Vec<parameters::TypeRequirement> {
+        let (owner, arguments, requirements) = match ty {
+            Ty::Record(id, arguments) => (
+                Owner::Record(*id),
+                arguments,
+                &self.records[*id].type_requirements,
+            ),
+            Ty::Enum(id, arguments) => (
+                Owner::Enum(*id),
+                arguments,
+                &self.enums[*id].type_requirements,
+            ),
+            _ => return vec![],
+        };
+        let substitution = parameters::Substitution::new(owner, self.parameters(owner), arguments);
+        requirements
+            .iter()
+            .map(|required| required.substitute(&substitution))
+            .collect()
+    }
+
+    pub(crate) fn type_requirements(&self, ty: &Ty) -> Vec<parameters::TypeRequirement> {
+        let mut requirements = vec![];
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            for required in self.application_type_requirements(ty) {
+                if !requirements.contains(&required) {
+                    requirements.push(required);
+                }
+            }
+            pending.extend(ty.terms());
+        }
+        requirements
     }
 
     pub(crate) fn origin_name(&self, origin: Origin) -> String {
@@ -413,7 +440,72 @@ impl CheckedProgram {
     }
 }
 
+fn substitute_arguments(
+    arguments: &[parameters::Argument],
+    origins: &impl Fn(Origin) -> Origin,
+    types: &impl Fn(parameters::TypeParameter) -> Ty,
+) -> Vec<parameters::Argument> {
+    arguments
+        .iter()
+        .map(|argument| match argument {
+            parameters::Argument::Origin(origin) => parameters::Argument::Origin(origins(*origin)),
+            parameters::Argument::Type(ty) => {
+                parameters::Argument::Type(ty.substitute_parameters(origins, types))
+            }
+        })
+        .collect()
+}
+
 impl Ty {
+    // Children of a written type term, not the fields of a nominal value.
+    pub fn terms(&self) -> impl Iterator<Item = &Ty> {
+        let (first, second, arguments) = match self {
+            Ty::Reference { referent, .. } | Ty::List(referent) => {
+                (Some(referent.as_ref()), None, &[][..])
+            }
+            Ty::Result(ok, error) => (Some(ok.as_ref()), Some(error.as_ref()), &[][..]),
+            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => (None, None, arguments.as_slice()),
+            _ => (None, None, &[][..]),
+        };
+        first
+            .into_iter()
+            .chain(second)
+            .chain(arguments.iter().filter_map(|argument| match argument {
+                parameters::Argument::Type(ty) => Some(ty),
+                parameters::Argument::Origin(_) => None,
+            }))
+    }
+
+    pub fn is_open(&self) -> bool {
+        let mut pending = vec![self];
+        while let Some(ty) = pending.pop() {
+            if matches!(ty, Ty::Parameter(_) | Ty::TypeVariable(_)) {
+                return true;
+            }
+            pending.extend(ty.terms());
+        }
+        false
+    }
+
+    pub fn has_parameters(&self) -> bool {
+        let mut pending = vec![self];
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::Parameter(_) => return true,
+                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
+                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
+                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                    pending.extend(arguments.iter().filter_map(|argument| match argument {
+                        parameters::Argument::Type(ty) => Some(ty),
+                        parameters::Argument::Origin(_) => None,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     pub fn integer(&self) -> Option<IntegerType> {
         match self {
             Self::Integer(kind) => Some(*kind),
@@ -456,12 +548,8 @@ impl Ty {
                 Box::new(ok.substitute_parameters(origins, types)),
                 Box::new(error.substitute_parameters(origins, types)),
             ),
-            Self::Record(id, args) => {
-                Self::Record(*id, args.iter().map(|&origin| origins(origin)).collect())
-            }
-            Self::Enum(id, args) => {
-                Self::Enum(*id, args.iter().map(|&origin| origins(origin)).collect())
-            }
+            Self::Record(id, args) => Self::Record(*id, substitute_arguments(args, origins, types)),
+            Self::Enum(id, args) => Self::Enum(*id, substitute_arguments(args, origins, types)),
             _ => self.clone(),
         }
     }

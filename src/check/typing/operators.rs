@@ -12,7 +12,7 @@ impl Elaborator<'_> {
             self.pending = true;
             return Ok(());
         }
-        if self.values.program.inhabited(&ty)
+        if self.inhabited(&ty) != Some(false)
             && !matches!(
                 ty,
                 Ty::Bool | Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
@@ -52,7 +52,7 @@ impl Elaborator<'_> {
         };
         let inner = self.expr(syntax, Some(&wanted), true, admitted)?;
         if operator == Unary::Neg
-            && self.values.program.inhabited(&inner)
+            && self.inhabited(&inner) != Some(false)
             && !matches!(inner, Ty::TypeVariable(_))
             && !self.numbers.negatable(&inner)
         {
@@ -65,7 +65,7 @@ impl Elaborator<'_> {
         self.facts
             .operands
             .insert(span, (Some(wanted.clone()), None));
-        Ok(if self.values.program.inhabited(&inner) {
+        Ok(if self.inhabited(&inner) != Some(false) {
             wanted
         } else {
             inner
@@ -105,7 +105,7 @@ impl Elaborator<'_> {
         if equality {
             self.equality_operand(&left_ty, left.span)?;
         }
-        let continuing = self.values.program.inhabited(&left_ty);
+        let continuing = self.inhabited(&left_ty) != Some(false);
         let right_wanted = if !continuing {
             wanted.clone()
         } else if matches!(operator, Binary::Shl | Binary::Shr) {
@@ -119,7 +119,7 @@ impl Elaborator<'_> {
         }
         self.facts.operands.insert(span, (wanted, right_wanted));
         Ok(
-            if !continuing || (!short_circuit && !self.values.program.inhabited(&right_ty)) {
+            if !continuing || (!short_circuit && !(self.inhabited(&right_ty) != Some(false))) {
                 Ty::Never
             } else if operator.is_comparison() || short_circuit {
                 Ty::Bool

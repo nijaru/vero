@@ -396,7 +396,7 @@ impl Elaborator<'_> {
                         .map(|syntax| self.local_type(syntax))
                         .transpose()?;
                     let mut ty = self.expr(value, annotation.as_ref(), true, admitted)?;
-                    if self.values.program.inhabited(&ty)
+                    if self.inhabited(&ty) != Some(false)
                         && let Some(annotation) = &annotation
                     {
                         ty = annotation.clone();
@@ -426,14 +426,14 @@ impl Elaborator<'_> {
                         .deferred_results
                         .pop()
                         .expect("target type constraints");
-                    let context = self.values.program.inhabited(&target).then_some(&target);
+                    let context = (self.inhabited(&target) != Some(false)).then_some(&target);
                     let value = self.expr(value, context, true, admitted)?;
-                    if self.values.program.inhabited(&value) {
+                    if self.inhabited(&value) != Some(false) {
                         for constraint in deferred.constraints {
                             self.break_result(constraint)?;
                         }
                     }
-                    if self.values.program.inhabited(&target) {
+                    if self.inhabited(&target) != Some(false) {
                         value
                     } else {
                         Ty::Never
@@ -474,7 +474,7 @@ impl Elaborator<'_> {
                         Some(value) => self.expr(value, expected.as_ref(), required, admitted)?,
                         None => Ty::Unit,
                     };
-                    if self.values.program.inhabited(&ty) {
+                    if self.inhabited(&ty) != Some(false) {
                         let constraint = BreakConstraint {
                             target,
                             value: ty,
@@ -486,7 +486,7 @@ impl Elaborator<'_> {
                 }
                 ast::StmtKind::Continue { .. } => Ty::Never,
             };
-            terminated = !self.values.program.inhabited(&ty);
+            terminated = !(self.inhabited(&ty) != Some(false));
         }
         let ty = match &syntax.tail {
             Some(tail) if terminated && !self.pending => {
@@ -496,7 +496,7 @@ impl Elaborator<'_> {
             None if terminated => Ty::Never,
             None => Ty::Unit,
         };
-        let ty = if self.values.program.inhabited(&ty) {
+        let ty = if self.inhabited(&ty) != Some(false) {
             ty
         } else {
             Ty::Never
@@ -590,7 +590,7 @@ impl Elaborator<'_> {
             .transpose()?;
         let continuing = condition_ty
             .as_ref()
-            .is_none_or(|ty| self.values.program.inhabited(ty));
+            .is_none_or(|ty| self.inhabited(ty) != Some(false));
         let unknown = condition_ty
             .as_ref()
             .is_some_and(|ty| matches!(ty, Ty::TypeVariable(_)));
@@ -655,7 +655,7 @@ impl Elaborator<'_> {
             ast::ExprKind::Move(inner) => self.expr(inner, expected, required, admitted)?,
             ast::ExprKind::Borrow { exclusive, place } => {
                 let referent = self.expr(place, None, true, admitted)?;
-                if !self.values.program.inhabited(&referent) {
+                if !(self.inhabited(&referent) != Some(false)) {
                     referent
                 } else {
                     Ty::Reference {
@@ -671,7 +671,7 @@ impl Elaborator<'_> {
             }
             ast::ExprKind::Deref(inner) => {
                 let ty = self.expr(inner, None, true, admitted)?;
-                if !self.values.program.inhabited(&ty) {
+                if !(self.inhabited(&ty) != Some(false)) {
                     ty
                 } else if matches!(ty, Ty::TypeVariable(_)) {
                     self.deferred(span)
@@ -726,7 +726,7 @@ impl Elaborator<'_> {
                 } else {
                     inner
                 };
-                if !self.values.program.inhabited(&inner) {
+                if !(self.inhabited(&inner) != Some(false)) {
                     inner
                 } else {
                     let Ty::Result(ok, error) = inner else {
@@ -749,7 +749,7 @@ impl Elaborator<'_> {
                 else_block,
             } => {
                 let condition = self.expr(condition, Some(&Ty::Bool), true, admitted)?;
-                let continuing = self.values.program.inhabited(&condition);
+                let continuing = self.inhabited(&condition) != Some(false);
                 let unknown = matches!(condition, Ty::TypeVariable(_));
                 let branch_expected = if unknown { None } else { expected };
                 let then_ty = self.block(
@@ -793,14 +793,14 @@ impl Elaborator<'_> {
         let output = TypeVariable::Expression(span);
         if self.components.has(output) {
             let deferred = self.components.ty(&Ty::TypeVariable(output));
-            if !self.values.program.inhabited(&ty) && matches!(deferred, Ty::TypeVariable(_)) {
+            if !(self.inhabited(&ty) != Some(false)) && matches!(deferred, Ty::TypeVariable(_)) {
                 self.constrain_shape(&ty, &deferred, span)?;
             } else {
                 self.constrain(&ty, &deferred, span)?;
             }
         }
         let ty = if required
-            && self.values.program.inhabited(&ty)
+            && self.inhabited(&ty) != Some(false)
             && let Some(expected) = expected
         {
             self.constrain(&ty, expected, span)?;

@@ -248,12 +248,20 @@ impl FunctionChecker<'_> {
             (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
                 return a == b
                     && x.len() == y.len()
-                    && x.iter().zip(y).all(|(&x, &y)| {
-                        self.inference.compatible(
-                            x,
-                            y,
+                    && x.iter().zip(y).all(|(x, y)| match (x, y) {
+                        (
+                            crate::ir::parameters::Argument::Origin(x),
+                            crate::ir::parameters::Argument::Origin(y),
+                        ) => self.inference.compatible(
+                            *x,
+                            *y,
                             &self.program.signatures[self.function].bounds,
-                        )
+                        ),
+                        (
+                            crate::ir::parameters::Argument::Type(x),
+                            crate::ir::parameters::Argument::Type(y),
+                        ) => self.compatible_contents(x, &Default::default(), y, true),
+                        _ => false,
                     });
             }
             _ => return actual == expected,

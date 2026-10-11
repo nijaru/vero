@@ -26,6 +26,36 @@ pub(super) fn validate_copy(
                 (Some(true), Some(true)) => Some(true),
                 _ => None,
             },
+            Ty::Record(id, _) if ty.has_parameters() => {
+                if program.records[*id].destructor.is_some() {
+                    return Some(false);
+                }
+                let mut result = Some(true);
+                for field in 0..program.records[*id].fields.len() {
+                    result = match (result, known(program, &program.field_type(ty, field))) {
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        (Some(true), Some(true)) => Some(true),
+                        _ => None,
+                    };
+                }
+                result
+            }
+            Ty::Enum(id, _) if ty.has_parameters() => {
+                if program.enums[*id].destructor.is_some() {
+                    return Some(false);
+                }
+                let mut result = Some(true);
+                for variant in 0..program.enums[*id].variants.len() {
+                    if let Some(payload) = program.variant_type(ty, variant) {
+                        result = match (result, known(program, &payload)) {
+                            (Some(false), _) | (_, Some(false)) => Some(false),
+                            (Some(true), Some(true)) => Some(true),
+                            _ => None,
+                        };
+                    }
+                }
+                result
+            }
             // A reference's Copy contract does not depend on its referent.
             _ => Some(program.copyable(ty)),
         }
@@ -112,8 +142,7 @@ impl Scope {
         Ok(origins)
     }
 
-    pub fn alias(id: usize, declared: &[ast::TypeArg]) -> Result<(Self, Parameters)> {
-        let owner = Owner::Alias(id);
+    pub fn generic(owner: Owner, declared: &[ast::TypeArg]) -> Result<(Self, Parameters)> {
         let mut scope = Self::declaration(owner, &[])?;
         let mut parameters = Parameters::default();
         for argument in declared {
@@ -203,6 +232,15 @@ impl Scope {
                 self.require_type_outlives(ok, origin);
                 self.require_type_outlives(error, origin);
             }
+            _ if ty.has_parameters() => {
+                let required = TypeRequirement::Outlives {
+                    ty: ty.clone(),
+                    origin,
+                };
+                if !self.type_requirements.contains(&required) {
+                    self.type_requirements.push(required);
+                }
+            }
             _ => {
                 for nested in embedded_origins(ty) {
                     self.requirements.require(nested, origin);
@@ -280,8 +318,8 @@ impl Scope {
                     self.incoming.insert(*origin);
                     pending.push(referent);
                 }
-                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                    self.incoming.extend(arguments.iter().copied());
+                Ty::Record(..) | Ty::Enum(..) => {
+                    self.incoming.extend(embedded_origins(ty));
                 }
                 Ty::List(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),

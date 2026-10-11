@@ -227,11 +227,20 @@ mod tests {
             records: vec![Record {
                 module: 0,
                 name: "Entry".into(),
-                origins: vec!["entry".into()],
+                parameters: crate::ir::parameters::Parameters {
+                    types: vec![],
+                    origins: vec!["entry".into()],
+                    order: vec![crate::ir::parameters::Parameter::Origin(0)],
+                },
+                type_requirements: vec![],
+                marker: false,
                 bounds,
                 fields: vec![crate::ir::Field {
                     name: "choice".into(),
-                    ty: Ty::Enum(0, vec![record_origin]),
+                    ty: Ty::Enum(
+                        0,
+                        vec![crate::ir::parameters::Argument::Origin(record_origin)],
+                    ),
                     public: false,
                 }],
                 destructor: None,
@@ -245,7 +254,15 @@ mod tests {
             enums: vec![Enum {
                 module: 0,
                 name: "Choice".into(),
-                origins: vec!["choice".into()],
+                parameters: crate::ir::parameters::Parameters {
+                    types: vec![],
+                    origins: vec!["choice".into()],
+                    order: (0..1)
+                        .map(crate::ir::parameters::Parameter::Origin)
+                        .collect(),
+                },
+                type_requirements: vec![],
+                marker: false,
                 bounds: Bounds::default(),
                 variants: vec![
                     ("Some".into(), Some(Ty::ByteView(enum_origin))),
@@ -271,9 +288,18 @@ mod tests {
             functions: vec![],
             entry: None,
         };
-        let ty = Ty::Record(0, vec![function_origin]);
+        let ty = Ty::Record(
+            0,
+            vec![crate::ir::parameters::Argument::Origin(function_origin)],
+        );
         let choice = program.field_type(&ty, 0);
-        assert_eq!(choice, Ty::Enum(0, vec![function_origin]));
+        assert_eq!(
+            choice,
+            Ty::Enum(
+                0,
+                vec![crate::ir::parameters::Argument::Origin(function_origin)]
+            )
+        );
         assert_eq!(
             program.variant_type(&choice, 0),
             Some(Ty::ByteView(function_origin))
@@ -294,11 +320,17 @@ mod tests {
             program.instantiate(
                 &Ty::ByteView(enum_origin),
                 Owner::Record(0),
-                &[Origin::Static]
+                &[crate::ir::parameters::Argument::Origin(Origin::Static)]
             ),
             Ty::ByteView(enum_origin)
         );
-        assert_eq!(ty.physical(), Ty::Record(0, vec![Origin::Static]));
+        assert_eq!(
+            ty.physical(),
+            Ty::Record(
+                0,
+                vec![crate::ir::parameters::Argument::Origin(Origin::Static)]
+            )
+        );
         assert_eq!(program.type_name(&ty), "Entry['input]");
     }
 

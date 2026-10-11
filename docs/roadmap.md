@@ -79,8 +79,11 @@ with `..`, sequential shadowing, local List/Result component inference,
 declaration-scoped origin applications, U64 I/O counts/printing, and fallible
 Bytes reservation are implemented. Transparent type aliases accept rigid type
 parameters, mixed vectors, Copy/type-outlives requirements, and local
-type-argument inference.
-Generic functions/nominal data and their argument inference, traits,
+type-argument inference. Nonrecursive parameterized records and enums also have
+checked templates, argument-dependent value properties, actual native layouts,
+and local argument inference.
+Generic functions, recursively parameterized data, generic implementations and
+symbolic loan/cleanup families, traits,
 closures/opaque callables, constructor values/error adapters, and scoped
 resource helpers remain core work,
 not delivered features. Allocation-preserving origin-reset APIs remain an
