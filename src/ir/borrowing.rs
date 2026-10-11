@@ -10,10 +10,26 @@ pub(crate) enum Component {
     Element,
 }
 
+// A descriptor occurrence carries its obligations and evaluation-point roles
+// together. Value transport must never relocate one without the other.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Descriptor {
+    loans: Vec<LoanId>,
+    positions: BTreeSet<Position>,
+}
+
+impl Descriptor {
+    fn merge(&mut self, other: &Self) {
+        self.loans.extend_from_slice(&other.loans);
+        self.loans.sort_unstable();
+        self.loans.dedup();
+        self.positions.extend(other.positions.iter().cloned());
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Borrowing {
-    components: BTreeMap<Vec<Component>, Vec<LoanId>>,
-    positions: BTreeMap<Vec<Component>, BTreeSet<Position>>,
+    components: BTreeMap<Vec<Component>, Descriptor>,
     pub presence: super::presence::Presence,
 }
 
@@ -23,31 +39,41 @@ impl Borrowing {
     }
 
     pub fn at(&self, path: &[Component]) -> &[LoanId] {
-        self.components.get(path).map_or(&[], Vec::as_slice)
+        self.components
+            .get(path)
+            .map_or(&[], |descriptor| &descriptor.loans)
     }
 
     pub fn loans(&self) -> impl Iterator<Item = LoanId> + '_ {
-        self.components.values().flatten().copied()
+        self.components
+            .values()
+            .flat_map(|descriptor| descriptor.loans.iter().copied())
     }
 
     pub fn components(&self) -> impl Iterator<Item = (&[Component], &[LoanId])> {
         self.components
             .iter()
-            .map(|(path, loans)| (path.as_slice(), loans.as_slice()))
+            .map(|(path, descriptor)| (path.as_slice(), descriptor.loans.as_slice()))
     }
 
     pub fn positions_at(&self, path: &[Component]) -> impl Iterator<Item = &Position> {
-        self.positions.get(path).into_iter().flatten()
+        self.components
+            .get(path)
+            .into_iter()
+            .flat_map(|descriptor| &descriptor.positions)
     }
 
     pub fn positions(&self) -> impl Iterator<Item = &Position> {
-        self.positions.values().flatten()
+        self.components
+            .values()
+            .flat_map(|descriptor| &descriptor.positions)
     }
 
     pub fn locate(&mut self, path: &[Component], positions: impl IntoIterator<Item = Position>) {
-        assert!(!self.at(path).is_empty(), "live descriptor position");
-        self.positions
-            .insert(path.to_vec(), positions.into_iter().collect());
+        self.components
+            .get_mut(path)
+            .expect("live descriptor position")
+            .positions = positions.into_iter().collect();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -55,11 +81,11 @@ impl Borrowing {
     }
 
     pub fn insert(&mut self, path: Vec<Component>, loans: impl IntoIterator<Item = LoanId>) {
-        let loans = loans.into_iter().collect::<Vec<_>>();
-        if loans.is_empty() {
+        let mut loans = loans.into_iter().peekable();
+        if loans.peek().is_none() {
             return;
         }
-        let stored = self.components.entry(path).or_default();
+        let stored = &mut self.components.entry(path).or_default().loans;
         stored.extend(loans);
         stored.sort_unstable();
         stored.dedup();
@@ -67,26 +93,21 @@ impl Borrowing {
 
     pub fn merge(&mut self, other: &Self) {
         self.presence.merge(&other.presence);
-        for (path, loans) in &other.components {
-            self.insert(path.clone(), loans.iter().copied());
-            self.positions
+        for (path, descriptor) in &other.components {
+            self.components
                 .entry(path.clone())
                 .or_default()
-                .extend(other.positions_at(path).cloned());
+                .merge(descriptor);
         }
     }
 
     pub fn embed(&mut self, component: Component, value: &Self) {
         self.presence.embed(component.clone(), &value.presence);
-        for (path, loans) in &value.components {
+        for (path, descriptor) in &value.components {
             let mut nested = Vec::with_capacity(path.len() + 1);
             nested.push(component.clone());
             nested.extend_from_slice(path);
-            self.insert(nested.clone(), loans.iter().copied());
-            self.positions
-                .entry(nested)
-                .or_default()
-                .extend(value.positions_at(path).cloned());
+            self.components.entry(nested).or_default().merge(descriptor);
         }
     }
 
@@ -99,13 +120,11 @@ impl Borrowing {
             presence: self.presence.subtree(prefix),
             ..Self::default()
         };
-        for (path, loans) in &self.components {
+        for (path, descriptor) in &self.components {
             if path.starts_with(prefix) {
-                let suffix = path[prefix.len()..].to_vec();
-                selected.insert(suffix.clone(), loans.iter().copied());
                 selected
-                    .positions
-                    .insert(suffix, self.positions_at(path).cloned().collect());
+                    .components
+                    .insert(path[prefix.len()..].to_vec(), descriptor.clone());
             }
         }
         selected
@@ -115,13 +134,10 @@ impl Borrowing {
         self.presence.replace(path, &value.presence);
         self.components
             .retain(|stored, _| !stored.starts_with(path));
-        self.positions.retain(|stored, _| !stored.starts_with(path));
-        for (suffix, loans) in &value.components {
+        for (suffix, descriptor) in &value.components {
             let mut stored = path.to_vec();
             stored.extend_from_slice(suffix);
-            self.insert(stored.clone(), loans.iter().copied());
-            self.positions
-                .insert(stored, value.positions_at(suffix).cloned().collect());
+            self.components.insert(stored, descriptor.clone());
         }
     }
 }
@@ -192,6 +208,7 @@ pub(crate) struct Holder(pub BTreeSet<Position>);
 #[cfg(test)]
 mod tests {
     use super::{Borrowing, Component};
+    use crate::ir::capabilities::Position;
 
     #[test]
     fn nominal_components_instantiate_declaration_scoped_origins() {
@@ -289,8 +306,12 @@ mod tests {
     fn component_replacement_preserves_siblings_and_joined_candidates() {
         let mut left = Borrowing::default();
         left.insert(vec![], [1]);
+        let left_position = Position::Local(3, vec![]);
+        left.locate(&[], [left_position.clone()]);
         let mut right = Borrowing::default();
         right.insert(vec![], [2]);
+        let right_position = Position::Local(4, vec![]);
+        right.locate(&[], [right_position.clone()]);
         let mut aggregate = Borrowing::default();
         aggregate.embed(Component::Field(0), &left);
         aggregate.embed(Component::Field(1), &right);
@@ -303,6 +324,18 @@ mod tests {
         let selected = variant.project(Component::Variant(0));
         assert_eq!(selected.project(Component::Field(0)).roots(), [1, 2]);
         assert_eq!(selected.project(Component::Field(1)).roots(), [2]);
+        assert_eq!(
+            selected
+                .positions_at(&[Component::Field(0)])
+                .collect::<Vec<_>>(),
+            [&left_position, &right_position]
+        );
+        assert_eq!(
+            selected
+                .positions_at(&[Component::Field(1)])
+                .collect::<Vec<_>>(),
+            [&right_position]
+        );
         assert!(variant.project(Component::Variant(1)).is_empty());
 
         variant.replace(
@@ -310,8 +343,10 @@ mod tests {
             &Borrowing::default(),
         );
         assert_eq!(variant.loans().collect::<Vec<_>>(), [2]);
+        assert_eq!(variant.positions().collect::<Vec<_>>(), [&right_position]);
         variant.replace(&[], &left);
         assert_eq!(variant.roots(), [1]);
         assert_eq!(variant.loans().collect::<Vec<_>>(), [1]);
+        assert_eq!(variant.positions().collect::<Vec<_>>(), [&left_position]);
     }
 }
