@@ -166,40 +166,17 @@ impl CheckedProgram {
             if !program.contains_borrow(ty) {
                 return;
             }
-            let cleanup_only = cleanup_only && program.destructor(ty).is_none();
+            let schema = program.destruction(ty);
+            let cleanup_only = cleanup_only && schema.hook.is_none();
             if ty.borrow().is_some() {
                 if !cleanup_only {
                     leaves.push((path.clone(), ty.clone()));
                 }
-            } else if let Ty::List(item) = ty {
-                path.push(Component::Element);
-                visit(program, item, path, leaves, cleanup_only);
-                path.pop();
-            } else if let Ty::Result(ok, error) = ty {
-                for (variant, payload) in [ok, error].into_iter().enumerate() {
-                    path.push(Component::Variant(variant));
-                    visit(program, payload, path, leaves, cleanup_only);
+            } else {
+                for (component, child) in schema.contents.components() {
+                    path.push(component);
+                    visit(program, &child, path, leaves, cleanup_only);
                     path.pop();
-                }
-            } else if let Ty::Record(id, _) = ty {
-                for field in 0..program.records[*id].fields.len() {
-                    path.push(Component::Field(field));
-                    visit(
-                        program,
-                        &program.field_type(ty, field),
-                        path,
-                        leaves,
-                        cleanup_only,
-                    );
-                    path.pop();
-                }
-            } else if let Ty::Enum(id, _) = ty {
-                for variant in 0..program.enums[*id].variants.len() {
-                    if let Some(payload) = program.variant_type(ty, variant) {
-                        path.push(Component::Variant(variant));
-                        visit(program, &payload, path, leaves, cleanup_only);
-                        path.pop();
-                    }
                 }
             }
         }

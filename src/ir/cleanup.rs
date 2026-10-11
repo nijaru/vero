@@ -3,6 +3,74 @@
 //! Checking retains owned dependencies through these regions; lowering associates
 //! their storage with initialization flags. Neither consumer chooses a different
 //! order for normal exits and jumps.
+use super::{CheckedProgram, Ty, borrowing::Component};
+
+// Immediate owned structure, not borrowed referents. This remains shallow so
+// indirection and shared nominal graphs never require an expanded cleanup tree.
+// A hook runs before these children; alternatives are exclusive, while every
+// element of a collection is destroyed in ascending order.
+pub(crate) struct Destruction {
+    pub hook: Option<usize>,
+    pub contents: Contents,
+}
+
+pub(crate) enum Contents {
+    None,
+    Bytes,
+    Fields(Vec<Ty>),
+    Variants(Vec<Option<Ty>>),
+    Elements(Ty),
+}
+
+impl Contents {
+    pub fn components(self) -> impl DoubleEndedIterator<Item = (Component, Ty)> {
+        let (fields, variants, element) = match self {
+            Self::None | Self::Bytes => (vec![], vec![], None),
+            Self::Fields(fields) => (fields, vec![], None),
+            Self::Variants(variants) => (vec![], variants, None),
+            Self::Elements(ty) => (vec![], vec![], Some(ty)),
+        };
+        fields
+            .into_iter()
+            .enumerate()
+            .map(|(field, ty)| (Component::Field(field), ty))
+            .chain(
+                variants
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(variant, ty)| ty.map(|ty| (Component::Variant(variant), ty))),
+            )
+            .chain(element.map(|ty| (Component::Element, ty)))
+    }
+}
+
+impl CheckedProgram {
+    pub(crate) fn destruction(&self, ty: &Ty) -> Destruction {
+        let contents = match ty {
+            Ty::Bytes => Contents::Bytes,
+            Ty::List(item) => Contents::Elements(*item.clone()),
+            Ty::Result(ok, error) => {
+                Contents::Variants(vec![Some(*ok.clone()), Some(*error.clone())])
+            }
+            Ty::Record(id, _) => Contents::Fields(
+                (0..self.records[*id].fields.len())
+                    .map(|field| self.field_type(ty, field))
+                    .collect(),
+            ),
+            Ty::Enum(id, _) => Contents::Variants(
+                (0..self.enums[*id].variants.len())
+                    .map(|variant| self.variant_type(ty, variant))
+                    .collect(),
+            ),
+            _ => Contents::None,
+        };
+        Destruction {
+            hook: self.destructor(ty),
+            contents,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Owner {
     Local(usize),

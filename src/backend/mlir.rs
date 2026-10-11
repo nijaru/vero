@@ -14,6 +14,7 @@ mod views;
 use crate::ast::{Binary, Unary};
 use crate::ir::{
     Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Function, Passing, Stmt, Tag, Ty,
+    cleanup::Contents as DestructionContents,
 };
 use layout::Types;
 use std::fmt::Write;
@@ -1576,7 +1577,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
         if !self.module.program.needs_drop(ty) {
             return;
         }
-        if let Some(function) = self.module.program.destructor(ty) {
+        let schema = self.module.program.destruction(ty);
+        if let Some(function) = schema.hook {
             let unit = self.module.llvm(&Ty::Unit);
             self.rt(
                 &format!("k_fn_{function}"),
@@ -1584,11 +1586,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 Some(&unit),
             );
         }
-        match ty {
-            Ty::Bytes | Ty::List(_) => {
+        match schema.contents {
+            contents @ (DestructionContents::Bytes | DestructionContents::Elements(_)) => {
                 let handle = self.load_raw(ptr, PTR);
                 self.rt(
-                    if *ty == Ty::Bytes {
+                    if matches!(contents, DestructionContents::Bytes) {
                         "k_rt_bytes_drop"
                     } else {
                         "k_rt_list_drop"
@@ -1597,10 +1599,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     None,
                 );
             }
-            Ty::Record(id, _) => {
-                let fields = (0..self.module.program.records[*id].fields.len())
-                    .map(|field| self.module.program.field_type(ty, field))
-                    .collect::<Vec<_>>();
+            DestructionContents::Fields(fields) => {
                 let layout = self.module.ty(ty);
                 let offsets = self.module.types.entries[layout].offsets.clone();
                 for (field, offset) in fields.iter().zip(offsets) {
@@ -1611,16 +1610,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     }
                 }
             }
-            Ty::Result(ok, error) => {
-                self.drop_variants(ptr, &[Some(*ok.clone()), Some(*error.clone())])
-            }
-            Ty::Enum(id, _) => {
-                let payloads = (0..self.module.program.enums[*id].variants.len())
-                    .map(|variant| self.module.program.variant_type(ty, variant))
-                    .collect::<Vec<_>>();
-                self.drop_variants(ptr, &payloads);
-            }
-            _ => unreachable!("affine storage type"),
+            DestructionContents::Variants(payloads) => self.drop_variants(ptr, &payloads),
+            DestructionContents::None => unreachable!("affine storage type"),
         }
     }
     fn drop_variants(&mut self, ptr: &str, payloads: &[Option<Ty>]) {

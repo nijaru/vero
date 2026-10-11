@@ -4,7 +4,10 @@
 //! access to its destination; it never acquires ownership of caller storage.
 use super::{FunctionChecker, Owner};
 use crate::{
-    ir::{Place, PlaceRoot, Ty, borrowing::Component, capabilities::CallSite},
+    ir::{
+        Place, PlaceRoot, Ty, borrowing::Component, capabilities::CallSite,
+        cleanup::Contents as DestructionContents,
+    },
     source::{Result, Span},
 };
 
@@ -220,13 +223,14 @@ impl FunctionChecker<'_> {
             }
             let mut place = destination.clone();
             place.fields.extend_from_slice(&path);
-            if let Some(function) = self.program.destructor(&ty) {
+            let schema = self.program.destruction(&ty);
+            if let Some(function) = schema.hook {
                 self.destruction_hook(function, &ty, &place, &destruction.site(path.clone()))?;
             }
             // The enclosing hook may change the tag. Read current shape only
             // after its effects. Finite sum payloads are alternatives, not a
             // sequence of simultaneously existing owned subtrees.
-            if matches!(ty, Ty::Enum(..) | Ty::Result(..))
+            if let DestructionContents::Variants(variants) = &schema.contents
                 && !place.fields.contains(&Component::Element)
                 && self.loans.exact_address(&place)
                 && !self.loans.resolve(&place).is_empty()
@@ -236,18 +240,7 @@ impl FunctionChecker<'_> {
                 let remaining = tags
                     .iter()
                     .rev()
-                    .map(|&tag| {
-                        let payload = match &ty {
-                            Ty::Enum(..) => self.program.variant_type(&ty, tag),
-                            Ty::Result(ok, error) => Some(if tag == 0 {
-                                *ok.clone()
-                            } else {
-                                *error.clone()
-                            }),
-                            _ => unreachable!("sum"),
-                        };
-                        (tag, payload)
-                    })
+                    .map(|&tag| (tag, variants[tag].clone()))
                     .collect();
                 pending.push(Visit::Sum {
                     place,
@@ -260,7 +253,7 @@ impl FunctionChecker<'_> {
             // Reload after enclosing hooks: they may populate a formerly empty
             // collection. Only an exact, current owned occurrence can exclude
             // all child visits; a nested Element is still a multiplicity summary.
-            if matches!(ty, Ty::List(_))
+            if matches!(schema.contents, DestructionContents::Elements(_))
                 && !place.fields.contains(&Component::Element)
                 && !self
                     .contents(&place, &ty, destruction.site(path.clone()).span())
@@ -271,25 +264,7 @@ impl FunctionChecker<'_> {
             }
             // Element schemas still summarize multiplicity; the current Shared
             // restriction permits conservative traversal, not exclusive rights.
-            let children = match &ty {
-                Ty::Record(id, _) => (0..self.program.records[*id].fields.len())
-                    .map(|field| (Component::Field(field), self.program.field_type(&ty, field)))
-                    .collect::<Vec<_>>(),
-                Ty::Enum(id, _) => (0..self.program.enums[*id].variants.len())
-                    .filter_map(|variant| {
-                        self.program
-                            .variant_type(&ty, variant)
-                            .map(|payload| (Component::Variant(variant), payload))
-                    })
-                    .collect(),
-                Ty::Result(ok, error) => vec![
-                    (Component::Variant(0), *ok.clone()),
-                    (Component::Variant(1), *error.clone()),
-                ],
-                Ty::List(item) => vec![(Component::Element, *item.clone())],
-                _ => vec![],
-            };
-            for (component, child) in children.into_iter().rev() {
+            for (component, child) in schema.contents.components().rev() {
                 let mut nested = path.clone();
                 nested.push(component);
                 pending.push(Visit::Enter(nested, child));
