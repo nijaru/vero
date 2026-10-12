@@ -8,7 +8,10 @@ being implemented. Unsupported forms produce diagnostics.
 
 Source is UTF-8. Identifiers use ASCII letters, digits, and underscores, with no
 leading digit. `#` starts a line comment, except for the exact nominal attribute
-`#[must_use]`. Braces delimit blocks; indentation has
+`#[must_use]`. Other `#[...]` forms currently remain comments, including
+`#[no_copy]`; they do not enforce affinity. The accepted core reserves these
+forms for checked nominal attributes and diagnostics, but support is pending.
+Braces delimit blocks; indentation has
 no meaning. Newlines or semicolons separate statements. A final expression is
 a block's value even with a trailing newline; a semicolon discards that value.
 Use parentheses to continue a multiline expression.
@@ -274,7 +277,10 @@ fn extend(move mut input: Bytes) -> Bytes {
 
 An unmarked parameter reads: affine arguments borrow, copyable arguments copy.
 In a generic declaration, that decision uses declared bounds and stays frozen
-through specialization, as described [above](#generic-functions).
+through specialization, as described [above](#generic-functions). This is the
+current declaration-selected Copy/shared split, not the accepted unified
+[read contract](core-design.md#read-preparation): caller-evidence preparation and
+uniform non-owning read bodies remain unimplemented.
 `mut` borrows writable storage exclusively. `move` takes ownership of an affine
 argument into an immutable binding; `move mut` takes it into writable storage.
 Copyable arguments still copy in either taking form. Use canonical `move mut`,
@@ -698,6 +704,9 @@ Plain `match` preserves the scrutinee. A proved-Copy payload is copied; an affin
 payload binds a shared reference. Reference scrutinees are dereferenced for
 inspection. Payload references may escape an arm only when their owner outlives
 the result; references to copied pattern bindings cannot escape their arm.
+Unlike the accepted [view-matching contract](core-design.md#5-matching-destructuring-and-control-flow),
+a reference operand currently still copies proved-Copy leaves. Borrowing the
+scrutinee explicitly does not yet enable scalar payload lending.
 
 `match move value` acquires an owned scrutinee and transfers its selected
 payload, including embedded loans. Fresh owned values are accepted; reference
@@ -1122,7 +1131,11 @@ abort, and process termination have no cleanup guarantee.
 
 Phased implicit exclusive call access, compact nested-reference syntax, finite
 type-changing recursive specialization, and static descriptor entry errors are
-accepted but unimplemented.
+accepted but unimplemented. Unified logical reads with caller-checked snapshot/lend
+preparation, prepared-input callable compatibility and invocation entitlements,
+reference-preserving plain-match bindings, and nominal `#[no_copy]` with checked
+attribute diagnostics are also accepted but unimplemented. In particular, writing
+`#[no_copy]` today is only a comment, not a nonduplication guarantee.
 A slice depending on an unresolved
 [combined design review](core-design.md#combined-design-reviews-before-dependent-implementation)
 must settle that relationship first; unrelated questions do not block settled

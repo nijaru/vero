@@ -44,6 +44,13 @@ start the required control-flow body.
 An alias has no body: its required target may start on the next line, and
 newlines may occur within a continued type or before `where`. A newline after
 its complete target and bounds terminates the declaration.
+`#[must_use]` and `#[no_copy]` are inert struct/enum attributes, placed before
+`pub` when present. They may appear together in either order, each at most once.
+Unknown, malformed, duplicate, or misplaced `#[...]` forms diagnose rather than
+becoming comments. Ordinary `#` comments remain available; no general attribute,
+macro, or compile-time execution facility is introduced. Transparent aliases
+cannot introduce either nominal marker.
+
 Calls, operands, captures, and written record initializers evaluate once,
 left-to-right. Binary `&&` and `||` short-circuit. Lexing uses maximal munch,
 but parsing follows the grammatical position: `&&T` in a type is two shared
@@ -101,12 +108,30 @@ is a deep-freeze or a storage-retention operation. Moving a value out of a
 `let` into a `var` changes binding permissions, not identity or allocation.
 
 Copyability is structural and nonallocating. Fixed-width scalars, shared
-borrow descriptors, function pointers, and aggregates containing only Copy
-components are Copy. Unique owning containers, exclusive borrow descriptors,
-closures with affine captures, and types with custom destruction are affine.
+borrow descriptors, and function pointers are Copy. A nominal struct/enum is
+Copy exactly when every owned field/payload type is Copy, it has no custom Drop,
+and its declaration is not marked `#[no_copy]`. Check every variant, not only
+an active payload. Phantom arguments do not affect this classification; owned
+fields do. Unique owning containers, exclusive borrow descriptors, closures
+with affine captures, and non-Copy nominal values are affine.
 A large Copy record can still be expensive to copy. Copying a borrow descriptor
 preserves its obligations; Copy does not mean owner-free or lifetime-free.
 `Copy` is checked by the compiler, not a user method that can conceal cloning.
+
+`#[no_copy]` makes every instantiation of its declaration affine independently
+of destruction. It adds no layout, runtime hook, or cleanup use; ordinary field
+cleanup still applies. Types without custom Drop retain consuming destructuring,
+subject to visibility and the usual complete-pattern rules. Owning aggregates
+inherit a field's affinity and transparent aliases preserve it, but `&Permit`
+remains Copy when Permit is not. Copy bounds cannot override the marker, including
+for zero-sized or uninhabited types. Transfers invalidate source availability
+even when lowering relocates bits without emitting cleanup.
+
+The marker prevents mechanical duplication, not reconstruction from public
+fields or repeated construction of public enum variants. A one-shot domain
+handle needs controlled construction and an operation that takes it; read access
+remains repeatable. `#[must_use]` independently requires handling, not successful
+completion or linear use. Neither marker implies the other.
 
 Owning bindings, constructor fields, taking arguments, returns, owned block
 results, and `?` acquire their values: proven-Copy storage copies; whole affine
@@ -141,7 +166,7 @@ uninitialized hole or bypasses a suspended exclusive capability.
 
 | Declaration | Access | Parameter binding |
 |---|---|---|
-| `x: T` | Copy when Copy is proved at declaration checking; otherwise shared read | Immutable |
+| `x: T` | Read-only, non-owning access to a prepared value | Immutable |
 | `mut x: T` | Exclusive borrow of caller storage | Writable |
 | `move x: T` | Take value; Copy values may copy | Immutable |
 | `move mut x: T` | Take value; Copy values may copy | Writable |
@@ -152,6 +177,41 @@ An explicit `move buffer` may select acquisition before argument preparation.
 Mutable arguments require a writable place. Writability of a taken parameter's
 local binding is a body permission, not an additional caller obligation:
 `move x: T` and `move mut x: T` have the same taking contract.
+
+### Read preparation
+
+An unmarked parameter has one logical read contract across concrete functions,
+generic functions, traits, and callables. Separate that interface from caller
+preparation and body permissions:
+
+- At the argument's evaluation point, after signature-directed adjustment, the
+  checked caller snapshots the value when Copy is proved for the instantiated
+  **parameter value type**. Otherwise it lends shared access to its storage.
+  A Copy outer descriptor does not prove its affine referent Copy. Preparation
+  finishes before later arguments; copied descriptors retain their actual loans.
+- The body always receives immutable, non-owning access. Its own declaration's
+  type facts may justify acquiring a copy; an unconstrained T cannot be acquired
+  merely because the caller supplied a snapshot. Read exposure clamps embedded
+  exclusive authority. The body cannot assume private snapshot storage or
+  disjointness from other read inputs, even when it knows the type is Copy.
+- The caller's preparation is frozen during checking. A symbolic caller lacking
+  Copy evidence keeps its lending plan at every specialization. Substituting a
+  Copy type does not repair rejected argument evaluation, grant body permissions,
+  or change checked capture/pattern decisions.
+
+This preserves ordinary scalar snapshot timing without making concrete and
+generic reads different callable conventions. Uniform shared reads instead
+would reject safe `increment(n, n)` calls whose second argument can be an
+independent snapshot. Moving such a call into an unknown-T generic context still
+requires Copy evidence if independence is needed; the model does not promise
+complete abstraction transparency or unmeasured performance improvements.
+
+Read does not promise the original caller slot's identity or an escaping storage
+origin. Explicit references/views express those relationships. Fresh affine
+arguments remain caller-owned prepared values, lent during invocation and cleaned
+up in the ordinary order on completion or abandonment. Read introduces neither
+callee ownership nor new source-level MustUse acknowledgements for compiler
+preparation temporaries; it does not erase obligations on source results.
 
 ### Call preparation and exclusive activation
 
@@ -188,11 +248,11 @@ has finished. These rules change access timing, not evaluation order, copying,
 allocation, ownership acquisition, or cleanup order. Compiler support is pending;
 the current compiler's eager exclusive access is not the intended restriction.
 
-The logical pass kind is chosen when a declaration is checked, under its
-bounds, and retained through specialization. An unconstrained generic read
-parameter stays logically borrowed even if a particular substitution is Copy.
-Physical copying is allowed only when observationally equivalent; the backend
-must not recompute semantic access from the specialized representation.
+Logical parameter modes and body permissions are declaration-checked; caller
+snapshot/lend preparation is checked at each call under that caller's facts.
+Both survive specialization. Physical copying is allowed only when
+observationally equivalent; the backend must not recompute semantic access from
+the specialized representation.
 
 **Implicit read/mut parameter-storage loans are call-local.** They cannot be
 the origin of an escaping reference. An API that lends storage beyond the call
@@ -382,9 +442,22 @@ unverified outgoing guarantees.
 Concrete calls may use additional all-exit facts proved for their checked body.
 Abstract trait and callable calls use only the interface's minimum guarantees,
 not stronger facts from a particular implementation or later specialization.
-Every implementation must prove that minimum on all continuing exits. Coexisting
-exclusive outgoing peers require a verified disjoint, usable minimum; merely
-retaining every candidate parent does not establish it. An unknown relationship
+Every implementation must prove that minimum on all continuing exits.
+
+Abstract invocation also requires the interface's incoming access entitlement,
+not merely ownership of a transported descriptor. Record that requirement
+symbolically and discharge its substituted descriptor exercise and writable-slot
+obligations against the actual capability graph before lowering. A live exclusive
+child can block shared referent access; a shared child blocks exclusive exercise.
+Opaque T does not make an abstract callback transport-only. Concrete, checked
+transport may preserve a suspended parent without exercising it, but an ordinary
+taking-reference callable interface permits exercise and requires usable authority,
+even if its particular target is identity. Do not infer a transport-only abstract
+promise from `fn(move T) -> T` or private target facts. Unsupported entitlement
+or effect relationships diagnose rather than acquiring invented permissions.
+
+Coexisting exclusive outgoing peers require a verified disjoint, usable minimum;
+merely retaining every candidate parent does not establish it. An unknown relationship
 between a continuing mutable slot and an output conservatively suspends
 conflicting access rather than granting independent authority. Modes and origins
 alone do not encode arbitrary lineage promises. No public private-field summary
@@ -476,16 +549,42 @@ chosen at symbolic declaration checking and frozen through specialization:
 
 | Match form | Payload binding | Owner effect |
 |---|---|---|
-| `match value` | T if Copy is proved; otherwise `&T` | Preserve owner |
+| `match value`, nominal-typed operand | T if Copy is proved; otherwise `&T` | Preserve owner |
+| `match reference`, reference-typed operand | Shared `&T`, including Copy payloads | Preserve owner; inspect incoming view |
 | `match move value` | Owned T, including embedded loans | Consume owned scrutinee |
 | `match mut place` | `&mut T`, including Copy payloads | Preserve owner; exclusively borrow |
 
-Plain matching may dereference reference scrutinees to inspect a nominal value.
-Bindings borrow through that incoming authority, not an arm-local descriptor
-slot, so a justified incoming origin can escape the arm. Unknown generic T
-remains an `&T` binding even at a Copy specialization. Mutation of the scrutinee
-conflicts with still-live payload loans; copied payloads retain only their own
-embedded dependencies.
+Choose value or view inspection from the operand's checked type **before**
+automatic dereferencing. Reference aliases and explicit `&place` use view
+inspection. Nested record leaves inherit that choice; expected result types
+never switch it. A nominal-typed dereference remains value inspection:
+`match reference` binds `&I64`, while `match *reference` copies an I64 payload.
+This is a value/view distinction, not a test of whether internal storage is owned.
+
+View matching borrows actual nominal referent storage through incoming authority,
+not an arm-local reference-descriptor slot. It permits scalar field lending:
+
+```vero
+enum Reading { Count(I64) }
+fn lend(value: &Reading) -> &I64 {
+    match value { Reading.Count(n) => { n } }
+}
+```
+
+A stored descriptor payload binds a reference to that descriptor slot. Copying
+`*binding` preserves the stored descriptor's referent origin; borrowing its slot
+does not acquire that origin. Plain matching through an exclusive reference
+still creates shared bindings and preserves readonly clamps and parent suspension.
+It does not infer mutable matching or recover embedded exclusive authority.
+
+Unknown T under nominal value inspection remains `&T` at Copy specialization;
+view inspection binds `&T` with or without a Copy bound. Mutation, replacement,
+movement, and destruction conflict with live payload loans. Copied payloads
+retain only their own embedded dependencies. Prefix borrowing and view matching
+do not extend temporary-owner lifetimes or turn implicit call-local parameter
+storage into an escaping origin. A snapshot acquired from a temporary's Copy
+field, or a copied descriptor with an independently valid referent, may escape;
+a loan into the temporary itself may not.
 
 Move matching requires an owned nominal value, not a reference descriptor;
 `match move reference` diagnoses. Moving an affine `*reference` also diagnoses
@@ -675,8 +774,10 @@ type to be local and reject overlap. No implicit protocol objects, vtables,
 runtime casts, blanket specialization, or user-defined operator selection
 are introduced.
 
-An implementation inherits the requirement's logical passing kinds;
-concrete Copy knowledge cannot silently replace its promised borrowing. Writability
+An implementation inherits the requirement's logical parameter modes. Its
+concrete Copy knowledge permits body-local copying, not an assumption that an
+abstract caller snapshotted its input. Caller preparation follows the selected
+interface and that caller's evidence. Writability
 of an owned parameter's local binding may differ: taking ownership already permits
 moving it into writable local storage. This does not change exclusive caller-slot
 access or environment invocation requirements. Other signature facts match after
@@ -712,33 +813,76 @@ fn same[T: Equal](left: T, right: T) -> Bool { left.equals(right) }
 
 ## 7. Callables and closure environments
 
-A function pointer type is `fn(x: T) -> U`, including parameter modes, frozen
-logical pass kinds, and origin binders. It is Copy and has no capture environment.
-A capturing closure does not coerce to it. Choosing a function-pointer
+A function pointer type is `fn(x: T) -> U`, including logical parameter modes,
+origin binders, and input/result relationships. It is Copy and has no capture
+environment. A capturing closure does not coerce to it. Choosing a function-pointer
 representation permits an indirect call; generic concrete callables do not
-require that representation. Callable compatibility requires equal logical
-pass kinds after substitution, not merely equal value types and source modes.
-Owned parameter binding writability is local to the body and does not distinguish
-callable contracts; caller-slot exclusivity and environment access still do.
-Reject mismatches; an explicit ordinary wrapper can copy into its own temporary
-and call a borrowing implementation. Do not insert guessed ABI adaptations.
-A generic callable alias checks its target under the alias's declared bounds;
-substitution preserves the logical kinds already resolved there. Transparent
-expansion does not recheck that target under a concrete argument's Copy facts.
-Under this baseline, the callable surface distinguishes the following cases.
-The read-convention review in §12 must resolve their source expressibility before
-callable implementation; this mismatch is not a commitment to the final policy:
+require that representation. Owned parameter binding writability is local to the
+body; caller-slot exclusivity and environment access remain interface obligations.
+
+The callable contract describes **prepared inputs**, not the target declaration's
+recipe for adjusting raw argument expressions. Calls prepare operands using the
+selected caller interface, then deliver their checked values/access to the target.
+Compatibility requires matching value types, logical modes, bounds, origin binders
+and free origins, environment access, and supported outgoing minimum guarantees.
+Every input admitted by the interface's preparation and access requirements must
+satisfy the target's checked incoming authority and storage requirements (§3).
+Equal types/modes/origins alone do not establish this. Preserve actual capability
+graphs, caller-slot anchors, readonly exposure, suspension, and cleanup effects.
+
+A generic callable alias introduces no nominal identity or hidden Copy-dependent
+read convention. Its expanded value types and logical modes compose normally:
 
 ```vero
 type Observer[T] = fn(x: T) -> Unit
 fn observe[T](x: T) -> Unit {}
-let borrowed: Observer[I64] = observe[I64]       # Shared matches Shared
-# let copied: fn(x: I64) -> Unit = observe[I64]  # Invalid: ReadCopy versus Shared
+let aliased: Observer[I64] = observe[I64]
+let direct: fn(x: I64) -> Unit = observe[I64]
 ```
 
-The alias adds no nominal identity: its expanded checked function type already
-contains the frozen Shared kind. The directly checked concrete type proves Copy
-and chooses ReadCopy instead.
+Both interfaces read; an I64 caller prepares a snapshot. The generic body still
+cannot acquire unconstrained T. A symbolic caller with unknown T lends instead,
+and its checked plan is not revised by specialization.
+
+### Prepared-input boundary and native representation
+
+Direct named calls retain their declaration-owned reference adjustment: a taking
+opaque T receives a whole value, while a written taking-reference parameter may
+create a child reborrow. Binding a function value to an ordinary explicit function
+type selects that type's caller interface, not a new body or a source-rechecked
+wrapper. For example, in a scope with a fixed available origin `'a`:
+
+```vero
+fn identity[T](move value: T) -> T { value }
+let via: fn(move value: &'a mut I64) -> &'a mut I64 =
+    identity[&'a mut I64]
+```
+
+An ordinary `via(parent)` prepares a child, then identity transports that already
+formed descriptor unchanged. Direct `identity(parent)` transports the parent;
+`via(move parent)` explicitly transfers it too. The first preserves the parent
+slot but suspends conflicting access while the child lives. None changes the
+checked generic body or manufactures independent authority. An abstract call
+still requires its interface's exercise entitlement, not identity's weaker
+concrete transport facts. A mutable descriptor-slot interface always requires
+the original writable slot, never a fresh temporary.
+
+Transparent callable aliases use their expanded interface types for preparation.
+An explicitly reference-shaped interface can adjust before invocation; a symbolic
+T caller without that shape keeps its checked whole-value plan. Neither aliases
+nor views turn a descriptor with a fixed origin into a universally quantified
+callback. Input-origin binders, free captured origins, and result relationships
+must actually match.
+
+Compatible native targets must share a complete checked machine-entry contract;
+logical read equality does not equate the current value and pointer ABIs. A
+canonical readonly-address read entry provides a correct baseline: a pointer to
+a checked snapshot or to the lent source serves the same immutable, non-owning
+body. Addressable temporaries, memory traffic, and indirect-call costs remain
+unmeasured. Other representations or explicit checked-IR adaptations are allowed
+only when observationally equivalent, preserving preparation timing, loans, and
+cleanup. No guessed ABI bridge, hidden allocation, specialized source rechecking,
+or stable public ABI is implied.
 
 Callable bounds describe environment access separately from argument access:
 
@@ -760,7 +904,7 @@ to consumption to make a body or subsequent use valid.
 
 Capturing closures have concrete anonymous nominal types. Expected callable
 contracts may supply omitted parameter/result types and parameter passing modes,
-including a generic contract's frozen borrowed mode at a Copy substitution.
+including the same logical read mode under generic and concrete contracts.
 Written annotations and modes must agree; a pretyped named function is not
 rechecked as a contextual closure or silently ABI-adapted. Without sufficient
 context, require missing parameter annotations; an unambiguous body may supply
@@ -772,7 +916,10 @@ order, including uses in nested closures. Never infer ownership or exclusive
 capture to satisfy mutation, extraction, or escape. Those needs require an
 explicit complete list. An explicitly written list is exhaustive, even if empty;
 reject undeclared captures and construct listed captures in written order.
-Captures follow the same access meanings as parameters:
+Capture construction is a retention boundary, not invocation-time read
+preparation. Its copy/borrow decision uses the closure declaration's facts and
+stays frozen; callers cannot turn a borrowed capture into an owned snapshot.
+Capture modes distinguish inspection, exclusive access, and ownership:
 
 ```vero
 let larger = fn [limit](value: I64) -> Bool { value > limit }
@@ -905,9 +1052,9 @@ initialized owners exactly once. Transferred results and moved bindings are
 excluded. Every affine value and every value of a `#[must_use]` nominal type
 must be bound, propagated, returned, or explicitly operated on. Result carries
 that marker even for Copy payloads. The marker propagates through record/enum
-fields and transparent aliases; wrapping does not erase it. This one inert
-type-declaration attribute is not executable metadata or a macro facility;
-`#[must_use]` is lexed as an attribute, while other `#` forms remain comments.
+fields and transparent aliases; wrapping does not erase it. The nominal attribute
+syntax and diagnostics are specified in §1. MustUse does not change Copy eligibility
+or add cleanup; `#[no_copy]` independently controls affinity.
 A semicolon does not silently handle a must-use value.
 
 Cleanup order is defined:
@@ -1191,7 +1338,8 @@ allocation or downstream growth.
 ## 12. Checked representation and validation
 
 One checked program carries declaration/nominal identities, symbolic types and
-bounds, logical parameter pass kinds, origin substitutions, storage projections,
+bounds, logical parameter modes, checked caller preparations and invocation
+entitlements, origin substitutions, storage projections,
 initialized state, loan identity/authority/lineage, embedded loans, callable
 captures and call access, cleanup uses, and resolved operations. Lowering must
 not reconstruct these facts from source spelling or erase them before their
@@ -1208,7 +1356,9 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Abandoned call / cleanup during argument preparation | No invocation; preserve acquisition and ordered cleanup effects |
 | Finite type-changing recursive specialization | Accept proved finite closure; reject unbounded growth |
 | Static descriptor versus a wrapper containing it as entry error | Same validity requirement; no arbitrary top-level descriptor exclusion |
+| Generic/concrete read callable composition | One read interface; caller-evidence snapshot/lend; no body upgrade |
 | Generic read parameter returning reference to implicit slot | Reject for every specialization |
+| Abstract callback given a suspended descriptor | Reject missing exercise entitlement; pure concrete transport may remain valid |
 | Explicit reference getter returning field/element | Preserve incoming origin |
 | Copying a descriptor-valued field | Preserve referent, not container-slot, origin |
 | List/record storing a view from a shorter owner | Reject any use after owner end |
@@ -1217,6 +1367,8 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Exclusive child or disjoint peer outputs | Enforce suspension/disjointness and resumption |
 | Replaced exclusive slot and returned child | Preserve checked lineage; suspend replacement parent |
 | Plain match versus match move/mut | Inspect, consume, or exclusively access as declared |
+| Value versus reference-operand matching | Copy proved value payloads; lend view payloads from actual referent storage |
+| No-copy nominal without Drop | Transfer, reject duplication/Copy bounds, retain ordinary destructuring and field cleanup |
 | Early ?/break/continue after prepared owning operands | Correct continuing state and cleanup |
 | Destructor reads a borrowed field | Owner survives through cleanup use |
 | Contextual closure parameters and read captures | Preserve expected logical modes; no inferred ownership/exclusivity repair |
@@ -1240,16 +1392,12 @@ parsed/checked authority.
 
 ### Combined design reviews before dependent implementation
 
-The existing read-default modes are the baseline, not evidence of an optimal
-whole design. Resolve these questions across their callers before extending the
-affected surface; do not implement an unresolved relationship to discover its meaning.
+The read contract, prepared-input callable boundary, reference-preserving match,
+and nominal no-copy choice above are accepted design changes, not delivered
+compiler support or evidence of an optimal whole language. Resolve the remaining
+questions across their callers before a slice depends on them; do not implement
+an unresolved relationship to discover its meaning.
 
-- **Logical read conventions:** concrete Copy snapshots and generic shared reads
-  currently differ, including naturally written callable types (§7). Compare a
-  uniform logical read contract against explicitly expressible snapshot/borrow
-  contracts across parameters, traits, callable aliases, closures, and patterns.
-  Preserve independently checked bodies and observable semantics; no silent
-  specialization upgrade or guessed adaptation.
 - **Variance:** blanket invariance is conservative. Determine which shared,
   transferred, and nominal relationships can safely shorten origins together
   with writable projections. The mutable-container insertion hazard justifies
@@ -1258,13 +1406,10 @@ affected surface; do not implement an unresolved relationship to discover its me
   callable records, and closures returning views into their own storage. Such
   views must retain the environment loan and suspend conflicting mutation;
   consuming invocation cannot lend from destroyed storage.
-- **Nominal affinity:** a scalar-backed one-shot permit should not need a dummy
-  destructor solely to prevent copying. Review an explicit nonduplication choice
-  independently of cleanup, while keeping Copy structural and nonallocating.
 
-These are unresolved alternatives, not approved syntax additions. Named callable
-records, explicit origins, and conservative invariance remain available baselines,
-not proof that their current restrictions are the preferred final interfaces.
+These remaining reviews are unresolved alternatives, not approved syntax additions.
+Named callable records, explicit origins, and conservative invariance remain
+available baselines, not proof that their current restrictions are the preferred final interfaces.
 
 ### Investigations, not accepted conveniences
 

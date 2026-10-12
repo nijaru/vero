@@ -58,8 +58,17 @@ qualification workload tests that model rather than defining its limits.
 
 Implementation follows semantic dependency:
 
-1. Preserve declaration-checked access and generic/origin facts in one checked
-   model; separate taking ownership from binding writability. Settle the relevant
+1. Separate logical parameter interfaces, checked caller preparation, and body
+   permissions in one checked model. Migrate the declaration-selected Copy/shared
+   split to the [unified read contract](core-design.md#read-preparation), preserving
+   caller snapshot timing, symbolic lending plans, embedded dependencies, and
+   non-owning bodies. Implement the [prepared-input callable boundary](core-design.md#prepared-input-boundary-and-native-representation)
+   with actual incoming exercise/storage entitlements and supported outgoing minima;
+   opaque transport is not permission to invoke an arbitrary callback. Compatible
+   targets need one checked machine-entry ABI; measure alternatives without
+   reclassifying source access or introducing guessed adapters.
+   Preserve generic/origin facts and separate taking ownership from binding
+   writability. Settle the relevant
    [combined design reviews](core-design.md#combined-design-reviews-before-dependent-implementation)
    before a slice depends on those choices, especially when extending traits or
    callables. Unrelated review questions do not block otherwise settled work.
@@ -70,6 +79,12 @@ Implementation follows semantic dependency:
    to positive cases without weakening genuine ownership/lifetime negatives.
    Parse compact nested shared references by type/prefix context without changing
    binary logical-and or temporary-descriptor lifetime rules.
+   Preserve reference-operand shared matching before automatic dereference, while
+   nominal value inspection still snapshots proved-Copy leaves. Qualify scalar
+   lending, nested descriptor origins, readonly clamps, and temporary-owner expiry.
+   Add nominal `#[no_copy]` independently of Drop/layout and keep moved availability,
+   Copy bounds, MustUse, and complete destructuring distinct. Diagnose unsupported
+   bracket-attribute forms rather than silently treating safety markers as comments.
    Continue references, shared/exclusive views, stored borrowing, matching,
    destructuring, and cleanup under that model.
 3. Complete user type abstraction across executable bodies, parameterized
@@ -111,7 +126,9 @@ contracts belong in core work; they must not become builtin-only exceptions.
   Proven emptiness supplies no descriptor; repeated-role validity, exclusive
   entitlement, alias effects, and ordered cleanup are checked together.
 - Symbolic generic bodies and callable environments preserve declaration-checked
-  access, embedded borrowing, and cleanup through specialization and invocation.
+  permissions, checked caller preparations, embedded borrowing, and cleanup through
+  specialization and invocation. Concrete/generic read interfaces compose without
+  assuming snapshots or erasing abstract invocation entitlements.
 - Empty collection construction does not allocate. Recoverable growth covers
   owner metadata as well as payloads, preserves contents on failure, and returns
   an uninserted owner. Resource errors retain causes and accepted-byte progress;
