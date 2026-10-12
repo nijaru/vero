@@ -1,36 +1,21 @@
 import "rows.vro"
-
+import "report.vro"
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?
     let input = read_file(path.view(), 1048576)?
     match rows.parse(move input) {
         Ok(index) => {
-            print_u64(index.rows.len())?
+            print_u64(index.count())?
             var row = 0
-            while row < index.rows.len() {
-                let info = index.rows.at(row)
-                print_view(index.bytes.slice(info.start, info.end))?
+            while row < index.count() {
+                print_view(index.entry(row).key)?
                 print_view(b"\n")?
                 row = row + 1
             }
             Ok(0)
         },
         Err(error) => {
-            match error {
-                rows.ParseError.InvalidByte(offset) => {
-                    print_view(b"invalid byte at ")?
-                    print_u64(offset)?
-                },
-                rows.ParseError.MissingEquals(offset) => {
-                    print_view(b"missing equals at ")?
-                    print_u64(offset)?
-                },
-                rows.ParseError.MissingNewline(offset) => {
-                    print_view(b"missing newline at ")?
-                    print_u64(offset)?
-                }
-            }
-            Ok(2)
+            report.parse_error(error)
         }
     }
 }

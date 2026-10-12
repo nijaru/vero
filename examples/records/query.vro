@@ -1,0 +1,24 @@
+import "rows.vro"
+import "report.vro"
+fn main() -> Result[I64, IoError] {
+    let path = argument(1)?
+    let key = argument(2)?
+    let input = read_file(path.view(), 1048576)?
+    match move rows.parse(input) {
+        Ok(index) => {
+            match index.find(key.view()) {
+                rows.Lookup.Found(entry) => {
+                    print_view(entry.value)?
+                    print_view(b"\n")?
+                    Ok(0)
+                },
+                rows.Lookup.Missing => {
+                    Ok(3)
+                }
+            }
+        },
+        Err(error) => {
+            report.parse_error(error)
+        }
+    }
+}

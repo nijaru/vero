@@ -31,11 +31,13 @@ Exercise the actual records CLI:
 ```sh
 cargo run --locked -- check examples/records/main.vro
 cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
+cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
 ```
 
 The supplied input must exit zero and print `3`, `name`, `mode`, and `limit`,
-each on its own line. [The example guide](../examples/README.md) defines malformed
-input, bounded reads, and failure statuses. Use independently specified results,
+each on its own line. The query must exit zero and print `cpu` followed by LF.
+[The example guide](../examples/README.md) defines lookup, malformed input,
+bounded reads, and failure statuses. Use independently specified results,
 not current compiler output, for new native expectations.
 
 Documentation-only changes need link/anchor checks and review against their
@@ -67,7 +69,8 @@ workspace/platform checkpoints below supersede older per-feature delivery notes.
 | Collections and allocation | `tests/collections.rs`, `tests/allocation.rs`, `tests/runtime.rs` | U8 elements/U64 counts, high-bit bounds, aligned/nested growth, zero-sized logical counts, allocation-free empty construction/copy/append, failure-preserving Bytes reservation, payload/metadata refusal, and allocation-free promised insertions |
 | Bytes and validated text | `tests/static_views.rs`, `tests/text_validation.rs`, `tests/slicing.rs`, `tests/text.rs` | Strict UTF-8, byte-relative offsets, boundary/bounds precedence, retained source loans, private Text representation, same-storage conversions, invalid-owner recovery, explicit copies, and nonaliasing append |
 | Integer and floating semantics | `tests/integers.rs`, `tests/floats.rs`, `tests/float_conversions.rs`, `tests/checking.rs` | All widths/formats, mathematical literal selection, unsigned negation including zero, checked/wrapping/saturating/fallible policies, independent shift-count types, exact/truncating range precedence, direct rounding, signed zero/NaN/subnormals, and fused versus unfused operations |
-| I/O, entry, traps, and installation | `tests/io.rs`, `tests/entry.rs`, `tests/traps.rs`, `tests/native.rs`; records CLI | Unix argument bytes, U64 limits/indexes, bounded reads, invalid/broken stdout, closed application errors, canonical reporting, source-located traps without source files, failed-tool status, source protection, and atomic output installation |
+| Records workload and composition | `tests/records.rs`; `examples/records/` | Independent grammar/lookup reference, key/value offsets, duplicate/empty/missing values, generic entries, stored borrowing, temporary search-key independence, retained-owner rejection, input recovery/re-parsing, current same-list staging friction, file limits, and typed I/O failures |
+| I/O, entry, traps, and installation | `tests/io.rs`, `tests/entry.rs`, `tests/traps.rs`, `tests/native.rs` | Unix argument bytes, U64 limits/indexes, bounded reads, invalid/broken stdout, closed application errors, canonical reporting, source-located traps without source files, failed-tool status, source protection, and atomic output installation |
 
 Numeric execution cases use Rust fixed-width arithmetic or independent
 mathematical bounds as references. Runtime-derived operands protect against

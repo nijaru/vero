@@ -1,6 +1,6 @@
 use std::{
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -10,14 +10,14 @@ pub struct Directory(PathBuf);
 impl Directory {
     pub fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
-            "vero-numbers-{}-{}",
+            "vero-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
-    pub fn write(&self, name: &str, source: &str) -> PathBuf {
+    pub fn write(&self, name: &str, source: impl AsRef<[u8]>) -> PathBuf {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, source).unwrap();
@@ -25,16 +25,24 @@ impl Directory {
     }
     pub fn build(&self, source: &str, name: &str) -> PathBuf {
         let path = self.write(&format!("{name}.vro"), source);
+        self.build_file(&path, name)
+    }
+    pub fn build_file(&self, source: &Path, name: &str) -> PathBuf {
         let binary = self.0.join(name);
         let output = Command::new(env!("CARGO_BIN_EXE_vero"))
             .arg("build")
-            .arg(path)
+            .arg(source)
             .arg("-o")
             .arg(&binary)
             .output()
             .unwrap();
         expect(&output, 0, b"", b"");
         binary
+    }
+}
+impl AsRef<Path> for Directory {
+    fn as_ref(&self) -> &Path {
+        &self.0
     }
 }
 impl Drop for Directory {

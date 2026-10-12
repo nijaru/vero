@@ -1,24 +1,72 @@
-pub struct Row {
-    pub start: U64
-    pub end: U64
+struct Row {
+    key_start: U64
+    key_end: U64
+    value_end: U64
 }
-
 pub struct Index {
-    pub bytes: Bytes
-    pub rows: List[Row]
+    bytes: Bytes
+    rows: List[Row]
 }
-
+pub struct Entry[T] {
+    pub key: T
+    pub value: T
+}
+pub enum Lookup[T] {
+    Found(T)
+    Missing
+}
 pub enum ParseError {
     InvalidByte(U64)
     MissingEquals(U64)
     MissingNewline(U64)
 }
-
+fn paired[T](move key: T, move value: T) -> Entry[T] {
+    Entry[T] {key: key, value: value}
+}
+fn same_bytes(left: ByteView, right: ByteView) -> Bool {
+    if left.len() != right.len() {
+        return false
+    }
+    var cursor = 0
+    while cursor < left.len() {
+        if left.at(cursor) != right.at(cursor) {
+            return false
+        }
+        cursor = cursor + 1
+    }
+    true
+}
+impl Index {
+    pub fn count(self: Index) -> U64 {
+        self.rows.len()
+    }
+    pub fn entry(self: &Index, row: U64) -> Entry[ByteView] {
+        let info = self.rows.at(row)
+        paired(
+            self.bytes.slice(info.key_start, info.key_end),
+            self.bytes.slice(info.key_end + 1, info.value_end)
+        )
+    }
+    pub fn find['a](self: &'a Index, key: ByteView) -> Lookup[Entry[ByteView['a]]] {
+        var row = 0
+        while row < self.count() {
+            let entry = self.entry(row)
+            if same_bytes(entry.key, key) {
+                return Lookup.Found(entry)
+            }
+            row = row + 1
+        }
+        Lookup.Missing
+    }
+    pub fn into_bytes(move self: Index) -> Bytes {
+        let Index {bytes, rows} = self
+        bytes
+    }
+}
 fn key_byte(byte: U8) -> Bool {
     ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
         || (byte >= 48 && byte <= 57) || byte == 95)
 }
-
 pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
     var rows = list()
     var start = 0
@@ -31,7 +79,7 @@ pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
             if !has_equals {
                 return Err(ParseError.MissingEquals(start))
             }
-            rows.push(Row { start: start, end: equals })
+            rows.push(Row {key_start: start, key_end: equals, value_end: cursor})
             start = cursor + 1
             has_equals = false
         } else {
@@ -58,5 +106,5 @@ pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
     if cursor != start {
         return Err(ParseError.MissingNewline(cursor))
     }
-    Ok(Index { bytes: move input, rows: move rows })
+    Ok(Index {bytes: move input, rows: move rows})
 }

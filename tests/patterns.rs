@@ -145,7 +145,7 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
     ] {
         let source = directory.write(
             "main.vro",
-            &format!("import \"data.vro\"\nfn main()->I64{{{body}}}"),
+            format!("import \"data.vro\"\nfn main()->I64{{{body}}}"),
         );
         let error = vero::compile(&source)
             .err()
