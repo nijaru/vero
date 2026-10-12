@@ -114,19 +114,22 @@ entitlement, lineage, or disjointness. Implementation rationale belongs in
 
 Checkpoints describe frozen committed source, not whatever happens to be in a
 working tree. All required debug/release, formatting, strict workspace/standalone
-runtime Clippy, and records CLI gates passed without skips on all three native
-routes below, including generic template checking and native instances.
+runtime Clippy, and applicable records CLI gates passed without skips at each
+native checkpoint below, including generic template checking and native instances.
+The expanded query/composition workload at `6ce0209` passed on macOS and Linux
+arm64. Native x86-64 remains at its earlier checkpoint: the desktop SSH connection
+timed out during this qualification, so the expanded workload was not rerun there.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | `5b706fb` | Stable 1.99 / 23.1.3 | Full required gates and records CLI |
-| Linux arm64 | `5b706fb` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 on OrbStack's ARM Linux VM |
+| macOS arm64 | `6ce0209` | Stable 1.99 / 23.1.3 | Full required gates, parser/query CLIs, and composed records cases |
+| Linux arm64 | `6ce0209` | Stable 1.99 / 23.1.2 | Full required gates and parser/query CLIs in Debian 13 on OrbStack's ARM Linux VM |
 | Native Linux x86-64 | `5b706fb` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 under Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace gates fail at the missing-runtime-compiler assertion |
 
 The native Linux routes used the signed `llvm-toolchain-trixie-23` repository at
 [apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
-`mlir-23-tools`, and `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. Source was read-only and
+`mlir-23-tools`, and `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. Qualified runs used frozen source with
 build artifacts separate from the host Cargo target. Container evidence does not
 qualify bare-metal Linux, other distributions, or other libcs. Windows and 32-bit
 runtimes are unsupported; other platforms remain unqualified.

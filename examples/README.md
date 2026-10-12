@@ -28,8 +28,9 @@ not. Input is at most 1 MiB. `argument` takes a U64 index; `read_file` takes a
 U64 byte limit. The example prints U64 lengths and offsets directly with
 `print_u64`, without converting to I64.
 
-Success prints the record count followed by one key per line, and exits 0.
-Malformed input prints a reason and zero-based byte offset, then exits 2:
+`main.vro` prints the record count followed by one key per line, and exits 0.
+Both commands report malformed input with a reason and zero-based byte offset,
+then exit 2:
 
 - invalid key/value byte or an empty key: `invalid byte at OFFSET`;
 - LF without an equals sign: `missing equals at RECORD_START`;
