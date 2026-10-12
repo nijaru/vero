@@ -579,9 +579,12 @@ fn first['a, 'b](value: Link['a, 'b]) -> ByteView['b] { value.first }
 Local annotations may use `Link['_, '_]` or omit its arguments. Constructors
 infer arguments from context and the supplying borrows. An unresolved phantom
 argument requires an annotation; outlives alone does not choose it. Existing
-nominal applications remain invariant, including phantom arguments. Direct
-projection retains the selected component; opaque calls conservatively retain
-every signature-compatible candidate. Field replacement preserves sibling
+nominal applications remain invariant, including phantom arguments. This is a
+compiler limitation, not the accepted [origin-only variance](core-design.md#storage-and-variance)
+contract: owner transfer and shared views should permit proved relationships,
+while mutable referent types remain invariant. Direct projection retains the
+selected component; opaque calls conservatively retain every signature-compatible
+candidate. Field replacement preserves sibling
 loans and must satisfy the whole application's requirements. A value cannot
 retain a borrow of its own destination storage, including an owned sibling
 field. Whole replacement therefore cannot free a payload that its replacement
@@ -1136,10 +1139,14 @@ preparation, prepared-input callable compatibility and invocation entitlements,
 reference-preserving plain-match bindings, and nominal `#[no_copy]` with checked
 attribute diagnostics are also accepted but unimplemented. In particular, writing
 `#[no_copy]` today is only a comment, not a nonduplication guarantee.
-A slice depending on an unresolved
-[combined design review](core-design.md#combined-design-reviews-before-dependent-implementation)
-must settle that relationship first; unrelated questions do not block settled
-work. Existing baselines are not decisions to preserve their restrictions indefinitely.
+Derived origin-only variance with invocation-domain checks, explicit callable
+reference-receiver lending, mixed origin/type-family opaque dependency lists, and
+nested opaque callable return leaves are also accepted but unimplemented. The
+compiler has no anonymous lending/opaque-return support; intended syntax is not
+an executable example. Their [combined contracts](core-design.md#combined-design-reviews-before-dependent-implementation)
+replace the former design-review questions, not the current checker behavior.
+Unrelated investigations do not block settled work, and existing rejection is
+not a compatibility commitment.
 
 Full generic family relationship/cleanup support, parameterized implementations,
 recursively parameterized data, and general traits with qualified member composition,

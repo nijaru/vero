@@ -365,11 +365,72 @@ returned borrow, capture, or collection insertion.
 
 ### Storage and variance
 
-Shared descriptors may shorten their origin. Exclusive descriptors may
-transfer or reborrow authority for a shorter origin. Initially reference/slice
-element types and nominal generic applications are invariant. In particular,
-a mutable borrow of `List[ByteView['long]]` cannot reinterpret its element
-origin as shorter and insert a short-lived view.
+Use derived **origin-only variance**, not arbitrary physical-type subtyping.
+Adaptation preserves nominal identities, physical type constructors, logical modes,
+and representation. Both endpoint applications satisfy all well-formedness and
+bounds, including alias-carried and phantom requirements. Actual provenance,
+DATA, readonly exposure, suspension, and cleanup relationships remain unchanged.
+Erasing origins is not evidence that an adaptation is valid.
+
+For `'long: 'short`, covariance permits long-to-short origins; contravariance
+reverses that direction; invariance requires agreement:
+
+| Constructor or stored position | Relationship |
+|---|---|
+| Shared reference / Slice | Covariant in its origin and permitted relationships within the referent/element |
+| Exclusive reference / SliceMut | Covariant in its own origin through transfer/reborrow; invariant referent/element type |
+| Owned fields, payloads, List, Box | Propagate the component relationship |
+| Callable ordinary read or taking input | Contravariant, subject to invocation-domain and entitlement checks |
+| Callable mutable caller-slot input | Invariant |
+| Callable result | Covariant, preserving promised access and retention |
+
+Infer each nominal declaration's variance once from all stored fields/payloads,
+including private fields, stored callable contracts, and their invocation
+requirements. Compose nested relationships and solve recursive declarations to
+a fixed point. Mixed positive/negative occurrences are invariant. Unused
+representation parameters impose no variance constraint, but their instantiation
+requirements still apply. Do not count ordinary methods as stored function fields:
+a mutator such as `.push(T)` does not make an owning List invariant. Check methods,
+trait implementations, and Drop once under declaration bounds; instantiate their
+checked contracts and effects uniformly, without specialized source rechecking.
+No-copy and custom Drop do not by themselves impose invariance. Trusted primitives
+must declare any additional storage/access constraints.
+
+An entire `List[ByteView['long]]` owner may transfer as
+`List[ByteView['short]]`; the old owner becomes unavailable and the destination
+may subsequently store short views. A live loan into its storage blocks that
+transfer. A shared view of the long list may adapt to a shared view of the short
+list when both types are well formed, including `'short: 'view` for the shared
+loan's origin. It cannot invoke a mutating receiver or replace elements.
+In contrast, `&mut List[ByteView['long]]` cannot become
+`&mut List[ByteView['short]]`: the continuing original slot remains long-typed.
+Exclusive descriptor origins may shorten, but their referent type stays unchanged.
+Owning a wrapper also does not own an external slot reached through its stored
+exclusive reference; that referent's invariance protects writes during both
+ordinary use and Drop.
+
+Readonly exposure does not erase invariant positions or create a different nominal
+instantiation. For example, a shared view of a list of exclusive descriptors may
+shorten their own origins, but cannot reinterpret a mutable ByteView slot's stored
+origin. Ordinary shared projections remain available. Exposure-specific
+reinterpretations through otherwise invariant components are deferred, not
+claimed universally unsafe.
+
+Callable polarity is not sufficient by itself. Under fresh rigid destination
+invocation binders, the destination's assumptions must imply every source
+invocation requirement: explicit bounds, input-implied well-formedness, and typed
+outlives requirements. Then prove admitted prepared inputs satisfy source access
+entitlements, and source results/effects satisfy destination minima and a checked
+machine entry. Bound and free origins stay distinct; no implicit fixed-to-universal
+conversion is introduced. These domain requirements also constrain inferred
+variance of stored callable fields.
+
+For example, `for['call] fn(x: &'call ByteView['short]) -> ByteView['call']`
+cannot become the same signature over `ByteView['long]`. The source may return
+a captured short view using its input-implied `'short: 'call`; the destination's
+`'long: 'call` does not establish that requirement. Endpoint well-formedness,
+matching result spelling, or preserved graphs cannot repair the advertised
+universal promise.
 
 A local inferred origin must satisfy the destination's uses, not simply take
 the maximum origin of its first initializer. Storage constraints apply to
@@ -892,13 +953,15 @@ F: mut fn(x: T) -> U           exclusive environment access
 F: move fn(move x: T) -> U     consume environment and argument
 ```
 
-Read-callable values support mutable and consuming invocation; mutable-callable
-values support consuming invocation. A consume-only environment cannot satisfy
-a repeated-call requirement. Calls follow the resolved environment requirement:
-read access preserves it, mutable access requires writable storage or an
-exclusive reference, and consuming access acquires it once. Explicit
-`(move callback)(...)` remains available. Do not upgrade a read/mutable invocation
-to consumption to make a body or subsequent use valid.
+These are nonlending environment contracts: ordinary read, mutable caller-place,
+or taking access to Self. Read preparation follows the caller-evidence rule in §2;
+it may snapshot a proven-Copy environment, never invent an escaping storage origin.
+Mutable access requires writable storage or usable exclusive access; consuming
+access acquires the environment once. Explicit `(move callback)(...)` remains
+available. Read-to-mutable-to-consuming compatibility requires the complete input,
+result, and retention relationships to survive; it is not an upgrade rule for
+lending results. A consume-only environment cannot satisfy repeated invocation.
+Do not change invocation mode to make a body or subsequent use valid.
 
 ### Contextual closures and captures
 
@@ -938,9 +1001,10 @@ a read capture of an exclusive descriptor does not authorize `*descriptor`
 mutation; do not invent an exclusive reborrow or descriptor transfer to repair
 it. Explicit capture permissions must justify the operation.
 
-For an unqualified anonymous `fn`, infer the least environment invocation mode
-its body requires under these capture permissions. `mut fn` and `move fn`
-explicitly constrain that mode; they are not capture-all mutation/move markers.
+For an anonymous `fn` without a declared or contextual reference receiver,
+infer the least environment invocation mode its body requires under these capture
+permissions. `mut fn`, `move fn`, and reference receivers explicitly constrain
+access; they are not capture-all mutation/move markers.
 Expected callable bounds check invocation compatibility without changing the
 captures. Body bindings access capture referents under the resolved environment
 authority.
@@ -991,25 +1055,71 @@ fn example['saved](piece: ByteView['saved]) -> U64 {
     let forward = fn [piece]() -> ByteView['saved] { piece }
     forward().len()
 }
-# Invalid: a local view cannot borrow an owned capture after the call.
+# Invalid without a declared or contextual lending receiver:
 # let bad = fn [move input]() -> ByteView['_] { input.view() }
 ```
 
-Borrowing storage owned by the environment cannot escape through elision or
-`'_`. First-order origin-polymorphic calls are included; nested higher-ranked
-callables and polymorphic type quantification are not.
+First-order origin-polymorphic calls are included; nested higher-ranked callables
+and polymorphic type quantification are not. Captured external origins remain
+separate from invocation borrowing.
 
-A callback borrowing from its own owned environment requires an explicit
-reference-receiver method on a named record and is called through that ordinary
-method, not a native callable bound. A named record supplies callable bounds
-only by having an ordinary `call` method whose receiver mode maps to read,
-mutable, or taking environment access and whose remaining signature matches
-the bound. Reference-receiver lending methods do not silently satisfy this
-mapping. Consuming an environment cannot return a borrow into storage it
-destroys. This is a scoped surface limit, not a safety prohibition on lending environments.
-A unified receiver-based lending contract remains under review in §12; do not
-invent a second lifetime mechanism or claim the named-record workaround is the
-optimal final model.
+### Reference receivers and environment lending
+
+Methods, named callable records, and anonymous environments use the same ordinary
+reference-receiver relationships. A lending callable writes its receiver first:
+
+```text
+F: fn(self: &Self) -> ByteView
+F: fn(move self: &mut Self) -> ByteViewMut
+F: for['env, 'input] fn(self: &'env Self, input: ByteView['input])
+    -> Pair[ByteView['env], ByteView['input]]
+```
+
+Self denotes the implementing callable type in a bound, the anonymous environment
+in a closure, or the hidden concrete type in an opaque return. The receiver is
+supplied by invocation: callers write `callback()`, not `callback(&callback)`.
+Explicit lending receivers use shared references or taking exclusive references;
+`move self: &mut Self` grants ordinary exclusive referent access, not ownership
+of the environment. Nonlending forms keep the existing fn/mut fn/move fn shorthand.
+Reject redundant environment modifiers alongside an explicit receiver. An
+ordinary function-pointer type has no environment Self; use an ordinary explicit
+parameter for a pointer to a named receiver method instead.
+
+```vero
+fn viewer(move input: Bytes) -> impl fn(self: &Self) -> ByteView {
+    fn [move input](self: &Self) -> ByteView { input.view() }
+}
+```
+
+Receiver adjustment borrows actual callable storage, even if the environment is
+Copy. It may copy the prepared reference descriptor, not snapshot the environment
+and lend from that temporary. An owned environment is movable before invocation;
+its returned view keeps the receiver loan live. Shared results prevent conflicting
+mutation, replacement, movement, and destruction. Exclusive results also suspend
+conflicting shared access. Mutable receiver adjustment uses the same reservation
+and activation rules as ordinary methods. No self-reference, pinning, allocation,
+or lifetime extension is introduced by lending.
+
+The receiver's ordinary input well-formedness supplies Self: 'env for each
+permissible invocation. Retain exact-one-explicit-input-origin output elision,
+including an explicit receiver; hidden capture origins are not candidates and
+there is no receiver priority. Multiple input origins require a named result
+relationship. Independent environment/input results retain their own origins and
+capabilities rather than a synthetic common lifetime.
+
+An expected declared lending interface may supply an omitted receiver contract,
+without introducing an unwritten user-visible self binding. Do not infer lending
+from a body's escape needs. Receiver access never enlarges capture construction
+or binding permissions: mutable Self cannot bypass an immutable owned capture or
+a shared capture's readonly clamp. Consuming invocation cannot lend storage it
+destroys; it may return owned captures or independently valid external descriptors.
+
+A named record's ordinary `call` method satisfies the matching receiver/access,
+origin, entitlement, and result contract, including reference-receiver lending.
+Hidden representation expansion cannot change elision or turn its fixed external
+origins into invocation binders. Abstract calls retain the interface's minimum;
+a private body returning an external view does not remove a publicly permitted
+environment dependency.
 
 ### Concrete opaque callable returns
 
@@ -1026,24 +1136,73 @@ fn above(limit: I64) -> impl fn(value: I64) -> Bool {
 
 Expose the callable's argument/result types, logical modes, invocation origins,
 and declared bounds. The hidden environment does not expose Copy merely because
-its private representation is Copy. For each opaque return declaration and
-generic instantiation, all continuing return paths have the same concrete type;
+its private representation is Copy. For each opaque return position and generic
+instantiation, all paths producing that position have the same concrete type;
 Never paths supply no competing type. Distinct closure literals do not become
 one type just because their callable signatures agree. Native specialization
 uses the concrete representation; no boxing, heap allocation, reference counting,
 or vtable is required by opacity.
 
-Captured nonstatic dependencies must be bounded by an explicit public contract;
-a closed form permits none. Generic bodies justify captures using declared
-bounds, not a later concrete substitution. Borrow-origin capture-list spelling
-(for example `impl['saved] fn(...) -> ...`, listing existing origins rather than
-binding new ones) remains a proposal. Nested return positions such as
-`Result[impl fn(...) -> ..., E]` also need a grammar decision before implementation.
-Do not use ordinary invocation-output elision to infer environment dependencies.
-Opaque field/alias types, general opaque trait returns, and trait requirement
-opaque returns are outside this initial surface. Opacity does not enable lending
-from owned environment storage: use the explicit reference-receiver record
-contract above.
+Write permitted hidden dependencies as `impl['saved, T] fn(...) -> ...`:
+the optional mixed list names existing origin and type parameters, introducing
+no binders. Origin entries authorize retained references/views for those origins;
+type entries authorize retained owned families of T, including aggregate
+occurrences. Listing T is not a Copy, borrow-free, or static bound. An explicit
+captured `&'a T` uses the declared 'a dependency and implied T: 'a validity; it does
+not need a redundant T entry solely because T is behind that loan. Signature
+mentions and code specialization do not automatically authorize owned T capture.
+A closed form permits no nonstatic captured origins or unlisted owned parameter
+families. Static borrows still preserve their actual capability graphs.
+
+```vero
+fn forwarder['saved](piece: ByteView['saved])
+    -> impl['saved] fn() -> ByteView['saved] {
+    fn [piece]() -> ByteView['saved] { piece }
+}
+fn once[T](move value: T) -> impl[T] move fn() -> T {
+    move fn [move value]() -> T { value }
+}
+```
+
+The list is permission, not evidence of actual presence, multiplicity, DATA,
+representative loans, or peer independence. Actual construction transports those
+facts and readonly/suspension restrictions. Generic bodies justify every capture
+under declaration facts; capturing a local T parameter's slot cannot escape even
+when T: 'static. Type-family capture also transports ordered cleanup authority and
+effects, including writes through caller-reachable slots and changed contents when
+an uninvoked environment dies. Outlives evidence alone does not establish harmless
+destruction. Unsupported family effects diagnose rather than requiring Copy for
+all opaque factories.
+
+External capture dependencies and fresh invocation binders are separate:
+`impl['saved] for['env] fn(self: &'env Self) -> ByteView['env]` may hold saved
+borrowing while lending its owned state. Listed origins/type families remain
+independent. Proving the opaque value outlives a use region requires validity of
+every permitted retained dependency there; listing 'saved alone is not the
+assertion Hidden: 'saved. Invocation-output elision never infers hidden capture
+permissions or extends their lifetime.
+
+Publish the opaque family's checked variance from its hidden stored representation
+and public ordinary argument/result and invocation-domain requirements, not from
+capture-list membership. Treat the distinguished receiver's Self as the environment
+being adapted, not an independent contravariant input; check receiver access and
+its invocation domain directly. Nonreceiver type occurrences follow ordinary
+variance. This public property grants neither field access nor Copy; changing a
+hidden representation can change variance and thus break callers. Infer once
+under declaration bounds, not from favorable instantiations.
+
+Allow opaque callable leaves within ordinary return-type applications, such as
+`Result[impl['saved] fn() -> ByteView['saved], IoError]`. Each syntactic opaque
+position has its own hidden identity per declaration and generic instantiation.
+All producing paths for that position agree on one concrete type; an error or
+Never path supplies no alternative for an absent position. Nested constructors
+do not erase dependencies, introduce dynamic sums of closure types, or allocate.
+Factories, including unused ones, are checked once; specialization substitutes
+checked representation and proofs without rechecking source.
+
+Opaque field/alias types, argument-position opacity, general opaque trait returns,
+and trait requirement opaque returns remain outside this surface. Lending opaque
+callables use the same reference-receiver contract as named records and closures.
 
 ## 8. Cleanup and fallible completion
 
@@ -1373,7 +1532,10 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Destructor reads a borrowed field | Owner survives through cleanup use |
 | Contextual closure parameters and read captures | Preserve expected logical modes; no inferred ownership/exclusivity repair |
 | Closure captures/call modes/escaping result | No erased borrow, hidden heap, or repeated consume-only call |
-| Concrete opaque callable return | One hidden type; only public guarantees; no lifetime extension |
+| Concrete / nested opaque callable return | One hidden type per position; complete origin/family dependencies and cleanup; no lifetime extension |
+| Callable receiver lending versus external descriptor forwarding | Retain actual environment only when permitted; preserve independent external origins |
+| Owner/shared-view origin adaptation versus mutable-slot reinterpretation | Accept justified structural variance; reject changed continuing slot contracts |
+| Higher-ranked callable adaptation with weaker input-implied bounds | Reject widened invocation domain lacking source requirements |
 | Trait member collision / scoped specialization | Explicit qualification; declaration-owned binder vectors |
 | Abstract exclusive outgoing descriptors | Prove interface minimum; do not export stronger private facts |
 | Higher-ranked callback tries storing invocation-local borrow | Reject |
@@ -1392,24 +1554,18 @@ parsed/checked authority.
 
 ### Combined design reviews before dependent implementation
 
-The read contract, prepared-input callable boundary, reference-preserving match,
-and nominal no-copy choice above are accepted design changes, not delivered
-compiler support or evidence of an optimal whole language. Resolve the remaining
-questions across their callers before a slice depends on them; do not implement
-an unresolved relationship to discover its meaning.
+Logical reads, prepared-input callables, reference-preserving matching, nominal
+no-copy, origin-only variance, receiver lending, and dependency-bounded opaque
+returns above are accepted combined contracts, not delivered compiler support or
+proof of an optimal whole language. The prior blanket invariance and named-record
+lending limits are not compatibility commitments. Implementation must preserve
+invocation domains, actual capability graphs, and ordered cleanup effects; a
+missing proof or unsupported representation diagnoses honestly.
 
-- **Variance:** blanket invariance is conservative. Determine which shared,
-  transferred, and nominal relationships can safely shorten origins together
-  with writable projections. The mutable-container insertion hazard justifies
-  rejecting unsafe reinterpretation, not a universal ban on safe shortening.
-- **Environment lending:** review one receiver-based contract for methods, named
-  callable records, and closures returning views into their own storage. Such
-  views must retain the environment loan and suspend conflicting mutation;
-  consuming invocation cannot lend from destroyed storage.
-
-These remaining reviews are unresolved alternatives, not approved syntax additions.
-Named callable records, explicit origins, and conservative invariance remain
-available baselines, not proof that their current restrictions are the preferred final interfaces.
+Reopen an affected contract when a concrete counterexample or workload shows an
+unjustified restriction, authority gap, or unacceptable cost. Record that change
+at this owner before dependent implementation; unrelated investigations do not
+block settled work.
 
 ### Investigations, not accepted conveniences
 
@@ -1420,9 +1576,10 @@ it destroys elements under their old obligations, rejects live element borrows,
 preserves allocation, and rebinds only justified origins without arbitrary element
 retyping. Ordinary `clear()` retains the typed dependency contract in §3.
 
-Borrow-capturing opaque callable syntax and nested opaque return grammar remain
-open as noted in §7. These questions do not reinstate the former blanket ban on
-concrete opaque callable returns.
+Exposure-specific readonly adaptations through invariant components and broader
+opaque surfaces remain deferred as specified in §§3 and 7. These scope boundaries
+do not justify rejecting the ordinary origin adaptation, lending, or nested
+callable returns accepted above.
 
 ### Deliberate boundaries
 

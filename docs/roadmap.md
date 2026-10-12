@@ -68,10 +68,13 @@ Implementation follows semantic dependency:
    targets need one checked machine-entry ABI; measure alternatives without
    reclassifying source access or introducing guessed adapters.
    Preserve generic/origin facts and separate taking ownership from binding
-   writability. Settle the relevant
-   [combined design reviews](core-design.md#combined-design-reviews-before-dependent-implementation)
-   before a slice depends on those choices, especially when extending traits or
-   callables. Unrelated review questions do not block otherwise settled work.
+   writability. Derive origin-only variance from stored representation and
+   invocation requirements, not from isolated layout or method-name heuristics.
+   Prove destination invocation domains imply source requirements under fresh
+   binders; do not accept a variance conversion merely because each endpoint
+   independently type-checks. Review changes at the
+   [combined contract owner](core-design.md#combined-design-reviews-before-dependent-implementation)
+   before dependent implementation; unrelated investigations do not block settled work.
 2. Implement phased implicit exclusive call access for functions, methods,
    replacement, and reborrowing under [the call contract](core-design.md#call-preparation-and-exclusive-activation).
    Cover short-lived reads, retained conflicts, receiver identity, aborted
@@ -93,10 +96,17 @@ Implementation follows semantic dependency:
    declaration-scoped applications and minimum interface guarantees at abstract
    checking boundaries; replace the cycle-identity limitation with proved finite
    instance closure, not a recursion-depth heuristic.
-4. Implement contextual closures, read-capture inference, concrete opaque callable
-   returns, and constructor callable values without lifetime erasure or hidden
-   allocation. Resolve opaque-origin/nested-return grammar before implementing
-   those extensions; it does not block closed opaque returns or other settled work.
+4. Implement contextual closures, frozen read-capture construction, and ordinary
+   reference-receiver lending for named records and anonymous environments. Borrow
+   actual environment storage, not Copy snapshots; retain returned receiver loans
+   through use and cleanup without enlarging capture permissions. Separate external
+   capture origins from fresh invocation binders and reject consuming self-lending.
+   Implement concrete opaque callable leaves within return constructors using
+   explicit origin/type-family dependency lists. Preserve one hidden identity per
+   position, actual capture multiplicity/authority, cleanup slot effects, and
+   published variance. Do not narrow generic captures to Copy or borrow-free types.
+   Keep constructor callable values within the same prepared-input model; no
+   lifetime erasure, hidden allocation, or specialized source rechecking.
 5. Complete runtime allocation and synchronous resource contracts, including
    owner metadata, recoverable failure, and explicit completion. Migrate core
    numeric, collection, text, and error declarations to their designed contracts.
