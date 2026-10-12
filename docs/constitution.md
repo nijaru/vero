@@ -1,141 +1,143 @@
 # Language constitution
 
-This document sets Vero's purpose and design constraints. The
-[core design](core-design.md) defines the accepted language contract;
-[language.md](language.md) describes the implemented subset. Current
-implementation choices do not define the accepted design.
+Vero is a native, statically typed, expression-oriented systems language for
+humans and agents. The goal is useful high-level composition with predictable
+resource use and an explicit path to low-level control, not novelty or the
+smallest possible feature list.
 
-## Purpose
+[Core design](core-design.md) owns the accepted language contracts.
+[Language reference](language.md) owns implemented behavior, which still differs
+from those contracts. [Roadmap](roadmap.md) owns migration and delivery order;
+[verification](conformance.md) owns source-specific qualification. Research and
+old commits are evidence, not competing specifications.
 
-Build a readable, statically typed, expression-oriented systems language that
-combines useful high-level composition with predictable resource use and a
-credible path to expert hardware control. Source must be understandable and
-writable in a plain editor.
+## Decision priorities
 
-Performance and correctness are both central. A smaller supported language is
-preferable to a large surface whose ownership, failures, or runtime costs are
-only approximately understood. Unsupported programs must be rejected rather
-than repaired by hidden copying, reference counting, allocation, or host
-fallbacks.
+Choose memory/type safety and defined failure behavior first; then modular
+reasoning, ordinary safe composition, predictable cost, and understandable
+source/diagnostics. Evaluate implementation and compilation costs alongside
+those goals. Brevity and familiarity matter, but neither justifies invisible
+ownership changes or another mechanism to repair an inadequate abstraction.
 
-## Source and composition
+The accepted direction is an affine value language. Ordinary value positions
+copy when Copy is proved and otherwise transfer ownership. Shared and exclusive
+access use explicit borrowed types. Local binding writability is separate from
+referent access. Nominal Copy is a positive checked promise; affinity does not
+imply a destructor, compulsory completion, or a must-use obligation.
 
-Braces delimit blocks; indentation is formatting, not semantics. Use ordinary
-functions and calls, methods, immutable and mutable bindings, loops,
-expression-valued branching, records, variants, and exhaustive matching.
-Functions can return a final expression or exit early.
+Ordinary function acceptance depends on the declared interface and the caller's
+local state, not stronger permission inferred from a private body. Type-derived
+public properties such as variance and conditional Copy are part of the checked
+interface. Optimization may exploit implementation knowledge without changing
+which source programs satisfy that interface.
 
-Pipelines complement calls and methods; they are not a new execution model.
-The proposed rule for `x |> f(a, b)` is first-argument application, with
-`x` evaluated once before the other arguments. A pipe must preserve ownership,
-errors, and cleanup and must not imply allocation or parallel execution.
-Resolve the exact grammar and newline rules before implementing this surface;
-it is not part of the next-core contract.
+The former default-read/mut/take parameter modes, caller-dependent nonowning
+read protocol, private-body call privileges, default-read match, negative
+no-copy opt-out, callable-only opacity, and U64-for-all-addressable-sizes plan
+are superseded. They are not compatibility commitments. Their presence in the
+current compiler is migration work, not a reason to preserve them.
 
-Infer source information already determined by local constraints and declared
-contracts. Ownership-taking contracts need not be acknowledged again at every
-transfer; optional explicit acquisition and annotations remain available.
-Inference must not repair invalid code with cloning, allocation, lifetime
-extension, or a different failure/cleanup policy. Public interface relationships
-remain independently checkable.
-Generic abstraction, callbacks, borrowing, and collection access must follow
-one core model, not acquire independent builtin-only exceptions. Design that
-model and its source contracts before implementing the corresponding features.
-Established programming patterns inform the design; workloads test it rather
-than gate every predictable capability. Restrictions must earn their safety,
-predictability, cost, or readability benefit against ordinary safe composition.
-A current rejection is evidence about the compiler, not by itself a language
-requirement. Keep implementation limits and scoped omissions distinguishable
-from semantic invariants; accepted contracts remain open to justified correction.
-Compare author rationale and whole-model trade-offs rather than collecting
-features or treating another language's choice as proof of optimality.
-Serialization and application-specific protocols belong in libraries, not a
-growing set of language keywords.
+## Source and abstraction
 
-## Memory, failure, and cost form one design
+Source must remain writable and understandable in a plain editor. Keep braces,
+ordinary functions and methods, let/var bindings, records and variants, explicit
+references, exhaustive matching, loops, and expression results. Use one canonical
+surface for a construct rather than accumulating aliases. Formatting cannot
+change evaluation, ownership, statement boundaries, or destruction timing.
 
-Design these rules together before implementing the corresponding operations:
+Infer locally determined types and origins, including information supplied by
+later uses and expected anonymous-function contracts. A binding has one type;
+inference cannot introduce cloning, allocation, lifetime extension, a different
+capture policy, or implicit error conversion. Named interfaces remain explicit.
+Unknown attribute syntax must diagnose rather than disappear as a comment.
 
-- Separate ownership, binding writability, and referent access. Read, exclusive
-  mutation, taking ownership, and taking writable ownership compose with the
-  same value rules. Plain matching inspects; consuming matching is explicit.
-- Borrowed dependencies belong to types and loan state, not only return
-  annotations or byte-view expressions. Preserve them through fields, generic
-  storage, captures, calls, and destruction. Shared descriptors may copy;
-  exclusive authority cannot freely duplicate. Infer local relationships and
-  expose necessary origin contracts at interfaces. Do not promise unrestricted
-  references with no expressible validity relationship.
-- Bytes are not text. Byte offsets, checked slices, validated text views, and
-  owning buffers need distinct, coherent contracts.
-- Normal exits, including typed-error returns, run deterministic cleanup.
-  Cleanup order is observable; borrow end points are not destruction points.
-  Traps and process termination have a separately defined contract.
-- Recoverable errors are ordinary typed results with explicit success/error
-  construction and local propagation. Do not combine implicit success lifting
-  with explicit `Result` values. Exact names and shorthand can wait.
-- Fallible finalization stays explicit, including completion performed by a
-  deliberately chosen scoped library helper. Dropping a handle does not prove a
-  flush, commit, remote revocation, or device completion succeeded. Returning a
-  resource on failure does not alone prove it is live or retryable.
-- Allocation and dynamic dispatch must not appear solely to repair a rejected
-  program. Ordinary hosted programs may use a default allocator; do not require
-  allocator or capability plumbing in every signature.
+Generic resource ownership is foundational. Unknown owned T must be usable in
+ordinary chooser, container, return, and destruction code without Copy, static,
+or borrow-free workarounds. Associated types, bounded origin-indexed families,
+closures, and opaque returns must share that model. Useful borrowed iteration
+and lending are qualification requirements, not syntax-only features.
 
-Static memory/type safety is the goal for checked code; passing the current
-compiler tests is not a complete soundness proof. Explicit origin parameters
-are justified when ordinary stored borrowing requires them; a universal region,
-effects, capability, or proof framework is not a prerequisite. Add restrictions
-such as no-allocation only when their propagation through calls and cleanup can
-actually be checked.
+Libraries own collection, text, I/O, serialization, and application policy.
+Compiler-known primitives must have explicit checked contracts and ordinary
+compositional wrappers. Do not extend builtin-only exceptions to conceal a
+missing generic capability. Fixed operators and control syntax elaborate into
+the same ownership model; they are not a second overload or execution system.
 
-## Numeric and representation constraints
+## Memory, failure, and cost
 
-Establish fixed-width integers, overflow, conversions, indexing, evaluation
-order, and floating-point behavior before native execution relies on them.
-Checked, wrapping, saturating, and relaxed numerical operations must be
-distinguishable. Optimization must not silently change these contracts.
+Owned storage, borrowed access, referent validity, and external completion are
+different facts. Track embedded borrowing through fields, variants, generics,
+closures, calls, replacement, and destruction. A descriptor copy does not copy
+its referent or erase its loans. Origins describe validity, not addresses or
+proof of disjointness. Mutable referent types protect continuing storage.
 
-Keep nominal domain types and explicit representation/layout possible.
-Portable values must not acquire a permanent ABI from the host compiler's
-objects or a backend's value tags. Do not freeze a general tensor, shape,
-address-space, or scheduling language before a real implementation needs it.
+Normal exits run deterministic cleanup of initialized owners exactly once.
+Returning or transferring ownership precedes cleanup. Destruction is a possible
+use, including through unknown generic code. Borrow last use is not destruction.
+Traps and process termination have a separate no-unwind contract. A safe API
+must not pretend that a fallible destructor or a callback it cannot control
+establishes an external completion guarantee.
 
-## Boundaries that matter before later platform work
+Recoverable errors are typed values with explicit success/error construction
+and propagation. Allocation refusal must be reportable without another
+successful allocation. Error paths preserve actual resource ownership and
+specified progress, not a reconstructed placeholder. A returned resource is
+retryable only when the API promises an appropriate live state.
 
-These distinctions prevent predictable foundational mistakes without requiring
-platform features now:
+Flush, finish, close, commit, and durability are explicit operations. Dropping
+a handle does not certify any of them. Cancellation does not prove that a
+foreign thread or device has stopped using memory. Shared ownership, interior
+mutation, dynamic dispatch, and pinning may be useful explicit abstractions;
+none is an implicit repair for rejected code.
 
-| Distinction | Consequence for the core |
-|---|---|
-| Language meaning vs execution target | Check semantics before target lowering; reject unsupported operations |
-| Owned storage vs borrowed view | Preserve owner identity and access rights through checking |
-| Local lifetime vs external completion | Permit explicit retention/finalization; never assume cancellation ends access |
-| Ordinary memory vs foreign/device/MMIO access | Leave a narrow explicit trust boundary; do not model all access as ordinary references |
-| Portable values vs ABI layout | Choose layout at the appropriate target boundary |
-| Resource dependencies vs ambient runtime | Do not make an OS, scheduler, device runtime, or global allocator part of every value |
-| Safe checking vs optional proof tools | Ordinary validity does not depend on solver success |
-| Source safety vs build security | Checking must not require executing arbitrary package code |
+Predictable cost does not mean every operation is constant-time or allocation-
+free. It means allocation, duplication, dispatch, scanning, and completion have
+stated contracts. Hosted defaults should be convenient. Allocator policy and
+matching deallocation belong to the owner, not an allocator parameter in every
+unrelated function. Performance claims require representative measurements.
 
-Future hardware work can extend these boundaries. They are not a guarantee that
-every pure function is device-callable, or that no redesign will ever be needed.
+## Numbers, representation, and trust
 
-## Implementation posture
+Fixed-width data and target-addressable size are distinct: Usize/Isize describe
+native sizes/differences, while fixed-width integers describe portable quantities.
+Conversions are explicit and checked according to the selected policy. Define
+integer overflow, shifts, evaluation order, floating rounding, and conversions
+independently of build mode. Relaxed numerical behavior must be explicit.
 
-One checked semantic program is the executable authority. Preserve source
-locations and required type, ownership, control-flow, cleanup, and numeric facts
-until lowering consumes them.
+Bytes are not validated text. A byte offset is not a character index. Keep
+constant-time views, explicit validation/copying, and defined slicing failures.
 
-The current frontend is Rust. Native emission lowers the complete checked
-subset through MLIR/LLVM and an explicit internal runtime ABI. Semantic changes
-migrate checking, lowering, diagnostics, and affected callers together; they must
-not create a second partial language. The runnable workload provides
-qualification evidence.
+Portable values do not inherit an ABI from Rust objects or backend tags. Safe
+references, raw pointers, uninitialized storage, interior mutation, foreign
+memory, and MMIO need distinct contracts. Do not attach optimizer aliasing,
+readonly, or arithmetic assumptions merely from source spelling. The checked
+contract, target representation, and trusted runtime must justify them together.
 
-The compiler host, backend, internal runtime, IR schema, serialization format,
-and number of lowering representations are implementation choices, not language
-identity or interoperability promises.
+## Delivery and evidence
 
-A later interoperability boundary should start with a small explicit ABI
-rather than native-language import promises. Async, hardware, freestanding
-execution, self-hosting, broad targets, and advanced tooling remain
-workload-gated in the [roadmap](roadmap.md).
+Retain one authoritative checked program and the Rust frontend with MLIR/LLVM
+native lowering unless concrete evidence supports replacement. Multiple internal
+IR stages are allowed; reparsing source to recover semantic facts, rechecking
+generic source under favorable substitutions, and partial execution fallbacks
+are not. Runtime objects remain opaque across the current internal boundary.
+
+CPU-first is a delivery order. The owned-data records parser/query is the first
+workload, with small generic, lending, and resource-completion witnesses. Later
+foreign, freestanding, concurrency, and accelerator probes must precede claims
+or stabilization of their affected boundaries, not every ordinary CPU feature.
+Sibling projects provide workload evidence, not a union of first-release demands.
+Package infrastructure, self-hosting, universal effects/proofs, and a complete
+hardware framework are not prerequisites.
+
+No paper comparison, amount of prose, finite model, or passing test suite proves
+that the whole language is optimal or sound. Use independent expected behavior,
+small semantic models, adversarial composition, native execution, diagnostic
+review, and human/agent editing tasks. Distinguish an invalid program, an
+implementation limit, and a deliberately unsupported facility. A limitation
+needs a concrete safety, cost, or readability argument; old tests and existing
+code are not that argument.
+
+Accepted decisions are the baseline for implementation, not immune to evidence.
+Correct a contradicted contract at its owner and migrate affected callers and
+qualification together. Do not reopen settled choices from preference alone or
+freeze unsupported relationships by calling them permanent language laws.

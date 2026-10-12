@@ -1,14 +1,16 @@
 # Verification
 
-This document owns verification commands, test-evidence navigation, and platform
-checkpoints for the committed [implemented subset](language.md). Tests and
-uncommitted drafts are not feature declarations. Passing checks is not a
-soundness proof, a stability milestone, or qualification of another platform.
+This document owns commands, current test-evidence navigation, and exact platform
+checkpoints for the [implemented subset](language.md). The accepted
+[value/reference redesign](core-design.md) is **not qualified by these earlier runs**.
+[Design witnesses](design-witnesses.md) define required future relationships, not
+execution evidence. Documentation adoption does not advance a platform checkpoint,
+prove soundness, or establish a stability milestone.
 
 ## Required commands
 
-Use the latest stable Rust selected by `rust-toolchain.toml`. Update it before
-qualification; older-Rust compatibility is not maintained.
+Use the latest stable Rust selected by rust-toolchain.toml. Update before qualification;
+older-Rust compatibility is not maintained.
 
 ```sh
 rustup update stable
@@ -20,11 +22,10 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 clippy-driver --edition=2024 --test --emit=metadata src/runtime.rs -o /tmp/vero-runtime.rmeta -D warnings
 ```
 
-Native tests need Rust and LLVM 23. Set `LLVM_BIN_DIR` to the LLVM tool directory,
-or put it on `PATH`. Generated programs and the runtime use optimization level 2
-in both debug and release test profiles. `src/runtime.rs` is embedded standalone
-source: workspace formatting and Clippy do not replace its separate checks.
-`tests/runtime.rs` compiles and executes its allocator and I/O tests.
+Native tests need Rust and LLVM 23 via LLVM_BIN_DIR or PATH. Generated programs/runtime
+use optimization level 2 in both test profiles. src/runtime.rs is embedded standalone
+source; workspace formatting/Clippy do not replace its separate checks. tests/runtime.rs
+compiles and executes its allocator/I/O tests.
 
 Exercise the actual records CLI:
 
@@ -34,135 +35,127 @@ cargo run --locked -- run examples/records/main.vro -- examples/records/input.tx
 cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
 ```
 
-The supplied input must exit zero and print `3`, `name`, `mode`, and `limit`,
-each on its own line. The query must exit zero and print `cpu` followed by LF.
-[The example guide](../examples/README.md) defines lookup, malformed input,
-bounded reads, and failure statuses. Use independently specified results,
-not current compiler output, for new native expectations.
+The supplied input exits zero and prints 3, name, mode, limit on separate lines.
+The query exits zero and prints cpu plus LF. [The example guide](../examples/README.md)
+owns malformed input, limits, lookup, and statuses. Use independent expected results,
+not current compiler output as the oracle.
 
-Documentation-only changes need link/anchor checks and review against their
-maintained owners. Run source checking or the real CLI for changed runnable
-examples; changing a semantic claim requires the affected semantic gates.
+Documentation-only changes require relative-link/anchor checks and review against
+maintained owners. Changed runnable examples require source/CLI checks. Accepted-design
+snippets that the compiler cannot yet parse must be explicitly labeled, not reported
+as passing or silently substituted into runnable examples. Changes to claimed delivered
+behavior require the affected semantic/native gates. Missing tools are unrun checks,
+not passes; no capability status changes merely to match a documentation patch.
+
+## Redesign qualification boundary
+
+Existing tests protect the implemented modes and restrictions as well as enduring
+invariants. Migrate expectations against the new contract, not by blanket deletion,
+weakening assertions, or preserving obsolete rejection solely because it is tested.
+A negative witness must reject for the intended lifetime/ownership reason, not because
+its syntax or feature is wholly unsupported. Reuse distinct coverage rather than impose
+case-count or coverage-percentage targets.
+
+The first redesign evidence must combine generic owning inputs/destruction, conditional
+initialization, actual reference dependencies, call reservation/activation/cancellation,
+and held results through cleanup. Later slices add ordinary iteration, a filtering
+lender, closure/opaque factories, and fallible resource recovery. A finite model can
+expose counterexamples; it neither executes the production backend nor proves the whole
+language sound. Native and structured-diagnostic evidence are separate obligations.
+
+No redesign execution, performance benchmark, authoring study, or whole-language proof
+is recorded by the 2026-10-12 documentation reconciliation. Current source and tests
+remain unchanged by that revision. The following catalog/checkpoints remain historical
+implementation evidence until qualified replacements are recorded here.
 
 ## Coverage and evidence navigation
 
-The table locates distinct protection without duplicating the test bodies or
-maintaining a second language specification. Source acceptance, checked-metadata
-assertions, standalone runtime tests, and native execution answer different
-questions. A checker-only negative case is not unsafe native execution. Full
-workspace/platform checkpoints below supersede older per-feature delivery notes.
-
-| Contract or risk | Evidence owner | Distinct protection |
+| Contract or risk | Current evidence owner | Distinct protection |
 |---|---|---|
-| Syntax and formatting | Unit tests in `src/lexer.rs`, `src/parser.rs`; `tests/format.rs`, `tests/branching.rs` | Byte spans, maximal munch, postfix/prefix precedence, multiline header boundaries, semicolon versus tail values, `else if`, final wildcard coverage, invalid/impossible arms, comments, idempotence, and actual CLI file replacement |
-| Type/access checking and local inference | `tests/checking.rs`, `tests/inference.rs`, `tests/native.rs` | Privacy, public-interface visibility, one type per binding, later List/Result/numeric constraints, conflicting or unresolved holes, initialization, shadowing, scope escape, structural reachability, and loop fixed points |
-| Acquisition and assignment | `tests/acquisition.rs`, `tests/assignment.rs` | Signature-directed transfer/reborrow, readonly clamps, borrowed-storage extraction, suspended parents, RHS-first assignment, retained prepared operands, skipped targets, and displaced cleanup |
-| Methods, origins, and applications | `tests/methods.rs`, `tests/origin_methods.rs`, `tests/checking.rs` | Defining-module ownership, collisions/privacy, separate implementation/member vectors, explicit named versus inferred elided origins, invariant applications, phantom bounds, all suppliers, and original caller slots |
-| Generic aliases and nominal DATA | `tests/generic_aliases.rs`, `tests/generic_data.rs` | Rigid mixed binders, Copy/type-outlives requirements, erased/phantom obligations, local inference, forward classification, actual Copy/Drop/MustUse/Never properties, concrete layouts, hidden recursion rejection, size preflight, and shared-DAG scaling |
-| Generic function templates and instances | `tests/generic_functions.rs`; unit tests in `src/check/headers/`, `src/check/body/effects/`, `src/ir/instances/` | Unused bodies, frozen Passing/adjustment, mixed-call inference, checked validity versus unproved static/erased bounds, suspension/readonly transport, same-T routes and original slots, unknown cleanup rejection, finite recursive instances, concrete widths, and transferred custom Drop |
-| Patterns and branching | `tests/patterns.rs`, `tests/branching.rs` | Complete nested patterns, duplicate bindings, field privacy, anonymous/remainder lifetime and cleanup, consuming custom-Drop restrictions, whole-value catchall discard, impossible-arm isolation, and normal/early-error ordering |
-| Borrowing, DATA, and authority | Unit tests in `src/check/authority/`, `src/check/body/`, `src/ir/borrowing.rs`, `src/ir/incoming.rs`, `src/ir/presence.rs`; `tests/checking.rs`, `tests/native.rs` | Retention is not DATA or permission; missing/ghost/recursive suppliers cannot bootstrap guarantees; origin/access roles remain separate; joins, repeated invocations, and loops do not manufacture peer independence |
-| Finite exclusive payloads and caller-slot effects | `tests/exclusive_payloads.rs`, `tests/referenced_payloads.rs`, `tests/exclusive_drop.rs` | Guarded presence, ancestor validity, readonly routes, original slots after pointer rebinding, displaced children, prepared reservations, finite owner choices, continuing peers, suspended cleanup, and post-hook slot mutations |
-| Initialized exchange | `tests/exchange.rs` | Nonoverlapping initialized places, invariant origins, retained prepared DATA, descriptor relocation without new entitlement, late pointer rebinding, and no exchange after a terminal operand |
-| Cleanup and custom Drop | `tests/drop.rs`, `tests/borrowed_drop.rs`, `tests/exclusive_drop.rs`, `tests/referenced_payloads.rs`, `tests/branching.rs` | Hook-before-child traversal, post-hook contents/tags, conditional payload alternatives, reverse lexical/parameter order, ascending elements, temporary preparations, early errors/jumps, no trap unwind, and hosted context in callbacks |
-| Recursive owned data | `tests/recursive.rs`; layout/inhabitation unit tests | Finite List-indirected owned layouts, mutual records/enums, transfer and destructor order; infinite inline layout and recursive borrowed schemas reject |
-| Collections and allocation | `tests/collections.rs`, `tests/allocation.rs`, `tests/runtime.rs` | U8 elements/U64 counts, high-bit bounds, aligned/nested growth, zero-sized logical counts, allocation-free empty construction/copy/append, failure-preserving Bytes reservation, payload/metadata refusal, and allocation-free promised insertions |
-| Bytes and validated text | `tests/static_views.rs`, `tests/text_validation.rs`, `tests/slicing.rs`, `tests/text.rs` | Strict UTF-8, byte-relative offsets, boundary/bounds precedence, retained source loans, private Text representation, same-storage conversions, invalid-owner recovery, explicit copies, and nonaliasing append |
-| Integer and floating semantics | `tests/integers.rs`, `tests/floats.rs`, `tests/float_conversions.rs`, `tests/checking.rs` | All widths/formats, mathematical literal selection, unsigned negation including zero, checked/wrapping/saturating/fallible policies, independent shift-count types, exact/truncating range precedence, direct rounding, signed zero/NaN/subnormals, and fused versus unfused operations |
-| Records workload and composition | `tests/records.rs`; `examples/records/` | Independent grammar/lookup reference, key/value offsets, duplicate/empty/missing values, generic entries, stored borrowing, temporary search-key independence, retained-owner rejection, input recovery/re-parsing, current same-list staging friction, file limits, and typed I/O failures |
-| I/O, entry, traps, and installation | `tests/io.rs`, `tests/entry.rs`, `tests/traps.rs`, `tests/native.rs` | Unix argument bytes, U64 limits/indexes, bounded reads, invalid/broken stdout, closed application errors, canonical reporting, source-located traps without source files, failed-tool status, source protection, and atomic output installation |
+| Syntax/formatting | src/lexer.rs, src/parser.rs; tests/format.rs, tests/branching.rs | Spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
+| Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow |
+| Acquisition/assignment | tests/acquisition.rs, tests/assignment.rs | Current signature-directed transfer/reborrow, readonly clamps, suspended parents, RHS-first evaluation, held operands, skipped targets, cleanup |
+| Methods/origins/applications | tests/methods.rs, tests/origin_methods.rs, tests/checking.rs | Module ownership, member collisions/privacy, separate binders, elision, current invariance, phantom bounds, all suppliers/original slots |
+| Generic aliases/data | tests/generic_aliases.rs, tests/generic_data.rs | Mixed binders, Copy/outlives, erased obligations, inference, properties, layouts, recursion rejection, expansion preflight/DAG scaling |
+| Generic functions/instances | tests/generic_functions.rs; src/check/headers, src/check/body/effects, src/ir/instances | Unused bodies, frozen modes/adjustment, bounds, transport, same-T routes/slots, current unknown-cleanup rejection, finite supported instances |
+| Patterns/branching | tests/patterns.rs, tests/branching.rs | Nested patterns, duplicates/privacy, current anonymous/remainder lifetimes, custom-Drop restrictions, catchalls, impossible arms, exit order |
+| Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/checking.rs, tests/native.rs | Retention versus actual data/permission, grounded suppliers, origin/access separation, joins and repeated-call/loop independence |
+| Finite exclusive payloads/slots | tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Conditional presence, ancestor validity, readonly paths, original slots, displaced children, reservations, finite choices, post-hook mutation |
+| Initialized exchange | tests/exchange.rs | Nonoverlapping places, invariant origins, held data, relocation without invented authority, late rebinding, terminal operands |
+| Drop/cleanup | tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Hook-before-fields, post-hook tags/contents, alternatives, lexical/parameter/element order, temporaries, early jumps/errors, no trap unwind |
+| Recursive data | tests/recursive.rs; layout/inhabitation unit tests | Finite List-indirected trees/mutual data, transfer/destruction, infinite inline and unsupported borrowed-schema rejection |
+| Collections/allocation | tests/collections.rs, tests/allocation.rs, tests/runtime.rs | Current U8/U64 boundaries, aligned growth, zero-sized counts, empty no-allocation, Bytes reserve payload/metadata refusal and insertion promise |
+| Bytes/text | tests/static_views.rs, tests/text_validation.rs, tests/slicing.rs, tests/text.rs | Strict UTF-8, offsets/precedence, source loans, private Text, same-storage conversion, invalid-owner recovery, explicit copies/nonaliasing append |
+| Numerics | tests/integers.rs, tests/floats.rs, tests/float_conversions.rs, tests/checking.rs | Widths, literal selection, unsigned negation, arithmetic policies, shifts, exact/truncating conversion, rounding/NaN/subnormals/fusion |
+| Records composition | tests/records.rs; examples/records | Independent grammar/query reference, offsets, empty/duplicate/missing values, generics/views, temporary key, recovery/reparse, staging friction, errors |
+| I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, source traps without source files, failed tools, atomic output/source protection |
 
-Numeric execution cases use Rust fixed-width arithmetic or independent
-mathematical bounds as references. Runtime-derived operands protect against
-qualification relying solely on folded constants. Floating tests distinguish
-format-selected rounding from an incorrectly introduced wider intermediate;
-NaN payload portability is not promised.
+Numeric expectations use fixed-width reference arithmetic or independent mathematical
+bounds. Runtime operands prevent reliance solely on constant folding. Floating checks
+distinguish selected-format rounding from an unintended wider intermediate; NaN payload
+portability is not promised.
 
-Presence tests distinguish mutually exclusive variants from coexisting collection
-members and known emptiness from unknown contents. Empty or inactive roles create
-no physical descriptor, address, or permission. Finite recursive proof publication
-uses grounded inputs; retention summaries alone cannot repair missing DATA,
-entitlement, lineage, or disjointness. Implementation rationale belongs in
-[compiler architecture](compiler-semantics.md), not this evidence catalog.
+Presence evidence distinguishes mutually exclusive variants from coexisting elements,
+and known emptiness from unknown contents. Inactive roles create no descriptor/address/
+permission. Grounded publication, not mere retention, establishes usable authority.
+This catalog is not a specification of the new checker; implementation rationale remains
+in [compiler architecture](compiler-semantics.md).
 
 ### Material gaps
 
-- Generic function checking and native instances are qualified within the
-  [delivered limits](language.md#generic-functions), not complete symbolic family
-  semantics. Unknown non-Copy cleanup, Variant/Element output lineage, and
-  changing-source family alternatives remain unsupported. Other incomplete
-  contracts are listed in the [language reference](language.md#accepted-core-work-not-yet-implemented),
-  with accepted intent in the core design.
-- Exclusive collection-element identities/multiplicity and recursive borrowed
-  schemas remain restricted. General across-statement owner-selection correlation
-  and repeated-site loop precision remain conservative. Deep-stack limits and
-  physically enormous collections are not qualified.
-- Allocation refusal is injected into standalone Rust allocator tests. Native
-  capacity-error conversion and cleanup are exercised; native fault-injected
-  `OutOfMemory` conversion is not. Fallible List/Text growth and explicit resource
-  completion are not delivered. OS termination is not recoverable allocation
-  refusal.
-- Printing can fail after partial output or after writing all bytes but failing
-  to flush. It reports no retry offset; successful prefix emission is not undone.
-  Progress-bearing writers remain accepted future work.
-- Earlier Miri runs exercised runtime aligned growth, nested owner transfer, Copy
-  slots, zero-sized callbacks, views, and argument copies. Miri does not execute
-  generated MLIR programs or qualify generated reference code, and was not rerun
-  for the current checkpoints. Sanitizers and sustained fuzzing are unqualified.
+- Generic templates/instances are qualified only within [current limits](language.md#generic-functions): unknown non-Copy cleanup, variant/element families, and changing-source alternatives are unsupported. The larger redesign is not implemented.
+- Exclusive collection-element multiplicity, recursive borrowed schemas, cross-statement owner correlation, and repeated-site precision remain restricted. Deep-stack limits and physically enormous collections are not qualified.
+- Refusal injection exists in standalone Rust allocator tests; native capacity conversion/cleanup is exercised, but native fault-injected OutOfMemory conversion is not. Fallible List/Text growth and explicit resource completion are not delivered. OS termination is not recoverable refusal.
+- Printing errors may follow partial output or failed flush after complete output, with no retry offset. Progress-bearing writer contracts are not delivered.
+- Earlier Miri runs exercised aligned growth, nested owner transfer, Copy slots, zero-sized callbacks, views, and argument copies. They were not rerun for current checkpoints and do not execute generated MLIR/reference code. Sanitizers and sustained fuzzing remain unqualified.
 
 ## Platform evidence
 
-Checkpoints describe frozen committed source, not whatever happens to be in a
-working tree. All required debug/release, formatting, strict workspace/standalone
-runtime Clippy, and applicable records CLI gates passed without skips at each
-native checkpoint below, including generic template checking and native instances.
-The expanded query/composition workload at `6ce0209` passed on macOS and Linux
-arm64. Native x86-64 remains at its earlier checkpoint: the desktop SSH connection
-timed out during this qualification, so the expanded workload was not rerun there.
+These are frozen committed-source checkpoints, not the latest working tree or redesigned
+language. All required debug/release, formatting, strict workspace/standalone Clippy,
+and applicable CLI gates passed without skips at the named native checkpoints, including
+supported generic templates/instances. Expanded query/composition cases at 6ce0209 passed
+on macOS/Linux arm64. Native x86-64 stayed at its earlier checkpoint because the desktop
+SSH connection timed out during that qualification; the expanded workload was not rerun.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | `6ce0209` | Stable 1.99 / 23.1.3 | Full required gates, parser/query CLIs, and composed records cases |
-| Linux arm64 | `6ce0209` | Stable 1.99 / 23.1.2 | Full required gates and parser/query CLIs in Debian 13 on OrbStack's ARM Linux VM |
-| Native Linux x86-64 | `5b706fb` | Stable 1.99 / 23.1.2 | Full required gates and records CLI in Debian 13 under Podman on Fedora 44 x86-64 |
-| Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace gates fail at the missing-runtime-compiler assertion |
+| macOS arm64 | 6ce0209 | Stable 1.99 / 23.1.3 | Required gates, parser/query CLIs, composed records |
+| Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
+| Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
+| Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-The native Linux routes used the signed `llvm-toolchain-trixie-23` repository at
-[apt.llvm.org](https://apt.llvm.org/), with `clang-23`, `llvm-23`, and
-`mlir-23-tools`, and `LLVM_BIN_DIR=/usr/lib/llvm-23/bin`. Qualified runs used frozen source with
-build artifacts separate from the host Cargo target. Container evidence does not
-qualify bare-metal Linux, other distributions, or other libcs. Windows and 32-bit
-runtimes are unsupported; other platforms remain unqualified.
+Native Linux used the signed llvm-toolchain-trixie-23 repository at
+[apt.llvm.org](https://apt.llvm.org/), clang-23, llvm-23, mlir-23-tools, and
+LLVM_BIN_DIR=/usr/lib/llvm-23/bin. Build artifacts were separate from the host Cargo
+target. Container evidence does not qualify bare-metal Linux, other distributions/libcs.
+Windows/32-bit runtimes are unsupported; other platforms remain unqualified.
 
-During Copy-requirement qualification, native x86-64's LLVM optimizer segfaulted
-in SROA while building a release float-to-integer case. Three focused runs and a
-complete unchanged-source gate run then passed. The cause was not isolated; no
-execution fallback or weakened assertion was introduced.
+During Copy-requirement qualification, native x86-64 LLVM segfaulted in SROA while
+building a release float-to-integer case. Three focused runs and one full unchanged-
+source gate run then passed. The cause was not isolated; no fallback or weakened
+assertion was introduced. Preserve that uncertainty rather than labeling it fixed.
 
-The translated x86-64 runner reports a missing executable as child exit 127 with
-empty output rather than a `NotFound` spawn error. A standalone Rust process-spawn
-probe reproduced this outside Vero; native Linux arm64 returned `NotFound`, and
-native x86-64 passed the original assertion unchanged. The translated runner
-passed formatting, Clippy, checking/layout suites, eight native tests, runtime
-tests, and the records CLI, but failed workspace gates. Historical minimum-Rust
-runs are not a current compatibility requirement. Do not weaken the assertion to
-qualify that runner.
-
-These checks do not establish readiness for untrusted production workloads.
+The translated runner reports a missing executable as child exit 127 with empty output,
+not a NotFound spawn error. A standalone Rust spawn probe reproduced this outside Vero;
+native arm64 returned NotFound and native x86-64 passed the original assertion unchanged.
+Translation passed formatting, Clippy, checking/layout, eight native tests, runtime tests,
+and records CLI, but failed workspace gates. Historical minimum-Rust tests do not impose
+a current compatibility requirement. Do not weaken the assertion to qualify translation.
+These checkpoints do not establish readiness for untrusted production workloads.
 
 ## Parser performance measurement
 
-At the MLIR backend transition, optimized parser binaries were compared on macOS
-arm64 with Rust 1.99 and LLVM 23.1.2. Each case used 30 interleaved process runs,
-with output sent to `/dev/null`. The Rust-emitted baseline was commit `928afef`.
+Historical MLIR-transition measurements used macOS arm64, Rust 1.99, LLVM 23.1.2,
+30 interleaved process runs per input, output to /dev/null. The older Rust-emitted
+Vero backend baseline was 928afef; this is not a general Vero-versus-Rust benchmark.
 
-| Input | Rust-emitted median | MLIR/LLVM median |
+| Input | Rust-emitted Vero median | MLIR/LLVM Vero median |
 |---|---:|---:|
-| One 1 MiB `k=xxx…\n` record | 2.58 ms | 2.97 ms |
-| 25,000 `key=value\n` records | 33.6 ms | 34.3 ms |
+| One 1 MiB k=xxx... LF record | 2.58 ms | 2.97 ms |
+| 25,000 key=value LF records | 33.6 ms | 34.3 ms |
 
-These measurements include startup, reads, parsing, and output syscalls. The
-MLIR route was about 15% slower in the scan-heavy case and 2% slower in the
-output-heavy case. They are historical, workload-specific measurements, not
-current general-throughput claims. Further performance claims need new
-representative comparisons.
+Runs include startup, reads, parsing, and output syscalls. The MLIR route was about
+15% slower in scan-heavy and 2% slower in output-heavy cases. These are historical
+workload-specific observations, not current redesigned throughput or zero-cost claims.
+New performance conclusions need representative measurements with stated conditions.

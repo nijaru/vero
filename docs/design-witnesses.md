@@ -1,0 +1,327 @@
+# Design witnesses
+
+These are behavioral obligations for the [accepted core](core-design.md), not
+claims that today's compiler accepts the snippets. Standalone snippets are separate
+modules. Larger API relationships below are qualification scenarios, not fabricated
+executed programs. The [language reference](language.md) owns implemented support
+and [conformance](conformance.md) owns actual evidence.
+
+Each witness protects a meaningful interaction. Implementations may consolidate
+existing tests that cover it; this is neither a test-count target nor permission
+to change expectations to whatever the compiler currently does.
+
+## Value and reference acquisition
+
+```vero
+fn identity[T](value: T) -> T { value }
+fn increment(value: &mut I64, amount: I64) -> Unit {
+    *value = *value + amount
+    *value = *value + amount
+}
+fn main() -> I64 {
+    var n = 1
+    increment(&mut n, n)
+    identity(n)
+}
+```
+
+Expected: return 3. The amount is copied before invocation; the direct exclusive
+argument reserves then activates. Replacing amount with a retained overlapping
+reference must reject, not produce alias-dependent 4. A function-value call with
+the same signature has the same rule.
+
+An ordinary `identity(parent)` where parent is an exclusive descriptor transfers
+it. `identity(&mut *parent)` transfers a fresh child and preserves the parent slot.
+A later parent use is allowed only after that child ends. Known identity does not
+receive private permission to accept a suspended parent that the ordinary owning
+interface cannot accept. Local descriptor relocation must not itself retarget
+children or create authority.
+
+## Generic destruction is ordinary
+
+```vero
+struct Guard['a] { counter: &'a mut I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: &mut Guard['a]) -> Unit {
+        *self.counter = *self.counter + 1
+    }
+}
+fn discard[T](value: T) -> Unit {}
+fn main() -> I64 {
+    var count = 0
+    discard(Guard { counter: &mut count })
+    count
+}
+```
+
+Expected: return 1. No Copy, static, or borrow-free bound is permitted as a workaround.
+Generic overwrite and an untaken branch of a generic chooser must also destroy
+exactly the actual value. A chooser over two guards uses independent counters;
+its returned guard remains live until its eventual destruction. A result cannot
+escape if destroying the unreturned value could invalidate the result's borrowing.
+
+## Nominal affinity and public Copy
+
+```vero
+struct Permit { id: I64 }
+#[copy]
+struct Point { x: I64, y: I64 }
+fn take(value: Permit) -> I64 { value.id }
+fn main() -> I64 {
+    let p = Point { x: 2, y: 3 }
+    let q = p
+    let permit = Permit { id: 7 }
+    take(permit) + p.x + q.y
+}
+```
+
+Expected: return 12. A later use of permit rejects although its representation
+contains only an integer. Point copies by explicit promise. A marked generic
+record containing T is Copy conditionally on its stored T; a phantom parameter
+does not acquire an irrelevant Copy requirement. Adding custom Drop to a Copy
+nominal declaration rejects. Unknown or misspelled bracket attributes diagnose.
+
+## Disposal and retained guards
+
+```vero
+struct Guard['a] { counter: &'a mut I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: &mut Guard['a]) -> Unit {
+        *self.counter = *self.counter + 1
+    }
+}
+fn main() -> I64 {
+    var count = 0
+    let _ = Guard { counter: &mut count }
+    count
+}
+```
+
+Expected: return 1. `_` is deliberate disposal at the full-expression boundary,
+not hidden lexical ownership. Changing it to `_guard` retains the guard and makes
+the count read before scope exit conflict with its later cleanup. An empty Drop
+body does not waive the declared destructor access contract. Named owners preserve
+lexical cleanup; last explicit use does not run destruction early.
+
+Consuming pattern `_`/`..` disposal runs before the arm body. Named payload bindings
+remain until their lexical cleanup. This intentionally differs from the old compiler.
+Preserve field-order disposal and reject an ignored guard whose cleanup conflicts
+with a surviving result/field borrow; do not skip the destructor to accept the code.
+
+## Partial ownership and repair
+
+```vero
+struct Token { value: I64 }
+struct Pair { left: Token, right: Token }
+fn take(value: Token) -> I64 { value.value }
+fn main() -> I64 {
+    var pair = Pair { left: Token { value: 2 }, right: Token { value: 3 } }
+    let left = pair.left
+    let right_value = pair.right.value
+    pair.left = Token { value: 5 }
+    take(left) + right_value + pair.left.value
+}
+```
+
+Expected: return 10. Initialized sibling places remain usable and exact repair
+restores the whole. Reading/borrowing/transferring pair before repair rejects.
+Moving the entire pair and then assigning pair.left rejects: the ancestor no longer
+exists. A moved zero-field affine value does not become initialized vacuously.
+Conditional extraction must destroy each actually present field once on overwrite,
+error, or loop exit; extracting twice without restoration rejects.
+
+A custom Drop ancestor prevents field extraction; a leaf's own Drop does not.
+Fields reached through references, Box, indexes, or unknown representation are not
+owned-record paths. Returning an extracted child must remain compatible with a
+remaining guard's external accesses and destruction.
+
+## Call interruption and prepared storage
+
+```vero
+fn set(value: &mut I64, amount: I64) -> Unit { *value = amount }
+fn interrupted(value: &mut I64) -> I64 {
+    set(&mut *value, { return 7 })
+    0
+}
+fn main() -> I64 {
+    var n = 1
+    let result = interrupted(&mut n)
+    n + result
+}
+```
+
+Expected: return 8; set is not invoked. Cancel the abandoned call reservation before
+crossed cleanup, but retain real loans and owners. A nested control edge that leaves
+an outer call still continuable must not cancel that outer reservation.
+
+During continuing preparation, a write/move/replacement/destructor that conflicts
+with the reserved target rejects. A pointer rebind must not change the frozen target.
+A direct temporary shared scalar read may finish before activation. A returned or
+stored reference cannot escape as an unactivated reservation. Disjoint reservations
+may activate together; overlapping ones reject, even when the callee happens to be
+harmless or is known concretely.
+
+## Assignment observes the complete old RHS
+
+```vero
+#[copy]
+struct Pair { left: I64, right: I64 }
+fn main() -> I64 {
+    var pair = Pair { left: 1, right: 2 }
+    pair = Pair { left: pair.right, right: pair.left }
+    pair.left * 10 + pair.right
+}
+```
+
+Expected: return 21, not 22. Result-location optimization must not turn RHS reads
+into reads of partially overwritten destination storage. If RHS exits early, the
+target is not evaluated; completed RHS effects still occur. Replacement of an affine
+old value runs its destruction only after RHS preparation, before installation.
+
+## Reference matching and stored descriptors
+
+```vero
+enum Reading { Count(I64), Empty }
+fn lend(value: &Reading) -> Option[&I64] {
+    match value {
+        Reading.Count(n) => { Some(n) },
+        Reading.Empty => { None }
+    }
+}
+```
+
+Expected: accept and lend the original scalar payload, not an arm-local snapshot.
+`match &value` always binds shared payload references, including Copy leaves;
+`match value` acquires. A reference to a stored ByteView slot retains its container;
+copying the stored descriptor retains its external data instead. Copy does not
+manufacture mutable access or prolong a temporary owner.
+
+## Continuing slots and origin adaptation
+
+An exclusive child derived from `&'slot mut &'data mut T` must not outlive the
+outer slot loan. A shared descriptor copied from a slot may retain its own data
+origin. Replacing the stored exclusive descriptor with an initialized replacement
+can return the displaced whole descriptor; old children still refer to the old
+referent, never the replacement.
+
+Transferring an entire List[ByteView['long]] to a shorter valid origin accepts;
+reinterpreting a continuing `&mut List[ByteView['long]]` as a short-element slot
+rejects. Unknown mutable calls invalidate refinements without erasing actual loans.
+Origin equality is neither actual presence nor peer disjointness.
+
+A higher-ranked source callback relying on `'short: 'call` implied by its input
+must not adapt to a destination that admits calls with only `'long: 'call`.
+Endpoint well-formedness and ordinary variance polarity alone are insufficient.
+
+## Ordinary iteration versus lending
+
+An ordinary mutable iterator must support retaining two successive disjoint items.
+Use owned remainder state plus checked splitting; different runtime indexes alone
+do not prove disjointness. Its Item is independent of this invocation's self loan.
+
+A buffer-reusing lender must instead keep each result tied to that invocation.
+The following generic filter is an accepted relationship, including cleanup of
+non-Copy rejected items:
+
+```vero
+trait Piece {
+    fn is_empty(self: &Self) -> Bool
+}
+trait PieceSource {
+    type Item['a]: Piece where Self: 'a
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]]
+}
+fn nonempty['s, S: PieceSource](source: &'s mut S) -> Option[S.Item['s]] {
+    loop {
+        match source.next() {
+            Some(item) => {
+                if !item.is_empty() { return Some(item) }
+            },
+            None => { return None }
+        }
+    }
+}
+```
+
+A concrete implementation borrowing nonstatic external storage must satisfy this
+interface without being forced to static. Rejected item destruction ends before
+the next source borrow; the returned item preserves its source loan. Calling next
+while a retained result still borrows the reusable buffer rejects. Family checking
+must preserve the Self:'a domain and avoid treating projections as covariant by
+examining one favored implementation.
+
+## Closures and opaque adapters
+
+```vero
+fn above(limit: I64) -> impl fn(value: I64) -> Bool {
+    fn(value) { value > limit }
+}
+fn once[T](value: T) -> impl[T] move fn() -> T {
+    move fn [move value]() -> T { value }
+}
+fn viewer(data: Bytes) -> impl fn(self: &Self) -> ByteView {
+    fn [move data](self: &Self) -> ByteView { data.view() }
+}
+```
+
+Expected: Copy scalar capture, explicit owned unknown-T capture, and actual-environment
+lending all work without heap promotion. Dropping an uncalled once environment runs
+T's real cleanup. A consuming environment cannot lend its destroyed owned buffer.
+An inferred shared capture cannot become a move because a factory needs to escape.
+
+General opaque return tests must also cover a noncallable iterator/adapter and an
+opaque leaf nested in Result. Each position keeps one concrete hidden type; two
+closure literals do not unify by signature. Public capture permission, actual
+validity, Copy exposure, and variance are distinct. Fixed captured origins cannot
+turn into fresh universal invocation binders.
+
+## Fallible collection ownership
+
+Try-push success puts the one prepared item into the list; refusal puts that same
+item into the error. Recover a non-Copy item with Drop and borrowed dependencies
+without requiring Copy/static, allocating an error message, or running the item's
+destructor inside refusal reporting. Existing owner/content/capacity remain unchanged.
+Metadata allocation failure must have the same publication discipline as payload
+failure. Later ordinary error disposal runs the item's actual destructor.
+
+Reserve must cover all promised insertions, including metadata and zero-sized
+logical elements. A native injected allocator refusal, not only capacity overflow,
+is necessary before declaring the native OOM path qualified.
+
+## Buffered completion and external state
+
+For an outer eight-byte buffer, inner acceptance of six followed by error leaves
+two unaccepted bytes in the outer buffer. Accepted pending bytes belong to the inner
+writer. Retrying must not resubmit those six. A later flush retries an inner flush
+failure even when the outer buffer is empty. Counts are bounded by each invocation's
+input and include live buffered acceptance; NoProgress prevents an infinite loop.
+
+After callback success, failed finish ordinarily destroys the success value unless
+the error explicitly returns it. Its destructor and external loans remain real.
+After callback failure, a scoped helper does not initiate flush/commit; earlier
+emission is not rolled back. Preserve primary cause and separately observed release
+failure without requiring allocation. A returned released handle is not retryable.
+
+Later external-memory APIs must prevent storage reuse until actual completion even
+when the user-visible operation handle is dropped or forgotten. A cancellation
+request is not a quiescence proof; pinning is not completion either.
+
+## Numeric, layout, and authoring checks
+
+Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
+Cross-target conversion and capacity failure must not silently truncate. Keep checked
+integer overflow in optimized builds, MIN%-1 zero, negative shifts invalid, exact
+versus truncating float conversion order, direct F32 literal rounding, gradual
+underflow, and explicit fused multiply-add. Strict text validation/slicing must not
+copy, normalize, repair, or erase the input loan.
+
+Named arguments evaluate in written order even when mapped to different parameter
+positions. Pipes evaluate the input once before their callable and other arguments;
+they do not create hidden scope/lifetime extension. Formatter changes preserve tails,
+explicit disposal, parentheses, and ownership. Unknown attributes fail closed.
+
+For representative helper extraction, generic wrapping, and callback substitution,
+compare acceptance from the same public contract. Diagnostics must explain real
+borrow/move/cleanup causes with related locations. A valid new API may require an
+explicit reference or view; adding a clone, box, unsafe escape, or deleted behavior
+is not an unacknowledged successful repair.

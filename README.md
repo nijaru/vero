@@ -1,17 +1,22 @@
 # Vero
 
-Vero is an experimental systems language with affine owned data, explicit
-references, borrowed byte views, and typed errors. Its Rust compiler checks a
-program before lowering it through MLIR/LLVM to a native executable.
-The language and its APIs are unstable.
+Vero is an experimental native systems language for humans and agents, with checked
+ownership/borrowing, typed errors, and predictable resource use. Its Rust compiler
+checks a program before lowering through MLIR/LLVM to a native executable. The language
+and APIs are unstable.
+
+**Migration boundary:** the accepted design is now an affine value language with
+explicit references and modular interfaces. The compiler still implements the earlier
+parameter-mode subset. [Core design](docs/core-design.md) owns the new contract;
+[language reference](docs/language.md) owns what actually works. The commands and
+example source below target the current compiler, not an unimplemented design example.
 
 ## Build and run
 
-Use the latest stable Rust toolchain with Cargo, and LLVM 23 with MLIR tools.
-Run `rustup update stable` before building; the repository selects `stable`.
-Older Rust compatibility is not maintained. Native execution supports 64-bit
-Unix hosts. [Verification](docs/conformance.md#platform-evidence) records the
-source checkpoints, tool versions, qualified routes, and gaps.
+Use the latest stable Rust and LLVM 23 with MLIR tools. Run rustup update stable before
+qualification; older Rust compatibility is not maintained. Native execution supports
+64-bit Unix hosts. [Conformance](docs/conformance.md#platform-evidence) records exact
+qualified source/routes and gaps; a documentation revision is not a native checkpoint.
 
 On macOS with Homebrew:
 
@@ -20,10 +25,8 @@ brew install llvm@23
 export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 ```
 
-Elsewhere, set `LLVM_BIN_DIR` to the LLVM 23 tool directory, or put it on
-`PATH`. See [backend requirements](docs/backend.md) for the required tools.
-
-Build and run the two-module record parser:
+Elsewhere set LLVM_BIN_DIR to the LLVM 23 tool directory or place it on PATH. See
+[backend requirements](docs/backend.md) for required tools.
 
 ```sh
 cargo build --locked
@@ -33,8 +36,7 @@ target/records examples/records/input.txt
 cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
 ```
 
-It reads `key=value\n` records, retains the owned input and record offsets,
-and prints borrowed keys:
+The parser retains owned input plus record offsets and prints:
 
 ```text
 3
@@ -43,44 +45,33 @@ mode
 limit
 ```
 
-Reads are bounded to 1 MiB. Malformed data returns a typed parse error with a
-byte offset. Argument indexes and file limits use U64, as do collection lengths
-and offsets. The example prints counts and offsets with `print_u64`; `print_i64`
-is available for signed values. Both print decimal plus LF and flush on success;
-a write failure can follow partial output.
-See [the example](examples/README.md) for its format and behavior.
+Reads are bounded to 1 MiB. Malformed input reports a typed parse error with a byte
+offset. Current collection counts, offsets, argument indexes, and read limits use U64;
+Usize belongs to the pending redesign. print_u64/print_i64 print decimal plus LF and
+flush on success; errors can follow partial output. [The example guide](examples/README.md)
+owns the format, query behavior, and statuses.
 
 ## CLI
 
-- `check SOURCE` checks the source graph without invoking the native toolchain.
-- `fmt SOURCE` prints formatted source; `--check` checks layout and `--write`
-  replaces that file after successful parsing. Formatting does not load imports.
-- `build SOURCE [-o PATH]` installs a native binary, defaulting to `a.out`.
-- `run SOURCE -- ARGUMENTS` builds and executes the program, forwarding its
-  arguments and exit status.
+- check SOURCE checks the source graph without native tools.
+- fmt SOURCE formats one parsed file; --check verifies layout and --write replaces
+  after successful parsing/staging. Formatting does not load imports.
+- build SOURCE [-o PATH] installs a native binary, default a.out.
+- run SOURCE -- ARGUMENTS builds/runs and forwards arguments and exit status.
 
-Failed checks or builds preserve an existing output. `RUSTC` selects the Rust
-compiler used to build the standalone runtime.
+Failed checks/builds preserve an existing output. RUSTC selects the compiler used for
+the standalone runtime. The [backend](docs/backend.md) documents installation and
+internal boundaries; neither its Rust objects nor its ABI are language guarantees.
 
-## Language scope
+## Design and development
 
-The CPU subset targets synchronous owned-data processing: retain input, lend
-checked views, report typed errors, and clean up owners on normal exits. Bytes
-and validated text remain distinct, and ownership transfer does not imply cloning.
+[Documentation index](docs/README.md) separates accepted design, implemented behavior,
+architecture, and qualification. The [roadmap](docs/roadmap.md) orders the breaking
+migration; [design witnesses](docs/design-witnesses.md) specify important composition
+outcomes, not delivered support or a soundness proof. CPU-first remains the records
+parser/query with bounded generic, lending, and resource witnesses.
 
-The [language reference](docs/language.md) owns supported syntax, APIs, borrowing
-rules, and [unfinished core work](docs/language.md#accepted-core-work-not-yet-implemented).
-The [core design](docs/core-design.md) specifies accepted behavior beyond that
-subset and labels proposals separately. It is not a claim that the whole core
-is implemented or qualified.
-
-## Development
-
-Run the [verification commands](docs/conformance.md#required-commands), including
-debug and release tests and the standalone runtime checks. Native tests need the
-same LLVM tools as native builds.
-
-- [Documentation index](docs/README.md)
-- [Purpose and design constraints](docs/constitution.md)
-- [Roadmap](docs/roadmap.md)
-- [Compiler architecture](docs/compiler-semantics.md) and [native backend](docs/backend.md)
+Run [required verification](docs/conformance.md#required-commands), including debug/
+release and separate standalone runtime checks, for affected compiler changes. Do not
+advance capability or platform claims merely by adopting a design. No compatibility,
+release, public ABI, performance, or stability promise is made.

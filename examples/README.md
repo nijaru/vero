@@ -1,10 +1,15 @@
 # Owned record parser and queries
 
-`records/main.vro` reads a bounded file, transfers the input into a parser,
-then prints the count and borrowed keys. `records/query.vro` looks up a key
-and prints its value. Both use `records/rows.vro`, which owns the input and
-record offsets, and `records/report.vro`, which reports parse failures.
-These are the CPU qualification workloads.
+These sources target the **current mode-based compiler**, not the unimplemented
+[value/reference redesign](../docs/core-design.md). Their U64 APIs and parameter/match
+modes are migration work, not intended permanent language contracts. Migrate the source
+with its compiler/library slice; do not rewrite runnable examples to unsupported syntax.
+
+records/main.vro reads a bounded file, transfers input to the parser, and prints the
+count and borrowed keys. records/query.vro looks up a key and prints its value. Both
+use records/rows.vro (owned input and offsets) and records/report.vro (parse failures).
+They are the CPU qualification workload; [conformance](../docs/conformance.md) owns
+which exact revisions/routes were run.
 
 ```sh
 cargo run --locked -- check examples/records/main.vro
@@ -14,49 +19,40 @@ cargo run --locked -- run examples/records/main.vro -- examples/records/input.tx
 cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
 ```
 
-The query prints `cpu` followed by LF. It compares exact, case-sensitive key
-bytes and returns the first matching record when a key appears more than once.
-A found empty value prints only LF and exits 0; a missing key prints nothing
-and exits 3.
+The query prints cpu followed by LF. Lookup compares exact case-sensitive bytes and
+returns the first matching record on duplicate keys. A found empty value prints LF
+and exits zero. A missing key prints nothing and exits 3.
 
 ## Input and results
 
-Each record is `key=value` terminated by LF. Keys are nonempty ASCII letters,
-digits, or underscores. Values contain printable ASCII and may be empty or
-contain additional `=` bytes. Empty input is valid; blank records and CRLF are
-not. Input is at most 1 MiB. `argument` takes a U64 index; `read_file` takes a
-U64 byte limit. The example prints U64 lengths and offsets directly with
-`print_u64`, without converting to I64.
+Each record is key=value terminated by LF. Keys contain nonempty ASCII letters,
+digits, or underscores; values contain printable ASCII and may be empty or contain
+additional equals signs. Empty input is valid; blank records and CRLF are not.
+Input is at most 1 MiB. Current argument indexes/read limits, lengths, and offsets
+are U64; print_u64 prints them without conversion to I64.
 
-`main.vro` prints the record count followed by one key per line, and exits 0.
-Both commands report malformed input with a reason and zero-based byte offset,
-then exit 2:
+main.vro prints count and one key per line, then exits zero. Both commands report
+malformed input with reason and zero-based byte offset, then exit 2:
 
-- invalid key/value byte or an empty key: `invalid byte at OFFSET`;
-- LF without an equals sign: `missing equals at RECORD_START`;
-- unfinished final record: `missing newline at INPUT_LENGTH`.
+- invalid key/value byte or empty key: invalid byte at OFFSET;
+- LF without an equals sign: missing equals at RECORD_START;
+- unfinished final record: missing newline at INPUT_LENGTH.
 
-Argument/file/output failures propagate `IoError`; the entry runtime reports
-the variant to stderr and exits 1. Both commands use the same malformed-input
-diagnostics and exit status.
+Argument, file, and output failures propagate IoError; entry reporting names its
+variant on stderr and exits 1. Output success includes flushing, not atomicity;
+retrying a failed print from the beginning may duplicate previously emitted bytes.
 
 ## Index access and ownership
 
-`Index` has private storage so callers cannot invalidate its offsets. Its
-public methods are:
+Index keeps private input/offset storage. count returns the record count; entry(row)
+returns borrowed key/value views and traps on an invalid row. find(key) returns
+Lookup.Found(entry) or Lookup.Missing and borrows from the index, not the search key.
+into_bytes consumes the index and recovers its input; callers may edit/re-parse only
+after dependent views cease to be used.
 
-- `count()`: number of records.
-- `entry(row)`: an `Entry[ByteView]` containing borrowed key and value views;
-  an out-of-range row traps.
-- `find(key)`: `Lookup.Found(entry)` or `Lookup.Missing`. The result borrows
-  from the index, not the search key, so the key can be discarded after lookup.
-- `into_bytes()`: consume the index and recover the owned input. Callers may
-  edit and re-parse it, but cannot consume the index while its views remain in use.
-
-The generic `Entry[T]` and its construction helper preserve both values' borrowed
-dependencies. `Lookup[T]` is a local result enum, not an added language builtin.
-See `tests/records.rs` for a composed program that stores entries, queries with
-a temporary key, recovers the input after the last view use, and re-parses it.
-That suite also compares queries against an independent grammar/lookup reference
-and distinguishes current staging friction from illegal ownership and lifetime
-operations.
+Entry[T] and its generic construction preserve both values' borrowed dependencies.
+Lookup[T] is a local enum, not a builtin. tests/records.rs composes stored entries,
+lookup with a temporary key, input recovery, and re-parsing. It compares independent
+grammar/lookup expectations and distinguishes current staging friction from genuine
+lifetime/ownership failures. New [design witnesses](../docs/design-witnesses.md) extend
+qualification requirements but do not claim those new semantics already execute.
