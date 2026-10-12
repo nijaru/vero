@@ -305,6 +305,9 @@ transfer into borrowing or cloning.
 A moved owner cannot be read or transferred until its whole writable storage
 (`var`, `mut`, or `move mut`) is reinitialized by assignment. Assigning a field
 still requires an initialized record, including after evaluation of the RHS.
+The accepted [owned-field transfer contract](core-design.md#owned-record-field-transfers)
+permits bounded extraction and repair of retained owned records; it is not yet
+implemented, and does not relax initialization of borrowed storage.
 The RHS receives type context without reading its destination. It evaluates
 first; only if it returns is the target evaluated once, the old value destroyed,
 and the new value installed. The RHS may therefore repair a moved descriptor or
@@ -364,8 +367,9 @@ makes each binding writable. Copy records copy;
 whole affine records transfer, with optional explicit `move`.
 External patterns require access to every field. Descriptor fields retain their
 loans and suspension relationships; relocation does not grant referent access.
-Partial moves and consuming borrowed parameters or borrowed list elements are
-rejected.
+Partial moves are currently rejected, including the bounded owned-record transfers
+accepted in core design. Consuming borrowed parameters or borrowed list elements
+without initialized replacement remains forbidden.
 
 Views stay tied to their live owner. A live view prevents overlapping mutation
 or transfer; proven disjoint record fields may be used independently. Last use
@@ -1142,6 +1146,9 @@ preparation, prepared-input callable compatibility and invocation entitlements,
 reference-preserving plain-match bindings, and nominal `#[no_copy]` with checked
 attribute diagnostics are also accepted but unimplemented. In particular, writing
 `#[no_copy]` today is only a comment, not a nonduplication guarantee.
+Bounded owned-record field transfers, conditional remaining-field cleanup, and
+exact-hole repair are also accepted but unimplemented; complete destructuring
+remains the delivered way to recover owned fields.
 Derived origin-only variance with invocation-domain checks, explicit callable
 reference-receiver lending, mixed origin/type-family opaque dependency lists, and
 nested opaque callable return leaves are also accepted but unimplemented. The

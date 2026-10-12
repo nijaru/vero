@@ -121,8 +121,9 @@ preserves its obligations; Copy does not mean owner-free or lifetime-free.
 
 `#[no_copy]` makes every instantiation of its declaration affine independently
 of destruction. It adds no layout, runtime hook, or cleanup use; ordinary field
-cleanup still applies. Types without custom Drop retain consuming destructuring,
-subject to visibility and the usual complete-pattern rules. Owning aggregates
+cleanup still applies. Types without custom Drop retain consuming destructuring
+and eligible owned-field transfers below, subject to visibility and pattern rules.
+Owning aggregates
 inherit a field's affinity and transparent aliases preserve it, but `&Permit`
 remains Copy when Permit is not. Copy bounds cannot override the marker, including
 for zero-sized or uninhabited types. Transfers invalidate source availability
@@ -135,23 +136,79 @@ remains repeatable. `#[must_use]` independently requires handling, not successfu
 completion or linear use. Neither marker implies the other.
 
 Owning bindings, constructor fields, taking arguments, returns, owned block
-results, and `?` acquire their values: proven-Copy storage copies; whole affine
-owners transfer. Existing and fresh owners follow the same rule. `move` remains
-an explicit acquisition operator, but an ownership-receiving context does not
-require it. A later use never changes a required transfer into a borrow or clone;
-it diagnoses use of moved storage. Arbitrary partial extraction and extraction
-from borrowed affine storage remain forbidden.
+results, and `?` acquire their values: proven-Copy storage copies; affine owners
+transfer, including the bounded record-field transfers below. Existing and fresh
+owners follow the same rule. `move` remains an explicit acquisition operator, but
+an ownership-receiving context does not require it. A later use never changes a
+required transfer into a borrow or clone; it diagnoses use of moved storage.
+Dynamic/indexed partial extraction and holes in borrowed affine storage remain
+outside this contract.
+
+### Owned record-field transfers
+
+Acquisition may transfer an initialized field along a statically resolved path
+containing only owned record-field edges. The root must be owned: a local, taking
+parameter, fresh owned temporary, or owned capture under consuming invocation.
+No strict ancestor made partial may have custom Drop, including through aliases.
+Moving a whole leaf with its own Drop is allowed; copying a proven-Copy leaf
+makes no hole and does not require hook-free ancestors. `#[no_copy]` alone does
+not prevent extraction. Visibility remains unchanged.
+
+A reference, owning indirection such as Box, collection/index, variant-payload
+edge, or unknown type representation is not an owned record-field edge. Automatic
+dereferencing cannot conceal crossing one. Consuming matching may first produce
+an owned record payload, to which this rule then applies. Unconstrained T permits
+whole-field transfer, not traversal inside T. Symbolic acquisition stays frozen:
+a later Copy or Never specialization cannot restore a transferred field or rescue
+an invalid declaration body.
+
+A field transfer leaves its ancestor records structurally owned but partially
+initialized. Initialized siblings remain usable as places; a whole partial
+record cannot be read, borrowed, passed, or transferred. Whole-record transfer
+instead removes ownership of that subtree. Do not project through an entirely
+missing ancestor: after moving `h.inner`, only a complete `h.inner` replacement
+can restore it, not assignment to `h.inner.item`. After moving h, only whole-binding
+reinitialization can restore h. Having no missing fields does not by itself restore
+ownership of a moved zero-field record.
+
+Whole-owner loans block conflicting field extraction. Disjoint sibling storage
+may permit it, but does not prove independence of their referents or cleanup.
+Preserve actual loans, suspension, readonly exposure, lineage, and caller-slot
+anchors. Transfer or repair neither retargets an existing child nor grants authority
+its descriptor lacked. A borrowed read capture remains non-owning during consuming
+invocation; repeated-call access cannot leave environment holes.
+
+Remaining fields of a fresh temporary receive normal full-expression cleanup.
+An extracted owner may escape with independently valid embedded dependencies;
+a borrow into the temporary may not. Retaining sibling places and optionally
+repairing them is the additional composition this rule provides, not merely a
+shorter spelling of complete consuming destructuring.
 
 A descriptor move transfers its capability, not ownership of its referent.
 Call adjustment may instead create a fresh reborrow as specified below; explicit
 `move` selects descriptor transfer rather than that adjustment. No operation may
 extract an affine referent from borrowed storage without leaving it initialized.
 
-Whole writable storage may be reinitialized after a move. Field replacement
-requires its parent to remain initialized. Evaluate the RHS first; if it
-returns, destroy the displaced value and install the replacement. If the RHS
-diverges or propagates an error, do not perform replacement. Continuing-path
-joins and loop backedges must prove initialization before later use.
+Whole writable storage may be reinitialized after a move. An owned partial record
+may fill an exact field hole or replace a retained partial subtree with a complete
+value of its declared type. Every strict ancestor must remain structurally owned.
+Repair requires ordinary writable binding/capture permission; cleanup's temporary
+authority does not authorize repairing an immutable binding or capture. Borrowed
+field replacement still requires a fully initialized parent.
+
+Evaluate the RHS first, then check destination access and displaced cleanup against
+the held value. Destroy initialized displaced contents before installation; skip
+old destruction only on paths where the target is absent. If preparation diverges
+or propagates an error, perform no replacement, but do not undo its transfers or
+effects. Exit cleanup uses the resulting remaining state.
+
+Continuing-path joins distinguish definite initialization, definite absence, and
+conditional initialization, correlated with actual loan/capability alternatives.
+Conditional presence is not absence: reads/transfers require definite initialization;
+assignment destroys an existing old owner on exactly the paths where it exists.
+Loop backedges must likewise prevent repeat extraction of an unrestored field.
+Whole-record availability requires retained ownership and initialization of every
+field on every continuing path.
 
 The checked primitive `replace[T](mut target: T, move value: T) -> T` exchanges
 an initialized place with a prepared value and returns the old owner without
@@ -722,10 +779,13 @@ consuming, or mutable access. List every field exactly once, in any written
 order, or use one `..` remainder to bind omitted fields anonymously in declaration
 order at that position. `_` and omitted components retain ownership until lexical
 cleanup like `let _`; a remainder does not create a partial move. New leaf bindings
-are created in written order. `var` makes the resulting bindings writable. Do not
-introduce arbitrary partial moves yet. Types with
-custom destruction cannot be destructured; use valid field replacement or a
-library-provided consuming operation. External patterns obey field visibility.
+are created in written order. `var` makes the resulting bindings writable.
+Owning patterns decompose the acquired aggregate into leaf bindings; unlike §2
+field transfers, they do not retain that aggregate's sibling places for repair.
+Copy acquisition preserves the source; read/mutable patterns do not consume
+operand storage. Owning patterns cannot destructure types with custom destruction;
+use valid field replacement or a library-provided consuming operation. External
+patterns obey field visibility.
 
 `if` and `match` are expressions. `while` has a Boolean condition and a
 Unit-valued body; `break` and `continue` target the nearest loop. `loop` is an
@@ -1032,7 +1092,9 @@ captures. Body bindings access capture referents under the resolved environment
 authority.
 Read invocation cannot mutate owned captures or exercise captured exclusive
 authority. Mutable invocation cannot leave captured storage uninitialized;
-consuming invocation may extract owned captures.
+consuming invocation may extract owned captures under §2's owned-field rules.
+Capture bindings do not upgrade borrowed storage to ownership; repair still
+requires the capture's writable permission.
 
 Treat environments as records for origin constraints, copyability, relocation,
 and destruction. Returning/storing a closure preserves captured dependencies.
@@ -1242,7 +1304,7 @@ Cleanup order is defined:
 
 - Locals: reverse declaration order.
 - Taken parameters: after locals, reverse parameter order.
-- Record fields: declaration order.
+- Record fields: declaration order, skipping transferred/absent fields on each path.
 - List elements: ascending index order.
 - Closure captures: written list order, or first lexical-use order for an inferred list.
 - Unbound temporaries: reverse completion order at the end of the full expression.
@@ -1271,6 +1333,14 @@ It may replace fields with valid initialized values, including through replace.
 Cleanup temporarily has writable authority even for an immutable owning binding.
 A trap in drop terminates hosted execution without unwinding; there is no
 double-unwind mechanism.
+
+A retained partial record has no parent hook to run; cleanup destroys only its
+currently initialized descendants, including on whole overwrite and early exit.
+Return acquisition precedes this cleanup, which must remain compatible with the
+frozen result and surviving caller storage. A remaining guard can exercise an
+external parent suspended by an extracted child; sibling storage disjointness does
+not make that cleanup safe. Unknown-family cleanup retains ordered effects rather
+than acquiring a Copy-only exemption.
 
 Destruction is an implicit use. A custom destructor conservatively uses the
 whole value, including borrowed referents; those dependencies remain valid
@@ -1578,6 +1648,10 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Plain match versus match move/mut | Inspect, consume, or exclusively access as declared |
 | Value versus reference-operand matching | Copy proved value payloads; lend view payloads from actual referent storage |
 | No-copy nominal without Drop | Transfer, reject duplication/Copy bounds, retain ordinary destructuring and field cleanup |
+| Owned record-field transfer / exact-hole repair / missing ancestor | Retain sibling places; reject whole partial use and projection through a moved ancestor |
+| Conditional field ownership at join or loop backedge | No repeated extraction; cleanup/overwrite destroys each present owner exactly once |
+| Extracted child versus remaining guard cleanup | Preserve caller-slot anchors, lineage, and ordered effects; reject incompatible cleanup |
+| Fresh owned temporary field versus borrow into temporary | Transfer owner with valid dependencies; no temporary lifetime extension |
 | Early ?/break/continue after prepared owning operands | Correct continuing state and cleanup |
 | Destructor reads a borrowed field | Owner survives through cleanup use |
 | Contextual closure parameters and read captures | Preserve expected logical modes; no inferred ownership/exclusivity repair |
@@ -1607,9 +1681,10 @@ parsed/checked authority.
 ### Combined design reviews before dependent implementation
 
 Logical reads, prepared-input callables, reference-preserving matching, nominal
-no-copy, origin-only variance, receiver lending, and dependency-bounded opaque
-returns above are accepted combined contracts, not delivered compiler support or
-proof of an optimal whole language. The prior blanket invariance and named-record
+no-copy, bounded owned-record field transfers, origin-only variance, receiver
+lending, and dependency-bounded opaque returns above are accepted combined
+contracts, not delivered compiler support or proof of an optimal whole language.
+The prior blanket invariance and named-record
 lending limits are not compatibility commitments. Implementation must preserve
 invocation domains, actual capability graphs, and ordered cleanup effects; a
 missing proof or unsupported representation diagnoses honestly.
@@ -1635,8 +1710,8 @@ callable returns accepted above.
 
 ### Deliberate boundaries
 
-This core defers self-reference/pinning, arbitrary partial moves, implicit erased
-callables, nested higher-ranked callable types, trait specialization/objects,
+This core defers self-reference/pinning, dynamic/indexed partial moves, implicit
+erased callables, nested higher-ranked callable types, trait specialization/objects,
 source foreign/raw access, concurrency, and external asynchronous retention.
 These are scoped omissions, not claims that safe coherent designs are impossible
 or unwanted forever. Unbounded inline layout and unbounded native specialization

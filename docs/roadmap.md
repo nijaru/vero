@@ -88,16 +88,19 @@ Implementation follows semantic dependency:
    Add nominal `#[no_copy]` independently of Drop/layout and keep moved availability,
    Copy bounds, MustUse, and complete destructuring distinct. Diagnose unsupported
    bracket-attribute forms rather than silently treating safety markers as comments.
-   Continue references, shared/exclusive views, stored borrowing, matching,
-   destructuring, and cleanup under that model.
+   Implement [bounded owned-record field transfers](core-design.md#owned-record-field-transfers)
+   with retained structural ownership, exact-hole repair, and path-qualified
+   initialization/cleanup. Preserve declared field order, actual capability graphs,
+   and result-versus-remaining-cleanup checks; do not project through missing
+   ancestors or leave borrowed-storage holes. Continue references, shared/exclusive
+   views, stored borrowing, matching, destructuring, and cleanup under that model.
 3. Complete user type abstraction across executable bodies, parameterized
    implementations, recursive parameterized data, finite type-changing recursive
    specialization, and trait composition with qualified members. Carry actual
    families through branch-qualified variant/element routes and ordered destruction
    effects: generic rejected-item recovery must not require Copy or fabricate DATA.
-   Preserve
-   declaration-scoped applications and minimum interface guarantees at abstract
-   checking boundaries; replace the cycle-identity limitation with proved finite
+   Preserve declaration-scoped applications and minimum interface guarantees at
+   abstract checking boundaries; replace the cycle-identity limitation with proved finite
    instance closure, not a recursion-depth heuristic.
 4. Implement contextual closures, frozen read-capture construction, and ordinary
    reference-receiver lending for named records and anonymous environments. Borrow
