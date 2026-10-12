@@ -92,7 +92,10 @@ Implementation follows semantic dependency:
    destructuring, and cleanup under that model.
 3. Complete user type abstraction across executable bodies, parameterized
    implementations, recursive parameterized data, finite type-changing recursive
-   specialization, and trait composition with qualified members. Preserve
+   specialization, and trait composition with qualified members. Carry actual
+   families through branch-qualified variant/element routes and ordered destruction
+   effects: generic rejected-item recovery must not require Copy or fabricate DATA.
+   Preserve
    declaration-scoped applications and minimum interface guarantees at abstract
    checking boundaries; replace the cycle-identity limitation with proved finite
    instance closure, not a recursion-depth heuristic.
@@ -108,7 +111,10 @@ Implementation follows semantic dependency:
    Keep constructor callable values within the same prepared-input model; no
    lifetime erasure, hidden allocation, or specialized source rechecking.
 5. Complete runtime allocation and synchronous resource contracts, including
-   owner metadata, recoverable failure, and explicit completion. Migrate core
+   atomic payload/metadata publication, nonallocating failure packaging, and
+   uninserted-owner recovery. Preserve each writer layer's acceptance accounting,
+   retained suffix, explicit completion, and callback-result cleanup. Consumption
+   does not prove native release or retryability. Migrate core
    numeric, collection, text, and error declarations to their designed contracts.
    Remove the top-level static-descriptor entry-error exclusion while preserving
    actual static-borrow validation and nonallocating reporting.

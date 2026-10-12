@@ -5,9 +5,10 @@ implementation or a stability milestone. [language.md](language.md) remains the 
 programs accepted by the current compiler. [constitution.md](constitution.md)
 owns purpose and design constraints; this document owns the concrete rules
 below. Changes to these rules are explicit design changes. Native qualification
-does not establish language soundness. The review questions in §12 are not closed
-design choices: settle the affected combined contract before implementing it.
-Scoped omissions and conservative compiler limits are not permanent language bans.
+does not establish language soundness. Section 12 distinguishes accepted combined
+contracts from remaining investigations; settle a new relationship before dependent
+implementation. Scoped omissions and conservative compiler limits are not permanent
+language bans.
 
 The core is a readable value language with checked ownership and borrowing.
 Ordinary inspection should not consume data. Taking ownership, obtaining
@@ -573,11 +574,32 @@ Index operations evaluate their index once. Core library contracts include:
 | `.try_reserve(additional)` | Typed allocation/capacity failure; contents unchanged |
 | `.try_push(move value)` | `Result[Unit, PushError[T]]`; failure returns the uninserted value |
 
-`PushError[T]` owns its `item` and allocation/capacity error. Reservation promises
-space for the stated additional insertions without another allocation. It does
-not promise recovery from OS termination. Fallible constructors must cover all
-of their own allocations, not just payload growth. No implicit allocator
-parameter is required in every signature.
+`PushError[T]` is an ordinary record with public `item: T` and
+`error: AllocationError` fields and no custom Drop on the wrapper. Consuming
+complete destructuring recovers both fields without allocation or destruction
+of T. It imposes no Copy, borrow-free, static, or no-Drop restriction on T;
+structural Copy and MustUse propagation remain ordinary rules.
+
+Growth prepares all required payload and owner metadata before publishing a
+successful change. Reservation promises space for the stated additional insertions
+without another allocation, including metadata for zero-sized elements. Refusal
+preserves the existing owner, contents, and capacity. For try_push, success transfers
+the prepared item into exactly one initialized element; refusal transfers it into
+Err.item instead. These are branch-qualified alternatives, not two independently
+usable owners. Preserve actual loans, suspension, readonly exposure, lineage,
+and eventual cleanup effects on either path. Neither path resets the continuing
+list's type/origin obligations.
+
+Refusal reporting and error packaging allocate nothing and do not run the item's
+destructor. Freeing unpublished allocator storage is not element destruction.
+Argument evaluation and later ordinary cleanup are outside that operation's
+promise: explicitly discarding PushError may run T's Drop, which may allocate or
+write through caller-reachable slots. Ordinary replacement/set likewise retains
+its destruction effects; it is not the no-Drop exchange of replace/swap.
+Fallible constructors cover every allocation they perform, not only payload
+growth; constructing their typed failure must not require another successful
+allocation. No promise covers OS termination, and no implicit allocator parameter
+is required in every signature.
 
 Element borrows prevent growth, removal, replacement, or destruction of
 conflicting storage. `.at` returns a copied value under its ordinary Copy bound;
@@ -1258,10 +1280,14 @@ type. Do not end loans merely because explicit source reads ended.
 
 Fallible flush, finish, close, and commit remain ordinary explicit operations.
 Dropping a resource does not certify successful completion. A consuming finish
-controls resource cleanup on both branches. Returning ownership with an error
-is not proof that the resource is still live or retryable: close can release a
-handle before reporting failure. Retry requires an API guarantee of a valid live
-state, whether the operation borrows or returns the resource. `#[must_use]` does
+controls resource cleanup on both branches and consumes the caller's capability
+unless it explicitly returns a still-live resource. Neither consumption nor an
+error proves successful external release, completed output, or durability.
+Returning ownership with an error is not proof that it is still live or retryable:
+close can release a handle before reporting failure. Retry requires an API
+guarantee of a valid live state, whether the operation borrows or returns the
+resource. Native close handling must obey the target's actual release/interruption
+contract; never blindly retry a possibly released descriptor. `#[must_use]` does
 not enforce successful completion. No implicit asynchronous completion is
 inferred from call return, cancellation, or drop.
 
@@ -1455,8 +1481,9 @@ Their contracts distinguish:
 - `write(input) -> Result[U64, WriteError]`: accepted count, possibly a prefix.
 - `write_all(input) -> Result[Unit, WriteError]`: all accepted or an error carrying
   the cumulative accepted count for this input.
-- `flush() -> Result[Unit, IoError]`: pending bytes submitted and underlying
-  flush attempted; remaining buffered bytes stay available for another flush.
+- `flush() -> Result[Unit, IoError]`: success drains pending bytes downstream and
+  the underlying flush succeeds; failure retains the unaccepted suffix and any
+  underlying pending state for another flush.
 - `finish()`: consuming fallible completion, including required close.
 - File synchronization: explicit durability operation, not flush or drop.
 
@@ -1467,26 +1494,49 @@ with no progress reports zero; a buffered failure after acceptance reports that
 progress. Nonempty zero-progress writes produce a NoProgress error, not an
 infinite write_all loop. Empty writes succeed with zero.
 
-A buffer may flush when full. Track submitted progress and retain only the
-unsubmitted accepted suffix. After a write/write_all error, the caller may retry
-only the unaccepted input suffix while the writer remains alive, not the original
-input. Previously accepted bytes remain the writer's responsibility until flush
-or explicit discard; a flush error must not invite resubmission of caller input.
-Dropping a buffer **does not flush**: discard pending bytes and release the
-underlying handle best-effort. Consuming finish failure releases it unless the
-API promises to return a still-live resource; a released handle is not a retryable
-writer merely because an error owns its representation.
+When a buffer retains accepted bytes, it copies them into owned storage rather than
+retaining a temporary caller view after the call. Direct downstream writes need
+no intermediate buffer copy. A buffer may flush when full. At each layer, submission
+means acceptance by the next writer, not necessarily by the OS. Retain only the
+suffix that the next writer has not accepted; that writer owns any accepted bytes
+still pending in its own buffer. For nested buffers, an inner acceptance of six
+out of eight bytes leaves two in the outer buffer, not eight or zero.
+
+After a write/write_all error, the caller may retry only the unaccepted input suffix
+while the writer remains alive, not the original input. Previously accepted bytes
+remain the writer's responsibility until flushing or declared discard. A repeated
+flush drains retained state and retries underlying flush even when the outer
+buffer is empty; it does not invite resubmission of caller input.
+
+Dropping a standard buffer **does not initiate flushing**: discard its pending
+bytes and ordinarily destroy the underlying writer. Standard owned sinks release
+handles best-effort; a user-defined underlying writer retains its declared cleanup
+effects. Consuming finish failure performs its specified cleanup/release attempt
+and leaves no usable writer unless the error explicitly guarantees a live returned
+resource. It does not promise successful external release, and an error owning a
+released representation cannot make retry safe.
 
 Provide scoped buffered-resource helpers as ordinary library APIs. On callback
 success, explicitly complete the resource and return the callback's success only
-if completion also succeeds. On callback failure, do not automatically flush or
-commit: discard pending buffer contents and release the underlying resource
-best-effort. Already-submitted bytes are not rolled back. Typed errors preserve
-the callback or completion cause and relevant progress; returning a recoverable
-resource requires an explicit validity guarantee. Drop remains infallible and
-never performs fallible flushing. Callback results cannot retain borrows of owned
-resource storage the helper completes/destroys. Durability remains a separate
-explicit choice.
+if completion also succeeds. On callback failure, the helper does not initiate
+flushing or commit: discard pending buffer contents and perform the resource's
+specified cleanup. Already-emitted bytes are not rolled back. If completion fails
+after callback success U, ordinarily destroy U unless the declared error explicitly
+returns it; its destructor effects do not disappear when success is withheld.
+
+Typed errors preserve the first failed requested stage as the primary callback or
+completion cause and relevant progress. If subsequent explicit release also reports
+failure, retain it separately without allocating to package the error. Best-effort
+cleanup errors do not replace the primary typed cause; traps retain the termination
+policy in §8. These helpers add no flushing/commit policy to Drop; user-defined
+cleanup still follows its ordinary checked effects. Returning a recoverable
+resource requires an explicit validity guarantee.
+
+Callback results cannot retain borrows of owned storage the helper destroys.
+Independently valid external results remain allowed, but their loans must also be
+compatible with completion and cleanup effects on external referents. Merely
+pointing outside the writer does not establish that compatibility. Durability
+remains a separate explicit choice.
 
 Argument indexes and read limits use U64, like collection counts. Reject limits
 unaddressable on the target without truncation. Decimal unsigned printing covers
@@ -1540,11 +1590,13 @@ the combined contracts. Permanent conformance cases should cover at least:
 | Abstract exclusive outgoing descriptors | Prove interface minimum; do not export stronger private facts |
 | Higher-ranked callback tries storing invocation-local borrow | Reject |
 | Recursive owned tree versus infinite inline layout | Accept finite indirection; reject infinite representation |
-| Try-push allocation failure | Contents unchanged; uninserted owner returned |
+| Try-push allocation failure / consuming error recovery | Owner/contents/capacity unchanged; exactly one branch-qualified item owner; nonallocating packaging, no item destruction |
 | Integer boundary, MIN / -1, MIN % -1, negative shift | Defined trap/result/zero behavior |
 | Invalid UTF-8 and text slicing boundary | Defined error, no replacement or hidden scan |
 | Custom application entry error / broken buffered output | Typed handling and explicit completion semantics |
 | Scoped completion / resource returned on error | Success follows completion; retry requires a live-state guarantee |
+| Nested buffered writers after partial acceptance / failed inner flush | Each layer owns its accepted bytes; repeated flush never duplicates caller input |
+| Completion failure after callback success | Ordinary success-value cleanup and external-loan effects remain checked |
 | Later local List/Result component constraints | One type per binding; unresolved/conflicting constraints diagnose |
 
 These are semantic obligations, not a soundness proof. Qualification uses

@@ -1007,7 +1007,10 @@ fn main() -> Result[Unit, alloc.AllocationError] {
 ```
 
 Fallible List growth, `try_push`, and other fallible allocating constructors are
-not implemented.
+not implemented. The [accepted collection contract](core-design.md#4-nominal-data-and-ordinary-containers)
+requires nonallocating rejected-item packaging and ordinary consuming recovery
+of arbitrary T, including its real loans and cleanup effects; existing variant/
+element family-route limitations do not justify a Copy-only API.
 
 ### Owning text
 
