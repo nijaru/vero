@@ -7,6 +7,17 @@
   load the entire documentation set. For semantic changes, read the constitution
   and affected combined contracts in the core design before compiler edits.
   Read the roadmap when changing priorities.
+- In design reviews, treat accepted contracts as revisable baselines, not proof
+  that restrictions are justified. A restriction needs a concrete safety, cost,
+  or readability reason and comparison with ordinary safe composition; compiler
+  convenience, existing tests, or another language's rule is not enough.
+- Separate semantic invariants, scoped omissions, and compiler limitations. Keep
+  current rejection in `docs/language.md`, intended behavior/review questions in
+  `docs/core-design.md`, and migration dependencies in `docs/roadmap.md`. Do not
+  promote a checker limitation into a language ban or implement unresolved
+  semantics to discover their meaning. Review interacting contracts, not isolated
+  syntax additions. State material trade-offs and unresolved choices rather than
+  claiming a universally optimal or sound language from comparisons or tests.
 - CPU-first means the owned-data parser/indexer in `examples/records/`, not
   self-hosting, packages, concurrency, FFI, hardware, or proof tools. Sibling
   projects supply workload evidence, not dependencies or migration targets.

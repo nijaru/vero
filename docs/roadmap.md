@@ -59,13 +59,25 @@ qualification workload tests that model rather than defining its limits.
 Implementation follows semantic dependency:
 
 1. Preserve declaration-checked access and generic/origin facts in one checked
-   model; separate taking ownership from binding writability.
-2. Implement references, shared/exclusive views, stored borrowing, reborrowing,
-   matching/destructuring, and cleanup under that model.
+   model; separate taking ownership from binding writability. Settle the relevant
+   [combined design reviews](core-design.md#combined-design-reviews-before-dependent-implementation)
+   before a slice depends on those choices, especially when extending traits or
+   callables. Unrelated review questions do not block otherwise settled work.
+2. Implement phased implicit exclusive call access for functions, methods,
+   replacement, and reborrowing under [the call contract](core-design.md#call-preparation-and-exclusive-activation).
+   Cover short-lived reads, retained conflicts, receiver identity, aborted
+   preparation, and cleanup effects; migrate the current staging-friction cases
+   to positive cases without weakening genuine ownership/lifetime negatives.
+   Parse compact nested shared references by type/prefix context without changing
+   binary logical-and or temporary-descriptor lifetime rules.
+   Continue references, shared/exclusive views, stored borrowing, matching,
+   destructuring, and cleanup under that model.
 3. Complete user type abstraction across executable bodies, parameterized
-   implementations, recursive parameterized data, and trait composition with
-   qualified members. Preserve declaration-scoped applications and minimum
-   interface guarantees at abstract checking boundaries.
+   implementations, recursive parameterized data, finite type-changing recursive
+   specialization, and trait composition with qualified members. Preserve
+   declaration-scoped applications and minimum interface guarantees at abstract
+   checking boundaries; replace the cycle-identity limitation with proved finite
+   instance closure, not a recursion-depth heuristic.
 4. Implement contextual closures, read-capture inference, concrete opaque callable
    returns, and constructor callable values without lifetime erasure or hidden
    allocation. Resolve opaque-origin/nested-return grammar before implementing
@@ -73,6 +85,8 @@ Implementation follows semantic dependency:
 5. Complete runtime allocation and synchronous resource contracts, including
    owner metadata, recoverable failure, and explicit completion. Migrate core
    numeric, collection, text, and error declarations to their designed contracts.
+   Remove the top-level static-descriptor entry-error exclusion while preserving
+   actual static-borrow validation and nonallocating reporting.
 
 Use the [language reference](language.md#accepted-core-work-not-yet-implemented)
 to identify unfinished parts of these dependency steps; do not redo delivered
@@ -151,7 +165,18 @@ Header generation and allocator pairing are separate from scalar calling shape.
 The current hosted runtime owns process signal/trap policy and borrows its entry
 context; embedding must explicitly resolve those assumptions before owners or
 callbacks escape. Internal `extern "C"` calls are not a public C or stable Vero ABI.
-Source FFI syntax and a general ABI are not specified by this roadmap.
+Source FFI syntax and a general ABI are not specified by this roadmap. Foreign
+execution also needs a reviewed floating-point environment policy: rounding and
+denormal state must not silently violate strict Vero numeric contracts.
+
+Decide observable ownership/access, allocation-failure ownership, initialization,
+cleanup, typed errors, and successful completion before implementing each runtime
+slice. Keep internal calling shapes explicit and Rust objects opaque. Rust as the
+runtime implementation, handle/layout choices, optimization strategy, and the
+hosted allocator do not constitute a stable language or foreign ABI. Public C
+layouts, escaping callbacks, runtime removal, and foreign trap/signal/FP policy
+wait for their bounded workloads, but must be reviewed before those interfaces
+are stabilized—not guessed during lowering.
 
 ## 4. Probe later constraints before stabilizing affected contracts
 

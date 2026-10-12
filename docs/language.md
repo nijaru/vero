@@ -218,11 +218,13 @@ element roles, and outputs choosing different input families on different paths,
 also diagnose `T010`. These limits do not restrict whole transfer to Copy or
 borrow-free arguments; the contents of a transferred opaque T retain their graph.
 Recursive calls must preserve type instantiations around each cycle; changing,
-growing, dropping, or duplicating type coordinates is unsupported.
+growing, dropping, or duplicating type coordinates is unsupported. This is the
+current instance validator's conservative limit, not a permanent prohibition on
+[demonstrably finite specialization](core-design.md#4-nominal-data-and-ordinary-containers).
 
 `import "rows.vro"` loads a file relative to the importing source. Its
 filename stem supplies the ASCII alias; `import "rows.vro" as records` chooses
-an explicit alias. Exported names use `rows.parse` or `records.Row`. `pub` exports
+an explicit alias. Exported names use `rows.parse` or `records.Index`. `pub` exports
 a declaration. Files are canonicalized and checked once; duplicate aliases are
 rejected. Import cycles are allowed because imports execute no initialization.
 The complete graph is registered before checking declarations and bodies.
@@ -283,6 +285,11 @@ Mutably borrowed descriptor slots may be replaced under their declared origin
 contract; this does not grant mutation of a shared descriptor's referent.
 
 Calls use ordinary expressions: `append(buffer, 65)` and `consume(buffer)`.
+The current checker activates exclusive argument loans eagerly, so nested reads
+such as `items.push(items.len())` or `append(items, items.at(0))` can diagnose
+`B002` even when staging the copied argument separately succeeds. The accepted
+[phased call contract](core-design.md#call-preparation-and-exclusive-activation)
+removes that restriction; compiler support is pending.
 The declared contract selects borrowing or ownership acquisition. Bindings,
 constructor fields, taking arguments, return and break values, block results,
 `?`, and consuming matches acquire values: Copy storage copies; whole affine
@@ -633,8 +640,10 @@ Recursively parameterized data, parameterized implementations, and generic
 slices are not implemented. Generic functions retain the
 [family relationship and cleanup limits](#generic-functions) above.
 ByteView and TextView use dedicated descriptor types rather than ordinary
-generic library aliases. Lexing always treats `&&` as logical-and,
-so nested reference tokens must be separated.
+generic library aliases. The current parser treats `&&` only as logical-and,
+so nested reference tokens must be separated (`& &T`, `& &place`). Compact
+nested-reference syntax in type/prefix positions is accepted in
+[the source contract](core-design.md#1-scope-and-source-conventions) but unimplemented.
 
 ## Expressions, control flow, and errors
 
@@ -1089,7 +1098,10 @@ restriction on their bodies.
 E may be any supported closed, sized value other than a reference or view;
 embedded borrows must be static, including inside inactive enum payloads. An
 origin argument cannot remain a function parameter even when it is phantom.
-Scalar, record, enum, and owned-container errors need not be IoError.
+Scalar, record, enum, and owned-container errors need not be IoError. The top-level reference/view
+exclusion is a compiler limitation scheduled for removal under the accepted
+[entry contract](core-design.md#11-errors-hosted-entry-and-io); genuinely static
+descriptors must not need an otherwise unnecessary wrapper.
 
 An entry error exits 1 after reporting its canonical type name and, for an enum,
 its outer variant to stderr. It does not print payloads or invoke user formatting.
@@ -1107,6 +1119,14 @@ these labels without reading source files at runtime. Traps, host panic/allocato
 abort, and process termination have no cleanup guarantee.
 
 ## Accepted core work not yet implemented
+
+Phased implicit exclusive call access, compact nested-reference syntax, finite
+type-changing recursive specialization, and static descriptor entry errors are
+accepted but unimplemented.
+A slice depending on an unresolved
+[combined design review](core-design.md#combined-design-reviews-before-dependent-implementation)
+must settle that relationship first; unrelated questions do not block settled
+work. Existing baselines are not decisions to preserve their restrictions indefinitely.
 
 Full generic family relationship/cleanup support, parameterized implementations,
 recursively parameterized data, and general traits with qualified member composition,

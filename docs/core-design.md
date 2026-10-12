@@ -5,7 +5,9 @@ implementation or a stability milestone. [language.md](language.md) remains the 
 programs accepted by the current compiler. [constitution.md](constitution.md)
 owns purpose and design constraints; this document owns the concrete rules
 below. Changes to these rules are explicit design changes. Native qualification
-does not establish language soundness.
+does not establish language soundness. The review questions in §12 are not closed
+design choices: settle the affected combined contract before implementing it.
+Scoped omissions and conservative compiler limits are not permanent language bans.
 
 The core is a readable value language with checked ownership and borrowing.
 Ordinary inspection should not consume data. Taking ownership, obtaining
@@ -43,10 +45,12 @@ An alias has no body: its required target may start on the next line, and
 newlines may occur within a continued type or before `where`. A newline after
 its complete target and bounds terminates the declaration.
 Calls, operands, captures, and written record initializers evaluate once,
-left-to-right. `&&` and `||` short-circuit. Lexing uses maximal munch: `&&` is
-always logical-and, not two reference tokens. Nested reference types/expressions
-require separated tokens (`& &T`, `& &place`). A reference to a temporary
-descriptor is still expression-local; spacing does not extend its lifetime.
+left-to-right. Binary `&&` and `||` short-circuit. Lexing uses maximal munch,
+but parsing follows the grammatical position: `&&T` in a type is two shared
+references, and prefix `&&place` is two shared borrows; binary `a && b` remains
+logical-and. Spaced `& &T` and `& &place` have the same meanings. Mandatory
+spacing is not a semantic requirement. A reference to a temporary descriptor
+is still expression-local; compact spelling does not extend its lifetime.
 
 Named functions have explicit parameter and result types. Infer local types,
 including missing collection/Result components, origin variables, and contextual
@@ -145,8 +149,44 @@ uninitialized hole or bypasses a suspended exclusive capability.
 Use exactly `move mut`, not `mut move` in declarations. The resolved parameter
 contract determines acquisition at `f(buffer)`: read, exclusively borrow, or take.
 An explicit `move buffer` may select acquisition before argument preparation.
-Mutable arguments require a writable place. Call loans are active during later
-argument evaluation and invocation; there is no two-phase borrowing.
+Mutable arguments require a writable place. Writability of a taken parameter's
+local binding is a body permission, not an additional caller obligation:
+`move x: T` and `move mut x: T` have the same taking contract.
+
+### Call preparation and exclusive activation
+
+Calls evaluate their receiver and arguments once, left-to-right. Implicit
+exclusive loans created by signature-directed argument preparation reserve their
+resolved storage during preparation and activate together immediately before
+invocation. This applies to ordinary functions, methods, mutable callable
+environment access, replace, and swap, not only builtins or the first argument.
+An automatically created exclusive reborrow uses the same phases; explicit
+`&mut` expressions still create ordinary active loans, and explicit `move` still
+acquires its value at its evaluation point.
+
+- A reservation protects storage identity and initialization. Conflicting moves,
+  replacement, destruction, writes, and exclusive access during preparation
+  diagnose; temporary shared reads are allowed.
+- Activation requires all argument preparations to have completed and every
+  conflicting shared or exclusive dependency to have ended. A copied value may
+  survive, but its embedded loans remain real dependencies. Copying a descriptor
+  never erases a borrow into the destination.
+- Preparation does not invoke the callee or perform its mutations. If preparation
+  exits through return, `?`, or divergence, no activation or invocation occurs.
+  Cancel the abandoned call's reservations, not actual retained descriptor loans;
+  prepared owners receive the existing ordered cleanup. Cleanup effects during
+  continuing preparation must also respect the reservation.
+- Reservation and activation preserve original places, descriptor-slot identity,
+  readonly exposure, and parent/child lineage. They neither manufacture exclusive
+  authority nor prematurely destroy an owner to end a conflict.
+
+Consequently `items.push(items.len())`, copying an independent Copy element with
+`items.push(items.at(0))`, and equivalent free-function calls are accepted when
+no conflicting dependency survives to activation. Returning a reference into
+items as an argument does not qualify merely because evaluating the expression
+has finished. These rules change access timing, not evaluation order, copying,
+allocation, ownership acquisition, or cleanup order. Compiler support is pending;
+the current compiler's eager exclusive access is not the intended restriction.
 
 The logical pass kind is chosen when a declaration is checked, under its
 bounds, and retained through specialization. An unconstrained generic read
@@ -415,11 +455,19 @@ Permit recursive definitions through references, List, or Box when physical
 inline layout is finite. Reject direct infinite inline layout and type-growing
 recursion that requires infinitely different concrete layouts. Copyability and
 layout use separate graph analyses; encountering a recursive declaration is
-not by itself an error. Recursive call components must retain their concrete
-type instantiations; type-changing polymorphic recursion is outside this core,
-even when a particular expansion might terminate. Origin arguments may reborrow
-for shorter calls. Diagnose the type-changing recursive edge rather than impose
-a language-wide arbitrary recursion-depth budget.
+not by itself an error. Recursive specialization must have a demonstrably finite closed instance graph.
+Type changes are not themselves a reason to reject a cycle: finite permutations
+and resetting an argument to a fixed concrete type can stabilize. For example,
+`visit[T](value: T, remaining: U64)` may recurse as `visit[U8](0, remaining - 1)`;
+only the initial and U8 instances are needed. Unbounded instance/layout growth
+must diagnose. Establish the recursive component's finite behavior under its
+symbolic parameters and declared bounds, including unused declarations; a favorable
+Copy/Never substitution cannot rescue an invalid body. This does not require proving
+runtime termination, rechecking specialized source, or assuming a runtime branch
+removes a checked type edge.
+Origin arguments may reborrow for shorter calls. A compiler unable to establish
+an otherwise valid finite case reports an implementation limit, not a permanent
+ban on type changes or a language-wide arbitrary recursion-depth rule.
 
 ## 5. Matching, destructuring, and control flow
 
@@ -627,10 +675,13 @@ type to be local and reject overlap. No implicit protocol objects, vtables,
 runtime casts, blanket specialization, or user-defined operator selection
 are introduced.
 
-An implementation inherits the requirement's logical pass/binding kinds;
-concrete Copy knowledge cannot silently replace its promised borrowing. Other
-signature facts match after substituting Self/types and renaming origin binders,
-including bounds, parameter/environment modes, and result relationships. Member
+An implementation inherits the requirement's logical passing kinds;
+concrete Copy knowledge cannot silently replace its promised borrowing. Writability
+of an owned parameter's local binding may differ: taking ownership already permits
+moving it into writable local storage. This does not change exclusive caller-slot
+access or environment invocation requirements. Other signature facts match after
+substituting Self/types and renaming origin binders, including bounds, caller-visible
+parameter/environment modes, and result relationships. Member
 names are unique within each trait and within a type's inherent member set.
 Different traits, and inherent versus trait members, may share a name. Unqualified
 lookup with multiple candidates diagnoses ambiguity; argument types and imports
@@ -667,12 +718,16 @@ A capturing closure does not coerce to it. Choosing a function-pointer
 representation permits an indirect call; generic concrete callables do not
 require that representation. Callable compatibility requires equal logical
 pass kinds after substitution, not merely equal value types and source modes.
+Owned parameter binding writability is local to the body and does not distinguish
+callable contracts; caller-slot exclusivity and environment access still do.
 Reject mismatches; an explicit ordinary wrapper can copy into its own temporary
 and call a borrowing implementation. Do not insert guessed ABI adaptations.
 A generic callable alias checks its target under the alias's declared bounds;
 substitution preserves the logical kinds already resolved there. Transparent
 expansion does not recheck that target under a concrete argument's Copy facts.
-For example, the accepted future callable surface distinguishes:
+Under this baseline, the callable surface distinguishes the following cases.
+The read-convention review in §12 must resolve their source expressibility before
+callable implementation; this mismatch is not a commitment to the final policy:
 
 ```vero
 type Observer[T] = fn(x: T) -> Unit
@@ -804,8 +859,10 @@ only by having an ordinary `call` method whose receiver mode maps to read,
 mutable, or taking environment access and whose remaining signature matches
 the bound. Reference-receiver lending methods do not silently satisfy this
 mapping. Consuming an environment cannot return a borrow into storage it
-destroys. This limit prevents a second environment-origin notation from
-competing with ordinary reference contracts.
+destroys. This is a scoped surface limit, not a safety prohibition on lending environments.
+A unified receiver-based lending contract remains under review in §12; do not
+invent a second lifetime mechanism or claim the named-record workaround is the
+optimal final model.
 
 ### Concrete opaque callable returns
 
@@ -871,7 +928,9 @@ before earlier locals in the enclosing lexical region. Taken parameters belong
 to the outer function region. Borrow last use is not destruction. Returning an
 owned value transfers it before source cleanup. Traps, allocator termination,
 host panic, and process termination do not unwind and promise no cleanup.
-Defined traps use status 70 and a best-effort source-located message.
+On the hosted route, defined traps use status 70 and a best-effort source-located
+message. Process status and diagnostic transport are hosted policy, not requirements
+on a future embedding or freestanding runtime.
 
 `Drop` is a reserved compiler-recognized trait. A defining module may supply
 one `drop(mut self: Type) -> Unit` implementation, checked as ordinary code.
@@ -882,7 +941,8 @@ bounds. It makes the type affine and runs before automatic field cleanup. It
 cannot be called explicitly, consume self, move out fields, or return an error.
 It may replace fields with valid initialized values, including through replace.
 Cleanup temporarily has writable authority even for an immutable owning binding.
-A trap in drop stops the process; there is no double-unwind mechanism.
+A trap in drop terminates hosted execution without unwinding; there is no
+double-unwind mechanism.
 
 Destruction is an implicit use. A custom destructor conservatively uses the
 whole value, including borrowed referents; those dependencies remain valid
@@ -971,8 +1031,10 @@ requests fusion. NaN payloads are not a portable contract.
 | Float to integer | `from_trunc`/`try_from_trunc` truncate toward zero, then check finiteness/range; trapping/typed OutOfRange respectively |
 | Exact float to integer | `try_from` rejects nonfinite/out-of-range values and reports Inexact for an in-range fractional value |
 
-Exact float conversion preserves signed zero and same-signed infinity; NaN
-cannot satisfy exactness. There is no implicit float/integer conversion or
+Exact conversions with floating destinations preserve signed zero and same-signed
+infinity; NaN cannot satisfy exactness. Integer destinations have no signed zero:
+exact float-to-integer conversion accepts either floating zero as integer zero,
+and rejects infinity/NaN as out of range. There is no implicit float/integer conversion or
 unchecked backend cast. Targets unable to preserve these contracts diagnose
 rather than relax them.
 
@@ -1057,9 +1119,10 @@ infallible conveniences may terminate. OS process termination is not recoverable
 through an allocation-result promise.
 
 Hosted `main()` has no parameters and returns Unit, I64, Result[Unit, E], or
-Result[I64, E]. E may be any closed, sized, non-reference/non-slice value type
-whose embedded borrows are static; Copy scalar, record, enum, and owned container
-errors are accepted. Unit success exits zero; I64 success must be 0–255 or trap
+Result[I64, E]. E may be any closed, sized value whose actual embedded borrows
+are static, including static references/views, scalars, records, enums, and owned
+containers. A wrapper is not required solely to hide a static descriptor. A type
+bound alone does not prove that a borrowed value comes from static storage. Unit success exits zero; I64 success must be 0–255 or trap
 with status 70. Err exits one after normal cleanup. Generated reporting is
 best-effort, nonallocating, and names the qualified error type plus its outer
 variant for an enum; non-enum errors get only the type name. It does not format
@@ -1139,7 +1202,12 @@ the combined contracts. Permanent conformance cases should cover at least:
 
 | Program relationship | Required outcome |
 |---|---|
-| Owned writable parameter modifies and returns its buffer | Same owner transfers; no clone |
+| Owned writable parameter modifies and returns its buffer | Same owner transfers; no clone; local writability does not change caller compatibility |
+| Nested read during mutable function/method argument preparation | Accept when the read ends before activation; preserve evaluation order |
+| Prepared mutable call with retained overlapping borrow or receiver-invalidating argument | Reject; Copy does not erase embedded dependencies |
+| Abandoned call / cleanup during argument preparation | No invocation; preserve acquisition and ordered cleanup effects |
+| Finite type-changing recursive specialization | Accept proved finite closure; reject unbounded growth |
+| Static descriptor versus a wrapper containing it as entry error | Same validity requirement; no arbitrary top-level descriptor exclusion |
 | Generic read parameter returning reference to implicit slot | Reject for every specialization |
 | Explicit reference getter returning field/element | Preserve incoming origin |
 | Copying a descriptor-valued field | Preserve referent, not container-slot, origin |
@@ -1170,6 +1238,34 @@ independently specified results, invalid counterparts, native execution, and
 source-located diagnostics. Formatting and structured diagnostics use the same
 parsed/checked authority.
 
+### Combined design reviews before dependent implementation
+
+The existing read-default modes are the baseline, not evidence of an optimal
+whole design. Resolve these questions across their callers before extending the
+affected surface; do not implement an unresolved relationship to discover its meaning.
+
+- **Logical read conventions:** concrete Copy snapshots and generic shared reads
+  currently differ, including naturally written callable types (§7). Compare a
+  uniform logical read contract against explicitly expressible snapshot/borrow
+  contracts across parameters, traits, callable aliases, closures, and patterns.
+  Preserve independently checked bodies and observable semantics; no silent
+  specialization upgrade or guessed adaptation.
+- **Variance:** blanket invariance is conservative. Determine which shared,
+  transferred, and nominal relationships can safely shorten origins together
+  with writable projections. The mutable-container insertion hazard justifies
+  rejecting unsafe reinterpretation, not a universal ban on safe shortening.
+- **Environment lending:** review one receiver-based contract for methods, named
+  callable records, and closures returning views into their own storage. Such
+  views must retain the environment loan and suspend conflicting mutation;
+  consuming invocation cannot lend from destroyed storage.
+- **Nominal affinity:** a scalar-backed one-shot permit should not need a dummy
+  destructor solely to prevent copying. Review an explicit nonduplication choice
+  independently of cleanup, while keeping Copy structural and nonallocating.
+
+These are unresolved alternatives, not approved syntax additions. Named callable
+records, explicit origins, and conservative invariance remain available baselines,
+not proof that their current restrictions are the preferred final interfaces.
+
 ### Investigations, not accepted conveniences
 
 An allocation-preserving consuming reset to a fresh empty collection state may
@@ -1185,11 +1281,13 @@ concrete opaque callable returns.
 
 ### Deliberate boundaries
 
-This core rejects self-reference/pinning, arbitrary partial moves, type-growing
-recursive specialization, implicit erased callables, nested higher-ranked
-callable types, trait specialization/objects, source foreign/raw access,
-concurrency, and external asynchronous retention. Do not silently approximate
-those relationships. Future external operations must keep access outstanding
+This core defers self-reference/pinning, arbitrary partial moves, implicit erased
+callables, nested higher-ranked callable types, trait specialization/objects,
+source foreign/raw access, concurrency, and external asynchronous retention.
+These are scoped omissions, not claims that safe coherent designs are impossible
+or unwanted forever. Unbounded inline layout and unbounded native specialization
+remain actual rejection conditions. Do not silently approximate unsupported
+relationships. Future external operations must keep access outstanding
 until actual completion; cancellation/drop alone cannot imply quiescence.
 
 The contract is ready to guide implementation of the scoped core, not a claim

@@ -42,7 +42,13 @@ Generic abstraction, callbacks, borrowing, and collection access must follow
 one core model, not acquire independent builtin-only exceptions. Design that
 model and its source contracts before implementing the corresponding features.
 Established programming patterns inform the design; workloads test it rather
-than gate every predictable capability.
+than gate every predictable capability. Restrictions must earn their safety,
+predictability, cost, or readability benefit against ordinary safe composition.
+A current rejection is evidence about the compiler, not by itself a language
+requirement. Keep implementation limits and scoped omissions distinguishable
+from semantic invariants; accepted contracts remain open to justified correction.
+Compare author rationale and whole-model trade-offs rather than collecting
+features or treating another language's choice as proof of optimality.
 Serialization and application-specific protocols belong in libraries, not a
 growing set of language keywords.
 
