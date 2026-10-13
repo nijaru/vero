@@ -70,11 +70,6 @@ pub(super) fn check(
                 name: parameter.name.clone(),
                 // Freeze only after ALL input well-formedness facts are known.
                 passing: ir::Passing::Shared,
-                adjustment: if matches!(ty, Ty::Reference { .. }) {
-                    ir::ArgumentAdjustment::Reference
-                } else {
-                    ir::ArgumentAdjustment::Value
-                },
                 mutable: parameter.mutable,
                 ty,
             });

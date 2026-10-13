@@ -532,7 +532,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
         "enum Wrapper{from(I64)}\ntype Alias=Wrapper\nfn main()->I64{match Alias.from(7){Alias.from(n)=>{n}}}",
         "type Gate['a]=I64 where 'a:'static\nfn main()->I64{Gate.from(1)}",
         "fn main()->I64{let I64=1;I64.wrapping_add(2)}",
-        "fn main()->I64{let n=1;I64.from(&n)}",
+        "fn main()->I64{let n=1;I64.from(*(&n))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
@@ -1185,7 +1185,7 @@ fn reset['a](move slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choic
     }
     for (body, code) in [
         (
-            "let packet=factory();match packet{Packet.Data(data)=>{consume(move data)}}",
+            "let packet=factory();match packet{Packet.Data(data)=>{consume(move *data)}}",
             "B001",
         ),
         (

@@ -335,22 +335,12 @@ impl Elaborator<'_> {
                 ty.clone()
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                // A reference argument may already be a descriptor or may need
-                // a borrow of its value. Infer the expression first, then match
-                // the declared shell: its referent is not an unconditional
-                // expected result for a nested call.
-                let context = match (&expected, parameter.adjustment) {
-                    (Ty::Reference { .. }, crate::ir::ArgumentAdjustment::Reference) => None,
-                    _ => Some(&expected),
-                };
-                self.expr(syntax, context, false, admitted && continuing)?
+                self.expr(syntax, Some(&expected), false, admitted && continuing)?
             };
-            // Adjustment resolves only descriptor shells here; operational
-            // checking must still prove the required storage and authority.
-            let actual = if parameter.adjustment == crate::ir::ArgumentAdjustment::Reference {
-                self.argument_type(&actual, &expected, span)?
+            let actual = if id == 0 && receiver.is_some() {
+                self.receiver_type(&actual, &expected, span)?
             } else {
-                self.value_argument_type(&actual, &expected, span)?
+                actual
             };
             self.constrain(&actual, &expected, span)?;
             continuing &= self.inhabited(&actual) != Some(false);
@@ -428,13 +418,8 @@ impl Elaborator<'_> {
             .as_ref()
             .is_none_or(|ty| self.inhabited(ty) != Some(false));
         for (syntax, (_, expected)) in args.iter().zip(&header.parameters) {
-            let context = if let Ty::Reference { referent, .. } = expected {
-                referent.as_ref()
-            } else {
-                expected
-            };
-            let ty = self.expr(syntax, Some(context), false, admitted && continuing)?;
-            let ty = self.argument_type(&ty, expected, syntax.span)?;
+            let ty = self.expr(syntax, Some(expected), false, admitted && continuing)?;
+            self.constrain(&ty, expected, syntax.span)?;
             continuing &= self.inhabited(&ty) != Some(false);
         }
         let output = if continuing {

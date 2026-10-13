@@ -154,8 +154,9 @@ nodes before duplicating arguments; it does not impose an alias-chain or
 nominal-recursion depth limit.
 
 Function templates resolve once under rigid parameters and complete input facts.
-Headers freeze Passing and value-versus-written-reference adjustment only after
-input well-formedness and final Copy classification. `src/check/bodies.rs`
+Headers freeze Passing only after input well-formedness and final Copy
+classification. Ordinary argument inference matches the complete written type;
+there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`
 elaborates every declaration before its access walk, then uses typed call
 postorder to expose checked callee route proposals. Each original body is checked
 once, including unused source; declaration IDs are restored before global
@@ -194,9 +195,13 @@ incoming grants. Associated-function alias arguments and function arguments use
 distinct source sites. A bound on a phantom alias parameter cannot anchor an unrelated function
 origin merely because both applications occur in one call.
 
-Argument adjustment uses the declared type and frozen Passing, not the member
-name, for both receivers and ordinary arguments. It constructs the same borrow/dereference operations as source expressions,
-retaining read-only clamps and original descriptor-slot identity. Source borrows and argument adjustments have distinct loan, current-value, and
+Only dot receiver adjustment uses the declared type and frozen Passing to construct
+borrow/dereference operations. Ordinary function, qualified-method, and intrinsic
+inputs require explicit source borrows/dereferences/reborrows, preserving the
+complete descriptor shell in inference. Operational argument preparation does not
+coerce early: original storage and acquisition are checked before final adaptation.
+Receiver elaboration retains read-only clamps and original descriptor-slot identity.
+Source borrows and receiver adjustments have distinct loan, current-value, and
 inferred-origin identities even when they share a source span. No fabricated
 span is needed to distinguish implicit operations. The adjusted receiver
 is the first prepared argument in the ordinary call path; outgoing authority,

@@ -7,7 +7,7 @@ use crate::{
         typing::{Call, Typing},
     },
     ir::{
-        ArgumentAdjustment, IntegerType, Passing,
+        IntegerType, Passing,
         parameters::{Parameter, TypeParameter, TypeRequirement},
     },
     source::Result,
@@ -132,11 +132,6 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
             assert_eq!(signature.parameters.origins.len(), 1);
             assert_eq!(signature.params[0].passing, Passing::Take);
             assert_eq!(signature.params[1].passing, Passing::Shared);
-            assert_eq!(signature.params[0].adjustment, ArgumentAdjustment::Value);
-            assert_eq!(
-                signature.params[2].adjustment,
-                ArgumentAdjustment::Reference
-            );
             assert!(program.needs_drop(&signature.params[0].ty));
             assert!(program.has_drop_hook(&signature.params[0].ty));
             Ok(())

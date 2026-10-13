@@ -48,7 +48,7 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
         "type Byte=U8\nstruct Pair{a:I8,b:Byte}\nfn main()->I64{let p=Pair{a:-128,b:255};let Pair{a,b}=p;I64.from(a)+I64.from(b)}",
         "fn main()->I64{var values:List[U16]=list();let n=65535;values.push(n);I64.from(values.at(0))}",
         "fn main()->I64{let _=U8.try_from(300);let _=U8.from(-1);0}",
-        "fn main()->I64{let n:U8=1;let _=I64.from(&n);0}",
+        "fn main()->I64{let n:U8=1;let _=I64.from(*(&n));0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }

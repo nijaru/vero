@@ -1,5 +1,4 @@
 mod applications;
-mod arguments;
 mod assignment;
 mod calls;
 mod capabilities;
@@ -17,6 +16,7 @@ mod memory;
 mod operators;
 mod outgoing;
 mod reachability;
+mod receivers;
 mod references;
 mod selection;
 

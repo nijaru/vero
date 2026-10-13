@@ -159,18 +159,10 @@ pub(crate) struct PreparedOperand {
     pub storage: OperandStorage,
 }
 
-// Frozen from the declaration, never reconstructed from an actual type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ArgumentAdjustment {
-    Value,
-    Reference,
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
     pub passing: Passing,
-    pub adjustment: ArgumentAdjustment,
     pub mutable: bool,
     pub ty: Ty,
 }

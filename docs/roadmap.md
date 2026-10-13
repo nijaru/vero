@@ -69,9 +69,10 @@ read preparation/ABI proposal rather than adding a second mode family alongside 
 Owned values may use an efficient by-value or by-address machine convention without
 changing source ownership. Do not rerun generic source checking during specialization.
 
-Migrate ordinary argument adjustment to explicit & / &mut / reborrowing. Only dot
-and callable receivers retain their documented adjustment. Qualified methods take
-ordinary explicit receiver arguments. Implement immediate-call reservations with
+Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
+including qualified receivers and intrinsic inputs. Dot receiver elaboration is
+separate; source parameter modes and callable receivers still need migration.
+Implement immediate-call reservations with
 frozen places, simultaneous activation, no first-class reservation value, and
 correct cancellation before crossed cleanup. Preserve genuine retained-loan negatives.
 

@@ -54,7 +54,6 @@ fn program(arities: &[usize]) -> CheckedProgram {
             .map(|index| Param {
                 name: format!("p{index}"),
                 passing: Passing::Shared,
-                adjustment: crate::ir::ArgumentAdjustment::Value,
                 mutable: false,
                 ty: rigid(id, index),
             })
@@ -317,7 +316,6 @@ fn origins_share_machine_instances_without_becoming_runtime_arguments() {
             name: format!("input{index}"),
             ty: reference(origin),
             passing: Passing::ReadCopy,
-            adjustment: crate::ir::ArgumentAdjustment::Reference,
             mutable: false,
         });
         program.functions[0].locals.push(Local {

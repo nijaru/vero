@@ -1,30 +1,15 @@
 use super::FunctionChecker;
-use crate::ir::{ArgumentAdjustment, Expr, Passing, Ty, loans::Access};
+use crate::ir::{Expr, Passing, Ty, loans::Access};
 use crate::source::{Result, Span};
 
 impl FunctionChecker<'_> {
-    pub(super) fn adjust_argument(
-        &mut self,
-        value: Expr,
-        expected: &Ty,
-        passing: Passing,
-        span: Span,
-    ) -> Result<Expr> {
-        self.adjust_declared_argument(
-            value,
-            expected,
-            passing,
-            ArgumentAdjustment::Reference,
-            span,
-        )
-    }
-
-    pub(super) fn adjust_declared_argument(
+    // Dot receivers alone may elaborate a borrow or follow descriptor shells.
+    // Ordinary arguments arrive with their explicitly written value/type.
+    pub(super) fn adjust_receiver(
         &mut self,
         mut value: Expr,
         expected: &Ty,
         passing: Passing,
-        adjustment: ArgumentAdjustment,
         span: Span,
     ) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
@@ -34,9 +19,6 @@ impl FunctionChecker<'_> {
         // read-only clamp; origins and referent types are checked afterward.
         while value.ty.reference_depth() > expected.reference_depth() {
             value = self.dereference(value, span, false)?;
-        }
-        if adjustment == ArgumentAdjustment::Value {
-            return Ok(value);
         }
         let Ty::Reference { access, .. } = expected else {
             return Ok(value);

@@ -165,7 +165,12 @@ fn extend(move mut input: Bytes) -> Bytes { input.push(65); input }
 ```
 
 Calls currently use `append(buffer,65)` and `consume(buffer)`: the signature selects
-borrow/copy/take and reference adjustment. Ordinary mutable argument access is eager;
+borrow/copy/take, but ordinary inputs must have the written parameter's type.
+Free, qualified, and intrinsic arguments never implicitly borrow, dereference, or
+reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as needed.
+A taking `&mut T` argument transfers an existing descriptor unless the caller creates
+a child; its written reference type does not request an automatic reborrow.
+Ordinary mutable argument access is eager;
 `items.push(items.len())` or a free-function equivalent may reject B002 while staging
 the independent Copy argument succeeds. The old proposal to unify nonowning reads is
 superseded, not pending work to implement. The new immediate-call reservation protocol
@@ -219,16 +224,17 @@ implementations and type/origin-parameterized members on supported targets are c
 under their own declared binders/bounds; type-parameterized impl targets are not yet
 supported. Type and member applications retain their separate vectors.
 
-Current reference adjustment is shared by dot, qualified, and ordinary function calls:
+Only dot receivers have implicit reference adjustment. Qualified calls such as
+`Counter.peek(&counter)` supply their receiver as an ordinary explicit argument.
 
-| Parameter shape | Current adjustment |
+| Receiver shape | Current dot adjustment |
 |---|---|
-| `x: &T` | Copy descriptor or shared-borrow a T place |
-| `x: &mut T` | Read an existing exclusive descriptor without exclusive referent use |
-| `move x: &mut T` | Reborrow writable T/existing descriptor, or explicitly transfer descriptor |
-| `mut x: &mut T` | Borrow an existing writable descriptor slot; no invented temporary slot |
+| `self: &T` | Copy descriptor or shared-borrow a T place |
+| `self: &mut T` | Read an existing exclusive descriptor without exclusive referent use |
+| `move self: &mut T` | Reborrow writable T/existing descriptor, or transfer a fresh/explicitly moved descriptor |
+| `mut self: &mut T` | Borrow an existing writable descriptor slot; no invented temporary slot |
 
-Excess reference shells may dereference to the declared type under access checks.
+Excess receiver shells may dereference to the declared type under access checks.
 Readonly paths never grant exclusive authority; borrowed affine referents cannot be
 extracted. Returned loans follow the adjusted referent, not a temporary receiver slot.
 Taking an owned receiver acquires at `value.method()`; `(move value).method()` remains

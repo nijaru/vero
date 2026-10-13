@@ -532,7 +532,6 @@ mod tests {
         program.signatures[0].params.push(Param {
             name: "value".into(),
             passing: Passing::Take,
-            adjustment: crate::ir::ArgumentAdjustment::Value,
             mutable: false,
             ty: ty.clone(),
         });

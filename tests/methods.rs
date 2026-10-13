@@ -31,7 +31,7 @@ impl Counter {
         "let c=Counter.new(1);let p=c.peek['_]();*p",
         "let c=Counter.new(1);let n=(move c).take();c.get()+n",
         "let c=Counter.new(1);c.take()",
-        "let c=Counter.new(1);Counter.read_ref(c)",
+        "let c=Counter.new(1);Counter.read_ref(&c)",
         "var c=Counter.new(1);Counter.add(c,2);Counter.get(c)",
         "var c=Counter.new(1);(&mut c).bump(2);c.get()",
         "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",

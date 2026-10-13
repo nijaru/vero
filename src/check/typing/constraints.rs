@@ -8,8 +8,7 @@ use crate::{
 
 enum Context {
     Value,
-    Argument,
-    WholeArgument,
+    Receiver,
     Join,
     Match(MatchMode),
 }
@@ -152,47 +151,17 @@ impl Elaborator<'_> {
         }
     }
 
-    pub(super) fn value_argument_type(
-        &mut self,
-        actual: &Ty,
-        expected: &Ty,
-        span: Span,
-    ) -> Result<Ty> {
-        let actual = self.resolved(actual);
-        let expected = self.resolved(expected);
-        if self.inhabited(&actual) == Some(false) {
-            return Ok(actual);
-        }
-        if matches!(actual, Ty::TypeVariable(_)) {
-            self.defer_constraint(actual, expected.clone(), span, Context::WholeArgument);
-            return Ok(expected);
-        }
-        // An inferred whole type includes descriptor shells. Only a written
-        // reference contract may manufacture a descriptor during adjustment.
-        let mut contents = &actual;
-        if !matches!(expected, Ty::TypeVariable(_)) {
-            while contents.reference_depth() > expected.reference_depth() {
-                let Ty::Reference { referent, .. } = contents else {
-                    break;
-                };
-                contents = referent;
-            }
-        }
-        self.constrain_shape(contents, &expected, span)?;
-        Ok(expected)
-    }
-
-    pub(super) fn argument_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
+    pub(super) fn receiver_type(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<Ty> {
         let actual = self.resolved(actual);
         if self.inhabited(&actual) == Some(false) {
             return Ok(actual);
         }
         let expected = self.resolved(expected);
         if matches!(actual, Ty::TypeVariable(_)) || matches!(expected, Ty::TypeVariable(_)) {
-            self.defer_constraint(actual, expected.clone(), span, Context::Argument);
+            self.defer_constraint(actual, expected.clone(), span, Context::Receiver);
             return Ok(expected);
         }
-        let (actual, expected_contents) = argument_contents(&actual, &expected);
+        let (actual, expected_contents) = receiver_contents(&actual, &expected);
         self.constrain(actual, expected_contents, span)?;
         Ok(expected.clone())
     }
@@ -262,24 +231,11 @@ impl Elaborator<'_> {
                     }
                 }
                 self.constrain_shape(value, &expected, constraint.span)?;
-            } else if matches!(constraint.context, Context::WholeArgument) {
-                if self.inhabited(&actual) != Some(false) {
-                    let mut contents = &actual;
-                    if !matches!(expected, Ty::TypeVariable(_)) {
-                        while let Ty::Reference { referent, .. } = contents {
-                            if contents.reference_depth() <= expected.reference_depth() {
-                                break;
-                            }
-                            contents = referent;
-                        }
-                    }
-                    self.constrain_shape(contents, &expected, constraint.span)?;
-                }
-            } else if matches!(constraint.context, Context::Argument)
+            } else if matches!(constraint.context, Context::Receiver)
                 && !matches!(actual, Ty::TypeVariable(_))
                 && !matches!(expected, Ty::TypeVariable(_))
             {
-                let (actual, expected) = argument_contents(&actual, &expected);
+                let (actual, expected) = receiver_contents(&actual, &expected);
                 self.constrain_shape(actual, expected, constraint.span)?;
             } else {
                 self.constrain_shape(&actual, &expected, constraint.span)?;
@@ -289,32 +245,22 @@ impl Elaborator<'_> {
     }
 }
 
-fn argument_contents<'a>(mut actual: &'a Ty, expected: &'a Ty) -> (&'a Ty, &'a Ty) {
-    let mut tail = expected;
-    while let Ty::Reference { referent, .. } = tail {
-        tail = referent;
-    }
-    // Match the written descriptor shell before inferring its referent. An
-    // unresolved T can itself be a reference: stripping "excess" shells here
-    // would silently choose I64 instead of &mut I64 for reference(&parent).
-    let infer_referent = matches!(tail, Ty::TypeVariable(_));
-    if !infer_referent {
-        while actual.reference_depth() > expected.reference_depth() {
-            let Ty::Reference { referent, .. } = actual else {
-                unreachable!("reference depth");
-            };
-            actual = referent;
-        }
+fn receiver_contents<'a>(mut actual: &'a Ty, expected: &'a Ty) -> (&'a Ty, &'a Ty) {
+    while actual.reference_depth() > expected.reference_depth() {
+        let Ty::Reference { referent, .. } = actual else {
+            unreachable!("reference depth");
+        };
+        actual = referent;
     }
     if let Ty::Reference { referent, .. } = expected {
         if matches!(actual, Ty::Reference { .. })
-            && (infer_referent || actual.reference_depth() == expected.reference_depth())
+            && actual.reference_depth() == expected.reference_depth()
         {
             let Ty::Reference {
                 referent: inner, ..
             } = actual
             else {
-                unreachable!("reference argument shell");
+                unreachable!("reference receiver shell");
             };
             actual = inner;
         }

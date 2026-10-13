@@ -31,68 +31,6 @@ fn bind_local(
 }
 
 #[test]
-fn whole_type_argument_transfer_does_not_become_a_reference_reborrow() {
-    let inputs = [crate::check::Input {
-        name: "main".into(),
-        syntax: crate::parser::parse(
-            "fn f['a](move r:&'a mut I64)->&'a mut I64{r}\nfn main()->I64{0}",
-            0,
-        )
-        .unwrap(),
-        imports: Default::default(),
-        standard: None,
-    }];
-    let program = crate::check::check(&inputs).unwrap();
-    let ast::Decl::Function(syntax) = &inputs[0].syntax.declarations[0] else {
-        panic!()
-    };
-    let names = Names {
-        inputs: &inputs,
-        symbols: vec![Default::default()],
-        methods: Default::default(),
-        aliases: crate::check::aliases::Aliases::new(vec![]),
-    };
-    for adjustment in [
-        crate::ir::ArgumentAdjustment::Value,
-        crate::ir::ArgumentAdjustment::Reference,
-    ] {
-        let prepared =
-            crate::check::body::Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();
-        let routes = Default::default();
-        let mut checker = FunctionChecker::new(&program, &routes, 0, prepared);
-        checker.live.insert(0);
-        let span = syntax.body.tail.as_ref().unwrap().span;
-        let ty = program.signatures[0].params[0].ty.clone();
-        let mut value = checker.expression(ty.clone(), ExprKind::Local(0), span);
-        value.place = Some(Place {
-            root: PlaceRoot::Local(0),
-            fields: vec![],
-        });
-        value.borrowing = checker.states[&0].borrowing.clone();
-        let value = checker
-            .adjust_declared_argument(value, &ty, Passing::Take, adjustment, span)
-            .unwrap();
-        let value = checker.argument(value, Passing::Take).unwrap();
-        match adjustment {
-            crate::ir::ArgumentAdjustment::Value => {
-                assert!(matches!(value.kind, ExprKind::Move(_)));
-                assert!(
-                    checker.states[&0].moved,
-                    "whole T transfers the descriptor owner"
-                );
-            }
-            crate::ir::ArgumentAdjustment::Reference => {
-                assert!(matches!(value.kind, ExprKind::Borrow(_)));
-                assert!(
-                    !checker.states[&0].moved,
-                    "written &mut retains ordinary reborrow adjustment"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let syntax = crate::parser::parse(
         "fn f['a,'b](move r:&'a mut &'b mut I64)->I64 where 'b:'a {0}",
@@ -140,7 +78,6 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             params: vec![Param {
                 name: "r".into(),
                 passing: Passing::Take,
-                adjustment: crate::ir::ArgumentAdjustment::Reference,
                 mutable: false,
                 ty: outer.clone(),
             }],

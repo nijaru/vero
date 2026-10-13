@@ -115,7 +115,7 @@ fn elided(value:&I64)->&I64{value}
         "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",&n);I64.from(p.select['static](b\"S\",&n).len())",
         "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](p,b\"S\",&n).len())",
         "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",&n);I64.from(p.borrow['_]().len())",
-        "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](p).len())",
+        "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](&p).len())",
         "let n=1;*elided(&n)",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
@@ -144,7 +144,7 @@ fn elided(value:&I64)->&I64{value}
             "B003",
         ),
         (
-            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);let r=Pair['static,'static].borrow['static](p);r.len();0",
+            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);let r=Pair['static,'static].borrow['static](&p);r.len();0",
             "B003",
         ),
     ] {
@@ -195,7 +195,7 @@ fn main()->Result[I64,IoError]{
     a.print()?
     print_view(a.independent['static](b"S"))?
     a.bump()
-    print_i64(*r.Row['_].peek['_](a))?
+    print_i64(*r.Row['_].peek['_](&a))?
     var b=r.Row.new(b"B")
     var p=&mut a
     p.redirect(&mut b)

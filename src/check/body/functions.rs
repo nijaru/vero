@@ -53,19 +53,12 @@ impl FunctionChecker<'_> {
                 isolated = Some((self.hypothetical(), values.len()));
             }
             let contextual = header.ty(&parameter.ty);
-            let (value, adjustment_span) = if let Some((value, receiver_span)) = receiver.take() {
-                (value, receiver_span)
+            let value = if let Some((value, receiver_span)) = receiver.take() {
+                self.adjust_receiver(value, &contextual, parameter.passing, receiver_span)?
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                (self.expr(syntax, None)?, syntax.span)
+                self.expr(syntax, None)?
             };
-            let value = self.adjust_declared_argument(
-                value,
-                &contextual,
-                parameter.passing,
-                parameter.adjustment,
-                adjustment_span,
-            )?;
             if self.program.inhabited(&value.ty)
                 && !self.inference.numeric_compatible(&value.ty, &contextual)
             {

@@ -391,7 +391,6 @@ impl FunctionChecker<'_> {
                 isolated = Some((self.hypothetical(), args.len()));
             }
             let value = self.expr(syntax, None)?;
-            let value = self.adjust_argument(value, &ty, pass, syntax.span)?;
             let value = self.coerce(value, &ty)?;
             let value = self.argument(value, pass)?;
             stopped |= !self.program.inhabited(&value.ty);

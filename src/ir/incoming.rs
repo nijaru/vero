@@ -254,7 +254,6 @@ mod tests {
                 params: vec![Param {
                     name: "row".into(),
                     passing: Passing::ReadCopy,
-                    adjustment: crate::ir::ArgumentAdjustment::Reference,
                     mutable: false,
                     ty: Ty::Reference {
                         origin: outer,
