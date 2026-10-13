@@ -601,7 +601,10 @@ impl<'a> FunctionChecker<'a> {
             self.cleanup_regions.push();
             let checked = match &statement.kind {
                 ast::StmtKind::Let {
-                    annotation, value, ..
+                    name,
+                    annotation,
+                    value,
+                    ..
                 } => {
                     let annotation = annotation
                         .as_ref()
@@ -621,9 +624,10 @@ impl<'a> FunctionChecker<'a> {
                         value
                     };
                     let value = self.own(value)?;
-                    if self
-                        .loans
-                        .temporary(self.retained_loans(value.borrowing.loans()))
+                    if name != "_"
+                        && self
+                            .loans
+                            .temporary(self.retained_loans(value.borrowing.loans()))
                     {
                         return Err(Diagnostic::new(
                             value.span,
@@ -638,7 +642,11 @@ impl<'a> FunctionChecker<'a> {
                         // initializer activates initialized storage.
                         let local =
                             self.bind(self.flow.bindings[&statement.span], value.borrowing.clone());
-                        ir::Stmt::Let { local, value }
+                        if name == "_" {
+                            ir::Stmt::Discard { local, value }
+                        } else {
+                            ir::Stmt::Let { local, value }
+                        }
                     }
                 }
                 ast::StmtKind::Destructure { value, .. } => {
@@ -679,8 +687,11 @@ impl<'a> FunctionChecker<'a> {
                 ir::Stmt::Let { local, .. } => self
                     .cleanup_regions
                     .register_in(lexical_region, cleanup::Owner::Local(*local)),
+                ir::Stmt::Discard { local, .. } => {
+                    self.cleanup_regions.register(cleanup::Owner::Local(*local))
+                }
                 ir::Stmt::Destructure { bindings, .. } => {
-                    for binding in bindings {
+                    for binding in bindings.iter().filter(|binding| !binding.discard) {
                         self.cleanup_regions
                             .register_in(lexical_region, cleanup::Owner::Local(binding.local));
                     }
@@ -689,6 +700,7 @@ impl<'a> FunctionChecker<'a> {
             }
             match &checked {
                 ir::Stmt::Let { value, .. }
+                | ir::Stmt::Discard { value, .. }
                 | ir::Stmt::Destructure { value, .. }
                 | ir::Stmt::Assign { value, .. }
                 | ir::Stmt::Return(value)

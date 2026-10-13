@@ -94,6 +94,10 @@ impl Substitute<'_> {
                 local: *local,
                 value: self.expr(value),
             },
+            Stmt::Discard { local, value } => Stmt::Discard {
+                local: *local,
+                value: self.expr(value),
+            },
             Stmt::Destructure { bindings, value } => Stmt::Destructure {
                 bindings: bindings.clone(),
                 value: self.expr(value),

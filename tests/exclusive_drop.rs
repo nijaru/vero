@@ -178,6 +178,20 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
         "{PUBLISH}\nfn bad['a](mut view:ByteView['a],move source:Bytes)->Unit{{let publish=Publish{{target:&mut view,source:&source}}}}\nfn main()->I64{{0}}"
     );
     assert_eq!(vero::check_source(&taken).err().unwrap().code, "B003");
+    // Immediate disposal shortens the guard's storage, not the caller slot
+    // reached by its hook. A temporary supplier still cannot escape there.
+    let temporary = format!(
+        "{PUBLISH}\nfn main()->I64{{var view:ByteView=b\"S\";let _=Publish{{target:&mut view,source:&bytes()}};I64.from(view.len())}}"
+    );
+    let error = vero::check_source(&temporary).err().unwrap();
+    assert_eq!(error.code, "B003");
+    assert!(
+        error
+            .message
+            .contains("writable storage cannot retain a temporary owner"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

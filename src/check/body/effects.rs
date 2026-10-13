@@ -231,8 +231,24 @@ impl FunctionChecker<'_> {
             ));
         }
         if stored.iter().any(|store| {
-            self.loans
-                .temporary(self.retained_loans(store.candidates.roots.iter().copied()))
+            let temporary = self
+                .loans
+                .temporary(self.retained_loans(store.candidates.roots.iter().copied()));
+            // Cleanup may rewrite its own dying storage while full-expression
+            // suppliers still exist. Slots reached outside that owner survive
+            // the hook and must keep the ordinary temporary-escape rejection.
+            let dying_storage =
+                if let crate::ir::capabilities::CallSite::Cleanup { owner, .. } = site {
+                    let root = match owner {
+                        crate::ir::cleanup::Owner::Local(local) => PlaceRoot::Local(*local),
+                        crate::ir::cleanup::Owner::Temporary(span) => PlaceRoot::Temporary(*span),
+                    };
+                    let destinations = self.loans.resolve(&store.destination);
+                    !destinations.is_empty() && destinations.iter().all(|place| place.root == root)
+                } else {
+                    false
+                };
+            temporary && !dying_storage
         }) {
             return Err(Diagnostic::new(
                 span,

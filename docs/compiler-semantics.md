@@ -571,17 +571,29 @@ Copy/shared access, move leaves take, and mutable leaves borrow exclusively.
 Borrowed leaves address original scrutinee storage, not intermediate descriptor
 slots. Consuming patterns reject custom Drop at every destructured record node;
 an undestructured named leaf may own a type with Drop. Lowering relocates every
-consuming leaf before disabling aggregate cleanup. Anonymous bindings retain
-owners and destructor dependencies until lexical cleanup; normal and error exits
-exclude transferred leaves and destroy remaining owners in reverse binding order.
+consuming leaf before disabling aggregate cleanup. Each leaf explicitly records
+whether it is named or discarded. Discarded leaves expire in recursive declaration-
+path order before the statement/arm continues; named owners retain reverse lexical
+cleanup. Arm-entry and post-statement liveness protect named results during discarded
+hooks, including dependencies needed only by later destruction. The acquired aggregate
+is retired before those hooks, so its old contents do not remain a second owner.
+
+Plain `let _` has a checked Discard statement and transient initialized local in the
+full-expression region, not the lexical region. Discarded projections may use temporary
+owners still in that expression, while retained named projections must pass the ordinary
+escape check. Both disposal routes run checked destruction and surviving-retention
+validation; plain descriptor expiration never destroys a referent. A cleanup hook
+may rewrite its own dying storage while full-expression suppliers remain alive;
+modular outgoing-store effects into surviving caller slots still reject temporary
+owners. Own-destination and capability checks remain unchanged.
 
 A final wildcard is checked once against the remaining inhabited tags. It has no
 constructor or payload projection; its checked IR tag is absent. Read/mut
 wildcards preserve the owner without binding a payload. A consuming wildcard
-binds the entire acquired enum to one anonymous arm-local owner before checking
-the body. Full borrowing/presence state and the runtime tag survive that transfer,
-and normal or early exits destroy it after later locals. Whole-value custom Drop
-is permitted; consuming constructor patterns still reject custom Drop owners.
+transfers the entire acquired enum into transient owned storage and destroys it
+before checking/executing the body. Full borrowing/presence state and the runtime
+tag survive until that destruction. Whole-value custom Drop is permitted;
+consuming constructor patterns still reject custom Drop owners.
 Native lowering emits one default branch, installs the whole value before
 disabling source cleanup, and never emits an impossible wildcard.
 

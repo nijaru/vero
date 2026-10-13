@@ -388,6 +388,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                         fields: vec![],
                         local: 1,
                         passing: Passing::Shared,
+                        discard: false,
                         span: SPAN,
                     }],
                     body: body(vec![]),

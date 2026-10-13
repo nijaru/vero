@@ -79,9 +79,14 @@ unknown non-Copy T. Use interface permissions and conservative invalidation, not
 stronger private-body transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.
 
-Migrate nominal Copy, MustUse, wildcard disposal, partial initialized records, and
-custom Drop together. The new wildcard releases rather than creating a hidden
-long-lived guard; named _guard retains lifetime. Review changed cleanup timing.
+Immediate wildcard disposal is implemented for plain let, owned record/payload
+patterns, and consuming catchalls. Discarded components clean up before continuation
+in declaration order; named _guard retains lexical lifetime, and borrowed wildcards
+never destroy referents. This does not qualify unknown generic destruction, partial
+initialized records, nominal Copy, or redesigned value/reference matching.
+
+Complete nominal Copy, independent MustUse, partial initialized records, and custom
+Drop with the value/reference migration. Preserve the new disposal timing in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 
@@ -95,7 +100,7 @@ checks against remaining cleanup. Default consuming match is a breaking change.
 | Automatic free-function reference adjustment | Explicit borrow/reborrow, not merely deletion of mode tokens |
 | Default read match | `match &value` or `match &mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
-| `let _` or pattern remainder retaining a guard | Name `_guard` when retention matters; explicit discard now releases |
+| Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
 | U64 resident length/index/capacity | Usize; preserve fixed widths for file/wire/domain quantities |
 | Private direct-call authority facts | Ordinary interface guarantees; do not leak target-specific permissions |
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |

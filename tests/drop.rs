@@ -343,7 +343,7 @@ fn main()->I64{{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"5\n3\n2\n1\n4\n8\n9\n7\n10\n6\n0\n11\n13\n12\n14\n14\n15\n16\n16\n",
+        b"5\n3\n2\n1\n4\n6\n8\n9\n7\n10\n0\n11\n13\n12\n14\n14\n15\n16\n16\n",
         b"",
     );
 }

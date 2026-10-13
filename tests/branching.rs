@@ -65,10 +65,9 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
     ] {
         rejects(source, code);
     }
-    rejects(
+    check_source(
         "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(mut self:Hold['a])->Unit{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match move e{_=>{let taken=move owner;()}};0}",
-        "B002",
-    );
+    ).unwrap();
     rejects(
         "enum E{A}\nimpl Drop for E{fn drop(mut self:E)->Unit{}}\nfn main()->I64{match move E.A{E.A=>{0},_=>{0}}}",
         "B001",
@@ -164,7 +163,7 @@ fn main()->Result[Unit,IoError]{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"-3\n-3\n1\n-128\n3\n2\n3\n8\n7\n4\n6\n5\n99\n12\n10\n11\n1\n",
+        b"-3\n-3\n1\n-128\n3\n2\n3\n4\n8\n7\n5\n6\n99\n10\n11\n12\n1\n",
         b"",
     );
 }

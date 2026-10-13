@@ -87,7 +87,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
 }
 
 #[test]
-fn nested_leaves_preserve_incoming_origins_and_anonymous_drop_dependencies() {
+fn nested_leaves_preserve_origins_and_release_discarded_guard_dependencies() {
     check_source(
         r#"
 struct Inner{bytes:Bytes,n:I64}
@@ -98,14 +98,17 @@ fn main()->I64{0}
 "#,
     )
     .unwrap();
-    rejects(
-        r#"
+    let guards = r#"
 struct Hold['a]{owner:&'a Bytes}
 impl['a] Drop for Hold['a]{fn drop(mut self:Hold['a])->Unit{let _=self.owner.len()}}
 struct Inner['a]{hold:Hold['a],n:I64}
 struct Outer['a]{inner:Inner['a]}
-fn main()->I64{let owner=bytes();let Outer{inner:Inner{n,..}}=Outer{inner:Inner{hold:Hold{owner:&owner},n:1}};let taken=move owner;n}
-"#,
+"#;
+    check_source(&format!("{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:&owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
+    rejects(
+        &format!(
+            "{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,hold:_guard}}}}=Outer{{inner:Inner{{hold:Hold{{owner:&owner}},n:1}}}};let taken=move owner;n}}"
+        ),
         "B002",
     );
     rejects(
@@ -131,6 +134,103 @@ fn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let o=Outer{inner:Inner{parent
     rejects(
         "struct Inner{data:Bytes}\nstruct Outer{inner:Inner}\nfn main()->I64{let o=Outer{inner:Inner{data:bytes()}};let data=move o.inner.data;0}",
         "B001",
+    );
+}
+
+#[test]
+fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
+    let types = r#"
+struct Edit['a]{value:&'a mut I64}
+impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
+struct Read['a]{value:&'a I64}
+impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{let _=print_i64(*self.value)}}
+"#;
+    let view_types = format!(
+        "{types}\nstruct Parts['a]{{edit:Edit['a],view:&'a I64}}\nenum Event['a]{{Full(Parts['a])}}"
+    );
+    for body in [
+        "let Parts{view,..}=move parts;*view",
+        "match move Event.Full(move parts){Event.Full(Parts{view,..})=>{*view}}",
+    ] {
+        rejects(
+            &format!(
+                "{view_types}\nfn main()->I64{{var n=0;let parent=&mut n;let view=&*parent;let parts=Parts{{edit:Edit{{value:move parent}},view:view}};{body}}}"
+            ),
+            "B002",
+        );
+    }
+    for (fields, pattern, valid) in [
+        ("edit:Edit['a],read:Read['a]", "read,..", false),
+        ("edit:Edit['a],read:Read['a]", "..", false),
+        ("read:Read['a],edit:Edit['a]", "edit:_,..", true),
+    ] {
+        let source = format!(
+            "{types}\nstruct Parts['a]{{{fields}}}\nfn main()->I64{{var n=0;let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}};let parts=Parts{{edit:move edit,read:move read}};let Parts{{{pattern}}}=move parts;n}}"
+        );
+        if valid {
+            check_source(&source).unwrap();
+        } else {
+            rejects(&source, "B002");
+        }
+    }
+}
+
+#[test]
+fn discarded_views_may_use_expression_local_owners_but_named_views_may_not() {
+    let record = "struct Parts['a]{view:ByteView['a],n:I64}";
+    for body in [
+        "let _=bytes().view();0",
+        "let Parts{view:_,n}=Parts{view:bytes().view(),n:7};n",
+        "let Parts{n,..}=Parts{view:bytes().view(),n:7};n",
+    ] {
+        check_source(&format!("{record}\nfn main()->I64{{{body}}}")).unwrap();
+    }
+    for body in [
+        "let _guard=bytes().view();0",
+        "let Parts{view,n}=Parts{view:bytes().view(),n:7};n",
+    ] {
+        rejects(&format!("{record}\nfn main()->I64{{{body}}}"), "B003");
+    }
+    rejects(
+        "fn discard[T](move value:T)->Unit{let _=value}\nfn main()->I64{discard(7);0}",
+        "T010",
+    );
+}
+
+#[test]
+fn native_wildcards_dispose_whole_values_not_borrowed_referents() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Log{n:I64}
+impl Drop for Log{fn drop(mut self:Log)->Unit{let _=print_i64(self.n)}}
+enum Event{Full(Log)}
+impl Drop for Event{fn drop(mut self:Event)->Unit{let _=print_i64(40)}}
+struct Inspect['a]{view:ByteView['a]}
+impl['a] Drop for Inspect['a]{fn drop(mut self:Inspect['a])->Unit{let _=print_i64(I64.from(self.view.len()))}}
+struct Parts['a]{inspect:Inspect['a],n:I64}
+fn data()->Bytes{var data=bytes();data.push(65);move data}
+fn main()->Result[I64,IoError]{
+    let _=Log{n:1}
+    print_i64(90)?
+    let _guard=Log{n:2}
+    print_i64(91)?
+    match move Event.Full(Log{n:3}){_=>{print_i64(92)?}}
+    var event=Event.Full(Log{n:5})
+    match event{Event.Full(_)=>{print_i64(93)?}}
+    match mut event{Event.Full(_)=>{print_i64(94)?}}
+    let Parts{n,..}=Parts{inspect:Inspect{view:data().view()},n:7}
+    print_i64(n)?
+    Ok(0)
+}
+"#,
+        "wildcard-disposal",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n90\n91\n40\n3\n92\n93\n94\n1\n7\n40\n5\n2\n",
+        b"",
     );
 }
 
@@ -191,7 +291,7 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
-fn native_shadow_and_remainder_owners_keep_lexical_cleanup_order_on_normal_and_error_exits() {
+fn native_discarded_components_precede_body_and_named_lexical_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(r#"
 struct Log{n:I64}
@@ -200,27 +300,27 @@ struct Inner{first:Log,middle:Log,last:Log}
 struct Outer{before:Log,inner:Inner,after:Log}
 enum Event{Full(Outer)}
 fn make()->Outer{Outer{before:Log{n:4},inner:Inner{first:Log{n:1},middle:Log{n:2},last:Log{n:3}},after:Log{n:5}}}
-fn taken()->Log{match move Event.Full(make()){Event.Full(Outer{inner:Inner{last:c,..,first:a},..})=>{move a}}}
+fn taken()->Log{match move Event.Full(make()){Event.Full(Outer{after:_,inner:Inner{last:c,..,first:a},..})=>{move a}}}
 fn fail()->Result[Unit,I64]{Err(1)}
-fn error()->Result[Unit,I64]{let Outer{inner:Inner{last:c,..,first:a},..}=make();fail()?;Ok(())}
+fn error()->Result[Unit,I64]{let Outer{after:_,inner:Inner{last:c,..,first:a},..}=make();fail()?;Ok(())}
 fn main()->Result[I64,IoError]{
     let returned=taken()
     print_i64(88)?
     let _=error()
-    let Outer{inner:Inner{last:c,..,first:a},..}=make()
+    let Outer{after:_,inner:Inner{last:c,..,first:a},..}=make()
     let item=Log{n:6}
     let item=Log{n:item.n+1}
     print_i64(99)?
     Ok(0)
 }
 "#, "pattern-cleanup");
-    // Leaves are declared c, middle, a, before, after. Taking a excludes it
-    // from arm cleanup; the error path cleans every leaf in reverse order.
-    // Shadowing item neither drops 6 early nor overwrites its native slot.
+    // Discards before, middle, after run in declaration-path order before
+    // the body. Named leaves c, a retain reverse lexical cleanup; returning a
+    // transfers it first. Shadowing neither drops 6 early nor overwrites it.
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"5\n4\n2\n3\n88\n5\n4\n1\n2\n3\n99\n7\n6\n5\n4\n1\n2\n3\n1\n",
+        b"4\n2\n5\n3\n88\n4\n2\n5\n1\n3\n4\n2\n5\n99\n7\n6\n1\n3\n1\n",
         b"",
     );
 }

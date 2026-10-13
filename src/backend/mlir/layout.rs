@@ -72,6 +72,7 @@ impl Types {
         for statement in &block.statements {
             match statement {
                 Stmt::Let { value, .. }
+                | Stmt::Discard { value, .. }
                 | Stmt::Destructure { value, .. }
                 | Stmt::Return(value)
                 | Stmt::Expr(value) => self.expr(program, value)?,

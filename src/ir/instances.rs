@@ -108,6 +108,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 for statement in &block.statements {
                     match statement {
                         Stmt::Let { value, .. }
+                        | Stmt::Discard { value, .. }
                         | Stmt::Destructure { value, .. }
                         | Stmt::Return(value)
                         | Stmt::Expr(value) => pending.push(Node::Expr(value)),

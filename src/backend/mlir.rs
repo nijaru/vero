@@ -535,6 +535,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
             self.initialized(&destination, true);
         }
     }
+    fn discard_pattern(&mut self, bindings: &[crate::ir::PatternBinding]) {
+        for binding in crate::ir::PatternBinding::discarded(bindings) {
+            let local = self.locals[binding.local].clone();
+            self.drop_value(&local);
+            self.initialized(&local, false);
+        }
+    }
     fn payload(&mut self, value: &Value, ty: &Ty) -> Value {
         Value {
             ptr: self.offset(&value.ptr, 8),
@@ -606,7 +613,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         match statement {
             Stmt::Let { local, .. } => self.regions.register(self.locals[*local].clone()),
             Stmt::Destructure { bindings, .. } => {
-                for binding in bindings {
+                for binding in bindings.iter().filter(|binding| !binding.discard) {
                     self.regions.register(self.locals[binding.local].clone());
                 }
             }
@@ -623,6 +630,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     false
                 }
             }
+            Stmt::Discard { local, value } => {
+                if let Some(value) = self.expr(value) {
+                    let local = self.locals[*local].clone();
+                    self.transfer(&local, &value);
+                    self.regions.register(local);
+                    true
+                } else {
+                    false
+                }
+            }
             Stmt::Destructure { bindings, value } => {
                 if let Some(value) = self.expr(value) {
                     assert!(
@@ -633,6 +650,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     // no user operation or failure occurs within this transfer.
                     self.install_pattern(&value, bindings);
                     self.initialized(&value, false);
+                    self.discard_pattern(bindings);
                     true
                 } else {
                     false
@@ -965,7 +983,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     }
                     self.mark(&selected);
                     self.push_region();
-                    for binding in &arm.bindings {
+                    for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
                         self.regions.register(self.locals[binding.local].clone());
                     }
                     if let Some(pattern) = arm.tag {
@@ -977,10 +995,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.install_pattern(&value, &arm.bindings);
                     }
                     if *consuming {
-                        // All leaves, including anonymous remainder owners,
-                        // relocate atomically before aggregate cleanup is disabled.
+                        // Relocate every leaf before releasing the aggregate and
+                        // destroying discarded components in declaration order.
                         self.initialized(&value, false);
                     }
+                    self.discard_pattern(&arm.bindings);
                     let result = self.block(&arm.body);
                     let continues = result.is_some();
                     any |= continues;

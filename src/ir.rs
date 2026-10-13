@@ -694,6 +694,10 @@ pub(crate) enum Stmt {
         local: usize,
         value: Expr,
     },
+    Discard {
+        local: usize,
+        value: Expr,
+    },
     Destructure {
         bindings: Vec<PatternBinding>,
         value: Expr,
@@ -985,7 +989,18 @@ pub(crate) struct PatternBinding {
     pub fields: Vec<usize>,
     pub local: usize,
     pub passing: Passing,
+    pub discard: bool,
     pub span: Span,
+}
+impl PatternBinding {
+    pub fn discarded(bindings: &[Self]) -> Vec<&Self> {
+        let mut discarded = bindings
+            .iter()
+            .filter(|binding| binding.discard)
+            .collect::<Vec<_>>();
+        discarded.sort_by(|left, right| left.fields.cmp(&right.fields));
+        discarded
+    }
 }
 pub(crate) struct Arm {
     // None is the declaration-checked final catchall, with no payload projection.

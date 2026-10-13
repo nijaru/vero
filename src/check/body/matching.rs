@@ -120,10 +120,12 @@ impl FunctionChecker<'_> {
             } else {
                 Vec::new()
             };
-            for binding in &bindings {
+            for binding in bindings.iter().filter(|binding| !binding.discard) {
                 self.cleanup_regions
                     .register(super::cleanup::Owner::Local(binding.local));
             }
+            self.live = self.flow.after[&arm.pattern.span].clone();
+            self.discard_pattern(&bindings, arm.pattern.span, reachable)?;
             let inferred = if ty == Ty::Never { None } else { Some(&ty) };
             let mut body = self.block_context(
                 &arm.body,

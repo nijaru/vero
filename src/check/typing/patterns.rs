@@ -205,6 +205,7 @@ impl Elaborator<'_> {
             fields: projection.to_vec(),
             local,
             passing,
+            discard: self.flow.declarations[&local].name == "_",
             span,
         });
         Ok(())

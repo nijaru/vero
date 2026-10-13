@@ -44,7 +44,8 @@ impl Flow {
     }
 
     // Remainder arity is known only after nominal field resolution. These
-    // anonymous identities have no source uses, but own ordinary lexical slots.
+    // anonymous identities have no source uses; their projections are discarded
+    // at pattern completion rather than becoming lexical owners.
     pub fn anonymous(&mut self, span: Span, field: usize) -> usize {
         if let Some(&id) = self.anonymous.get(&(span, field)) {
             return id;
@@ -246,6 +247,7 @@ impl Flow {
                 let mut continuation = Live::new();
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
+                    self.after.insert(arm.pattern.span, before.clone());
                     if let ast::PatternKind::Constructor {
                         payload: Some(pattern),
                         ..

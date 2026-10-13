@@ -160,7 +160,11 @@ and constructors transfer prepared values. Abandoned prefixes retain their acqui
 owners for ordered cleanup; they do not transfer them to an uninvoked callee. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
-order. Exclusive descriptors are affine but require no cleanup; destroying a
+order. Wildcards and remainder leaves are not lexical owners: after all pattern
+leaves relocate and aggregate ownership is disabled, discarded leaves are destroyed
+in declaration-path order before the body. Plain `let _` owns only its full-expression
+region. Borrowed wildcard descriptors never destroy the original referent.
+Exclusive descriptors are affine but require no cleanup; destroying a
 descriptor never destroys its referent. Borrow last use is not a destruction
 point. Checked nominal Drop hooks run through ordinary source-function calls
 before automatic fields or the selected payload. Drop functions and nested list

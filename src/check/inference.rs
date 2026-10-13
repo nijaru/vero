@@ -407,6 +407,7 @@ impl Inference {
         for statement in &mut block.statements {
             match statement {
                 ir::Stmt::Let { value, .. }
+                | ir::Stmt::Discard { value, .. }
                 | ir::Stmt::Destructure { value, .. }
                 | ir::Stmt::Return(value)
                 | ir::Stmt::Expr(value) => self.expression(value),

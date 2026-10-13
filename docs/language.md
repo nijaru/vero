@@ -196,12 +196,16 @@ at the remainder position. `var` makes the resulting bindings writable. Copy acq
 preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
-**Current `_` and omitted remainder components retain anonymous lexical ownership.**
-They do not immediately dispose. A consuming catchall likewise retains its whole
-anonymous owner until arm cleanup after later locals. This is different from the
-redesigned disposal rule; migration must review guard and destructor timing, not just
-rename syntax. Selective field transfer remains unsupported even when a complete
-remainder pattern can recover the desired owner.
+`let _ = expression` explicitly disposes of its acquired value at the full expression.
+Discarded owned fields and omitted remainder components are destroyed in recursive
+field-declaration order at pattern completion, before the next statement or arm body.
+A consuming catchall destroys the whole acquired owner before its body, including
+custom Drop. Named `_guard` bindings retain ordinary lexical lifetime. Borrowed
+wildcards release descriptors without destroying referents. Cleanup must remain
+compatible with named results and remaining destructor dependencies; discarding a
+view of an expression-local owner is allowed, but naming that view does not extend
+the owner's lifetime. Selective field transfer remains unsupported even when a
+complete remainder pattern can recover the desired owner.
 
 ### Inherent methods
 
@@ -311,7 +315,7 @@ Use `match mut *reference` to select a referent rather than guessing descriptor-
 intent. Consuming reference descriptors or affine borrowed storage rejects. Current
 plain reference matching does not yet support scalar payload lending. Nested record
 patterns inherit the chosen mode; custom Drop prevents consuming decomposition.
-Current catchall/anonymous-owner cleanup follows the lexical rule described above.
+Discarded components and consuming catchalls use immediate disposal as described above.
 
 Result has explicit Ok/Err construction. `?` acquires a Result, extracts success, or
 returns exactly the enclosing error type. No implicit success lifting, From conversion,
@@ -487,7 +491,8 @@ Returned/break results transfer before cleanup. Locals use reverse declaration o
 taken parameters follow in reverse parameter order; record fields use declaration
 order; List elements ascending index; expression temporaries reverse completion order.
 Interleaved expression/lexical regions preserve prepared owners on early exits.
-Current anonymous bindings/remainders are lexical owners, not immediate disposal.
+Wildcards/remainders dispose at pattern completion; named `_guard` bindings retain
+lexical lifetime. A plain `let _` discard ends at its full expression.
 
 A defining module may implement the compiler-known Drop trait with
 `fn drop(mut self: Type) -> Unit`. It makes the type affine and runs before automatic
@@ -533,7 +538,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Acquisition/interfaces | Owned T parameters, explicit reference arguments, local var, bounded receiver borrowing, no private-body call privileges |
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
-| Copy/disposal/match | Affine nominal default/positive Copy, independent must-use, immediate wildcard disposal, value/reference patterns |
+| Copy/match | Affine nominal default/positive Copy, independent must-use, value/reference patterns |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | Origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |

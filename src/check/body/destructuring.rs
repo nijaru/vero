@@ -74,6 +74,25 @@ impl FunctionChecker<'_> {
         Ok(pattern.bindings)
     }
 
+    pub(super) fn discard_pattern(
+        &mut self,
+        bindings: &[ir::PatternBinding],
+        span: Span,
+        continuing: bool,
+    ) -> Result<()> {
+        self.cleanup_owners(
+            ir::PatternBinding::discarded(bindings)
+                .into_iter()
+                .map(|binding| super::cleanup::Owner::Local(binding.local)),
+            span,
+            continuing,
+        )?;
+        if continuing {
+            self.validate_cleanup_retention(span)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn destructure(
         &mut self,
         syntax: &crate::ast::Expr,
@@ -84,20 +103,25 @@ impl FunctionChecker<'_> {
         let value = self.expr(syntax, facts.expected.as_ref())?;
         let continuing = self.program.inhabited(&value.ty);
         let value = self.own(value)?;
-        if self
-            .loans
-            .temporary(self.retained_loans(value.borrowing.loans()))
-        {
-            return Err(Diagnostic::new(
-                value.span,
-                "B003",
-                "a view cannot retain a temporary owner; bind the owner first",
-            ));
-        }
         if !continuing {
             return Ok(ir::Stmt::Expr(value));
         }
         let bindings = self.bind_pattern(facts.pattern, &value.borrowing, None)?;
+        self.consume_temporary(&value);
+        for binding in bindings.iter().filter(|binding| !binding.discard) {
+            if self
+                .loans
+                .temporary(self.retained_loans(self.states[&binding.local].borrowing.loans()))
+            {
+                return Err(Diagnostic::new(
+                    binding.span,
+                    "B003",
+                    "a view cannot retain a temporary owner; bind the owner first",
+                ));
+            }
+        }
+        self.live = self.flow.after[&span].clone();
+        self.discard_pattern(&bindings, span, true)?;
         Ok(ir::Stmt::Destructure { bindings, value })
     }
 }
