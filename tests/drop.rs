@@ -204,16 +204,79 @@ fn main()->I64{{interrupted();0}}
 }
 
 #[test]
+fn unused_unmarked_expressions_acquire_and_destroy_owners_once() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{LOG}
+fn make()->Log{{Log{{n:7}}}}
+fn fail()->Result[Unit,I64]{{Err(99)}}
+fn early()->Result[Unit,I64]{{Log{{n:8}};fail()?;Ok(())}}
+fn main()->I64{{
+    Log{{n:1}};
+    let _=print_i64(90)
+    let local=Log{{n:2}}
+    local;
+    let _=print_i64(91)
+    {{Log{{n:3}};}};
+    if true{{Log{{n:4}}}}else{{Log{{n:5}}}};
+    let _=print_i64(92)
+    loop{{break Log{{n:6}}}};
+    let _=print_i64(93)
+    make();
+    let _=print_i64(94)
+    match early(){{Ok(_)=>{{}},Err(n)=>{{let _=print_i64(n)}}}}
+    var items:List[Log]=list()
+    items.push(Log{{n:10}})
+    items.push(Log{{n:11}})
+    items;
+    let _=print_i64(95)
+    0
+}}
+"#
+        ),
+        "unused-owned-expressions",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n90\n2\n91\n3\n4\n92\n6\n93\n7\n94\n8\n99\n10\n11\n95\n",
+        b"",
+    );
+}
+
+#[test]
+fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
+    // Releasing an unmarked affine descriptor ends its actual loan; it never
+    // destroys the referent or leaves an invisible owner until lexical exit.
+    vero::check_source("fn main()->I64{var n=0;let parent=&mut n;parent;n=2;n}").unwrap();
+    for (body, code) in [
+        ("let local=Log{n:1};local;local.n", "B001"),
+        ("let local=Log{n:1};let view=&local;local;view.n", "B002"),
+    ] {
+        let error = vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap();
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+    let read = format!("{LOG}\nfn ignore(local:Log)->Unit{{local;}}\nfn main()->I64{{0}}");
+    assert_eq!(vero::check_source(&read).err().unwrap().code, "B001");
+    let generic = "fn ignore[T](move value:T)->Unit{value;}\nfn main()->I64{0}";
+    assert_eq!(vero::check_source(generic).err().unwrap().code, "T010");
+}
+
+#[test]
 fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",
+        "Log{n:1};0",
         "var l=Log{n:1};let old=replace(l,Log{n:2});0",
         "let l=Log{n:1};let other=move l;0",
     ] {
         vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for (body, code) in [
-        ("Log{n:1};0", "T003"),
         ("let l=Log{n:1};let other=l;l.n+other.n", "B001"),
         ("let l=Log{n:1};l.drop(unknown);0", "T001"),
         ("Log.drop(unknown);0", "T001"),

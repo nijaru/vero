@@ -67,7 +67,8 @@ impl CheckedProgram {
                     result.needs_drop = !result.copyable;
                     result.has_drop_hook = !result.copyable;
                     result.contains_borrow = true;
-                    result.must_use = true;
+                    // Abstract inputs carry no public must-use marker; concrete
+                    // aggregate/result uses are checked with their actual types.
                 }
                 Ty::Never => result.inhabited = false,
                 Ty::Bytes => {
@@ -88,6 +89,7 @@ impl CheckedProgram {
                     result.needs_drop = true;
                     result.has_drop_hook = child.has_drop_hook;
                     result.contains_borrow = child.contains_borrow;
+                    result.must_use = child.must_use;
                 }
                 Ty::Result(ok, error) => {
                     let ok = visit(program, ok, memo);

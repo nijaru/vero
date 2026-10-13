@@ -59,12 +59,17 @@ allocation never publishes a new owner. Backend lowering neither recognizes
 public error names nor reconstructs library policy.
 
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
-are separate, memoized nominal properties. The inert `#[must_use]` attribute
-marks records and enums; field/payload classification propagates it, including
-Result's built-in marker. References do not propagate it. Transparent expansion
-preserves the underlying obligation. Expression statements check the completed
-type property, not a special case for direct Result syntax; this does not change
-Copy acquisition, Passing, cleanup, or native layout. Field and payload access instantiate templates
+are separate, memoized nominal properties. The `#[must_use]` attribute marks
+records and enums; owned field/payload and List-element classification propagates
+it, including Result's built-in marker. References do not propagate it. Abstract
+parameters carry no visible marker; applied nominal/result types use their actual
+stored types. Transparent expansion preserves the underlying obligation.
+Expression statements reject inhabited marked types, independently of affinity.
+Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
+Copy leaves the source initialized; Move transfers it into temporary owned storage.
+Cleanup still checks referent permissions and retained results, and rejects unknown
+owned destruction rather than manufacturing a must-use obligation. The attribute
+does not change Passing, native layout, or Copy eligibility. Field and payload access instantiate templates
 from checked declarations. Nominal types retain their full typed argument vectors,
 including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads

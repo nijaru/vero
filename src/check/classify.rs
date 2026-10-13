@@ -166,7 +166,6 @@ fn property_visit(
             result.needs_drop = !result.copyable;
             result.has_drop_hook = !result.copyable;
             result.contains_borrow = true;
-            result.must_use = true;
         }
         Ty::Bytes => {
             result.copyable = false;
@@ -183,6 +182,7 @@ fn property_visit(
             result.needs_drop = true;
             result.contains_borrow = item.contains_borrow;
             result.has_drop_hook = item.has_drop_hook;
+            result.must_use = item.must_use;
         }
         Ty::Result(ok, error) => {
             result.include(property_visit(program, ok, facts, memo));

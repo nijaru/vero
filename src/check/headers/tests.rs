@@ -109,7 +109,7 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
                     index: 0,
                 });
                 assert!(program.copyable(&rigid));
-                assert!(program.must_use(&rigid));
+                assert!(!program.must_use(&rigid));
                 assert!(program.contains_borrow(&rigid));
                 assert!(program.inhabited(&rigid));
                 assert!(!program.needs_drop(&rigid));

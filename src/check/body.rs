@@ -671,16 +671,14 @@ impl<'a> FunctionChecker<'a> {
                 ast::StmtKind::Continue { .. } => self.check_continue(statement.span)?,
                 ast::StmtKind::Expr(value) => {
                     let value = self.expr(value, None)?;
-                    if self.program.inhabited(&value.ty)
-                        && (self.program.must_use(&value.ty) || !self.program.copyable(&value.ty))
-                    {
+                    if self.program.inhabited(&value.ty) && self.program.must_use(&value.ty) {
                         return Err(Diagnostic::new(
                             value.span,
                             "T003",
-                            "unused affine or must-use value; bind, propagate, return, or explicitly discard it",
+                            "unused must-use value; bind, propagate, return, or explicitly discard it",
                         ));
                     }
-                    ir::Stmt::Expr(value)
+                    ir::Stmt::Expr(self.own(value)?)
                 }
             };
             match &checked {

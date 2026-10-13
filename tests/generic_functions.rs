@@ -8,6 +8,7 @@ use vero::check_source;
 fn declarations_freeze_access_and_check_unused_bodies() {
     for source in [
         "fn id[T](move value:T)->T{value}\nfn main()->I64{id(7)}",
+        "fn ignored[T:Copy](value:T)->Unit{value;}\nfn main()->I64{0}",
         "fn id[T](move value:T)->T{value}\nfn main()->I64{let n:U8=id(7);I64.from(n)}",
         "fn id[T](move value:T)->T{value}\nfn main()->I64{let n=id[_](7);I64.from(n)}",
         "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->I64{let p=dup(7);p.first+p.second}",
@@ -36,10 +37,6 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         (
             "T001",
             "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->I64{let _=dup(bytes());0}",
-        ),
-        (
-            "T003",
-            "fn ignored[T:Copy](value:T)->Unit{value;}\nfn main()->I64{0}",
         ),
         ("T001", "fn erased[T]()->I64{0}\nfn main()->I64{erased()}"),
         (

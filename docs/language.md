@@ -321,10 +321,15 @@ Result has explicit Ok/Err construction. `?` acquires a Result, extracts success
 returns exactly the enclosing error type. No implicit success lifting, From conversion,
 error union, or boxed error is implemented. Affine Results cannot be taken from a read
 borrow. Result/marked aggregates require handling, binding, return, propagation, or
-explicit discard; a semicolon is not acknowledgement. The current compiler additionally
-requires explicit use/binding of affine expression results. Markers propagate through
-owned fields/payloads and transparent aliases, not references; marking a Copy type
-changes neither copying nor cleanup. Ordinary adapters such as map_err are future work.
+explicit discard; a semicolon is not acknowledgement. Affinity alone does not require
+use or binding: an unmarked expression statement acquires its value and cleans it up
+at the full expression. Copy sources remain initialized; affine sources transfer and
+cannot be reused. Borrowed affine storage still cannot transfer. Markers propagate
+through owned fields/payloads, List elements, and transparent aliases, not references;
+marking a Copy type changes neither copying nor cleanup. An abstract T carries no
+visible marker; concrete expression types retain their actual obligations. Unknown
+owned generic cleanup still diagnoses as unsupported. Ordinary adapters such as
+map_err are future work.
 
 ## Numbers and conversions
 
@@ -538,7 +543,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Acquisition/interfaces | Owned T parameters, explicit reference arguments, local var, bounded receiver borrowing, no private-body call privileges |
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
-| Copy/match | Affine nominal default/positive Copy, independent must-use, value/reference patterns |
+| Copy/match | Affine nominal default/positive Copy, value/reference patterns |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | Origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |

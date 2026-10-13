@@ -258,7 +258,8 @@ impl CheckedProgram {
 
     pub(crate) fn must_use(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Parameter(_) => true,
+            Ty::Parameter(_) => false,
+            Ty::List(item) => self.must_use(item),
             Ty::Result(..) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).must_use,
             _ => false,

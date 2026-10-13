@@ -85,8 +85,13 @@ in declaration order; named _guard retains lexical lifetime, and borrowed wildca
 never destroy referents. This does not qualify unknown generic destruction, partial
 initialized records, nominal Copy, or redesigned value/reference matching.
 
-Complete nominal Copy, independent MustUse, partial initialized records, and custom
-Drop with the value/reference migration. Preserve the new disposal timing in callers.
+MustUse is now independent of affinity: unmarked expression statements acquire and
+clean up their values, while marked owned aggregates (including List elements) still
+require acknowledgement. Abstract T has no visible marker; unknown owned destruction
+remains unsupported. This does not implement positive nominal Copy or owning headers.
+
+Complete nominal Copy, partial initialized records, and custom Drop with the
+value/reference migration. Preserve the new disposal timing in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 

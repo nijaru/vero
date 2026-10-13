@@ -280,6 +280,10 @@ fn bracket_attributes_fail_closed_in_checking_and_formatting() {
 #[test]
 fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     for source in [
+        "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
+        "fn f()->I64{loop{break bytes()};0}\nfn main()->I64{f()}",
+        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[&'static Ticket]=list();items;0}",
+        "#[must_use] struct Ticket{}\nfn ignore[T:Copy](value:T)->Unit{value;}\nfn main()->I64{ignore(Ticket{});0}",
         "#[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
         "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
@@ -292,6 +296,10 @@ fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     }
     for source in [
         "#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}",
+        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[Ticket]=list();items;0}",
+        "#[must_use] struct Ticket{}\nstruct Bundle{items:List[Ticket]}\nfn main()->I64{Bundle{items:list()};0}",
+        "#[must_use] struct Ticket{}\nstruct Bundle[T]{items:List[T]}\nfn main()->I64{Bundle[Ticket]{items:list()};0}",
+        "#[must_use] struct Ticket{}\nfn id[T](move value:T)->T{value}\nfn main()->I64{id(Ticket{});0}",
         "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{Ack.Empty;0}",
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Alias{}}\nfn main()->I64{issue();0}",
         "struct Outer{middle:Middle}\nstruct Middle{result:Result[I64,IoError]}\nfn main()->I64{Outer{middle:Middle{result:Ok(3)}};0}",
@@ -606,10 +614,6 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
             "B001",
         ),
         (
-            "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
-            "T003",
-        ),
-        (
             "type Fallible=Result[Unit,IoError]\nfn fail()->Fallible{Ok(())}\nfn main()->I64{fail();0}",
             "T003",
         ),
@@ -668,7 +672,6 @@ fn loop_targets_join_only_actual_exits_and_all_backedges() {
             "fn f(flag:Bool)->I64{loop{if flag{break true}else{break 1}}}",
             "T001",
         ),
-        ("fn f()->I64{loop{break bytes()};0}", "T003"),
         ("fn f()->I64{break 1}", "T005"),
         ("fn f()->I64{loop{continue 'missing}}", "N002"),
         ("fn f()->I64{loop{break absent}}", "N002"),
