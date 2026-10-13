@@ -276,6 +276,10 @@ conversions return ordinary Results with a distinct NumericError type. Builtin e
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.
 
+Intrinsic headers specify owned ordinary inputs directly, independently of source
+parameter modes. Their checked acquisition uses the same Copy/Move rule as other
+owning positions. Dot receivers and the two private byte-storage primitives retain
+explicit shared/exclusive storage contracts pending their header migration.
 I/O builtin headers constrain argument indexes and file limits to U64.
 `print_u64` accepts U64; `print_i64` accepts I64. Signed inputs to nonnegative
 contracts must use an explicit numeric conversion; no call adjustment or native

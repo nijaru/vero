@@ -137,7 +137,7 @@ pub(super) fn check(
             .params
             .iter()
             .zip(&function.params)
-            .map(|(parameter, syntax)| passing(program, syntax.mode, &parameter.ty))
+            .map(|(parameter, syntax)| parameter_passing(program, syntax.mode, &parameter.ty))
             .collect::<Vec<_>>();
         for (parameter, pass) in program.signatures[function_id]
             .params
@@ -150,7 +150,7 @@ pub(super) fn check(
     Ok(())
 }
 
-pub(super) fn passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
+fn parameter_passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
     match mode {
         Mode::Read if program.copyable(ty) => ir::Passing::ReadCopy,
         Mode::Read => ir::Passing::Shared,

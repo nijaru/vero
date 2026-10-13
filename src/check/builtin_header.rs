@@ -1,10 +1,11 @@
 //! Type-only contracts for the current intrinsic operations.
 //!
 //! Numeric constraints remain lexical; this resolver never prepares storage,
-//! issues loans, or publishes invocation effects.
-use super::{headers::passing, inference::Numbers, result};
+//! issues loans, or publishes invocation effects. Ordinary intrinsic inputs own
+//! their values; the two private byte-storage primitives and dot receivers keep
+//! explicit storage contracts rather than borrowing source parameter modes.
+use super::{inference::Numbers, result};
 use crate::{
-    ast::Mode,
     ir::{self, Builtin, CheckedProgram, Passing, Ty, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
@@ -79,7 +80,7 @@ impl BuiltinHeader {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Self> {
-        let (output, parameters): (Ty, Vec<(Mode, Ty)>) = match builtin {
+        let (output, parameters): (Ty, Vec<(Passing, Ty)>) = match builtin {
             Builtin::Replace | Builtin::Swap => {
                 unreachable!("exchange has initialized-place contracts")
             }
@@ -109,13 +110,13 @@ impl BuiltinHeader {
                 } else {
                     output
                 };
-                (output, vec![(Mode::Read, source)])
+                (output, vec![(Passing::Take, source)])
             }
             Builtin::ValidateText => {
                 let origin = Origin::inferred(function, span, 0);
                 (
                     result(Ty::TextView(origin), Ty::BuiltinEnum(ir::BuiltinEnum::Utf8)),
-                    vec![(Mode::Read, Ty::ByteView(origin))],
+                    vec![(Passing::Take, Ty::ByteView(origin))],
                 )
             }
             Builtin::TrustedTextView => {
@@ -123,7 +124,7 @@ impl BuiltinHeader {
                 (
                     Ty::TextView(origin),
                     vec![(
-                        Mode::Read,
+                        Passing::Take,
                         Ty::Reference {
                             origin,
                             access: ir::loans::Access::Shared,
@@ -135,16 +136,16 @@ impl BuiltinHeader {
             Builtin::CopyTextBytes => (
                 Ty::Bytes,
                 vec![(
-                    Mode::Read,
+                    Passing::Take,
                     Ty::TextView(Origin::inferred(function, span, 0)),
                 )],
             ),
             Builtin::AppendTextBytes => (
                 Ty::Unit,
                 vec![
-                    (Mode::Mut, Ty::Bytes),
+                    (Passing::Exclusive, Ty::Bytes),
                     (
-                        Mode::Read,
+                        Passing::Take,
                         Ty::TextView(Origin::inferred(function, span, 0)),
                     ),
                 ],
@@ -152,8 +153,8 @@ impl BuiltinHeader {
             Builtin::TryReserveBytes => (
                 Ty::Integer(ir::IntegerType::I64),
                 vec![
-                    (Mode::Mut, Ty::Bytes),
-                    (Mode::Read, Ty::Integer(ir::IntegerType::U64)),
+                    (Passing::Exclusive, Ty::Bytes),
+                    (Passing::Take, Ty::Integer(ir::IntegerType::U64)),
                 ],
             ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
@@ -163,29 +164,29 @@ impl BuiltinHeader {
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
+                vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
             ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![
                     (
-                        Mode::Read,
+                        Passing::Take,
                         Ty::ByteView(Origin::inferred(function, span, 0)),
                     ),
-                    (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
+                    (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
                 ],
             ),
             Builtin::PrintView => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![(
-                    Mode::Read,
+                    Passing::Take,
                     Ty::ByteView(Origin::inferred(function, span, 0)),
                 )],
             ),
             Builtin::PrintI64 | Builtin::PrintU64 => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![(
-                    Mode::Read,
+                    Passing::Take,
                     Ty::Integer(if matches!(builtin, Builtin::PrintI64) {
                         ir::IntegerType::I64
                     } else {
@@ -210,7 +211,10 @@ impl BuiltinHeader {
                             assert!(numbers.floating(&ty));
                             ty
                         };
-                        (ty.clone(), vec![(Mode::Read, ty.clone()), (Mode::Read, ty)])
+                        (
+                            ty.clone(),
+                            vec![(Passing::Take, ty.clone()), (Passing::Take, ty)],
+                        )
                     }
                     Builtin::Integer { operation, policy }
                         if !program.inhabited(receiver) || numbers.integer(receiver) =>
@@ -234,7 +238,7 @@ impl BuiltinHeader {
                             } else {
                                 ty.clone()
                             };
-                            vec![(Mode::Read, parameter)]
+                            vec![(Passing::Take, parameter)]
                         };
                         let output = if policy == ir::ArithmeticPolicy::Try {
                             result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::Numeric))
@@ -257,7 +261,7 @@ impl BuiltinHeader {
                     }
                     Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
                         Ty::Integer(crate::ir::IntegerType::U8),
-                        vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
+                        vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
                     ),
                     Builtin::ListAt => {
                         let Ty::List(item) = receiver else {
@@ -265,7 +269,7 @@ impl BuiltinHeader {
                         };
                         (
                             *item.clone(),
-                            vec![(Mode::Read, Ty::Integer(crate::ir::IntegerType::U64))],
+                            vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
                         )
                     }
                     Builtin::Slice | Builtin::TrySlice
@@ -285,8 +289,8 @@ impl BuiltinHeader {
                         (
                             output,
                             vec![
-                                (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                                (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
+                                (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
+                                (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
                             ],
                         )
                     }
@@ -296,7 +300,7 @@ impl BuiltinHeader {
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
                         vec![(
-                            Mode::Take,
+                            Passing::Take,
                             match receiver {
                                 Ty::List(item) => *item.clone(),
                                 _ => Ty::Integer(crate::ir::IntegerType::U8),
@@ -306,8 +310,8 @@ impl BuiltinHeader {
                     Builtin::Set if *receiver == Ty::Bytes => (
                         Ty::Unit,
                         vec![
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Mode::Read, Ty::Integer(crate::ir::IntegerType::U8)),
+                            (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
+                            (Passing::Take, Ty::Integer(crate::ir::IntegerType::U8)),
                         ],
                     ),
                     _ => {
@@ -321,17 +325,14 @@ impl BuiltinHeader {
             }
         };
         let receiver = receiver.map(|ty| {
-            let mode = if matches!(builtin, Builtin::Push | Builtin::Set) {
-                Mode::Mut
+            if matches!(builtin, Builtin::Push | Builtin::Set) {
+                Passing::Exclusive
+            } else if program.copyable(ty) {
+                Passing::ReadCopy
             } else {
-                Mode::Read
-            };
-            passing(program, mode, ty)
+                Passing::Shared
+            }
         });
-        let parameters = parameters
-            .into_iter()
-            .map(|(mode, ty)| (passing(program, mode, &ty), ty))
-            .collect();
         Ok(Self {
             output,
             receiver,
