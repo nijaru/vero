@@ -71,8 +71,10 @@ implementation evidence until qualified replacements are recorded here.
 ### Bounded ownership model
 
 `tests/core_model.rs` runs a test-only transition model in
-`tests/core_model/state.rs`; it parses no source and changes no production compiler
-behavior. Run it independently with `cargo test --locked --test core_model`.
+`tests/core_model/state.rs`, with borrow/capability rules in
+`tests/core_model/borrowing.rs`, the loan graph in `tests/core_model/loans.rs`, and
+slot scenarios in `tests/core_model/slots.rs`. It parses no source and changes no
+production compiler behavior. Run it independently with `cargo test --locked --test core_model`.
 
 Fixtures supply resolved storage identities, owned-record paths, Copy facts, declared
 capability envelopes, and the calls/regions crossed by a checked control edge.
@@ -80,11 +82,17 @@ Separate continuing states retain initialization/loan correlations. The model co
 exact subtree repair, partial cleanup, shared descriptor copies, parent/child lineage,
 retained dependencies versus usable caller authority, frozen reservations, all-or-nothing
 activation, selective cancellation before cleanup, retained prepared owners, and held
-results against conservative generic/custom Drop.
-It enumerates the bounded orderings of a shared read and activation, not arbitrary
-programs or a general loop fixed point.
+results against conservative generic/custom Drop. Slot scenarios distinguish a
+lent child's retained storage dependency, a copied shared descriptor's existing data
+dependencies, and initialized exchange returning the displaced descriptor. They also
+exercise nested lending/copying, shared-access clamps, disjoint data borrows through
+one frozen slot, and prospective nested-capability checks before call activation.
+Exchange uses the specified trusted transport contract; ordinary calls cannot use
+it as permission to exercise a suspended nested descriptor.
 
-This evidence excludes source/type/origin/liveness inference, descriptor-slot lending,
+The model enumerates the bounded orderings of a shared read and activation, not
+arbitrary programs or a general loop fixed point. This evidence excludes
+source/type/origin/liveness inference,
 refinement invalidation by arbitrary mutable bodies, collections/variants, and the
 operational raw-memory/ABI model. Cleanup models the declared capability boundary and
 ordering, not execution of arbitrary hooks. Fixtures cannot establish a new source
@@ -97,7 +105,7 @@ qualification are still required. Historical platform checkpoints below are unch
 | Contract or risk | Current evidence owner | Distinct protection |
 |---|---|---|
 | Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs | Fail-closed attributes in checking/formatting, spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
-| Accepted-core transition model | tests/core_model.rs; tests/core_model/state.rs | Bounded ownership/loan/call/cleanup relationships only; no production source or native qualification |
+| Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships only; no production source or native qualification |
 | Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow |
 | Acquisition/assignment | tests/acquisition.rs, tests/assignment.rs | Current signature-directed transfer/reborrow, readonly clamps, suspended parents, RHS-first evaluation, held operands, skipped targets, cleanup |
 | Methods/origins/applications | tests/methods.rs, tests/origin_methods.rs, tests/checking.rs | Module ownership, member collisions/privacy, separate binders, elision, current invariance, phantom bounds, all suppliers/original slots |

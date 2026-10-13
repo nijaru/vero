@@ -29,7 +29,9 @@ and general return-position opacity are the practical abstraction direction.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 now exercises initialized owned fields, descriptor lineage, call reservations,
-conservative destruction, and held results. It is not wired into source checking
+conservative destruction, and held results. Bounded slot scenarios distinguish
+lending, shared descriptor copies, and initialized exchange, including inherited
+storage dependencies and shared-access clamps. It is not wired into source checking
 or native lowering.
 
 Before replacing access checking, complete its executable model for initialized

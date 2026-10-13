@@ -6,7 +6,16 @@
 //! Descriptor releases and cleanup regions are explicit trace actions, not
 //! inferred last use or permission to destroy named owners early.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "loans.rs"]
+mod loans;
+pub use loans::Permission;
+use loans::{Loan, Reservation};
+
+#[path = "borrowing.rs"]
+mod borrowing;
+use borrowing::{Access, HolderAccess};
 
 pub type Root = usize;
 pub type LoanId = usize;
@@ -39,12 +48,6 @@ impl Place {
     fn overlaps(&self, other: &Self) -> bool {
         self.contains(other) || other.contains(self)
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Permission {
-    Shared,
-    Exclusive,
 }
 
 #[derive(Clone, Debug)]
@@ -119,20 +122,6 @@ struct Owner {
 }
 
 #[derive(Clone, Debug)]
-struct Loan {
-    target: Place,
-    permission: Permission,
-    parent: Option<LoanId>,
-    holders: usize,
-}
-
-#[derive(Clone, Debug)]
-struct Reservation {
-    target: Place,
-    parent: Option<LoanId>,
-}
-
-#[derive(Clone, Debug)]
 enum Operand {
     Owned(Root),
     Reserved(Reservation),
@@ -149,19 +138,14 @@ pub enum Error {
     NotOwnedField,
     DropAncestor,
     ReadOnly,
+    BorrowedMove,
+    NotDescriptorSlot,
     Conflict,
     EscapingReservation,
     UnknownCall,
 }
 
 type Result<T> = std::result::Result<T, Error>;
-
-#[derive(Clone, Copy)]
-enum Access {
-    Local,
-    CallInput(CallId),
-    Activation(CallId),
-}
 
 #[derive(Clone, Copy)]
 pub enum Form {
@@ -246,180 +230,10 @@ impl State {
             .ok_or(Error::Uninitialized)
     }
 
-    fn ancestor(&self, ancestor: LoanId, mut child: LoanId) -> bool {
-        loop {
-            if ancestor == child {
-                return true;
-            }
-            match self.loans[child].parent {
-                Some(parent) => child = parent,
-                None => return false,
-            }
-        }
-    }
-
-    // A surviving child or pending reborrow retains its lineage even after the
-    // parent descriptor's last holder disappears. Reservation is not a holder.
-    pub fn live(&self, loan: LoanId) -> bool {
-        self.loans
-            .iter()
-            .enumerate()
-            .any(|(id, value)| value.holders > 0 && self.ancestor(loan, id))
-            || self
-                .calls
-                .values()
-                .flat_map(|call| &call.operands)
-                .any(|operand| {
-                    matches!(operand, Operand::Reserved(Reservation { parent: Some(parent), .. })
-                if self.ancestor(loan, *parent))
-                })
-    }
-
-    fn access(
-        &self,
-        place: &Place,
-        parent: Option<LoanId>,
-        write: bool,
-        context: Access,
-    ) -> Result<()> {
-        let authorized = match context {
-            Access::Local => None,
-            Access::CallInput(call) | Access::Activation(call) => Some(call),
-        };
-        let activating = match context {
-            Access::Activation(call) => Some(call),
-            Access::Local | Access::CallInput(_) => None,
-        };
-        if self.calls.iter().any(|(id, call)| {
-            Some(*id) != authorized
-                && call
-                    .operands
-                    .iter()
-                    .any(|operand| matches!(operand, Operand::Owned(root) if *root == place.root))
-        }) {
-            return Err(Error::Conflict);
-        }
-        if let Some(parent) = parent {
-            let loan = &self.loans[parent];
-            let prepared_parent = activating.is_some_and(|call| {
-                self.calls[&call].operands.iter().any(|operand| {
-                    matches!(operand, Operand::Reserved(reservation) if reservation.parent == Some(parent))
-                })
-            });
-            let available_holder = self.owners.iter().enumerate().any(|(root, owner)| {
-                owner.value.capabilities().contains(&parent)
-                    && !self.calls.iter().any(|(id, call)| {
-                        Some(*id) != authorized && call.operands.iter().any(|operand| {
-                            matches!(operand, Operand::Owned(operand_root) if *operand_root == root)
-                        })
-                    })
-            });
-            if (!available_holder && !prepared_parent) || !loan.target.contains(place) {
-                return Err(Error::Uninitialized);
-            }
-            if write && loan.permission != Permission::Exclusive {
-                return Err(Error::ReadOnly);
-            }
-        }
-        for (id, loan) in self.loans.iter().enumerate() {
-            // Retaining a lineage is not an independently exercisable descriptor.
-            // Its live descendants and reservations protect the actual referent.
-            if loan.holders == 0 || !loan.target.overlaps(place) {
-                continue;
-            }
-            if parent.is_some_and(|parent| self.ancestor(id, parent)) {
-                continue;
-            }
-            if write || loan.permission == Permission::Exclusive {
-                return Err(Error::Conflict);
-            }
-        }
-        if write && self.calls.iter().any(|(id, call)| {
-            Some(*id) != activating && call.operands.iter().any(|operand| {
-                matches!(operand, Operand::Reserved(reservation) if reservation.target.overlaps(place))
-            })
-        }) {
-            return Err(Error::Conflict);
-        }
-        Ok(())
-    }
-
-    fn writable(&self, place: &Place, parent: Option<LoanId>) -> Result<()> {
-        if parent.map_or(self.owners[place.root].writable, |id| {
-            self.loans[id].permission == Permission::Exclusive
-        }) {
-            Ok(())
-        } else {
-            Err(Error::ReadOnly)
-        }
-    }
-
-    pub fn read(&self, place: &Place, parent: Option<LoanId>) -> Result<()> {
-        self.require_initialized(place)?;
-        self.access(place, parent, false, Access::Local)
-    }
-
-    fn new_descriptor(
-        &mut self,
-        name: &'static str,
-        target: Place,
-        permission: Permission,
-        parent: Option<LoanId>,
-    ) -> Root {
-        let id = self.loans.len();
-        self.loans.push(Loan {
-            target,
-            permission,
-            parent,
-            holders: 1,
-        });
-        self.bind(
-            Value {
-                name,
-                present: true,
-                copy: permission == Permission::Shared,
-                kind: Kind::Descriptor,
-                fields: Vec::new(),
-                capabilities: vec![id],
-            },
-            false,
-        )
-    }
-
-    pub fn descriptor(&self, root: Root) -> LoanId {
-        let value = &self.owners[root].value;
-        assert!(value.complete() && matches!(value.kind, Kind::Descriptor));
-        value.capabilities[0]
-    }
-
-    pub fn target(&self, loan: LoanId) -> &Place {
-        &self.loans[loan].target
-    }
-
-    pub fn borrow(
-        &mut self,
-        name: &'static str,
-        target: Place,
-        permission: Permission,
-        parent: Option<LoanId>,
-    ) -> Result<Root> {
-        self.require_initialized(&target)?;
-        if permission == Permission::Exclusive {
-            self.writable(&target, parent)?;
-        }
-        self.access(
-            &target,
-            parent,
-            permission == Permission::Exclusive,
-            Access::Local,
-        )?;
-        Ok(self.new_descriptor(name, target, permission, parent))
-    }
-
     fn check_acquisition(&self, place: &Place) -> Result<()> {
         self.require_initialized(place)?;
         let value = self.node(place)?;
-        self.access(place, None, !value.copy, Access::Local)?;
+        self.access(place, None, !value.copy, Access::Local, None)?;
         if !value.copy {
             let mut ancestor = Place::root(place.root);
             for &field in &place.fields {
@@ -485,32 +299,6 @@ impl State {
         Ok(self.bind(value, false))
     }
 
-    // Ordinary owned invocation and conservative destruction use the complete
-    // declared capability envelope, never a private body's narrower effects.
-    fn usable_value(&self, value: &Value, context: Access) -> Result<()> {
-        for id in value.capabilities() {
-            let loan = &self.loans[id];
-            self.require_initialized(&loan.target)?;
-            self.access(
-                &loan.target,
-                Some(id),
-                loan.permission == Permission::Exclusive,
-                context,
-            )?;
-        }
-        Ok(())
-    }
-
-    fn check_input(&self, root: Root, context: Access) -> Result<()> {
-        self.require_initialized(&Place::root(root))?;
-        self.access(&Place::root(root), None, false, context)?;
-        self.usable_value(&self.owners[root].value, context)
-    }
-
-    pub fn owning_input(&self, root: Root) -> Result<()> {
-        self.check_input(root, Access::Local)
-    }
-
     // Work on the actual node, including partial records. Unlike acquisition,
     // destruction visits hidden contents and obtains local writable permission.
     fn destroy_node(&mut self, place: &Place) -> Result<()> {
@@ -524,7 +312,7 @@ impl State {
         if !snapshot.present {
             return Ok(());
         }
-        self.access(place, None, true, Access::Local)?;
+        self.access(place, None, true, Access::Local, None)?;
         if snapshot.conservative() {
             self.usable_value(&snapshot, Access::Local)?;
             self.events.push(Event::Hook(snapshot.name));
@@ -553,7 +341,7 @@ impl State {
         }
         self.writable(target, None)?;
         self.node(target)?; // Present ancestors, not necessarily a present leaf.
-        self.access(target, None, true, Access::Local)?;
+        self.access(target, None, true, Access::Local, None)?;
         self.check_acquisition(&Place::root(rhs))?;
         self.destroy_node(target)?;
         let value = self.acquired_value(&Place::root(rhs))?;
@@ -581,23 +369,47 @@ impl State {
         Ok(())
     }
 
-    pub fn reserve(&mut self, call: CallId, target: Place, parent: Option<LoanId>) -> Result<()> {
+    fn prepare_reservation(&mut self, call: CallId, reservation: Reservation) -> Result<()> {
         if !self.calls.contains_key(&call) {
             return Err(Error::UnknownCall);
         }
-        self.require_initialized(&target)?;
-        self.writable(&target, parent)?;
+        self.require_initialized(&reservation.target)?;
+        self.writable(&reservation.target, reservation.parent)?;
+        let source = reservation.slot.as_ref().map(|slot| HolderAccess {
+            place: slot.place.clone(),
+            parent: Some(slot.outer),
+            through: None,
+        });
         // Shared actual loans may exist at formation, but not at activation.
-        self.access(&target, parent, false, Access::Local)?;
-        if self.calls.values().flat_map(|call| &call.operands).any(|operand| {
-            matches!(operand, Operand::Reserved(reservation) if reservation.target.overlaps(&target))
-        }) { return Err(Error::Conflict); }
+        self.access(
+            &reservation.target,
+            reservation.parent,
+            false,
+            Access::Local,
+            source.as_ref(),
+        )?;
+        if self.calls.values().flat_map(|call| &call.operands).any(
+            |operand| matches!(operand, Operand::Reserved(other) if reservation.conflicts(other)),
+        ) {
+            return Err(Error::Conflict);
+        }
         self.calls
             .get_mut(&call)
             .unwrap()
             .operands
-            .push(Operand::Reserved(Reservation { target, parent }));
+            .push(Operand::Reserved(reservation));
         Ok(())
+    }
+
+    pub fn reserve(&mut self, call: CallId, target: Place, parent: Option<LoanId>) -> Result<()> {
+        self.prepare_reservation(
+            call,
+            Reservation {
+                target,
+                parent,
+                slot: None,
+            },
+        )
     }
 
     pub fn materialize_operand(&self, call: CallId, operand: usize) -> Result<Root> {
@@ -615,11 +427,32 @@ impl State {
                 Operand::Owned(root) => self.check_input(*root, Access::CallInput(call))?,
                 Operand::Reserved(reservation) => {
                     self.require_initialized(&reservation.target)?;
+                    let source = reservation.slot.as_ref().map(|slot| HolderAccess {
+                        place: slot.place.clone(),
+                        parent: Some(slot.outer),
+                        through: None,
+                    });
                     self.access(
                         &reservation.target,
                         reservation.parent,
                         true,
                         Access::Activation(call),
+                        source.as_ref(),
+                    )?;
+                    // Prospective reference inputs carry their complete typed
+                    // envelope. Do not create a descriptor to validate it, or
+                    // ignore sibling reservations while checking nested access.
+                    let route = HolderAccess {
+                        place: reservation.target.clone(),
+                        parent: reservation.parent,
+                        through: source.map(Box::new),
+                    };
+                    self.exposed_value(
+                        self.node(&reservation.target)?,
+                        &route,
+                        Permission::Exclusive,
+                        Access::CallInput(call),
+                        &mut BTreeSet::new(),
                     )?;
                 }
             }
@@ -635,6 +468,7 @@ impl State {
                     reservation.target,
                     Permission::Exclusive,
                     reservation.parent,
+                    reservation.slot,
                 ),
             })
             .collect();

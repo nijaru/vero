@@ -1,3 +1,5 @@
+#[path = "core_model/slots.rs"]
+mod slots;
 #[path = "core_model/state.rs"]
 mod state;
 
