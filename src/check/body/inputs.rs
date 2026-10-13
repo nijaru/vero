@@ -211,6 +211,7 @@ impl FunctionChecker<'_> {
             let referent = if contents {
                 let place = Place {
                     root: PlaceRoot::Through {
+                        storage: vec![],
                         loans: roots.clone(),
                         positions: positions.iter().cloned().collect(),
                         access: if passing == Passing::Shared {
@@ -326,6 +327,7 @@ impl FunctionChecker<'_> {
                         }
                         let place = Place {
                             root: PlaceRoot::Through {
+                                storage: vec![],
                                 loans: input.roots.clone(),
                                 positions: input.positions.iter().cloned().collect(),
                                 access,
@@ -349,6 +351,23 @@ impl FunctionChecker<'_> {
                             }),
                             input.roots.iter().copied(),
                         );
+                        // An interface may return a child through continuing
+                        // exclusive descriptor storage only for that storage's
+                        // region. A longer result excludes this lending route;
+                        // displacement via whole-owner exchange stays possible.
+                        if capability == Access::Exclusive
+                            && let Some((container, _)) = input.source.storage()
+                            && let Some(outer) = inputs
+                                .iter()
+                                .find(|candidate| candidate.source == container)
+                            && let Some((slot_origin, _)) = outer.ty.borrow()
+                            && bounds.outlives(slot_origin, origin)
+                            && let Some(storage) = &input.storage
+                            && let Some(guard) =
+                                self.descriptor_storage(&storage.descriptor(), site.span())
+                        {
+                            self.loans.retain_storage(root, [guard]);
+                        }
                         parents.roots.push(root);
                     }
                 }

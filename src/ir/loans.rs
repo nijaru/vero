@@ -32,6 +32,7 @@ pub(crate) enum Site {
     Lifetime(Span, Vec<Component>, Origin),
     Borrow(Span),
     Adjustment(Span),
+    Storage(Span, Place),
     Destruction(super::capabilities::CallSite, Place),
     Output(super::capabilities::CallSite, usize),
     Lend(
@@ -49,6 +50,8 @@ pub(crate) struct Loan {
     pub access: Access,
     targets: BTreeSet<Target>,
     dependencies: BTreeSet<LoanId>,
+    // These retain borrowed descriptor storage, never referent access lineage.
+    storage: BTreeSet<LoanId>,
     output: Option<Output>,
 }
 
@@ -78,6 +81,7 @@ impl Loans {
                     access,
                     targets: BTreeSet::new(),
                     dependencies: BTreeSet::new(),
+                    storage: BTreeSet::new(),
                     output: None,
                 });
                 self.sites.insert(site, id);
@@ -100,6 +104,34 @@ impl Loans {
         id
     }
 
+    pub fn retain_storage(&mut self, id: LoanId, storage: impl IntoIterator<Item = LoanId>) {
+        for guard in storage {
+            assert!(guard < self.entries.len(), "resolved storage guard");
+            assert_eq!(
+                self.entries[guard].access,
+                Access::Shared,
+                "storage guards grant no exclusive access"
+            );
+            if guard != id && self.entries[id].storage.insert(guard) {
+                self.revision += 1;
+            }
+        }
+    }
+
+    pub fn storage_guards(&self, roots: impl IntoIterator<Item = LoanId>) -> BTreeSet<LoanId> {
+        let mut pending = roots.into_iter().collect::<Vec<_>>();
+        let mut seen = BTreeSet::new();
+        let mut guards = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if seen.insert(id) {
+                guards.extend(&self.entries[id].storage);
+                pending.extend(&self.entries[id].storage);
+                pending.extend(&self.entries[id].dependencies);
+            }
+        }
+        guards
+    }
+
     pub fn revision(&self) -> usize {
         self.revision
     }
@@ -108,6 +140,14 @@ impl Loans {
     }
 
     pub fn targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
+        self.walk_targets(roots, false)
+    }
+
+    pub fn validity_targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
+        self.walk_targets(roots, true)
+    }
+
+    fn walk_targets(&self, roots: impl IntoIterator<Item = LoanId>, storage: bool) -> Vec<&Target> {
         let mut pending = roots.into_iter().collect::<Vec<_>>();
         let mut seen = BTreeSet::new();
         let mut targets = Vec::new();
@@ -125,6 +165,9 @@ impl Loans {
                 }
             }
             pending.extend(&loan.dependencies);
+            if storage {
+                pending.extend(&loan.storage);
+            }
         }
         targets
     }
@@ -243,7 +286,7 @@ impl Loans {
     }
 
     pub fn temporary(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
-        self.targets(roots).iter().any(|target| {
+        self.validity_targets(roots).iter().any(|target| {
             matches!(
                 target,
                 Target::Storage(Place {
@@ -263,13 +306,28 @@ impl Loans {
             .capabilities
             .check_schema(program, function);
         for loan in &self.entries {
-            assert!(loan.dependencies.iter().all(|id| *id < self.entries.len()));
+            assert!(
+                loan.dependencies
+                    .iter()
+                    .chain(&loan.storage)
+                    .all(|id| *id < self.entries.len())
+            );
             for target in &loan.targets {
                 match target {
                     Target::Storage(place) | Target::Enclosing(place) => match &place.root {
                         PlaceRoot::Local(id) => assert!(*id < locals),
-                        PlaceRoot::Through { loans, holder, .. } => {
-                            assert!(loans.iter().all(|id| *id < self.entries.len()));
+                        PlaceRoot::Through {
+                            loans,
+                            storage,
+                            holder,
+                            ..
+                        } => {
+                            assert!(
+                                loans
+                                    .iter()
+                                    .chain(storage)
+                                    .all(|id| *id < self.entries.len())
+                            );
                             if let Some(holder) = holder {
                                 assert!(!holder.0.is_empty(), "current descriptor holders");
                                 for position in &holder.0 {
@@ -309,6 +367,48 @@ mod tests {
     use crate::ir::capabilities::Position;
 
     #[test]
+    fn storage_guards_retain_validity_without_supplying_data_or_referent_addresses() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let slot = Place {
+            root: PlaceRoot::Local(0),
+            fields: vec![],
+        };
+        let mut loans = Loans::default();
+        let guard = loans.issue(
+            Site::Storage(span, slot.clone()),
+            Access::Shared,
+            Some(Target::Storage(slot.clone())),
+            [],
+        );
+        let absent = loans.issue(
+            Site::Literal(span),
+            Access::Exclusive,
+            Some(Target::Lifetime(Origin::Static)),
+            [],
+        );
+        loans.retain_storage(absent, [guard]);
+        assert_eq!(loans.storage_guards([absent]), BTreeSet::from([guard]));
+        assert!(
+            loans
+                .validity_targets([absent])
+                .contains(&&Target::Storage(slot.clone()))
+        );
+        assert!(!loans.targets([absent]).contains(&&Target::Storage(slot)));
+        assert!(loans.places([absent]).is_empty());
+        assert!(
+            !loans.has_data([absent]),
+            "storage is not a pointer supplier"
+        );
+        let copied = loans.issue(Site::Descriptor(span), Access::Shared, None, [absent]);
+        assert_eq!(loans.storage_guards([copied]), BTreeSet::from([guard]));
+        assert!(!loans.has_data([copied]));
+    }
+
+    #[test]
     fn selected_projection_survives_root_growth_without_narrowing_retention() {
         let span = Span {
             source: 0,
@@ -328,6 +428,7 @@ mod tests {
         );
         let selected = Place {
             root: PlaceRoot::Through {
+                storage: vec![],
                 loans: vec![parent],
                 positions: vec![Position::Selected(
                     span,
@@ -360,6 +461,7 @@ mod tests {
         assert_eq!(loans.places([child]), vec![expected]);
         let nested = Place {
             root: PlaceRoot::Through {
+                storage: vec![],
                 loans: vec![child],
                 positions: vec![],
                 access: Access::Exclusive,

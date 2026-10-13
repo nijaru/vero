@@ -62,8 +62,12 @@ carry paired owned/borrowed operands, and argument copies are explicit checked
 operations. Native preparation consumes that plan; specialization preserves it
 without choosing copies from pass modes. Source headers and native entries now own
 values; `var` changes only local binding writability. Drop receives an owned exclusive
-descriptor to exact dying storage, including immutable owners. Matching, modular
-access proofs, and immediate-call reservations still need migration below.
+descriptor to exact dying storage, including immutable owners. Finite descriptor-slot
+lending now separates storage-validity guards from referent access: children retain
+the outer slot region, while shared copies and whole displacement keep their
+independent data validity. This is the storage foundation for reservations, not
+deferred activation. Matching, modular access proofs, and immediate-call reservations
+still need migration below.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning

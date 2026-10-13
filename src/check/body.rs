@@ -196,6 +196,7 @@ impl<'a> FunctionChecker<'a> {
                 checker.capabilities.seed(
                     position.clone(),
                     capabilities::Value {
+                        loans: [loan].into(),
                         supply: capabilities::Supply::real(),
                         access: leaf.borrow().expect("input descriptor").1,
                         places: checker.loans.places([loan]).into_iter().collect(),
@@ -411,6 +412,26 @@ impl<'a> FunctionChecker<'a> {
                 .iter()
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
+        if exclusive {
+            let roots = self
+                .active_arguments
+                .iter()
+                .chain(self.held_positions().iter())
+                .flat_map(|position| self.capabilities.value(position).loans.iter().copied())
+                .collect::<BTreeSet<_>>();
+            if self
+                .loans
+                .places(self.loans.storage_guards(roots))
+                .iter()
+                .any(|guard| places.iter().any(|target| guard.overlaps(target)))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "live child protects borrowed descriptor storage",
+                ));
+            }
+        }
         let active = self.active_arguments.clone();
         let (authorized, holder) = match &place.root {
             PlaceRoot::Through {

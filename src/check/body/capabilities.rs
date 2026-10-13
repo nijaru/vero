@@ -15,6 +15,8 @@ pub(super) struct Value {
     pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,
+    // Actual descriptor roots locate validity guards independently of Q lineage.
+    pub loans: BTreeSet<crate::ir::loans::LoanId>,
     // Qualified incoming lineage whenever this role physically exists.
     pub derived: Proof,
 }
@@ -232,12 +234,14 @@ impl Frame {
             access,
             places: BTreeSet::new(),
             derived: Proof::yes(),
+            loans: BTreeSet::new(),
         };
         for source in sources {
             let incoming = self.value(source);
             assert_eq!(incoming.access, access, "descriptor access class");
             if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
+                value.loans.extend(&incoming.loans);
             }
             value.derived = value.derived.and(&incoming.derived);
         }
@@ -302,6 +306,7 @@ impl Frame {
     pub fn borrow(
         &mut self,
         position: Position,
+        loans: BTreeSet<crate::ir::loans::LoanId>,
         access: Access,
         places: BTreeSet<Place>,
         parents: &BTreeSet<Position>,
@@ -324,6 +329,7 @@ impl Frame {
             access,
             places,
             derived,
+            loans,
         };
         let permissions = self
             .values
@@ -383,6 +389,7 @@ impl Frame {
                     current.value.derived = current.value.derived.and(&output.value.derived);
                     if output.value.supply.possible {
                         current.value.places.extend(output.value.places);
+                        current.value.loans.extend(output.value.loans);
                     }
                     current.value.supply =
                         Supply::alternatives([&current.value.supply, &output.value.supply]);
@@ -497,6 +504,7 @@ impl Frame {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
                     if value.supply.possible {
                         joined.places.extend(value.places.iter().cloned());
+                        joined.loans.extend(&value.loans);
                     }
                 } else {
                     result.values.insert(position.clone(), value.clone());
@@ -785,6 +793,7 @@ impl super::FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 Value {
+                    loans: roots.iter().copied().collect(),
                     supply: Supply::real(),
                     access: Access::Shared,
                     places: self.loans.places(roots).into_iter().collect(),
@@ -878,6 +887,7 @@ mod tests {
     }
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
+            loans: Default::default(),
             supply: Supply::real(),
             access: Access::Exclusive,
             places,
@@ -956,6 +966,7 @@ mod tests {
             let child = local(2);
             joined.borrow(
                 child.clone(),
+                BTreeSet::new(),
                 Access::Exclusive,
                 BTreeSet::from([place(100)]),
                 &BTreeSet::from([moved]),
@@ -1081,6 +1092,7 @@ mod tests {
         frame.seed(parent.clone(), value(BTreeSet::from([place(100)])));
         frame.borrow(
             child.clone(),
+            BTreeSet::new(),
             Access::Exclusive,
             BTreeSet::from([place(100)]),
             &BTreeSet::from([parent.clone()]),
@@ -1201,6 +1213,7 @@ mod tests {
         left.fields.push(Component::Field(0));
         frame.borrow(
             rep.clone(),
+            BTreeSet::new(),
             Access::Exclusive,
             BTreeSet::from([left.clone()]),
             &BTreeSet::from([old_result.clone()]),

@@ -279,6 +279,7 @@ impl FunctionChecker<'_> {
                     self.capabilities.seed(
                         position.clone(),
                         super::capabilities::Value {
+                            loans: value.borrowing.loans().collect(),
                             supply: super::capabilities::Supply::real(),
                             access: Access::Shared,
                             places: self.physical(place),
@@ -319,6 +320,7 @@ impl FunctionChecker<'_> {
         self.capabilities.seed(
             position.clone(),
             super::capabilities::Value {
+                loans: value.borrowing.loans().collect(),
                 supply: super::capabilities::Supply::real(),
                 access: Access::Exclusive,
                 places: self.physical(place),
@@ -479,6 +481,13 @@ impl FunctionChecker<'_> {
                 let loan =
                     self.loans
                         .issue(Site::Descriptor(span), Access::Shared, target, parents);
+                if let Some(crate::ir::Place {
+                    root: PlaceRoot::Through { storage, .. },
+                    ..
+                }) = &owner_place
+                {
+                    self.loans.retain_storage(loan, storage.iter().copied());
+                }
                 let position = crate::ir::capabilities::Position::Expression(span, path.clone());
                 let (physical, parents) = if descriptor {
                     let sources = owner
@@ -505,8 +514,13 @@ impl FunctionChecker<'_> {
                         self.physical(owner_place.as_ref().expect("owned buffer storage"));
                     (physical, parents)
                 };
-                self.capabilities
-                    .borrow(position.clone(), Access::Shared, physical, &parents);
+                self.capabilities.borrow(
+                    position.clone(),
+                    [loan].into(),
+                    Access::Shared,
+                    physical,
+                    &parents,
+                );
                 expression.borrowing.insert(path.clone(), [loan]);
                 expression.borrowing.locate(&path, [position]);
             }

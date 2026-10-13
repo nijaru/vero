@@ -259,8 +259,14 @@ borrowed value. Temporary owners cannot be retained implicitly by a view binding
 
 Nominal origin applications are currently invariant even where safe covariance is
 accepted for the redesign. Simple shared descriptor copies may shorten. Mutably
-borrowed slots retain their declared origin requirements. Copying a stored descriptor
-retains its data origin, not the slot; borrowing the slot retains the aggregate.
+borrowed slots retain their declared origin requirements. Copying a shared descriptor
+retains its data origin without adding a dependency on its current slot. A child
+lent through an exclusive descriptor in continuing borrowed storage retains that
+slot, is limited to the outer storage origin, and prevents slot replacement or
+destruction while live. Inherited storage dependencies survive later shared copies.
+Whole `replace`/`swap` transport is different: a displaced owned descriptor keeps
+its data origin. Lending from an owned local descriptor adds no guard on that local
+slot; moving or rebinding it does not retarget existing children.
 Moving an aggregate preserves embedded obligations. Empty/cleared typed storage does
 not silently erase its type's outlives requirements or permit arbitrary retyping.
 
@@ -275,8 +281,10 @@ inputs. Unknown mutable calls invalidate affected refinements, not actual loans.
 Finite owned exclusive fields/variant payloads, including through references, are
 supported within current checks. Inactive payloads and empty collections create no
 physical descriptor or permission; conditional proof is not manufactured presence.
-Continuing mutable slots may be replaced while prior children retain the old referent,
-and concrete functions can export checked slot/output lineage. General collection
+After a slot-limited child ends, its continuing mutable slot may be replaced.
+Whole displaced descriptors retain their original referents independently of that
+slot. Concrete functions still use the current private slot/output proof machinery;
+these checks do not qualify the complete modular interface policy. General collection
 exclusive elements, recursive borrowed schemas, and generic variant/element family
 routes remain restricted. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
@@ -555,7 +563,7 @@ proposal. The following are **not current compiler capabilities**:
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
-| Borrowing | Slot-limited lending through continuing descriptor storage, origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
+| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |

@@ -54,6 +54,7 @@ fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it()
         );
         let referent = Place {
             root: PlaceRoot::Through {
+                storage: vec![],
                 loans: parent.roots().to_vec(),
                 positions: parent.positions_at(&[]).cloned().collect(),
                 access: Access::Exclusive,

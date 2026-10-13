@@ -114,7 +114,7 @@ Historical platform checkpoints below are unchanged.
 | Generic functions/instances | tests/generic_functions.rs; src/check/headers, src/check/body/effects, src/ir/instances | Unused bodies, frozen acquisition/receiver adjustment, bounds, transport, same-T routes/slots, current unknown-cleanup rejection, finite supported instances |
 | Patterns/branching | tests/patterns.rs, tests/branching.rs | Nested patterns, duplicates/privacy, immediate wildcard/remainder disposal, named-result and later-Drop conflicts, temporary-view boundaries, custom-Drop restrictions, catchalls, impossible arms, exit order |
 | Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/checking.rs, tests/native.rs | Retention versus actual data/permission, grounded suppliers, origin/access separation, joins and repeated-call/loop independence |
-| Finite exclusive payloads/slots | tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Conditional presence, ancestor validity, readonly paths, original slots, displaced children, reservations, finite choices, post-hook mutation |
+| Finite exclusive payloads/slots | tests/storage_validity.rs, tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Slot-limited children and protected borrowed storage, shared copies preserving inherited guards, whole displaced descriptors, conditional presence, ancestor validity, readonly paths, finite choices, post-hook mutation; no immediate-call deferred activation |
 | Initialized exchange | tests/exchange.rs | Nonoverlapping places, invariant origins, held data, relocation without invented authority, late rebinding, terminal operands |
 | Drop/cleanup | tests/owned_headers.rs, tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Universal independent receiver origins, immutable-owner descriptor calls, hook-before-fields, post-hook tags/contents, alternatives, lexical/parameter/element order, owned expression-statement acquisition and immediate cleanup, temporaries, early jumps/errors, no trap unwind |
 | Recursive data | tests/recursive.rs; layout/inhabitation unit tests | Finite List-indirected trees/mutual data, transfer/destruction, infinite inline and unsupported borrowed-schema rejection |
@@ -138,12 +138,13 @@ in [compiler architecture](compiler-semantics.md).
 ### Material gaps
 
 - Generic templates/instances are qualified only within [current limits](language.md#generic-functions): unknown non-Copy cleanup, variant/element families, and changing-source alternatives are unsupported. The larger redesign is not implemented.
-- Slot-limited lending is not fully checked: some historical child-export fixtures
-  still use embedded data origins beyond the outer slot loan. Their native outputs
-  protect existing referent/cleanup behavior, not accepted §3 qualification. Returned
-  Drop-bearing values after borrowed descriptor rebinding retain conservative
-  compatible dependencies; a particular body's final owner/slot identity cannot
-  qualify conflicting cleanup.
+- Finite descriptor-slot lending now checks outer-region limits and protected storage
+  independently of referent access. General opaque/recursive guards and the complete
+  modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
+  displaced descriptors rather than exporting longer-lived children from continuing
+  slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
+  conservative compatible dependencies; a particular body's final owner/slot identity
+  cannot qualify conflicting cleanup.
 - Exclusive collection-element multiplicity, recursive borrowed schemas, cross-statement owner correlation, and repeated-site precision remain restricted. Deep-stack limits and physically enormous collections are not qualified.
 - Refusal injection exists in standalone Rust allocator tests; native capacity conversion/cleanup is exercised, but native fault-injected OutOfMemory conversion is not. Fallible List/Text growth and explicit resource completion are not delivered. OS termination is not recoverable refusal.
 - Printing errors may follow partial output or failed flush after complete output, with no retry offset. Progress-bearing writer contracts are not delivered.

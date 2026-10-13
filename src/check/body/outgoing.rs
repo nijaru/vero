@@ -445,6 +445,7 @@ mod tests {
         frame.seed(
             parent.clone(),
             Value {
+                loans: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: places.clone(),
@@ -453,6 +454,7 @@ mod tests {
         );
         frame.borrow(
             child.clone(),
+            BTreeSet::new(),
             Access::Exclusive,
             places,
             &BTreeSet::from([parent.clone()]),
@@ -501,6 +503,7 @@ mod tests {
         absent.seed(
             parent.clone(),
             Value {
+                loans: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: BTreeSet::from([Place {
@@ -513,6 +516,7 @@ mod tests {
         absent.seed(
             result.clone(),
             Value {
+                loans: Default::default(),
                 supply: Supply::lifetime(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -538,6 +542,7 @@ mod tests {
         supplied.seed(
             result.clone(),
             Value {
+                loans: Default::default(),
                 supply: Supply::real(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -568,6 +573,7 @@ mod tests {
                 port: Some(returned.clone()),
                 sources: BTreeSet::new(),
                 value: Value {
+                    loans: Default::default(),
                     supply: Supply::lifetime(),
                     access: Access::Exclusive,
                     places: BTreeSet::new(),

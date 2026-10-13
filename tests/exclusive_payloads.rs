@@ -21,7 +21,8 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
         "var n=7;var m=8;let r=choose(&mut n,&mut m,true);match move r{Ok(p)=>{*p},Err(p)=>{*p}}",
         "let empty:Pick['static]=Pick.Empty;match move empty{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
         "var n=7;let empty:Pick=Pick.Empty;*select(move empty,&mut n)",
-        "var n=7;var m=8;var slot=Pick.Full(&mut n);let old=child(&mut slot);slot=Pick.Full(&mut m);let fresh=child(&mut slot);read(move old)+read(move fresh)",
+        // Whole exchange gives each child its own continuing descriptor storage.
+        "var n=7;var m=8;var slot=Pick.Full(&mut n);var previous=replace(slot,Pick.Full(&mut m));let old=child(&mut previous);let fresh=child(&mut slot);read(move old)+read(move fresh)",
     ] {
         vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
     }
@@ -29,6 +30,17 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
 
 #[test]
 fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
+    vero::check_source(&format!("{TYPES}\nfn main()->I64{{0}}")).unwrap();
+    // Lending, unlike whole exchange, protects the original descriptor slot.
+    let source = format!(
+        "{TYPES}\nfn main()->I64{{var n=7;var m=8;var slot=Pick.Full(&mut n);let old=child(&mut slot);slot=Pick.Full(&mut m);let fresh=child(&mut slot);read(move old)+read(move fresh)}}"
+    );
+    let error = vero::check_source(&source)
+        .err()
+        .expect("live child must prevent replacement");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    assert_eq!(&source[error.span.start..error.span.end], "slot");
+    assert!(error.span.start >= source.find("fn main").unwrap());
     let ghost = "fn ghost()->Pick['static]{ghost()}";
     for body in [
         "let v=ghost();read(move v)",
@@ -156,9 +168,14 @@ fn main()->I64{{
     let r=choose(&mut n,&mut m,false)
     let _=print_i64(match move r{{Ok(p)=>{{*p}},Err(p)=>{{*p}}}})
     var slot:Pick=Pick.Empty
-    let child=install(&mut slot,&mut n)
-    let _=print_i64(read(move child))
+    let installed=install(&mut slot,&mut n)
+    let _=print_i64(read(move installed))
     let _=print_i64(read(move slot))
+    var slot=Pick.Full(&mut n)
+    var previous=replace(slot,Pick.Full(&mut m))
+    let old=child(&mut previous)
+    let fresh=child(&mut slot)
+    let _=print_i64(read(move old)+read(move fresh))
     0
 }}
 "#
@@ -168,7 +185,7 @@ fn main()->I64{{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"0\n7\n8\n7\n7\n",
+        b"0\n7\n8\n7\n7\n15\n",
         b"",
     );
 }

@@ -156,7 +156,7 @@ impl FunctionChecker<'_> {
         !roots.is_empty()
             && self
                 .loans
-                .targets(roots.iter().copied())
+                .validity_targets(roots.iter().copied())
                 .iter()
                 .all(|target| match target {
                     Target::Static => true,
@@ -443,8 +443,21 @@ impl FunctionChecker<'_> {
         } else {
             *access
         };
+        let mut storage = self
+            .loans
+            .storage_guards(value.borrowing.roots().iter().copied());
+        // An exclusive descriptor cannot be copied out of continuing borrowed
+        // storage. Its child retains that slot independently of referent access.
+        // A shared descriptor copy adds no dependency on its current slot.
+        if value.ty.borrow().expect("reference").1 == Access::Exclusive
+            && let Some(slot) = &value.place
+            && let Some(guard) = self.descriptor_storage(slot, span)
+        {
+            storage.insert(guard);
+        }
         let place = Place {
             root: PlaceRoot::Through {
+                storage: storage.into_iter().collect(),
                 loans: value.borrowing.roots().to_vec(),
                 positions: value.borrowing.positions_at(&[]).cloned().collect(),
                 access,
@@ -502,6 +515,7 @@ impl FunctionChecker<'_> {
         }
         let place = Place {
             root: PlaceRoot::Through {
+                storage: vec![],
                 loans: input.roots.clone(),
                 positions: input.positions.iter().cloned().collect(),
                 access,
@@ -511,6 +525,21 @@ impl FunctionChecker<'_> {
         };
         self.available(&place, span)?;
         self.conflict(&place, access == Access::Exclusive, span)
+    }
+
+    pub(super) fn descriptor_storage(&mut self, slot: &Place, span: Span) -> Option<LoanId> {
+        let PlaceRoot::Through { loans, storage, .. } = &slot.root else {
+            return None;
+        };
+        let captured = slot.selected_target().unwrap_or_else(|| slot.clone());
+        let guard = self.loans.issue(
+            crate::ir::loans::Site::Storage(span, captured),
+            Access::Shared,
+            Some(Target::Storage(slot.clone())),
+            loans.iter().copied(),
+        );
+        self.loans.retain_storage(guard, storage.iter().copied());
+        Some(guard)
     }
 
     pub(super) fn borrow_site(
@@ -526,12 +555,17 @@ impl FunctionChecker<'_> {
             } => (loans.clone(), positions.iter().cloned().collect()),
             _ => (vec![], std::collections::BTreeSet::new()),
         };
+        let storage = match &place.root {
+            PlaceRoot::Through { storage, .. } => storage.clone(),
+            _ => vec![],
+        };
         let physical = self.physical(place);
         let id = self
             .loans
             .issue(site, access, Some(Target::Storage(place.clone())), parents);
+        self.loans.retain_storage(id, storage);
         self.capabilities
-            .borrow(position.clone(), access, physical, &positions);
+            .borrow(position.clone(), [id].into(), access, physical, &positions);
         let mut borrowing = crate::ir::borrowing::Borrowing::default();
         borrowing.insert(vec![], [id]);
         borrowing.locate(&[], [position]);

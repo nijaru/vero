@@ -193,11 +193,15 @@ impl FunctionChecker<'_> {
             .iter()
             .chain(&self.active_values[..target.values])
         {
-            if self
-                .capabilities
-                .value(position)
+            let value = self.capabilities.value(position);
+            if value
                 .places
                 .iter()
+                .chain(
+                    self.loans
+                        .places(self.loans.storage_guards(value.loans.iter().copied()))
+                        .iter(),
+                )
                 .any(&escapes)
             {
                 return Err(Diagnostic::new(

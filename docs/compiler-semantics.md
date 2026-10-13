@@ -346,6 +346,22 @@ storage, and expression temporaries. Symbolic origins describe validity, not
 addresses or disjointness. A projected field address is distinct from retained
 parent dependencies, so borrowing a field need not borrow every sibling.
 
+Continuing borrowed descriptor storage has separate validity guards. Dereferencing
+an exclusive descriptor loaded through a borrowed slot captures a shared storage
+guard; an actual child loan retains it independently of its referent-access parents.
+A shared descriptor copy adds no guard on its current slot, but preserves inherited
+guards. Loan validity walks include guards; DATA and referent-address projections do
+not. The current value frame carries actual loan roots across relocation and joins
+so writes check held guards without granting new lineage or peer permissions.
+Cleanup and loop exits validate guarded storage as well as referent storage.
+
+A child cannot export the embedded descriptor's longer origin through a continuing
+shorter slot. For calls, declared input/output origins determine whether a compatible
+exclusive descriptor could supply a slot-limited child; that route retains its
+actual caller slot. A longer result excludes it, while whole displaced descriptor
+ownership remains eligible. These rules do not replace the remaining private
+invocation proof machinery or qualify general opaque/recursive storage schemas.
+
 Access checks recognize the exact current descriptor slot in local, incoming, or
 temporary storage. Only its direct holder is exempted; sibling descriptors and
 transitively retained data remain checked. Ambiguous slot selections, collection

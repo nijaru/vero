@@ -116,6 +116,7 @@ impl FunctionChecker<'_> {
             self.capabilities.seed(
                 position.clone(),
                 super::capabilities::Value {
+                    loans: [root].into(),
                     supply: super::capabilities::Supply::real(),
                     access: leaf.borrow().expect("stored descriptor").1,
                     places: self.loans.places([root]).into_iter().collect(),
@@ -168,6 +169,7 @@ impl FunctionChecker<'_> {
             );
             let inactive = !contents.presence.may_contain(&path);
             let value = super::capabilities::Value {
+                loans: [root].into(),
                 supply: if !inactive {
                     super::capabilities::Supply::lifetime()
                 } else {
@@ -317,6 +319,7 @@ impl FunctionChecker<'_> {
             if !retained.insert(root) {
                 continue;
             }
+            pending.extend(self.loans.storage_guards([root]));
             for target in self.loans.places([root]) {
                 let contents = match &target.root {
                     PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),

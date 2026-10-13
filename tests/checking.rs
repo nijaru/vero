@@ -1295,14 +1295,15 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
 fn exclusive_slot_replacement_preserves_shared_referent_contents() {
     let declarations = r#"struct Row['data]{piece:ByteView['data],payload:Bytes}
 fn old['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
-let previous=&parent.piece
-*parent=move next
-previous
+let previous=replace(*parent,move next)
+&previous.piece
 }
-fn new['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot mut Row['data]{
+fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot mut Row['data])->&'outer mut Row['data]{
 *parent=move next
 &mut **parent
 }"#;
+    // The displaced descriptor is owned; only `new` lends through a continuing slot.
+    check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     let owners = "var a=bytes();var b=bytes();var left=Row{piece:a.view(),payload:bytes()};var right=Row{piece:b.view(),payload:bytes()};var parent=&mut left;";
     for body in [
         "let previous=old(&mut parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};I64.from((*previous).len())",
@@ -1365,15 +1366,31 @@ fn main()->I64 { probe(3) }
 
 #[test]
 fn exclusive_slot_replacement_preserves_outgoing_lineage() {
-    let replace = "fn rebind['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{*parent=move replacement;&mut **parent}\n";
+    let replace = "fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{*parent=move replacement;&mut **parent}\n";
     check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=rebind(&mut parent,&mut b);*child=3;*parent=4;*parent}}")).unwrap();
-    rejects(
-        &format!(
-            "{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=rebind(&mut parent,&mut b);*parent=4;*child}}"
-        ),
-        "B002",
-    );
-    let old = "fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{let child=&mut **parent;*parent=move replacement;move child}\n";
+    check_source(&format!("{replace}fn main()->I64{{0}}")).unwrap();
+    for (access, place) in [
+        ("*parent=4;*child", "*parent"),
+        ("parent=&mut c;*child", "parent"),
+    ] {
+        let source = format!(
+            "{replace}fn main()->I64{{var a=1;var b=2;var c=3;var parent=&mut a;let child=rebind(&mut parent,&mut b);{access}}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("live slot child must conflict");
+        assert_eq!(error.code, "B002", "{}\n{source}", error.message);
+        assert_eq!(&source[error.span.start..error.span.end], place);
+        assert!(error.span.start >= source.find("fn main").unwrap());
+    }
+    // Embedded validity alone cannot export a child of continuing descriptor storage.
+    let source = "fn bad['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{*parent=move replacement;&mut **parent}\nfn main()->I64{0}";
+    let error = check_source(source)
+        .err()
+        .expect("inner-origin child must not escape");
+    assert_eq!(error.code, "B003", "{}", error.message);
+    assert_eq!(&source[error.span.start..error.span.end], "&mut **parent");
+    let old = "fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{let previous=replace(*parent,move replacement);&mut *previous}\n";
     check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);*parent=10;*child=20;*parent+*child}}")).unwrap();
     check_source(&format!("{old}fn write_pair(left:&mut I64,right:&mut I64)->Unit{{*left=31;*right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);write_pair(&mut *parent,&mut *child);*parent+*child}}")).unwrap();
     let ancestor = "fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{*slot=&mut *parent;move parent}\n";
@@ -2465,14 +2482,17 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         ),
         "B002",
     );
-    let replace =
-        "fn rebind['a](h:&mut Handle['a],p:&'a mut I64)->&'a mut I64{h.p=move p;&mut *h.p}\n";
-    rejects(
-        &format!(
-            "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=rebind(&mut h,&mut y);*h.p=3;*child}}"
-        ),
-        "B002",
+    let replace = "fn rebind['slot,'a](h:&'slot mut Handle['a],p:&'a mut I64)->&'slot mut I64{h.p=move p;&mut *h.p}\n";
+    check_source(&format!("{handle}{replace}fn main()->I64{{0}}")).unwrap();
+    let source = format!(
+        "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=rebind(&mut h,&mut y);*h.p=3;*child}}"
     );
+    let error = check_source(&source)
+        .err()
+        .expect("live child must suspend field access");
+    assert_eq!(error.code, "B002", "{}\n{source}", error.message);
+    assert_eq!(&source[error.span.start..error.span.end], "*h.p");
+    assert!(error.span.start >= source.find("fn main").unwrap());
     rejects(
         &format!(
             "{handle}fn bad['a](h:&Handle['a])->&'a mut I64{{&mut *h.p}}\nfn main()->I64{{0}}"

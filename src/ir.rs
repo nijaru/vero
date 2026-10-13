@@ -608,6 +608,8 @@ pub(crate) enum PlaceRoot {
     Local(usize),
     Through {
         loans: Vec<loans::LoanId>,
+        // Persistent validity of borrowed descriptor slots, not access parents.
+        storage: Vec<loans::LoanId>,
         positions: Vec<capabilities::Position>,
         access: Access,
         holder: Option<borrowing::Holder>,

@@ -34,6 +34,7 @@ impl FunctionChecker<'_> {
                 ) {
                 let referent = Place {
                     root: PlaceRoot::Through {
+                        storage: vec![],
                         loans: value.borrowing.roots().to_vec(),
                         positions: value.borrowing.positions_at(&[]).cloned().collect(),
                         access: Access::Exclusive,
@@ -325,6 +326,7 @@ impl FunctionChecker<'_> {
                     position: position.clone(),
                     port,
                     value: Value {
+                        loans: [root].into(),
                         supply,
                         access: store.access,
                         places,
@@ -371,6 +373,7 @@ impl FunctionChecker<'_> {
                 position: position.clone(),
                 port: Some(port),
                 value: Value {
+                    loans: [root].into(),
                     supply,
                     access,
                     places: candidates.places,
@@ -395,6 +398,7 @@ impl FunctionChecker<'_> {
             {
                 let place = crate::ir::Place {
                     root: crate::ir::PlaceRoot::Through {
+                        storage: vec![],
                         loans: input.roots.clone(),
                         positions: input.positions.iter().cloned().collect(),
                         access: Access::Exclusive,

@@ -265,6 +265,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     }
     let slots = Place {
         root: PlaceRoot::Through {
+            storage: vec![],
             loans: selector.loans().collect(),
             positions: selector.positions().cloned().collect(),
             access: Access::Shared,

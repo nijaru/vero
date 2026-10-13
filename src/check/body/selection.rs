@@ -73,6 +73,7 @@ impl FunctionChecker<'_> {
             positions,
             access,
             holder,
+            storage,
             ..
         } = &choices.source.root
         else {
@@ -82,6 +83,7 @@ impl FunctionChecker<'_> {
             self.restore(before.clone());
             let selected = Place {
                 root: PlaceRoot::Through {
+                    storage: storage.clone(),
                     loans,
                     positions: positions
                         .iter()
@@ -163,6 +165,7 @@ mod tests {
         checker.capabilities.seed(
             position.clone(),
             super::super::capabilities::Value {
+                loans: Default::default(),
                 supply: super::super::capabilities::Supply::real(),
                 access: Access::Exclusive,
                 places: targets.clone(),
@@ -171,6 +174,7 @@ mod tests {
         );
         let place = Place {
             root: PlaceRoot::Through {
+                storage: vec![],
                 loans: vec![loan],
                 positions: vec![position],
                 access: Access::Exclusive,

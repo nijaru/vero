@@ -47,7 +47,12 @@ impl FunctionChecker<'_> {
         // Hooks may have written a surviving caller slot. Follow its current
         // contents after expiration, not only the sources seen before cleanup.
         for position in positions {
-            for place in &self.capabilities.value(&position).places {
+            let value = self.capabilities.value(&position);
+            for place in value.places.iter().chain(
+                self.loans
+                    .places(self.loans.storage_guards(value.loans.iter().copied()))
+                    .iter(),
+            ) {
                 self.available(place, exit)?;
             }
         }
