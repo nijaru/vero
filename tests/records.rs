@@ -249,11 +249,10 @@ fn main() -> I64 { 0 }
     assert!(error.contains(": B003:"), "{error}");
 }
 
-// Current one-phase call access requires staging a Copy entry. This is evidence
-// of annotation-free composition friction, not a reason to preserve it if the
-// argument-access contract is deliberately improved.
+// Copying the entry ends the List slot read before receiver activation; its
+// shared data descriptors retain the input, not the current element slot.
 #[test]
-fn copying_a_stored_entry_into_the_same_list_requires_staging() {
+fn copying_a_stored_entry_into_the_same_list_finishes_before_activation() {
     let directory = Directory::new();
     records_module(&directory);
     let direct = directory.write(
@@ -264,14 +263,14 @@ fn main() -> I64 {
     var entries: List[rows.Entry[ByteView]] = list()
     entries.push(rows.Entry { key: b"k", value: b"v" })
     entries.push(entries.at(0))
+    let _ = print_u64(entries.len())
+    let _ = print_view(entries.at(1).key)
     0
 }
 "#,
     );
-    let error = vero::compile(&direct)
-        .err()
-        .expect("direct read overlaps the active mutable receiver");
-    assert!(error.contains(": B002:"), "{error}");
+    let binary = directory.build_file(&direct, "copy-entry");
+    expect(&Command::new(binary).output().unwrap(), 0, b"2\nk", b"");
 }
 
 type ReferenceRows<'a> = Vec<(&'a [u8], &'a [u8])>;

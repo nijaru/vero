@@ -110,11 +110,9 @@ impl FunctionChecker<'_> {
             }
             self.validate_inference(value_span)?;
             let value = match value {
-                CallOperand::Value(value) => CallOperand::Value(Box::new(self.argument_for(
-                    *value,
-                    Passing::Take,
-                    &parameter.ty,
-                )?)),
+                CallOperand::Value(value) => {
+                    CallOperand::Value(Box::new(self.own_argument(*value, &parameter.ty)?))
+                }
                 reserved => reserved,
             };
             stopped |= !self.program.inhabited(&ty);
@@ -155,21 +153,8 @@ impl FunctionChecker<'_> {
             .params
             .iter()
             .zip(values)
-            .map(|(parameter, mut operand)| {
-                operand.value = self.coerce(operand.value, &header.ty(&parameter.ty))?;
-                if matches!(
-                    operand.storage,
-                    crate::ir::OperandStorage::ReservedReference { .. }
-                ) {
-                    while let ExprKind::Coerce(inner) = operand.value.kind {
-                        operand.value.kind = inner.kind;
-                    }
-                    assert!(
-                        matches!(operand.value.kind, ExprKind::Borrow(_)),
-                        "canonical activation recipe"
-                    );
-                }
-                Ok(operand)
+            .map(|(parameter, operand)| {
+                self.coerce_call_operand(operand, &header.ty(&parameter.ty))
             })
             .collect::<crate::source::Result<Vec<_>>>()?;
         let output_ty = header.ty(&signature.result);

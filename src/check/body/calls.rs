@@ -47,11 +47,7 @@ impl FunctionChecker<'_> {
                 receiver,
             } => {
                 let receiver = if receiver {
-                    let mut value = self.call_receiver(callee)?;
-                    while matches!(value.ty, Ty::Reference { .. }) {
-                        value = self.dereference(value, span, false)?;
-                    }
-                    Some(value)
+                    Some(self.call_receiver(callee)?)
                 } else {
                     None
                 };
@@ -101,71 +97,25 @@ impl FunctionChecker<'_> {
         self.expr_access(receiver, None, false)
     }
 
-    pub(super) fn argument(&mut self, value: Expr, passing: Passing) -> Result<Expr> {
-        let formal = value.ty.clone();
-        self.argument_for(value, passing, &formal)
-    }
-
-    pub(super) fn argument_for(
-        &mut self,
-        mut value: Expr,
-        passing: Passing,
-        formal: &Ty,
-    ) -> Result<Expr> {
+    pub(super) fn own_argument(&mut self, value: Expr, formal: &Ty) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
-        if passing == Passing::Take {
-            // Acquire before reserving the prepared operand, just as an
-            // explicit move does during source evaluation.
-            value = self.own(value)?;
-        }
-        if passing == Passing::Exclusive
-            && let Some(place) = &value.place
-        {
-            // Mutable passing lends current caller storage, not the readonly
-            // descriptor snapshot produced while evaluating its expression.
-            // Freeze reservations only after resolving these current roles.
-            value.borrowing = self.contents(place, &value.ty, value.span);
-        }
-        if passing != Passing::Exclusive
-            && value.place.is_none()
-            && self.temporary_contents.contains_key(&value.span)
-        {
-            // Completed owned operands already have current temporary roles.
-            // Expose their storage to preparation, without granting a mutable
-            // source argument place or disarming cleanup before invocation.
+        let mut value = self.own(value)?;
+        if value.place.is_none() && self.temporary_contents.contains_key(&value.span) {
+            // Keep acquired owners registered until invocation or abandoned
+            // preparation cleanup; their current roles are still observable.
             value.place = Some(crate::ir::Place {
                 root: PlaceRoot::Temporary(value.span),
                 fields: vec![],
             });
         }
-        self.prepare_argument_for(
+        self.prepare_owned_operand(
             (&value).into(),
-            passing,
             formal,
             &crate::ir::capabilities::CallSite::Source(value.span),
         )?;
-        // Publish the declaration-selected copy as an acquisition operation;
-        // native preparation must not reload the source after later operands.
-        if passing == Passing::ReadCopy {
-            value = self.acquisition(value, ExprKind::Copy);
-        }
-        if passing.borrowed() {
-            // Later operands may rebind the descriptor which supplied this
-            // already-evaluated address. Keep reservations unchanged.
-            self.freeze_address(&mut value);
-        }
         Ok(value)
-    }
-
-    pub(super) fn prepare_argument(
-        &mut self,
-        value: super::inputs::Operand<'_>,
-        passing: Passing,
-        site: &crate::ir::capabilities::CallSite,
-    ) -> Result<()> {
-        self.prepare_argument_for(value, passing, value.ty, site)
     }
 
     pub(super) fn prepare_descriptors_for(
@@ -177,11 +127,6 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         if let Some(place) = value.place {
             self.available(place, value.span)?;
-            if passing == Passing::ReadCopy {
-                // Receivers are resolved without reading their storage first.
-                // A copied argument must perform that read before preparation.
-                self.conflict(place, false, value.span)?;
-            }
         }
         // Check every declared occurrence before removing inactive or
         // physically empty roles from storage access and reservations.
@@ -281,37 +226,13 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    pub(super) fn prepare_argument_for(
+    pub(super) fn prepare_owned_operand(
         &mut self,
         value: super::inputs::Operand<'_>,
-        passing: Passing,
         formal: &Ty,
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
-        self.prepare_descriptors_for(value, passing, formal, site)?;
-        match passing {
-            Passing::Take => {}
-            Passing::Exclusive => self.reserve_exclusive_operand(value, site)?,
-            Passing::Shared => {
-                if let Some(place) = value.place {
-                    self.conflict(place, false, value.span)?;
-                    let position = crate::ir::capabilities::Position::Argument(site.clone());
-                    self.capabilities.seed(
-                        position.clone(),
-                        super::capabilities::Value {
-                            loans: value.borrowing.loans().collect(),
-                            supply: super::capabilities::Supply::real(),
-                            access: Access::Shared,
-                            places: self.physical(place),
-                            derived: crate::check::authority::proof::Proof::no(),
-                        },
-                    );
-                    self.active_arguments
-                        .push(super::preparation::Preparation::Actual(position));
-                }
-            }
-            Passing::ReadCopy => {}
-        }
+        self.prepare_descriptors_for(value, Passing::Take, formal, site)?;
         Ok(())
     }
 
@@ -398,31 +319,56 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let base = self.active_arguments.len();
         let mut args = Vec::new();
+        let mut formal = Vec::new();
         if let Some(receiver) = receiver {
-            let pass = header.receiver.expect("checked builtin receiver");
-            let receiver = self.argument(receiver, pass)?;
-            args.push(PreparedOperand {
-                value: receiver,
-                storage: pass.storage(),
-            });
+            let ty = header.receiver.as_ref().expect("checked builtin receiver");
+            let receiver = self.prepare_receiver(receiver, ty, span)?;
+            let receiver = match receiver {
+                super::preparation::CallOperand::Value(value) => {
+                    let value = self.coerce(*value, ty)?;
+                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value, ty)?))
+                }
+                pending => pending,
+            };
+            args.push(receiver);
+            formal.push(ty.clone());
         }
         let mut stopped = args
             .iter()
-            .any(|operand| !self.program.inhabited(&operand.value.ty));
+            .any(|operand| !self.program.inhabited(&self.call_operand_type(operand).0));
         let mut isolated = None;
-        for (syntax, (pass, ty)) in syntax_args.iter().zip(header.parameters) {
+        for (syntax, ty) in syntax_args.iter().zip(&header.parameters) {
             if stopped && isolated.is_none() {
                 isolated = Some((self.hypothetical(), args.len()));
             }
-            let value = self.expr(syntax, None)?;
-            let value = self.coerce(value, &ty)?;
-            let value = self.argument(value, pass)?;
-            stopped |= !self.program.inhabited(&value.ty);
-            args.push(PreparedOperand {
-                value,
-                storage: pass.storage(),
-            });
+            let value = if let ast::ExprKind::Borrow {
+                exclusive: true,
+                place,
+            } = &syntax.kind
+            {
+                let address = self.expr_access(place, None, false)?;
+                self.reserve_call_address(address, syntax.span, false)?
+            } else {
+                super::preparation::CallOperand::Value(Box::new(self.expr(syntax, None)?))
+            };
+            let (actual, source) = self.call_operand_type(&value);
+            if self.program.inhabited(&actual)
+                && !self.compatible_contents(&actual, &Default::default(), ty, false)
+            {
+                return Err(self.mismatch(source, &actual, ty));
+            }
+            let value = match value {
+                super::preparation::CallOperand::Value(value) => {
+                    let value = self.coerce(*value, ty)?;
+                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value, ty)?))
+                }
+                pending => pending,
+            };
+            stopped |= !self.program.inhabited(&actual);
+            args.push(value);
+            formal.push(ty.clone());
         }
+        let mut args = self.unpack_call_operands(base, args);
         if let Some((scope, start)) = isolated {
             self.finish_hypothetical_operands(
                 scope,
@@ -430,15 +376,37 @@ impl FunctionChecker<'_> {
                 span,
             )?;
         }
+        if !stopped {
+            self.activate_call_operands(&mut args, &formal)?;
+            for (index, (argument, ty)) in args.iter().zip(&formal).enumerate() {
+                for input in
+                    self.input_descriptors(index, Passing::Take, ty, (&argument.value).into())
+                {
+                    if let Some((origin, _)) = input.ty.borrow() {
+                        self.inference.supply(origin, input.roots);
+                    }
+                }
+            }
+            self.validate_inference(span)?;
+            args = args
+                .into_iter()
+                .zip(&formal)
+                .map(|(operand, ty)| self.coerce_call_operand(operand, ty))
+                .collect::<Result<Vec<_>>>()?;
+        }
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, header.output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
-            if matches!(builtin, Builtin::Push) && matches!(args[0].value.ty, Ty::List(_)) {
+            if matches!(builtin, Builtin::Push)
+                && let Ty::Reference { referent, .. } = &args[0].value.ty
+                && matches!(referent.as_ref(), Ty::List(_))
+            {
                 let value = &args[1].value;
-                let place = args[0].value.place.as_ref().expect("writable list storage");
+                let place = self.referent_place(&args[0].value);
+                let place = &place;
                 // Old and new members coexist. Their envelope unions possible
                 // shapes without selecting one tag for all instances.
-                self.insert_member_presence(place, &args[0].value.ty, &value.borrowing);
+                self.insert_member_presence(place, referent, &value.borrowing);
                 if !value.borrowing.is_empty() {
                     if self
                         .loans
@@ -547,16 +515,10 @@ impl FunctionChecker<'_> {
                 expression.borrowing.locate(&path, [position]);
             }
             if matches!(builtin, Builtin::ListAt) {
-                let contents = args[0]
-                    .value
-                    .borrowing
-                    .project(crate::ir::borrowing::Component::Element);
-                expression.borrowing = self.complete_projection(&expression.ty, contents, span);
-                expression.place = args[0].value.place.as_ref().map(|place| {
-                    let mut place = place.clone();
-                    place.fields.push(crate::ir::borrowing::Component::Element);
-                    place
-                });
+                let mut place = self.referent_place(&args[0].value);
+                place.fields.push(crate::ir::borrowing::Component::Element);
+                expression.borrowing = self.contents(&place, &expression.ty, span);
+                expression.place = Some(place);
             }
         }
         if matches!(builtin, Builtin::List)

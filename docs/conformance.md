@@ -97,7 +97,7 @@ refinement invalidation by arbitrary mutable bodies, collections/variants, and t
 operational raw-memory/ABI model. Cleanup models the declared capability boundary and
 ordering, not execution of arbitrary hooks. Fixtures cannot establish a new source
 capability, qualify a design witness's native route, or prove language soundness.
-The production compiler is partially migrated; redesigned matching, builtin/exchange
+The production compiler is partially migrated; redesigned matching, exchange
 reservations, modular call permissions, and later combined lending qualification
 remain unfinished.
 Historical platform checkpoints below are unchanged.
@@ -109,7 +109,7 @@ Historical platform checkpoints below are unchanged.
 | Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs | Fail-closed positive Copy/must-use attributes in checking/formatting, spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
 | Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships only; no production source or native qualification |
 | Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow, must-use independent of affinity and propagated through owned aggregates |
-| Source-call preparation | tests/reservations.rs; tests/checking.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup; builtin/exchange preparation remains eager |
+| Function/intrinsic preparation | tests/reservations.rs; tests/checking.rs; tests/records.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup, builtin mutable receivers, same-List Copy reads; exchange preparation remains eager |
 | Acquisition/assignment | tests/acquisition.rs, tests/owned_headers.rs, tests/assignment.rs | Owning headers, independent local writability, owned descriptor slots, acquisition with explicit ordinary references and dot-only adjustment, descriptor transfer/reborrow, readonly clamps, suspended parents, RHS-first evaluation, held operands, skipped targets, cleanup |
 | Methods/origins/applications | tests/methods.rs, tests/origin_methods.rs, tests/checking.rs | Module ownership, member collisions/privacy, separate binders, elision, current invariance, phantom bounds, all suppliers/original slots |
 | Generic aliases/data | tests/generic_aliases.rs, tests/generic_data.rs | Mixed binders, positive conditional Copy/phantoms, impossible marker and bound rejection, Copy/outlives, erased obligations, inference, properties, layouts, recursion rejection, expansion preflight/DAG scaling |

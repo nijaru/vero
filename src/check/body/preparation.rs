@@ -265,6 +265,27 @@ impl FunctionChecker<'_> {
             .collect()
     }
 
+    pub(super) fn coerce_call_operand(
+        &mut self,
+        mut operand: crate::ir::PreparedOperand,
+        ty: &Ty,
+    ) -> Result<crate::ir::PreparedOperand> {
+        operand.value = self.coerce(operand.value, ty)?;
+        if matches!(
+            operand.storage,
+            crate::ir::OperandStorage::ReservedReference { .. }
+        ) {
+            while let ExprKind::Coerce(inner) = operand.value.kind {
+                operand.value.kind = inner.kind;
+            }
+            assert!(
+                matches!(operand.value.kind, ExprKind::Borrow(_)),
+                "canonical activation recipe"
+            );
+        }
+        Ok(operand)
+    }
+
     pub(super) fn activate_call_operands(
         &mut self,
         values: &mut [crate::ir::PreparedOperand],
@@ -370,9 +391,8 @@ impl FunctionChecker<'_> {
                 value.storage,
                 crate::ir::OperandStorage::ReservedReference { .. }
             ) {
-                self.prepare_argument_for(
+                self.prepare_owned_operand(
                     (&value.value).into(),
-                    crate::ir::Passing::Take,
                     ty,
                     &crate::ir::capabilities::CallSite::Source(value.value.span),
                 )?;

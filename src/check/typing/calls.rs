@@ -417,7 +417,7 @@ impl Elaborator<'_> {
         let mut continuing = receiver
             .as_ref()
             .is_none_or(|ty| self.inhabited(ty) != Some(false));
-        for (syntax, (_, expected)) in args.iter().zip(&header.parameters) {
+        for (syntax, expected) in args.iter().zip(&header.parameters) {
             let ty = self.expr(syntax, Some(expected), false, admitted && continuing)?;
             self.constrain(&ty, expected, syntax.span)?;
             continuing &= self.inhabited(&ty) != Some(false);

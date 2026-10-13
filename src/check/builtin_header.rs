@@ -2,19 +2,19 @@
 //!
 //! Numeric constraints remain lexical; this resolver never prepares storage,
 //! issues loans, or publishes invocation effects. Ordinary intrinsic inputs own
-//! their values; the two private byte-storage primitives and dot receivers keep
-//! explicit storage contracts rather than borrowing source parameter modes.
+//! their values. Borrowing is explicit in parameter types; dot receivers alone
+//! may elaborate the corresponding reference.
 use super::{inference::Numbers, result};
 use crate::{
-    ir::{self, Builtin, CheckedProgram, Passing, Ty, origins::Origin},
+    ir::{self, Builtin, CheckedProgram, Ty, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
 
 #[derive(Clone)]
 pub(super) struct BuiltinHeader {
     pub output: Ty,
-    pub receiver: Option<Passing>,
-    pub parameters: Vec<(Passing, Ty)>,
+    pub receiver: Option<Ty>,
+    pub parameters: Vec<Ty>,
 }
 
 impl BuiltinHeader {
@@ -80,7 +80,7 @@ impl BuiltinHeader {
         expected: Option<&Ty>,
         span: Span,
     ) -> Result<Self> {
-        let (output, parameters): (Ty, Vec<(Passing, Ty)>) = match builtin {
+        let (output, parameters): (Ty, Vec<Ty>) = match builtin {
             Builtin::Replace | Builtin::Swap => {
                 unreachable!("exchange has initialized-place contracts")
             }
@@ -110,51 +110,50 @@ impl BuiltinHeader {
                 } else {
                     output
                 };
-                (output, vec![(Passing::Take, source)])
+                (output, vec![source])
             }
             Builtin::ValidateText => {
                 let origin = Origin::inferred(function, span, 0);
                 (
                     result(Ty::TextView(origin), Ty::BuiltinEnum(ir::BuiltinEnum::Utf8)),
-                    vec![(Passing::Take, Ty::ByteView(origin))],
+                    vec![Ty::ByteView(origin)],
                 )
             }
             Builtin::TrustedTextView => {
                 let origin = Origin::inferred(function, span, 0);
                 (
                     Ty::TextView(origin),
-                    vec![(
-                        Passing::Take,
-                        Ty::Reference {
-                            origin,
-                            access: ir::loans::Access::Shared,
-                            referent: Box::new(Ty::Bytes),
-                        },
-                    )],
+                    vec![Ty::Reference {
+                        origin,
+                        access: ir::loans::Access::Shared,
+                        referent: Box::new(Ty::Bytes),
+                    }],
                 )
             }
             Builtin::CopyTextBytes => (
                 Ty::Bytes,
-                vec![(
-                    Passing::Take,
-                    Ty::TextView(Origin::inferred(function, span, 0)),
-                )],
+                vec![Ty::TextView(Origin::inferred(function, span, 0))],
             ),
             Builtin::AppendTextBytes => (
                 Ty::Unit,
                 vec![
-                    (Passing::Exclusive, Ty::Bytes),
-                    (
-                        Passing::Take,
-                        Ty::TextView(Origin::inferred(function, span, 0)),
-                    ),
+                    Ty::Reference {
+                        origin: Origin::inferred(function, span, 1),
+                        access: ir::loans::Access::Exclusive,
+                        referent: Box::new(Ty::Bytes),
+                    },
+                    Ty::TextView(Origin::inferred(function, span, 0)),
                 ],
             ),
             Builtin::TryReserveBytes => (
                 Ty::Integer(ir::IntegerType::I64),
                 vec![
-                    (Passing::Exclusive, Ty::Bytes),
-                    (Passing::Take, Ty::Integer(ir::IntegerType::U64)),
+                    Ty::Reference {
+                        origin: Origin::inferred(function, span, 1),
+                        access: ir::loans::Access::Exclusive,
+                        referent: Box::new(Ty::Bytes),
+                    },
+                    Ty::Integer(ir::IntegerType::U64),
                 ],
             ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
@@ -164,35 +163,26 @@ impl BuiltinHeader {
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
+                vec![Ty::Integer(crate::ir::IntegerType::U64)],
             ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![
-                    (
-                        Passing::Take,
-                        Ty::ByteView(Origin::inferred(function, span, 0)),
-                    ),
-                    (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
+                    Ty::ByteView(Origin::inferred(function, span, 0)),
+                    Ty::Integer(crate::ir::IntegerType::U64),
                 ],
             ),
             Builtin::PrintView => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(
-                    Passing::Take,
-                    Ty::ByteView(Origin::inferred(function, span, 0)),
-                )],
+                vec![Ty::ByteView(Origin::inferred(function, span, 0))],
             ),
             Builtin::PrintI64 | Builtin::PrintU64 => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![(
-                    Passing::Take,
-                    Ty::Integer(if matches!(builtin, Builtin::PrintI64) {
-                        ir::IntegerType::I64
-                    } else {
-                        ir::IntegerType::U64
-                    }),
-                )],
+                vec![Ty::Integer(if matches!(builtin, Builtin::PrintI64) {
+                    ir::IntegerType::I64
+                } else {
+                    ir::IntegerType::U64
+                })],
             ),
             _ => {
                 let receiver = receiver.expect("method receiver");
@@ -211,10 +201,7 @@ impl BuiltinHeader {
                             assert!(numbers.floating(&ty));
                             ty
                         };
-                        (
-                            ty.clone(),
-                            vec![(Passing::Take, ty.clone()), (Passing::Take, ty)],
-                        )
+                        (ty.clone(), vec![ty.clone(), ty])
                     }
                     Builtin::Integer { operation, policy }
                         if !program.inhabited(receiver) || numbers.integer(receiver) =>
@@ -238,7 +225,7 @@ impl BuiltinHeader {
                             } else {
                                 ty.clone()
                             };
-                            vec![(Passing::Take, parameter)]
+                            vec![parameter]
                         };
                         let output = if policy == ir::ArithmeticPolicy::Try {
                             result(ty, Ty::BuiltinEnum(ir::BuiltinEnum::Numeric))
@@ -261,7 +248,7 @@ impl BuiltinHeader {
                     }
                     Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
                         Ty::Integer(crate::ir::IntegerType::U8),
-                        vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
+                        vec![Ty::Integer(crate::ir::IntegerType::U64)],
                     ),
                     Builtin::ListAt => {
                         let Ty::List(item) = receiver else {
@@ -269,7 +256,7 @@ impl BuiltinHeader {
                         };
                         (
                             *item.clone(),
-                            vec![(Passing::Take, Ty::Integer(crate::ir::IntegerType::U64))],
+                            vec![Ty::Integer(crate::ir::IntegerType::U64)],
                         )
                     }
                     Builtin::Slice | Builtin::TrySlice
@@ -289,8 +276,8 @@ impl BuiltinHeader {
                         (
                             output,
                             vec![
-                                (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
-                                (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
+                                Ty::Integer(crate::ir::IntegerType::U64),
+                                Ty::Integer(crate::ir::IntegerType::U64),
                             ],
                         )
                     }
@@ -299,19 +286,16 @@ impl BuiltinHeader {
                     }
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
-                        vec![(
-                            Passing::Take,
-                            match receiver {
-                                Ty::List(item) => *item.clone(),
-                                _ => Ty::Integer(crate::ir::IntegerType::U8),
-                            },
-                        )],
+                        vec![match receiver {
+                            Ty::List(item) => *item.clone(),
+                            _ => Ty::Integer(crate::ir::IntegerType::U8),
+                        }],
                     ),
                     Builtin::Set if *receiver == Ty::Bytes => (
                         Ty::Unit,
                         vec![
-                            (Passing::Take, Ty::Integer(crate::ir::IntegerType::U64)),
-                            (Passing::Take, Ty::Integer(crate::ir::IntegerType::U8)),
+                            Ty::Integer(crate::ir::IntegerType::U64),
+                            Ty::Integer(crate::ir::IntegerType::U8),
                         ],
                     ),
                     _ => {
@@ -325,12 +309,17 @@ impl BuiltinHeader {
             }
         };
         let receiver = receiver.map(|ty| {
-            if matches!(builtin, Builtin::Push | Builtin::Set) {
-                Passing::Exclusive
+            let access = if matches!(builtin, Builtin::Push | Builtin::Set) {
+                ir::loans::Access::Exclusive
             } else if program.copyable(ty) {
-                Passing::ReadCopy
+                return ty.clone();
             } else {
-                Passing::Shared
+                ir::loans::Access::Shared
+            };
+            Ty::Reference {
+                origin: Origin::adjustment(function, span),
+                access,
+                referent: Box::new(ty.clone()),
             }
         });
         Ok(Self {

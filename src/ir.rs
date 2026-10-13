@@ -136,14 +136,6 @@ impl Passing {
     pub fn borrowed(self) -> bool {
         matches!(self, Self::Shared | Self::Exclusive)
     }
-
-    pub fn storage(self) -> OperandStorage {
-        match self {
-            Self::ReadCopy | Self::Take => OperandStorage::Owned,
-            Self::Shared => OperandStorage::Borrowed(Access::Shared),
-            Self::Exclusive => OperandStorage::Borrowed(Access::Exclusive),
-        }
-    }
 }
 
 // Acquisition is an explicit Copy/Move/value expression before preparation.

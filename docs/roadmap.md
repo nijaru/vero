@@ -67,7 +67,8 @@ lending now separates storage-validity guards from referent access: children ret
 the outer slot region, while shared copies and whole displacement keep their
 independent data validity. Source-function direct exclusive arguments and adjusted
 dot receivers now use pending address guards, whole-boundary activation, and selective
-cancellation before cleanup. Builtin receivers and exchange still prepare eagerly.
+cancellation before cleanup. Intrinsic receivers share that lifecycle and their inputs
+own values or explicit reference descriptors. Exchange still prepares places eagerly.
 Matching and modular access proofs also need migration below.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
@@ -80,7 +81,7 @@ Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
 including qualified receivers and intrinsic inputs. Dot receiver elaboration is
 separate. Source parameter mode aliases reject; standard APIs and records callers
 use owned values or explicit reference types. Callable receivers remain unfinished.
-Complete the reservation lifecycle for builtin receivers and exchange, preserving
+Migrate exchange to explicit reference inputs and complete its reservation lifecycle, preserving
 frozen addresses, whole-boundary activation, no first-class reservation value, and
 correct cancellation before crossed cleanup. Preserve genuine retained-loan negatives.
 

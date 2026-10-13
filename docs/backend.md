@@ -161,7 +161,9 @@ owners for ordered cleanup; they do not transfer them to an uninvoked callee.
 A recipe captures only its inner address during left-to-right preparation. After
 all operands complete, invocation materializes owned reference descriptors without
 reevaluating addresses. An interrupted prefix discards its captured addresses
-without activation. Pointer capture emits no reference-derived alias assumptions. Interleaved expression and lexical cleanup regions preserve
+without activation. Intrinsic collection/byte implementations project the owned
+reference descriptor to its declared referent; they never treat its descriptor
+slot as the owner handle slot. Pointer capture emits no reference-derived alias assumptions. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
 order. Wildcards and remainder leaves are not lexical owners: after all pattern

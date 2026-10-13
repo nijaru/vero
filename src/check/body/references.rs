@@ -411,6 +411,24 @@ impl FunctionChecker<'_> {
         })
     }
 
+    pub(super) fn referent_place(&self, value: &Expr) -> Place {
+        let (_, access) = value.ty.borrow().expect("checked reference operand");
+        Place {
+            root: PlaceRoot::Through {
+                storage: self
+                    .loans
+                    .storage_guards(value.borrowing.roots().iter().copied())
+                    .into_iter()
+                    .collect(),
+                loans: value.borrowing.roots().to_vec(),
+                positions: value.borrowing.positions_at(&[]).cloned().collect(),
+                access,
+                holder: self.descriptor_holder(value, &[]),
+            },
+            fields: vec![],
+        }
+    }
+
     pub(super) fn dereference(&mut self, value: Expr, span: Span, reading: bool) -> Result<Expr> {
         let Ty::Reference {
             access, referent, ..

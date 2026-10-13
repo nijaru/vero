@@ -240,7 +240,10 @@ impl Typing {
             match call {
                 Call::Builtin { header, .. } => {
                     header.output = resolve(&header.output);
-                    for (_, ty) in &mut header.parameters {
+                    if let Some(receiver) = &mut header.receiver {
+                        *receiver = resolve(receiver);
+                    }
+                    for ty in &mut header.parameters {
                         *ty = resolve(ty);
                     }
                 }

@@ -1349,6 +1349,28 @@ impl<'m, 'p> Emitter<'m, 'p> {
         value
     }
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
+        // Collection and private byte operations receive owned descriptors.
+        // Their trusted implementation accesses the declared referent, never
+        // interprets descriptor storage as the owner handle slot.
+        let owner = args.first().and_then(|value| {
+            if matches!(builtin, Builtin::Replace | Builtin::Swap) {
+                return None;
+            }
+            let Ty::Reference { referent, .. } = &value.ty else {
+                return None;
+            };
+            Some(Value {
+                ptr: self.load(value),
+                ty: *referent.clone(),
+                storage: Storage::Borrowed,
+            })
+        });
+        let projected = owner.map(|owner| {
+            std::iter::once(owner)
+                .chain(args[1..].iter().cloned())
+                .collect::<Vec<_>>()
+        });
+        let args = projected.as_deref().unwrap_or(args);
         match builtin {
             Builtin::Replace => {
                 // Raw relocation is atomic: no destructor or fallible operation
@@ -1487,14 +1509,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.view(&data, &len, ty)
             }
             Builtin::TrustedTextView => {
-                // The checked private intrinsic lends an explicit reference to
-                // the library's valid byte storage, not its descriptor slot.
-                let bytes = Value {
-                    ptr: self.load(&args[0]),
-                    ty: Ty::Bytes,
-                    storage: Storage::Borrowed,
-                };
-                let (data, len) = self.descriptor(&bytes);
+                let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
             Builtin::CopyTextBytes => {

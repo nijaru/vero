@@ -277,10 +277,11 @@ conversions return ordinary Results with a distinct NumericError type. Builtin e
 in `src/ir/builtin_enums.rs` own names, variants, and ordinals for IoError and
 NumericError; constructors, aliases, matching, and lowering share those identities.
 
-Intrinsic headers specify owned ordinary inputs directly, independently of source
-parameter modes. Their checked acquisition uses the same Copy/Move rule as other
-owning positions. Dot receivers and the two private byte-storage primitives retain
-explicit shared/exclusive storage contracts.
+Intrinsic headers specify owned inputs directly, including complete reference
+types. Their checked acquisition uses the same Copy/Move rule as other owning
+positions. Inspectors take shared references or Copy values; mutators and the two
+private byte primitives take exclusive references. Dot receiver elaboration is the
+only implicit borrowing path.
 I/O builtin headers constrain argument indexes and file limits to U64.
 `print_u64` accepts U64; `print_i64` accepts I64. Signed inputs to nonnegative
 contracts must use an explicit numeric conversion; no call adjustment or native
@@ -313,9 +314,9 @@ only through explicit reference values, not an alternate parameter ABI.
 
 Calls and abandoned-expression prefixes store one checked `PreparedOperand` per
 expression: an acquired owned value, a delayed exclusive-reference recipe, or a
-frozen borrowed place with shared/exclusive access. Borrowed operands remain internal contracts for privileged storage primitives,
-intrinsic receivers, and the current matching implementation, not source parameter
-modes. There are no parallel expression/pass vectors.
+frozen borrowed place with shared/exclusive access. Borrowed prepared operands remain only in the current initialized-exchange place
+contract, not function or intrinsic parameter modes. Matching still has its own
+internal access selection pending the pattern migration. There are no parallel expression/pass vectors.
 
 Owned arguments carry their checked acquisition. The checker validates original
 storage before freezing copied contents or borrowed addresses. Native instance
@@ -455,7 +456,7 @@ witnesses or newly inferred exported bounds.
 ## Call contracts
 
 `body/preparation.rs` owns the lexical ledger of actual prepared positions and
-pending source-call reservations. A direct outer exclusive borrow or an exclusive
+pending function/intrinsic reservations. A direct outer exclusive borrow or an exclusive
 dot adjustment captures the checked address, parent route, and storage guards;
 it creates no exclusive loan during later argument evaluation. Prospective type
 constraints do not fabricate DATA. Activation validates every target, retained
@@ -470,7 +471,10 @@ cannot be waived by this route. Existing shared loans must end before activation
 actual exclusive descriptors remain active throughout preparation. Lexical ledger
 cutoffs cancel only crossed calls before cleanup; surviving outer reservations,
 actual descriptor loans, acquired owners, and held results retain their obligations.
-Builtin storage receivers and exchange still use the eager internal contracts below.
+Intrinsic inputs own their complete types. Mutable receivers use the same pending
+address lifecycle; shared inspectors receive owned shared descriptors or Copy values.
+Trusted collection effects query the declared referent without inventing a caller
+descriptor-slot dependency. Exchange still uses the eager internal place contract below.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
@@ -510,7 +514,7 @@ storage retain separate reservations through later operands. Every borrowed leaf
 including recursively referenced contents, receives its passing-mode DATA check.
 Readonly routes clamp nested grants to Shared. Internal eager storage operands
 resolve current addressed caller storage rather than lending a readonly descriptor
-snapshot. Source-call reservations freeze addresses, not old payload shapes;
+snapshot. Function/intrinsic reservations freeze addresses, not old payload shapes;
 activation checks the current typed referent contents. Actual acquired values
 remain frozen rather than reloading their source slots. Aggregate acquisition cannot
 hide internal suspension by moving the source. Simultaneous entitlement respects

@@ -169,7 +169,7 @@ Free, qualified, and intrinsic arguments never implicitly borrow, dereference, o
 reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as needed.
 An `&mut T` input transfers an existing descriptor unless the caller creates a child;
 its written reference type does not request an automatic reborrow.
-Source-function calls defer exclusive activation for a direct outer `&mut place`
+Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
 argument (including parentheses) and for an exclusive dot-receiver adjustment.
 `set_to(&mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
@@ -180,9 +180,12 @@ Abandoning a call cancels its reservations before crossed cleanup, but preserves
 acquired owners and actual loans. The address is captured once, even if an owned
 local descriptor supplying it is later rebound.
 
-Builtin receivers and the current place-based exchange APIs still prepare eagerly;
-`items.push(items.len())` may reject B002 while staging the Copy argument succeeds.
-The old proposal to unify nonowning reads is superseded, not pending work to implement.
+Builtin mutable receivers use this same protocol: `items.push(items.len())` works
+when the element type matches, and a Copy entry can be read from a List before
+insertion into that same List. Builtin inspectors own shared descriptors or Copy
+values; private byte-mutating intrinsics take explicit `&mut Bytes` inputs.
+The current place-based exchange APIs still prepare eagerly. The old proposal to
+unify nonowning reads is superseded, not pending work to implement.
 
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
@@ -569,7 +572,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body call privileges; callable receiver contracts |
-| Call preparation | Migrate builtin receivers and place-based exchange to the source-call reservation lifecycle; indirect/callable targets |
+| Call preparation | Migrate place-based exchange to explicit references and the shared reservation lifecycle; indirect/callable targets |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

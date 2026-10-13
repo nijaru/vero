@@ -348,7 +348,7 @@ impl FunctionChecker<'_> {
             span: site.span(),
         };
         let base = self.active_arguments.len();
-        self.prepare_argument(operand, crate::ir::Passing::Take, site)?;
+        self.prepare_owned_operand(operand, operand.ty, site)?;
         let result = self.function_effects(&header, &[operand], site)?;
         self.active_arguments.truncate(base);
         assert!(

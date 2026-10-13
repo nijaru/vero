@@ -84,7 +84,7 @@ fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it()
         };
         let site = crate::ir::capabilities::CallSite::Source(span);
         checker
-            .prepare_argument_for(operand, Passing::Take, &formal, &site)
+            .prepare_owned_operand(operand, &formal, &site)
             .unwrap();
         checker.active_arguments.clear();
         let incoming = checker.input_descriptors(0, Passing::Take, &formal, operand);
@@ -108,7 +108,7 @@ fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it()
         );
         assert!(
             checker
-                .prepare_argument_for(operand, Passing::Take, &actual, &site)
+                .prepare_owned_operand(operand, &actual, &site)
                 .is_err(),
             "explicit descriptor schemas still require exercise of the known roots"
         );
@@ -162,7 +162,7 @@ fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it()
         };
         assert_eq!(
             checker
-                .prepare_argument_for(readonly_operand, Passing::Take, &parent_ty, &site)
+                .prepare_owned_operand(readonly_operand, &parent_ty, &site)
                 .unwrap_err()
                 .code,
             "B004",
