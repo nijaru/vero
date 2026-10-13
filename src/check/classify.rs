@@ -120,13 +120,14 @@ fn property_visit(
         return *result;
     }
     if let Some(id) = nominal(program, ty) {
-        let (parameterized, destructor, marker, fields) = match ty {
+        let (parameterized, destructor, marker, copy_marker, fields) = match ty {
             Ty::Record(record, _) => {
                 let declaration = &program.records[*record];
                 (
                     !declaration.parameters.types.is_empty(),
                     declaration.destructor,
                     declaration.marker,
+                    declaration.copy_marker,
                     (0..declaration.fields.len())
                         .map(|field| program.field_type(ty, field))
                         .collect::<Vec<_>>(),
@@ -138,6 +139,7 @@ fn property_visit(
                     !declaration.parameters.types.is_empty(),
                     declaration.destructor,
                     declaration.marker,
+                    declaration.copy_marker,
                     (0..declaration.variants.len())
                         .filter_map(|variant| program.variant_type(ty, variant))
                         .collect(),
@@ -149,7 +151,7 @@ fn property_visit(
             return facts[id];
         }
         let mut result = Properties::COPY;
-        result.copyable = destructor.is_none();
+        result.copyable = copy_marker;
         result.needs_drop = destructor.is_some();
         result.has_drop_hook = destructor.is_some();
         result.must_use = marker;
@@ -240,14 +242,22 @@ pub(super) fn nominals(
     let mut pending = (0..count).collect::<VecDeque<_>>();
     while let Some(id) = pending.pop_front() {
         queued[id] = false;
-        let (destructor, marker) = if id < program.records.len() {
-            (program.records[id].destructor, program.records[id].marker)
+        let (destructor, marker, copy_marker) = if id < program.records.len() {
+            (
+                program.records[id].destructor,
+                program.records[id].marker,
+                program.records[id].copy_marker,
+            )
         } else {
             let declaration = &program.enums[id - program.records.len()];
-            (declaration.destructor, declaration.marker)
+            (
+                declaration.destructor,
+                declaration.marker,
+                declaration.copy_marker,
+            )
         };
         let mut next = Properties::COPY;
-        next.copyable = destructor.is_none();
+        next.copyable = copy_marker;
         next.needs_drop = destructor.is_some();
         next.has_drop_hook = destructor.is_some();
         next.must_use = marker;
@@ -279,6 +289,45 @@ pub(super) fn nominals(
             declaration.contains_borrow = fact.contains_borrow;
             declaration.must_use = fact.must_use;
             declaration.has_drop_hook = fact.has_drop_hook;
+        }
+    }
+    // A marker is conditional on unknown stored parameters, but cannot
+    // promise Copy for a known affine field or any custom Drop.
+    for (id, span) in spans.iter().enumerate() {
+        let (marker, destructor, ty) = if id < program.records.len() {
+            let record = &program.records[id];
+            (
+                record.copy_marker,
+                record.destructor,
+                Ty::Record(
+                    id,
+                    record
+                        .parameters
+                        .rigid_arguments(crate::ir::origins::Owner::Record(id)),
+                ),
+            )
+        } else {
+            let enum_id = id - program.records.len();
+            let enumeration = &program.enums[enum_id];
+            (
+                enumeration.copy_marker,
+                enumeration.destructor,
+                Ty::Enum(
+                    enum_id,
+                    enumeration
+                        .parameters
+                        .rigid_arguments(crate::ir::origins::Owner::Enum(enum_id)),
+                ),
+            )
+        };
+        if marker
+            && (destructor.is_some() || super::parameters::known_copy(program, &ty) == Some(false))
+        {
+            return Err(Diagnostic::new(
+                *span,
+                "T001",
+                "#[copy] requires Copy fields and payloads and forbids custom Drop",
+            ));
         }
     }
     // Owned descriptor paths still need finite schemas. Do not unfold a cycle

@@ -38,8 +38,15 @@ impl<'a> Parser<'a> {
     }
 
     fn error(&self, message: impl Into<String>) -> Diagnostic {
-        let message = if self.at(&Kind::MustUse) {
-            "#[must_use] requires a struct or enum declaration, before pub when present".into()
+        let message = if matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
+            format!(
+                "#[{}] requires a struct or enum declaration, before pub when present",
+                if self.at(&Kind::MustUse) {
+                    "must_use"
+                } else {
+                    "copy"
+                }
+            )
         } else {
             message.into()
         };
@@ -271,24 +278,37 @@ impl<'a> Parser<'a> {
                 });
             } else {
                 let start = self.peek().span;
-                let must_use = self.eat(&Kind::MustUse).is_some();
-                self.newlines();
-                if must_use && self.at(&Kind::MustUse) {
-                    return Err(Diagnostic::new(
-                        self.peek().span,
-                        "parse",
-                        "duplicate #[must_use] attribute",
-                    ));
+                let mut must_use = false;
+                let mut copy = false;
+                while matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
+                    let (flag, name) = if self.at(&Kind::MustUse) {
+                        (&mut must_use, "must_use")
+                    } else {
+                        (&mut copy, "copy")
+                    };
+                    if *flag {
+                        return Err(Diagnostic::new(
+                            self.peek().span,
+                            "parse",
+                            format!("duplicate #[{name}] attribute"),
+                        ));
+                    }
+                    *flag = true;
+                    self.bump();
+                    self.newlines();
                 }
                 let public = self.eat(&Kind::Pub).is_some();
                 self.newlines();
-                if must_use && !matches!(self.peek().kind, Kind::Struct | Kind::Enum) {
-                    return Err(self.error("#[must_use] requires a struct or enum declaration"));
+                if (must_use || copy) && !matches!(self.peek().kind, Kind::Struct | Kind::Enum) {
+                    let name = if copy { "copy" } else { "must_use" };
+                    return Err(
+                        self.error(format!("#[{name}] requires a struct or enum declaration"))
+                    );
                 }
                 let declaration = match self.peek().kind {
                     Kind::Fn => Decl::Function(self.function(start, public)?),
-                    Kind::Struct => self.record_decl(start, public, must_use)?,
-                    Kind::Enum => self.enum_decl(start, public, must_use)?,
+                    Kind::Struct => self.record_decl(start, public, must_use, copy)?,
+                    Kind::Enum => self.enum_decl(start, public, must_use, copy)?,
                     Kind::Type => self.alias_decl(start, public)?,
                     Kind::Impl if !public => self.implementation(start)?,
                     _ => {
@@ -462,7 +482,13 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn record_decl(&mut self, start: Span, public: bool, must_use: bool) -> Result<Decl> {
+    fn record_decl(
+        &mut self,
+        start: Span,
+        public: bool,
+        must_use: bool,
+        copy: bool,
+    ) -> Result<Decl> {
         self.bump(); // struct
         self.newlines();
         let (name, _) = self.name()?;
@@ -496,6 +522,7 @@ impl<'a> Parser<'a> {
             name,
             public,
             must_use,
+            copy,
             parameters,
             bounds,
             fields,
@@ -503,7 +530,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn enum_decl(&mut self, start: Span, public: bool, must_use: bool) -> Result<Decl> {
+    fn enum_decl(&mut self, start: Span, public: bool, must_use: bool, copy: bool) -> Result<Decl> {
         self.bump(); // enum
         self.newlines();
         let (name, _) = self.name()?;
@@ -537,6 +564,7 @@ impl<'a> Parser<'a> {
             name,
             public,
             must_use,
+            copy,
             parameters,
             bounds,
             variants,

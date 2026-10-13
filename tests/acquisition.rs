@@ -49,6 +49,7 @@ fn inferred_acquisition_never_repairs_invalid_ownership_or_authority() {
 struct Item { n: I64 }
 impl Drop for Item { fn drop(mut self: Item) -> Unit {} }
 impl Item { fn take(move self: Item) -> I64 { self.n } }
+#[copy]
 struct Counter { n: I64 }
 impl Counter { fn take(move self: Counter) -> I64 { self.n } }
 fn number(move n: I64) -> I64 { n }

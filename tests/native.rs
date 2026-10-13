@@ -137,6 +137,7 @@ fn value_arguments_snapshot_before_later_argument_mutation() {
     let source = directory.write(
         "main.vro",
         r#"
+#[copy]
 struct Counter { value: I64 }
 fn bump(mut counter: Counter) -> I64 {
     counter.value = counter.value + 1
@@ -180,9 +181,11 @@ fn acquired_copies_are_independent_of_borrowed_storage() {
     let source = directory.write(
         "main.vro",
         r#"
+#[copy]
 struct Row { count: I64 }
 struct Flags { enabled: Bool }
 struct Packet { data: Bytes, count: I64 }
+#[copy]
 enum Choice { Value(Row), Empty }
 fn and_flag(mut flag: Bool) -> Bool { true && flag }
 fn or_field(flags: Flags) -> Bool { false || flags.enabled }
@@ -648,11 +651,12 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     directory.write(
         "library.vro",
         r#"
+        #[copy]
         #[must_use]
         pub struct Receipt{pub number:I64}
-        #[must_use] pub enum Ack{Ready(Receipt),Empty}
+        #[copy] #[must_use] pub enum Ack{Ready(Receipt),Empty}
         pub type Ticket=Receipt
-        pub struct Envelope{pub result:Result[Ticket,IoError]}
+        #[copy] pub struct Envelope{pub result:Result[Ticket,IoError]}
         pub enum Carrier{Full(Envelope),Empty}
         pub struct Opaque{hidden:Result[I64,IoError]}
         pub fn issue(number:I64)->Ticket{Receipt{number:number}}

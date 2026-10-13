@@ -166,7 +166,7 @@ fn class(kind: &Kind<'_>) -> Class {
         Kind::Semi => Class::Semi,
         Kind::Newline => Class::Newline,
         Kind::Eof => Class::Eof,
-        Kind::MustUse => Class::Attribute,
+        Kind::MustUse | Kind::CopyAttribute => Class::Attribute,
         Kind::Arrow
         | Kind::FatArrow
         | Kind::Assign

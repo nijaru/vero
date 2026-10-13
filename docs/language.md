@@ -18,12 +18,11 @@ may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
-on a single line, with optional spaces/tabs around the name. Only `#[must_use]` is
-implemented, on struct/enum declarations before `pub` when present. Unknown,
-malformed, duplicate, and misplaced attributes diagnose in checking and formatting.
-`#[copy]` explicitly diagnoses as unimplemented; `#[no_copy]` is unknown. Positive
-nominal Copy is not delivered. Other # forms remain line comments, so
-`# #[other]` is a comment. Do not use a dummy destructor as a Copy marker.
+on a single line, with optional spaces/tabs around the name. `#[copy]` and
+`#[must_use]` apply to struct/enum declarations before `pub` when present, in either
+order. Unknown, malformed, duplicate, and misplaced attributes diagnose in checking
+and formatting. `#[no_copy]` is unknown. Other # forms remain line comments, so
+`# #[other]` is a comment.
 
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
@@ -133,11 +132,15 @@ exclusive references, and the builtin error types below. Text is a shipped ordin
 record, not a primitive. There is no delivered Usize/Isize, generic Slice/SliceMut,
 Box, Option, array, tuple, or general function-value type. Never has no values.
 
-Scalars, shared references/views, and nominal aggregates with entirely Copy fields/
-payloads and no custom Drop are structurally Copy. Owning Bytes/List, exclusive
-references, and aggregates containing affine fields are affine. This differs from
-the adopted positive nominal Copy policy. A descriptor owns neither its referent
-nor its destruction, and Copy preserves embedded borrowing obligations.
+Scalars and shared references/views are Copy. User structs/enums are affine by
+default, including empty and scalar-only records. `#[copy]` publishes a conditional
+structural promise: all actual stored fields/payloads must be Copy and custom Drop
+is forbidden. Known inherently affine fields reject the declaration. An unknown
+stored T contributes its Copy predicate without requiring every application to use
+Copy T; phantom parameters contribute nothing. Result is conditionally Copy when
+both components are Copy. Owning Bytes/List and exclusive references are affine.
+A descriptor owns neither its referent nor its destruction, and copying a marked
+borrowed aggregate preserves its embedded borrowing obligations.
 
 Current parameter modes are:
 
@@ -543,7 +546,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Acquisition/interfaces | Owned T parameters, explicit reference arguments, local var, bounded receiver borrowing, no private-body call privileges |
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
-| Copy/match | Affine nominal default/positive Copy, value/reference patterns |
+| Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | Origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |

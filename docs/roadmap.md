@@ -47,11 +47,12 @@ In particular, direct explicit &mut argument reservation is a Vero extension tha
 needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it.
 
-The bounded attribute correction is implemented: bracket attributes no longer
-silently become comments, and unknown, malformed, duplicate, or misplaced attributes
-diagnose. Only must_use is supported; copy explicitly rejects until nominal Copy
-migrates with acquisition and cleanup. This syntax correction does not qualify the
-new ownership model.
+Bracket attributes are checked rather than ignored as comments. `#[copy]` and
+`#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
+diagnose. Nominal Copy is now a positive conditional promise over actual stored
+fields/payloads, with affine default and rejection of inherently affine fields or
+custom Drop. Phantom parameters do not impose Copy. This does not qualify owning
+headers, redesigned matching, unknown destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
@@ -83,15 +84,16 @@ Immediate wildcard disposal is implemented for plain let, owned record/payload
 patterns, and consuming catchalls. Discarded components clean up before continuation
 in declaration order; named _guard retains lexical lifetime, and borrowed wildcards
 never destroy referents. This does not qualify unknown generic destruction, partial
-initialized records, nominal Copy, or redesigned value/reference matching.
+initialized records or redesigned value/reference matching.
 
 MustUse is now independent of affinity: unmarked expression statements acquire and
 clean up their values, while marked owned aggregates (including List elements) still
 require acknowledgement. Abstract T has no visible marker; unknown owned destruction
-remains unsupported. This does not implement positive nominal Copy or owning headers.
+remains unsupported. Positive nominal Copy is also implemented; source headers
+still use the old modes.
 
-Complete nominal Copy, partial initialized records, and custom Drop with the
-value/reference migration. Preserve the new disposal timing in callers.
+Complete partial initialized records and generic custom Drop with the value/reference
+migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 

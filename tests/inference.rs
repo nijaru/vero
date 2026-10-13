@@ -6,6 +6,7 @@ use support::{Directory, expect};
 #[test]
 fn local_components_follow_insertions_assignments_and_later_contracts() {
     let declarations = r#"
+#[copy]
 struct Row { n: I64 }
 fn integers(values: List[U16]) -> I64 { I64.from(values.at(0)) }
 fn result(value: Result[U8, IoError]) -> I64 {

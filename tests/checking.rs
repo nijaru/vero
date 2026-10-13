@@ -257,7 +257,6 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 fn bracket_attributes_fail_closed_in_checking_and_formatting() {
     for (attribute, message) in [
         ("#[other]", "unknown attribute"),
-        ("#[copy]", "not implemented"),
         ("#[no_copy]", "unknown attribute"),
         ("#[must_ues]", "unknown attribute"),
         ("#[]", "malformed attribute"),
@@ -278,13 +277,80 @@ fn bracket_attributes_fail_closed_in_checking_and_formatting() {
 }
 
 #[test]
+fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
+    for source in [
+        "#[copy] struct Value{n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
+        "#[copy] enum Choice{Value(I64),Empty}\nfn main()->I64{let a=Choice.Value(7);let b=a;let _=a;match b{Choice.Value(n)=>{n},Choice.Empty=>{0}}}",
+        "#[copy] struct Hold[T]{value:T}\nfn duplicate[T:Copy](value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{let a=duplicate(Hold{value:7});let b=a;a.value+b.value}",
+        "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a=Hold{value:bytes()};let b=a;let _=b;0}",
+        "#[copy] struct Phantom[T]{}\nfn main()->I64{let a=Phantom[Bytes]{};let b=a;let _=a;let _=b;0}",
+        "#[copy] struct Inner[T]{value:T}\n#[copy] struct Outer[T]{inner:Inner[T]}\nfn main()->I64{let a=Outer{inner:Inner{value:7}};let b=a;a.inner.value+b.inner.value}",
+        "#[copy] #[must_use] pub struct Value{pub n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
+        "#[must_use] #[copy] struct Value{n:I64}\nfn main()->I64{let _=Value{n:7};0}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        let formatted = vero::format_source(source).unwrap();
+        check_source(&formatted).unwrap();
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    }
+    for source in [
+        "struct Value{n:I64}\nfn main()->I64{let a=Value{n:7};let b=a;a.n+b.n}",
+        "struct Empty{}\nfn main()->I64{let a=Empty{};let b=a;let _=a;let _=b;0}",
+        "#[copy] struct Hold[T]{value:T}\nfn duplicate[T](move value:Hold[T])->Hold[T]{let other=value;value}\nfn main()->I64{0}",
+    ] {
+        rejects(source, "B001");
+    }
+    for fields in [
+        "value:Bytes",
+        "value:List[I64]",
+        "value:&'static mut I64",
+        "value:Plain",
+        "value:Hold[Bytes]",
+        "value:Result[Bytes,I64]",
+    ] {
+        rejects(
+            &format!(
+                "struct Plain{{n:I64}}\n#[copy] struct Hold[T]{{value:T}}\n#[copy] struct Bad{{{fields}}}\nfn main()->I64{{0}}"
+            ),
+            "T001",
+        );
+    }
+    rejects(
+        "#[copy] struct Bad{}\nimpl Drop for Bad{fn drop(mut self:Bad)->Unit{}}\nfn main()->I64{0}",
+        "T001",
+    );
+    rejects(
+        "struct Hold[T]{value:T}\nfn impossible[T](value:Hold[T])->Unit where Hold[T]:Copy{}\nfn main()->I64{0}",
+        "T001",
+    );
+    rejects(
+        "#[copy] #[must_use] struct Value{}\nfn main()->I64{Value{};0}",
+        "T003",
+    );
+    rejects(
+        "#[copy] struct View['a]{value:ByteView['a]}\nfn main()->I64{var data=bytes();let a=View{value:data.view()};let b=a;data.push(65);I64.from(b.value.len())}",
+        "B002",
+    );
+    for source in [
+        "#[copy] #[copy] struct Value{}\nfn main()->I64{0}",
+        "#[copy] fn main()->I64{0}",
+        "#[copy] type Value=I64\nfn main()->I64{0}",
+        "pub #[copy] struct Value{}\nfn main()->I64{0}",
+        "struct Value{#[copy] n:I64}\nfn main()->I64{0}",
+    ] {
+        assert_eq!(check_source(source).err().unwrap().code, "parse");
+        assert_eq!(vero::format_source(source).err().unwrap().code, "parse");
+    }
+}
+
+#[test]
 fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     for source in [
         "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
         "fn f()->I64{loop{break bytes()};0}\nfn main()->I64{f()}",
         "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[&'static Ticket]=list();items;0}",
-        "#[must_use] struct Ticket{}\nfn ignore[T:Copy](value:T)->Unit{value;}\nfn main()->I64{ignore(Ticket{});0}",
-        "#[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
+        "#[copy] #[must_use] struct Ticket{}\nfn ignore[T:Copy](value:T)->Unit{value;}\nfn main()->I64{ignore(Ticket{});0}",
+        "#[copy] #[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
         "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
         "struct Wrapper{result:Result[I64,IoError]}\nfn f()->Wrapper{Wrapper{result:Ok(3)}}\nfn main()->I64{let w=f();match w.result{Ok(n)=>{n},Err(e)=>{0}}}",
@@ -2153,11 +2219,11 @@ fn main()->Result[I64,IoError] {
 #[test]
 fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
     for source in [
-        "struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
+        "#[copy] struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
         "struct Owned{a:Bytes,b:Bytes}\nfn main()->I64{var p=Owned{a:bytes(),b:bytes()};let Owned{b:_,a}=move p;p=Owned{a:bytes(),b:bytes()};I64.from(a.len()+p.b.len())}",
         "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;*child=3;*parent}",
         "struct Handle['a]{p:&'a mut I64}\nfn f['a](move h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}\nfn main()->I64{0}",
-        "struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
+        "#[copy] struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
         "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
     ] {
         check_source(source).unwrap();

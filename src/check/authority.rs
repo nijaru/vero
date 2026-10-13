@@ -355,6 +355,7 @@ mod tests {
     fn shared_element_data_covers_every_member_without_presence_or_peer_authority() {
         use crate::ir::borrowing::Component::{Element, Variant};
         let program = crate::check_source(r#"
+#[copy]
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
 fn forward['a](move input:List[&'a I64])->List[&'a I64]{move input}
@@ -444,6 +445,7 @@ fn main()->I64{0}
         // Ghost producers are checker-only: no nonreturning program is executed.
         let program = crate::check_source(
             r#"
+#[copy]
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
 struct Rows['a]{values:List[Choice['a]]}
 fn none['a](anchor:&'a I64)->List[Choice['a]]{
@@ -529,6 +531,7 @@ fn main()->I64{0}
         use crate::ir::borrowing::Component::{Element, Variant};
         // These hypothetical recursive producers are checker-only.
         let program = crate::check_source(r#"
+#[copy]
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
 fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
 fn unknown['a](anchor:&'a I64)->List[&'a I64]{unknown(anchor)}
@@ -581,6 +584,7 @@ fn main()->I64{0}
         // initialized pointer evidence, and must not poison independent storage.
         let program = crate::check_source(r#"
 struct Row['a]{values:List[&'a I64]}
+#[copy]
 enum Opt['a]{None,Some(&'a I64)}
 fn ghost['a](v:&'a List[&'a I64])->&'a List[&'a I64]{ghost(v)}
 fn ghost_row['a](v:&'a Row['a])->&'a Row['a]{ghost_row(v)}
@@ -689,6 +693,7 @@ fn main()->I64{0}
     fn verified_absence_does_not_manufacture_static_provenance() {
         let program = crate::check_source(
             r#"
+#[copy]
 enum Opt['a]{None,Some(&'a I64)}
 fn unwrap['a](v:Opt['a])->&'a I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
 fn choose['a](unused:&'a I64,v:Opt['a])->&'a I64{unwrap(v)}
@@ -762,6 +767,7 @@ fn main()->I64{0}
     #[test]
     fn finite_conditional_data_preserves_absence_without_publishing_authority() {
         let program=crate::check_source(r#"
+#[copy]
 enum Opt['a]{None,Some(&'a I64)}
 fn identity['a](v:Opt['a])->Opt['a]{v}
 fn forward['a](v:Opt['a])->Opt['a]{identity(v)}

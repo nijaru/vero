@@ -1,3 +1,4 @@
+#[copy]
 struct Row {
     key_start: U64
     key_end: U64
@@ -7,14 +8,17 @@ pub struct Index {
     bytes: Bytes
     rows: List[Row]
 }
+#[copy]
 pub struct Entry[T] {
     pub key: T
     pub value: T
 }
+#[copy]
 pub enum Lookup[T] {
     Found(T)
     Missing
 }
+#[copy]
 pub enum ParseError {
     InvalidByte(U64)
     MissingEquals(U64)

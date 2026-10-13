@@ -1,3 +1,4 @@
+#[copy]
 pub enum AllocationError {
     OutOfMemory,
     CapacityOverflow

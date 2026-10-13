@@ -13,6 +13,7 @@ pub(crate) enum Kind<'a> {
     For,
     Pub,
     MustUse,
+    CopyAttribute,
     Struct,
     Enum,
     Type,
@@ -297,7 +298,7 @@ impl<'a> Lexer<'a> {
         }
         match name {
             "must_use" => Ok(Kind::MustUse),
-            "copy" => Err(self.error(start, self.offset, "#[copy] is not implemented")),
+            "copy" => Ok(Kind::CopyAttribute),
             _ => Err(self.error(start, self.offset, format!("unknown attribute #[{name}]"))),
         }
     }

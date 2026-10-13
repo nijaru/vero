@@ -13,26 +13,31 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Unknown templates retain requirements; they never acquire an operational
 // Copy promise. Closed uses validate after final nominal/Drop classification.
-pub(super) fn validate_copy(
-    program: &crate::ir::CheckedProgram,
-    requirements: &[TypeRequirement],
-    span: Span,
-) -> Result<()> {
-    fn known(program: &crate::ir::CheckedProgram, ty: &Ty) -> Option<bool> {
-        match ty {
+pub(super) fn known_copy(program: &crate::ir::CheckedProgram, ty: &Ty) -> Option<bool> {
+    fn visit(
+        program: &crate::ir::CheckedProgram,
+        ty: &Ty,
+        memo: &mut BTreeMap<Ty, Option<bool>>,
+    ) -> Option<bool> {
+        if let Some(result) = memo.get(ty) {
+            return *result;
+        }
+        let result = match ty {
             Ty::Parameter(_) | Ty::TypeVariable(_) => None,
-            Ty::Result(ok, error) => match (known(program, ok), known(program, error)) {
-                (Some(false), _) | (_, Some(false)) => Some(false),
-                (Some(true), Some(true)) => Some(true),
-                _ => None,
-            },
+            Ty::Result(ok, error) => {
+                match (visit(program, ok, memo), visit(program, error, memo)) {
+                    (Some(false), _) | (_, Some(false)) => Some(false),
+                    (Some(true), Some(true)) => Some(true),
+                    _ => None,
+                }
+            }
             Ty::Record(id, _) if ty.has_parameters() => {
-                if program.records[*id].destructor.is_some() {
+                if !program.records[*id].copy_marker || program.records[*id].destructor.is_some() {
                     return Some(false);
                 }
                 let mut result = Some(true);
                 for field in 0..program.records[*id].fields.len() {
-                    result = match (result, known(program, &program.field_type(ty, field))) {
+                    result = match (result, visit(program, &program.field_type(ty, field), memo)) {
                         (Some(false), _) | (_, Some(false)) => Some(false),
                         (Some(true), Some(true)) => Some(true),
                         _ => None,
@@ -41,13 +46,13 @@ pub(super) fn validate_copy(
                 result
             }
             Ty::Enum(id, _) if ty.has_parameters() => {
-                if program.enums[*id].destructor.is_some() {
+                if !program.enums[*id].copy_marker || program.enums[*id].destructor.is_some() {
                     return Some(false);
                 }
                 let mut result = Some(true);
                 for variant in 0..program.enums[*id].variants.len() {
                     if let Some(payload) = program.variant_type(ty, variant) {
-                        result = match (result, known(program, &payload)) {
+                        result = match (result, visit(program, &payload, memo)) {
                             (Some(false), _) | (_, Some(false)) => Some(false),
                             (Some(true), Some(true)) => Some(true),
                             _ => None,
@@ -58,11 +63,21 @@ pub(super) fn validate_copy(
             }
             // A reference's Copy contract does not depend on its referent.
             _ => Some(program.copyable(ty)),
-        }
+        };
+        memo.insert(ty.clone(), result);
+        result
     }
+    visit(program, ty, &mut BTreeMap::new())
+}
+
+pub(super) fn validate_copy(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+    span: Span,
+) -> Result<()> {
     for required in requirements {
         if let TypeRequirement::Copy(ty) = required
-            && known(program, ty) == Some(false)
+            && known_copy(program, ty) == Some(false)
         {
             return Err(Diagnostic::new(
                 span,

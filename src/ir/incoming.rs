@@ -219,6 +219,7 @@ mod tests {
                 },
                 type_requirements: vec![],
                 marker: false,
+                copy_marker: true,
                 bounds: Bounds::default(),
                 fields: vec![crate::ir::Field {
                     name: "piece".into(),

@@ -600,6 +600,7 @@ mod tests {
                 },
                 type_requirements: vec![],
                 marker: false,
+                copy_marker: true,
                 bounds,
                 fields: vec![crate::ir::Field {
                     name: "choice".into(),
@@ -629,6 +630,7 @@ mod tests {
                 },
                 type_requirements: vec![],
                 marker: false,
+                copy_marker: true,
                 bounds: Bounds::default(),
                 variants: vec![
                     ("Some".into(), Some(Ty::ByteView(enum_origin))),

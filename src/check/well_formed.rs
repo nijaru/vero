@@ -197,6 +197,7 @@ mod tests {
                     },
                     type_requirements: vec![],
                     marker: false,
+                    copy_marker: true,
                     bounds: Bounds::default(),
                     fields: vec![
                         crate::ir::Field {
@@ -246,6 +247,7 @@ mod tests {
                     },
                     type_requirements: vec![],
                     marker: false,
+                    copy_marker: true,
                     bounds: token_bounds,
                     fields: vec![],
                     destructor: None,
@@ -269,6 +271,7 @@ mod tests {
                 },
                 type_requirements: vec![],
                 marker: false,
+                copy_marker: true,
                 bounds: Bounds::default(),
                 variants: vec![
                     ("Empty".into(), None),

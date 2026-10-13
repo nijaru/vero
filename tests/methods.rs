@@ -6,6 +6,7 @@ use support::{Directory, expect};
 #[test]
 fn inherent_members_resolve_headers_and_receiver_contracts_without_overloading() {
     let declarations = r#"
+#[copy]
 struct Counter { value:I64 }
 impl Counter {
     fn new(value:I64)->Counter { Counter{value:value} }
@@ -98,6 +99,7 @@ impl Counter {
 fn native_methods_use_existing_calls_borrows_slots_and_owned_cleanup() {
     let directory = Directory::new();
     directory.write("counter.vro", r#"
+#[copy]
 pub struct Counter { value:I64 }
 pub type Count=Counter
 impl Counter {

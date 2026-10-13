@@ -59,7 +59,13 @@ allocation never publishes a new owner. Backend lowering neither recognizes
 public error names nor reconstructs library policy.
 
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
-are separate, memoized nominal properties. The `#[must_use]` attribute marks
+are separate, memoized nominal properties. Nominals are affine unless `#[copy]`
+publishes a conditional structural promise. Applied types intersect that promise
+with the Copy predicates of actual stored fields/payloads, excluding phantoms.
+Declaration validation rejects a known affine stored type or custom Drop; unknown
+parameters remain conditional rather than acquiring Copy evidence. The same
+known-Copy check rejects impossible generic/alias bounds on unmarked nominals.
+The `#[must_use]` attribute marks
 records and enums; owned field/payload and List-element classification propagates
 it, including Result's built-in marker. References do not propagate it. Abstract
 parameters carry no visible marker; applied nominal/result types use their actual
@@ -665,7 +671,7 @@ reflexive holder evidence, not a peer permission.
 
 ## Recursive owned data
 
-Declaration facts use a dependency worklist: Copy is a greatest fixed point;
+Declaration facts use a dependency worklist: marked structural Copy is a greatest fixed point;
 cleanup, owned-hook reachability, borrowing, and must-use are least fixed points.
 Inline-layout edges stop at List and references. Infinite inline cycles diagnose,
 rather than treating every recursive declaration as invalid.

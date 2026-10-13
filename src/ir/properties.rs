@@ -101,7 +101,7 @@ impl CheckedProgram {
                 }
                 Ty::Record(id, _) if !program.records[*id].parameters.types.is_empty() => {
                     let declaration = &program.records[*id];
-                    result.copyable = declaration.destructor.is_none();
+                    result.copyable = declaration.copy_marker;
                     result.needs_drop = declaration.destructor.is_some();
                     result.has_drop_hook = declaration.destructor.is_some();
                     result.must_use = declaration.marker;
@@ -111,7 +111,7 @@ impl CheckedProgram {
                 }
                 Ty::Enum(id, _) if !program.enums[*id].parameters.types.is_empty() => {
                     let declaration = &program.enums[*id];
-                    result.copyable = declaration.destructor.is_none();
+                    result.copyable = declaration.copy_marker;
                     result.needs_drop = declaration.destructor.is_some();
                     result.has_drop_hook = declaration.destructor.is_some();
                     result.must_use = declaration.marker;
