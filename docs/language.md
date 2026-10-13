@@ -2,8 +2,8 @@
 
 **The compiler still implements the pre-redesign mode-based subset.** The accepted
 [value/reference design](core-design.md) is a breaking migration, not current syntax
-or a delivered feature list. This reference describes the implementation inspected
-at `f4d4687`; no compiler behavior changed merely because the design was adopted.
+or a delivered feature list. This reference describes current compiler behavior;
+adopting the design alone did not migrate its ownership semantics.
 [Roadmap](roadmap.md) owns replacement order; [conformance](conformance.md) owns exact
 qualified source/platform checkpoints. Both the language and its APIs are unstable.
 
@@ -17,10 +17,13 @@ expressions. Headers permit newlines through types/bounds to the body. Alias tar
 may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 
-**Only exact `#[must_use]` is recognized.** Other `#[...]` forms are currently #
-comments, including `#[copy]` and `#[no_copy]`. They enforce nothing. The redesign
-requires fail-closed attribute diagnostics and positive Copy, but neither is delivered.
-Do not use a dummy destructor or assume a written marker changes this compiler.
+`#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
+on a single line, with optional spaces/tabs around the name. Only `#[must_use]` is
+implemented, on struct/enum declarations before `pub` when present. Unknown,
+malformed, duplicate, and misplaced attributes diagnose in checking and formatting.
+`#[copy]` explicitly diagnoses as unimplemented; `#[no_copy]` is unknown. Positive
+nominal Copy is not delivered. Other # forms remain line comments, so
+`# #[other]` is a comment. Do not use a dummy destructor as a Copy marker.
 
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
@@ -530,7 +533,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Acquisition/interfaces | Owned T parameters, explicit reference arguments, local var, bounded receiver borrowing, no private-body call privileges |
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
-| Copy/disposal/match | Affine nominal default/positive Copy, checked attributes, independent must-use, immediate wildcard disposal, value/reference patterns |
+| Copy/disposal/match | Affine nominal default/positive Copy, independent must-use, immediate wildcard disposal, value/reference patterns |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | Origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |

@@ -1,7 +1,5 @@
 use crate::source::{Diagnostic, Result, Span};
 
-const MUST_USE_ATTRIBUTE: &str = "#[must_use]";
-
 #[derive(Debug, PartialEq)]
 pub(crate) enum Kind<'a> {
     Ident(&'a str),
@@ -107,8 +105,8 @@ fn scan<'a>(
             lexer.offset += 1;
             continue;
         }
-        let must_use = text[start..].starts_with(MUST_USE_ATTRIBUTE);
-        if byte == b'#' && !must_use {
+        let attribute = text[start..].starts_with("#[");
+        if byte == b'#' && !attribute {
             while lexer.offset < text.len()
                 && !matches!(text.as_bytes()[lexer.offset], b'\n' | b'\r')
             {
@@ -119,9 +117,8 @@ fn scan<'a>(
             }
             continue;
         }
-        let kind = if must_use {
-            lexer.offset += MUST_USE_ATTRIBUTE.len();
-            Kind::MustUse
+        let kind = if attribute {
+            lexer.attribute()?
         } else if byte == b'b' && text.as_bytes().get(lexer.offset + 1) == Some(&b'"') {
             lexer.offset += 1;
             Kind::Bytes(lexer.string()?)
@@ -274,6 +271,37 @@ struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
+    fn attribute(&mut self) -> Result<Kind<'a>> {
+        let start = self.offset;
+        self.offset += 2; // #[ is reserved, never a line comment.
+        let name_start = self.offset;
+        while self.offset < self.text.len()
+            && !matches!(self.text.as_bytes()[self.offset], b']' | b'\n' | b'\r')
+        {
+            self.offset += 1;
+        }
+        let name_end = self.offset;
+        if !self.take(b']') {
+            return Err(self.error(start, self.offset, "unterminated attribute; expected ']'"));
+        }
+        let name = self.text[name_start..name_end].trim_matches([' ', '\t']);
+        let valid_name = name
+            .as_bytes()
+            .first()
+            .is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if !valid_name {
+            return Err(self.error(start, self.offset, "malformed attribute; expected #[name]"));
+        }
+        match name {
+            "must_use" => Ok(Kind::MustUse),
+            "copy" => Err(self.error(start, self.offset, "#[copy] is not implemented")),
+            _ => Err(self.error(start, self.offset, format!("unknown attribute #[{name}]"))),
+        }
+    }
+
     fn number(&mut self) -> Result<Kind<'a>> {
         let start = self.offset;
         if matches!(

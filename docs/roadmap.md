@@ -40,10 +40,11 @@ In particular, direct explicit &mut argument reservation is a Vero extension tha
 needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it.
 
-Reject unrecognized bracket attributes as a bounded first correction. The current
-lexer silently ignores every attribute except exact must_use. Until that correction
-is implemented and tested, the language reference must continue to warn about it;
-updating documentation does not fix the compiler.
+The bounded attribute correction is implemented: bracket attributes no longer
+silently become comments, and unknown, malformed, duplicate, or misplaced attributes
+diagnose. Only must_use is supported; copy explicitly rejects until nominal Copy
+migrates with acquisition and cleanup. This syntax correction does not qualify the
+new ownership model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 

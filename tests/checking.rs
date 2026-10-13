@@ -254,6 +254,30 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
 }
 
 #[test]
+fn bracket_attributes_fail_closed_in_checking_and_formatting() {
+    for (attribute, message) in [
+        ("#[other]", "unknown attribute"),
+        ("#[copy]", "not implemented"),
+        ("#[no_copy]", "unknown attribute"),
+        ("#[must_ues]", "unknown attribute"),
+        ("#[]", "malformed attribute"),
+        ("#[must_use(extra)]", "malformed attribute"),
+        ("#[must_use", "unterminated attribute"),
+        ("#[é]", "malformed attribute"),
+    ] {
+        let source = format!("# λ\r\n{attribute}\r\nstruct Plain{{}}\nfn main()->I64{{0}}");
+        let error = check_source(&source).err().expect("attribute must reject");
+        assert_eq!(error.code, "lex", "{attribute}: {}", error.message);
+        assert!(error.message.contains(message), "{}", error.message);
+        assert_eq!(&source[error.span.start..error.span.end], attribute);
+        let formatting = vero::format_source(&source).unwrap_err();
+        assert_eq!(formatting.code, error.code);
+        assert_eq!(formatting.span, error.span);
+        assert_eq!(formatting.message, error.message);
+    }
+}
+
+#[test]
 fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     for source in [
         "#[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
@@ -261,7 +285,7 @@ fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
         "struct Wrapper{result:Result[I64,IoError]}\nfn f()->Wrapper{Wrapper{result:Ok(3)}}\nfn main()->I64{let w=f();match w.result{Ok(n)=>{n},Err(e)=>{0}}}",
         "#[must_use] struct Ticket{}\nstruct Borrowed['a]{p:&'a Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:&ticket};0}",
-        "# #[must_use] stays a comment\nstruct Plain{}\n#[other] is still a comment\nfn main()->I64{Plain{};0}",
+        "# #[other] stays a comment\nstruct Plain{}\n# [other] is still a comment\nfn main()->I64{let _=b\"#[other]\";Plain{};0}",
         "#[must_use] enum Empty{}\nfn stop()->Empty{loop{}}\nfn main()->I64{stop()}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
@@ -278,13 +302,33 @@ fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     ] {
         rejects(source, "T003");
     }
-    for source in [
-        "#[must_use] fn main()->I64{0}",
-        "#[must_use] type Ticket=I64\nfn main()->I64{0}",
-        "#[must_use] #[must_use] struct Ticket{}\nfn main()->I64{0}",
-        "fn main()->I64{#[must_use] let x=0;x}",
+    for (source, message) in [
+        ("#[must_use] fn main()->I64{0}", "requires a struct or enum"),
+        (
+            "#[must_use] type Ticket=I64\nfn main()->I64{0}",
+            "requires a struct or enum",
+        ),
+        (
+            "#[must_use]\n#[must_use] struct Ticket{}\nfn main()->I64{0}",
+            "duplicate #[must_use]",
+        ),
+        (
+            "fn main()->I64{#[must_use] let x=0;x}",
+            "requires a struct or enum",
+        ),
+        (
+            "pub #[must_use] struct Ticket{}\nfn main()->I64{0}",
+            "before pub",
+        ),
+        (
+            "struct Ticket{#[must_use] n:I64}\nfn main()->I64{0}",
+            "requires a struct or enum",
+        ),
     ] {
-        rejects(source, "parse");
+        let error = check_source(source).err().expect("attribute must reject");
+        assert_eq!(error.code, "parse", "{}", error.message);
+        assert!(error.message.contains(message), "{}", error.message);
+        assert!(vero::format_source(source).is_err());
     }
 }
 

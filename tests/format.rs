@@ -94,12 +94,14 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     assert!(write.stdout.is_empty() && write.stderr.is_empty());
     assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
     assert!(cli(&["--check"]).status.success());
-    fs::write(&path, "fn main()->I64{(}").unwrap();
-    let invalid = fs::read(&path).unwrap();
-    let failure = cli(&["--write"]);
-    assert_eq!(failure.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&failure.stderr).contains("worker-file.vro:1:"));
-    assert_eq!(fs::read(&path).unwrap(), invalid);
+    for source in ["fn main()->I64{(}", "#[other]\nfn main()->I64{0}"] {
+        fs::write(&path, source).unwrap();
+        let invalid = fs::read(&path).unwrap();
+        let failure = cli(&["--write"]);
+        assert_eq!(failure.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("worker-file.vro:1:"));
+        assert_eq!(fs::read(&path).unwrap(), invalid);
+    }
     assert!(fs::read_dir(path.parent().unwrap()).unwrap().all(|entry| {
         !entry
             .unwrap()

@@ -38,6 +38,11 @@ impl<'a> Parser<'a> {
     }
 
     fn error(&self, message: impl Into<String>) -> Diagnostic {
+        let message = if self.at(&Kind::MustUse) {
+            "#[must_use] requires a struct or enum declaration, before pub when present".into()
+        } else {
+            message.into()
+        };
         Diagnostic::new(self.peek().span, "parse", message)
     }
 
@@ -268,6 +273,13 @@ impl<'a> Parser<'a> {
                 let start = self.peek().span;
                 let must_use = self.eat(&Kind::MustUse).is_some();
                 self.newlines();
+                if must_use && self.at(&Kind::MustUse) {
+                    return Err(Diagnostic::new(
+                        self.peek().span,
+                        "parse",
+                        "duplicate #[must_use] attribute",
+                    ));
+                }
                 let public = self.eat(&Kind::Pub).is_some();
                 self.newlines();
                 if must_use && !matches!(self.peek().kind, Kind::Struct | Kind::Enum) {
@@ -1995,7 +2007,7 @@ pub fn handle(mut
 
     #[test]
     fn must_use_attributes_preserve_nominal_visibility_and_spans() {
-        let text = "#[must_use]\n# λ\npub struct Ticket{}\n#[must_use] enum Ack{Empty}\n#[other] not an attribute\nstruct Plain{}";
+        let text = "#[must_use]\n# λ\npub struct Ticket{}\n#[ must_use\t] enum Ack{Empty}\n# [other] not an attribute\nstruct Plain{}";
         let module = parse(text, 7).unwrap();
         assert_eq!(module.declarations.len(), 3);
         let Decl::Record {
@@ -2023,7 +2035,10 @@ pub fn handle(mut
             panic!()
         };
         assert!(!*public && *must_use);
-        assert_eq!(&text[span.start..span.end], "#[must_use] enum Ack{Empty}");
+        assert_eq!(
+            &text[span.start..span.end],
+            "#[ must_use\t] enum Ack{Empty}"
+        );
         let Decl::Record { must_use, .. } = &module.declarations[2] else {
             panic!()
         };

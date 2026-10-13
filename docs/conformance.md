@@ -72,7 +72,7 @@ implementation evidence until qualified replacements are recorded here.
 
 | Contract or risk | Current evidence owner | Distinct protection |
 |---|---|---|
-| Syntax/formatting | src/lexer.rs, src/parser.rs; tests/format.rs, tests/branching.rs | Spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
+| Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs | Fail-closed attributes in checking/formatting, spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
 | Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow |
 | Acquisition/assignment | tests/acquisition.rs, tests/assignment.rs | Current signature-directed transfer/reborrow, readonly clamps, suspended parents, RHS-first evaluation, held operands, skipped targets, cleanup |
 | Methods/origins/applications | tests/methods.rs, tests/origin_methods.rs, tests/checking.rs | Module ownership, member collisions/privacy, separate binders, elision, current invariance, phantom bounds, all suppliers/original slots |
