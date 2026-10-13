@@ -65,9 +65,10 @@ values; `var` changes only local binding writability. Drop receives an owned exc
 descriptor to exact dying storage, including immutable owners. Finite descriptor-slot
 lending now separates storage-validity guards from referent access: children retain
 the outer slot region, while shared copies and whole displacement keep their
-independent data validity. This is the storage foundation for reservations, not
-deferred activation. Matching, modular access proofs, and immediate-call reservations
-still need migration below.
+independent data validity. Source-function direct exclusive arguments and adjusted
+dot receivers now use pending address guards, whole-boundary activation, and selective
+cancellation before cleanup. Builtin receivers and exchange still prepare eagerly.
+Matching and modular access proofs also need migration below.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning
@@ -79,8 +80,8 @@ Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
 including qualified receivers and intrinsic inputs. Dot receiver elaboration is
 separate. Source parameter mode aliases reject; standard APIs and records callers
 use owned values or explicit reference types. Callable receivers remain unfinished.
-Implement immediate-call reservations with
-frozen places, simultaneous activation, no first-class reservation value, and
+Complete the reservation lifecycle for builtin receivers and exchange, preserving
+frozen addresses, whole-boundary activation, no first-class reservation value, and
 correct cancellation before crossed cleanup. Preserve genuine retained-loan negatives.
 
 Complete generic discard, chooser, replacement, and container error recovery with

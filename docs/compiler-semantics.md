@@ -312,8 +312,8 @@ parameter storage, including descriptor slots. Borrowed caller storage is reache
 only through explicit reference values, not an alternate parameter ABI.
 
 Calls and abandoned-expression prefixes store one checked `PreparedOperand` per
-expression: an acquired owned value or a frozen borrowed place with shared/exclusive
-access. Borrowed operands remain internal contracts for privileged storage primitives,
+expression: an acquired owned value, a delayed exclusive-reference recipe, or a
+frozen borrowed place with shared/exclusive access. Borrowed operands remain internal contracts for privileged storage primitives,
 intrinsic receivers, and the current matching implementation, not source parameter
 modes. There are no parallel expression/pass vectors.
 
@@ -321,8 +321,10 @@ Owned arguments carry their checked acquisition. The checker validates original
 storage before freezing copied contents or borrowed addresses. Native instance
 substitution preserves acquisition and operand storage, even when a symbolic transfer
 specializes to a Copy type. Emission transfers already-acquired values into preparation
-storage or evaluates frozen borrowed places; it does not choose Copy from concrete
-copyability. Caller-backed ByteView loans remain distinct from copied descriptor slots.
+storage, captures recipe addresses, or evaluates frozen borrowed places; it does
+not choose Copy from concrete copyability. A recipe remains canonical `Borrow(address)`
+through origin coercion and specialization. Native preparation evaluates only that
+address; activation materializes its owned descriptor after every operand completes. Caller-backed ByteView loans remain distinct from copied descriptor slots.
 
 The checker emits Copy acquisition only after proving Copy. One acquisition
 rule checks whole affine ownership, availability, and conflicts for bindings,
@@ -452,6 +454,24 @@ witnesses or newly inferred exported bounds.
 
 ## Call contracts
 
+`body/preparation.rs` owns the lexical ledger of actual prepared positions and
+pending source-call reservations. A direct outer exclusive borrow or an exclusive
+dot adjustment captures the checked address, parent route, and storage guards;
+it creates no exclusive loan during later argument evaluation. Prospective type
+constraints do not fabricate DATA. Activation validates every target, retained
+actual descriptor, and typed reachable component before minting exclusive loans
+and supplying their origin evidence. Declaration-opaque families retain their
+whole-transport rules rather than being rechecked as concrete referents.
+
+Address capture preserves one-way authorization from its exact current parent,
+including joins where that parent is unchanged or rebound to disjoint data. It
+never grants reverse or peer permission. Slot guards remain independent and
+cannot be waived by this route. Existing shared loans must end before activation;
+actual exclusive descriptors remain active throughout preparation. Lexical ledger
+cutoffs cancel only crossed calls before cleanup; surviving outer reservations,
+actual descriptor loans, acquired owners, and held results retain their obligations.
+Builtin storage receivers and exchange still use the eager internal contracts below.
+
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
 own origin. `&'slot Row['data]` does not make a stored `ByteView['data]` depend on the
@@ -488,10 +508,11 @@ issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Prepared data and descriptor
 storage retain separate reservations through later operands. Every borrowed leaf,
 including recursively referenced contents, receives its passing-mode DATA check.
-Readonly routes clamp nested grants to Shared. Mutable source arguments resolve
-current addressed caller storage before preparation; they do not lend the readonly
-snapshot produced while evaluating an expression. Reservations then use frozen
-values, not later contents of their source slots. Aggregate acquisition cannot
+Readonly routes clamp nested grants to Shared. Internal eager storage operands
+resolve current addressed caller storage rather than lending a readonly descriptor
+snapshot. Source-call reservations freeze addresses, not old payload shapes;
+activation checks the current typed referent contents. Actual acquired values
+remain frozen rather than reloading their source slots. Aggregate acquisition cannot
 hide internal suspension by moving the source. Simultaneous entitlement respects
 requested access: a shared child permits compatible parent reads, not mutation.
 A retained exclusive child still suspends conflicting parent reads even under a

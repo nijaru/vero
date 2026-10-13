@@ -189,8 +189,25 @@ impl FunctionChecker<'_> {
         }
         // Only preparations made outside this target survive its jump. A jump
         // abandons crossed calls, but an inner operand-loop retains outer ones.
+        for entry in &self.active_arguments[..target.arguments] {
+            if let super::preparation::Preparation::Reservation(pending) = entry {
+                let place = pending.address.place.as_ref().expect("reserved address");
+                let mut places = self.physical(place);
+                if let PlaceRoot::Through { storage, .. } = &place.root {
+                    places.extend(self.loans.places(storage.iter().copied()));
+                }
+                if places.iter().any(&escapes) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B003",
+                        "reserved address would outlive its owner at loop exit",
+                    ));
+                }
+            }
+        }
         for position in self.active_arguments[..target.arguments]
             .iter()
+            .filter_map(super::preparation::Preparation::position)
             .chain(&self.active_values[..target.values])
         {
             let value = self.capabilities.value(position);

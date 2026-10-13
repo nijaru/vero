@@ -43,7 +43,10 @@ impl FunctionChecker<'_> {
 
     pub(in crate::check::body) fn validate_cleanup_retention(&self, exit: Span) -> Result<()> {
         let mut positions = self.held_positions();
-        positions.extend(self.retained_positions(self.active_arguments.iter().cloned()));
+        positions.extend(self.retained_positions(self.actual_arguments().cloned()));
+        for place in self.pending_places() {
+            self.available(&place, exit)?;
+        }
         // Hooks may have written a surviving caller slot. Follow its current
         // contents after expiration, not only the sources seen before cleanup.
         for position in positions {

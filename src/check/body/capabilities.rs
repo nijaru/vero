@@ -75,6 +75,22 @@ impl Frame {
             .map_or(role, |source| self.storage_role(source))
     }
 
+    pub fn capture_address_role(&mut self, address: Position, source: Position) {
+        // A captured route may later create a child of this exact current
+        // descriptor. Keep that one-way authorization through joins where the
+        // descriptor is either unchanged or rebound to disjoint data. The
+        // address is not an actual held value, and reverse permission remains
+        // absent: this cannot restore caller authority while a child is live.
+        let role = self.storage_role(&source).clone();
+        self.permissions
+            .insert((source.clone(), address.clone()), Proof::yes());
+        if self.values.contains_key(&role) {
+            self.permissions
+                .insert((role, address.clone()), Proof::yes());
+        }
+        self.selected_roles.insert(address, source);
+    }
+
     pub fn finish_selection(&mut self, view: &Position) {
         self.selected_roles.remove(view);
     }

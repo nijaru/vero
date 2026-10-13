@@ -1,33 +1,25 @@
-use super::FunctionChecker;
-use crate::ir::{Expr, Passing, Ty, loans::Access};
+use super::{FunctionChecker, preparation::CallOperand};
+use crate::ir::{Expr, Ty, loans::Access};
 use crate::source::{Result, Span};
 
 impl FunctionChecker<'_> {
     // Dot receivers alone may elaborate a borrow or follow descriptor shells.
     // Ordinary arguments arrive with their explicitly written value/type.
-    pub(super) fn adjust_receiver(
+    pub(super) fn prepare_receiver(
         &mut self,
         mut value: Expr,
         expected: &Ty,
-        passing: Passing,
         span: Span,
-    ) -> Result<Expr> {
+    ) -> Result<CallOperand> {
         if !self.program.inhabited(&value.ty) {
-            return Ok(value);
+            return Ok(CallOperand::Value(Box::new(value)));
         }
-        // Follow only excess descriptor shells. Dereferencing preserves every
-        // read-only clamp; origins and referent types are checked afterward.
         while value.ty.reference_depth() > expected.reference_depth() {
             value = self.dereference(value, span, false)?;
         }
         let Ty::Reference { access, .. } = expected else {
-            return Ok(value);
+            return Ok(CallOperand::Value(Box::new(value)));
         };
-        if passing == Passing::Exclusive {
-            // Slot mutation requires the original descriptor storage, not a
-            // temporary descriptor or access to its referent instead.
-            return Ok(value);
-        }
         let descriptor = value.ty.reference_depth() == expected.reference_depth();
         if *access == Access::Shared {
             if descriptor
@@ -39,24 +31,22 @@ impl FunctionChecker<'_> {
                     }
                 )
             {
-                return Ok(value);
+                return Ok(CallOperand::Value(Box::new(value)));
             }
             if descriptor {
                 value = self.dereference(value, span, false)?;
             }
-            return self.borrow_argument(value, false, span);
-        }
-        if passing != Passing::Take {
-            // Reading an exclusive descriptor never grants exclusive access.
-            return Ok(value);
+            return Ok(CallOperand::Value(Box::new(
+                self.borrow_argument(value, false, span)?,
+            )));
         }
         if descriptor {
             if value.is_value() {
-                // Fresh descriptors and explicit moves transfer directly.
-                return Ok(value);
+                // Fresh descriptors and explicit moves are actual owned values.
+                return Ok(CallOperand::Value(Box::new(value)));
             }
             value = self.dereference(value, span, false)?;
         }
-        self.borrow_argument(value, true, span)
+        self.reserve_call_address(value, span, true)
     }
 }

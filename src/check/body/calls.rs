@@ -168,7 +168,7 @@ impl FunctionChecker<'_> {
         self.prepare_argument_for(value, passing, value.ty, site)
     }
 
-    pub(super) fn prepare_argument_for(
+    pub(super) fn prepare_descriptors_for(
         &mut self,
         value: super::inputs::Operand<'_>,
         passing: Passing,
@@ -197,7 +197,12 @@ impl FunctionChecker<'_> {
                     value.span,
                     &crate::ir::capabilities::Port::Slot(input.source.clone()),
                 );
-                self.active_arguments.extend(frozen.positions().cloned());
+                self.active_arguments.extend(
+                    frozen
+                        .positions()
+                        .cloned()
+                        .map(super::preparation::Preparation::Actual),
+                );
             } else {
                 self.require_input_data(input, value.span);
             }
@@ -267,8 +272,23 @@ impl FunctionChecker<'_> {
                 .access = *access;
             positions.insert(position);
         }
-        self.active_arguments.extend(positions);
+        self.active_arguments.extend(
+            positions
+                .into_iter()
+                .map(super::preparation::Preparation::Actual),
+        );
 
+        Ok(())
+    }
+
+    pub(super) fn prepare_argument_for(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        passing: Passing,
+        formal: &Ty,
+        site: &crate::ir::capabilities::CallSite,
+    ) -> Result<()> {
+        self.prepare_descriptors_for(value, passing, formal, site)?;
         match passing {
             Passing::Take => {}
             Passing::Exclusive => self.reserve_exclusive_operand(value, site)?,
@@ -286,7 +306,8 @@ impl FunctionChecker<'_> {
                             derived: crate::check::authority::proof::Proof::no(),
                         },
                     );
-                    self.active_arguments.push(position);
+                    self.active_arguments
+                        .push(super::preparation::Preparation::Actual(position));
                 }
             }
             Passing::ReadCopy => {}
@@ -327,7 +348,8 @@ impl FunctionChecker<'_> {
                 derived: crate::check::authority::proof::Proof::no(),
             },
         );
-        self.active_arguments.push(position);
+        self.active_arguments
+            .push(super::preparation::Preparation::Actual(position));
         Ok(())
     }
 

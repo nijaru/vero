@@ -145,6 +145,11 @@ struct Value {
     storage: Storage,
 }
 
+enum NativeOperand {
+    Value(Value),
+    Address { ptr: String, ty: Ty },
+}
+
 impl Value {
     fn owned(&self) -> bool {
         matches!(self.storage, Storage::Owned { .. })
@@ -1177,10 +1182,27 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.transfer(&prepared, &acquired);
         Some(prepared)
     }
-    fn prepare(&mut self, operand: &PreparedOperand) -> Option<Value> {
+    fn prepare(&mut self, operand: &PreparedOperand) -> Option<NativeOperand> {
         match operand.storage {
-            OperandStorage::Owned => self.prepare_owned(&operand.value),
-            OperandStorage::Borrowed(_) => self.expr(&operand.value),
+            OperandStorage::Owned => self.prepare_owned(&operand.value).map(NativeOperand::Value),
+            OperandStorage::Borrowed(_) => self.expr(&operand.value).map(NativeOperand::Value),
+            OperandStorage::ReservedReference { .. } => {
+                let ExprKind::Borrow(address) = &operand.value.kind else {
+                    unreachable!("checked delayed borrow recipe")
+                };
+                assert!(matches!(
+                    operand.value.ty,
+                    Ty::Reference {
+                        access: crate::ir::loans::Access::Exclusive,
+                        ..
+                    }
+                ));
+                let address = self.expr(address)?;
+                Some(NativeOperand::Address {
+                    ptr: address.ptr,
+                    ty: operand.value.ty.clone(),
+                })
+            }
         }
     }
     fn invocation(&mut self, target: Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
@@ -1190,8 +1212,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.module.instances.functions[id].signature.params.len()
             );
             assert!(
-                args.iter()
-                    .all(|operand| operand.storage == OperandStorage::Owned),
+                args.iter().all(|operand| matches!(
+                    operand.storage,
+                    OperandStorage::Owned | OperandStorage::ReservedReference { .. }
+                )),
                 "source calls own every input"
             );
         }
@@ -1200,8 +1224,21 @@ impl<'m, 'p> Emitter<'m, 'p> {
         for operand in args {
             prepared.push(self.prepare(operand)?);
         }
+        // Every address has completed. Only now create owned descriptor slots;
+        // interrupted Sequence prefixes capture addresses without this step.
+        let prepared = prepared
+            .into_iter()
+            .map(|operand| match operand {
+                NativeOperand::Value(value) => value,
+                NativeOperand::Address { ptr, ty } => self.materialize(&ty, &ptr),
+            })
+            .collect::<Vec<_>>();
         match target {
             Call::Function(id) => {
+                assert!(
+                    prepared.iter().all(Value::owned),
+                    "activated source inputs are owned"
+                );
                 let mut arguments = vec![("%ctx".into(), PTR.into())];
                 for value in &prepared {
                     arguments.push((self.load(value), self.module.llvm(&value.ty)));

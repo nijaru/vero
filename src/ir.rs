@@ -151,6 +151,9 @@ impl Passing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OperandStorage {
     Owned,
+    // Capture only address bits during preparation; deliver the owned exclusive
+    // descriptor after the checked whole-boundary activation.
+    ReservedReference { adjusted: bool },
     Borrowed(Access),
 }
 

@@ -1,7 +1,8 @@
 use super::FunctionChecker;
+use super::preparation::CallOperand;
 use crate::ast;
 use crate::check::call_header::CallHeader;
-use crate::ir::{Call, Expr, ExprKind, Passing, PreparedOperand, Ty, origins::Origin};
+use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -54,52 +55,72 @@ impl FunctionChecker<'_> {
             }
             let contextual = header.ty(&parameter.ty);
             let value = if let Some((value, receiver_span)) = receiver.take() {
-                self.adjust_receiver(value, &contextual, Passing::Take, receiver_span)?
+                self.prepare_receiver(value, &contextual, receiver_span)?
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                self.expr(syntax, None)?
+                if let ast::ExprKind::Borrow {
+                    exclusive: true,
+                    place,
+                } = &syntax.kind
+                {
+                    let address = self.expr_access(place, None, false)?;
+                    self.reserve_call_address(address, syntax.span, false)?
+                } else {
+                    CallOperand::Value(Box::new(self.expr(syntax, None)?))
+                }
             };
-            if self.program.inhabited(&value.ty)
-                && !self.inference.numeric_compatible(&value.ty, &contextual)
-            {
-                return Err(self.mismatch(value.span, &self.inference.ty(&value.ty), &contextual));
+            let (ty, value_span) = self.call_operand_type(&value);
+            let ty = ty.clone();
+            if self.program.inhabited(&ty) && !self.inference.numeric_compatible(&ty, &contextual) {
+                return Err(self.mismatch(value_span, &self.inference.ty(&ty), &contextual));
             }
-            self.expect(&value, &contextual)?;
-            if self.program.inhabited(&value.ty) {
-                self.retain_origin_evidence(&value.ty, &value.borrowing, false);
+            if let CallOperand::Value(actual) = &value {
+                self.expect(actual, &contextual)?;
+                self.retain_origin_evidence(&actual.ty, &actual.borrowing, false);
+            } else if !self.compatible_contents(&ty, &Default::default(), &contextual, false) {
+                return Err(self.mismatch(value_span, &ty, &contextual));
+            }
+            if self.program.inhabited(&ty) {
                 if !self.inference.applications(
-                    &value.ty,
+                    &ty,
                     &contextual,
                     false,
                     &self.program.signatures[self.function].bounds,
                 ) {
                     return Err(Diagnostic::new(
-                        value.span,
+                        value_span,
                         "B003",
                         "borrow-containing applications require invariant origins",
                     ));
                 }
                 // Keep evidence for the call's variables even for ordinary root
                 // descriptors, whose local slots may independently shorten later.
-                for input in self.input_descriptors(
-                    parameter_id,
-                    Passing::Take,
-                    &parameter.ty,
-                    (&value).into(),
-                ) {
-                    if let Some((origin, _)) = input.ty.borrow() {
-                        self.inference.supply(header.origin(origin), input.roots);
+                if let CallOperand::Value(actual) = &value {
+                    for input in self.input_descriptors(
+                        parameter_id,
+                        Passing::Take,
+                        &parameter.ty,
+                        actual.as_ref().into(),
+                    ) {
+                        if let Some((origin, _)) = input.ty.borrow() {
+                            self.inference.supply(header.origin(origin), input.roots);
+                        }
                     }
                 }
             }
-            self.validate_inference(value.span)?;
-            let value = self.argument_for(value, Passing::Take, &parameter.ty)?;
-            stopped |= !self.program.inhabited(&value.ty);
-            values.push(PreparedOperand {
-                value,
-                storage: crate::ir::OperandStorage::Owned,
-            });
+            self.validate_inference(value_span)?;
+            let value = match value {
+                CallOperand::Value(value) => CallOperand::Value(Box::new(self.argument_for(
+                    *value,
+                    Passing::Take,
+                    &parameter.ty,
+                )?)),
+                reserved => reserved,
+            };
+            stopped |= !self.program.inhabited(&ty);
+            values.push(value);
         }
+        let mut values = self.unpack_call_operands(base, values);
         if let Some((scope, start)) = isolated {
             self.finish_hypothetical_operands(
                 scope,
@@ -111,6 +132,22 @@ impl FunctionChecker<'_> {
             self.active_arguments.truncate(base);
             return Ok(self.invocation(Call::Function(id), values, Ty::Never, span));
         }
+        let formal = signature
+            .params
+            .iter()
+            .map(|parameter| parameter.ty.clone())
+            .collect::<Vec<_>>();
+        self.activate_call_operands(&mut values, &formal)?;
+        for (id, (parameter, operand)) in signature.params.iter().zip(&values).enumerate() {
+            for input in
+                self.input_descriptors(id, Passing::Take, &parameter.ty, (&operand.value).into())
+            {
+                if let Some((origin, _)) = input.ty.borrow() {
+                    self.inference.supply(header.origin(origin), input.roots);
+                }
+            }
+        }
+        self.validate_inference(span)?;
         for origin in &mut header.origins {
             *origin = self.inference.resolve(*origin);
         }
@@ -120,6 +157,18 @@ impl FunctionChecker<'_> {
             .zip(values)
             .map(|(parameter, mut operand)| {
                 operand.value = self.coerce(operand.value, &header.ty(&parameter.ty))?;
+                if matches!(
+                    operand.storage,
+                    crate::ir::OperandStorage::ReservedReference { .. }
+                ) {
+                    while let ExprKind::Coerce(inner) = operand.value.kind {
+                        operand.value.kind = inner.kind;
+                    }
+                    assert!(
+                        matches!(operand.value.kind, ExprKind::Borrow(_)),
+                        "canonical activation recipe"
+                    );
+                }
                 Ok(operand)
             })
             .collect::<crate::source::Result<Vec<_>>>()?;

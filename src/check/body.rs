@@ -15,6 +15,7 @@ mod matching;
 mod memory;
 mod operators;
 mod outgoing;
+mod preparation;
 mod reachability;
 mod receivers;
 mod references;
@@ -90,7 +91,7 @@ pub(super) struct FunctionChecker<'a> {
     capabilities: capabilities::Frame,
     inference: Inference,
     inferred_applications: BTreeSet<(Span, Origin)>,
-    active_arguments: Vec<ir::capabilities::Position>,
+    active_arguments: Vec<preparation::Preparation>,
     active_values: Vec<ir::capabilities::Position>,
     proofs: Proofs,
     controls: Vec<control::Target>,
@@ -404,6 +405,20 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn conflict(&mut self, place: &Place, exclusive: bool, span: Span) -> Result<()> {
+        self.storage_conflict(place, exclusive, false, span)
+    }
+
+    fn conflict_reservation(&mut self, place: &Place, span: Span) -> Result<()> {
+        self.storage_conflict(place, true, true, span)
+    }
+
+    fn storage_conflict(
+        &mut self,
+        place: &Place,
+        exclusive: bool,
+        reserving: bool,
+        span: Span,
+    ) -> Result<()> {
         use authority::proof::Proof;
         let places = self.physical(place);
         let overlaps = |value: &capabilities::Value| {
@@ -412,10 +427,9 @@ impl<'a> FunctionChecker<'a> {
                 .iter()
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
-        if exclusive {
+        if exclusive && !reserving {
             let roots = self
-                .active_arguments
-                .iter()
+                .actual_arguments()
                 .chain(self.held_positions().iter())
                 .flat_map(|position| self.capabilities.value(position).loans.iter().copied())
                 .collect::<BTreeSet<_>>();
@@ -432,7 +446,10 @@ impl<'a> FunctionChecker<'a> {
                 ));
             }
         }
-        let active = self.active_arguments.clone();
+        if exclusive {
+            self.check_pending_access(place, span)?;
+        }
+        let active = self.actual_arguments().cloned().collect::<Vec<_>>();
         let (authorized, holder) = match &place.root {
             PlaceRoot::Through {
                 positions, holder, ..
@@ -444,7 +461,8 @@ impl<'a> FunctionChecker<'a> {
         // would retarget reservations and discard readonly-route downgrades.
         for position in active {
             let value = self.capabilities.value(&position);
-            if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
+            if !((exclusive && !reserving) || value.access == Access::Exclusive) || !overlaps(value)
+            {
                 continue;
             }
             let relevant = authorized
@@ -499,7 +517,8 @@ impl<'a> FunctionChecker<'a> {
             // choice, cross-candidate relationships, children and reservations
             // still check; acquired/prepared snapshots have separate identities.
             let value = self.capabilities.value(&position);
-            if !(exclusive || value.access == Access::Exclusive) || !overlaps(value) {
+            if !((exclusive && !reserving) || value.access == Access::Exclusive) || !overlaps(value)
+            {
                 continue;
             }
             let relevant = authorized

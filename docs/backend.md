@@ -153,11 +153,15 @@ into an unsigned bounds check and native byte load. Immutable byte parameters
 retain a descriptor snapshot while available; mutable storage is read afresh.
 
 Lowering explicitly tracks initialized owner slots and temporary ownership.
-Each checked call/prefix operand pairs its expression with owned or borrowed
-storage. Copy/Move acquisition is explicit in the checked expression, not selected
+Each checked call/prefix operand pairs its expression with owned storage, borrowed
+storage, or a delayed exclusive-reference recipe. Copy/Move acquisition is explicit in the checked expression, not selected
 by native argument preparation. Moves disarm the previous owner; completed calls
 and constructors transfer prepared values. Abandoned prefixes retain their acquired
-owners for ordered cleanup; they do not transfer them to an uninvoked callee. Interleaved expression and lexical cleanup regions preserve
+owners for ordered cleanup; they do not transfer them to an uninvoked callee.
+A recipe captures only its inner address during left-to-right preparation. After
+all operands complete, invocation materializes owned reference descriptors without
+reevaluating addresses. An interrupted prefix discards its captured addresses
+without activation. Pointer capture emits no reference-derived alias assumptions. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
 order. Wildcards and remainder leaves are not lexical owners: after all pattern

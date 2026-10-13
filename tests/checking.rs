@@ -944,8 +944,10 @@ fn taking_a_view_still_borrows_its_storage_during_the_call() {
 
 #[test]
 fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
+    // Scalar reads can end the view before exclusive activation.
+    check_source("fn f(n: I64, b: &mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(I64.from(v.len()), &mut b, I64.from(v.len())) }").unwrap();
     for source in [
-        "fn f(n: I64, b: &mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(I64.from(v.len()), &mut b, I64.from(v.len())) }",
+        "fn f(n: I64, b: &mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nlet result=f(I64.from(v.len()), &mut b, I64.from(v.len()));result+I64.from(v.len()) }",
         "fn f(v: ByteView, b: &mut Bytes) -> I64 { I64.from(v.len()) }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(v, &mut b) }",
         "fn main() -> I64 { var b = bytes()\nlet v = b.view()\n{ let v = b\"\"\nb.push(1)\nlet _ = v.len() }\nI64.from(v.len()) }",
         "fn main() -> I64 { var a = bytes()\nlet b = bytes()\nvar v = a.view()\nif true { v = b.view() }\na.push(1)\nI64.from(v.len()) }",
