@@ -55,6 +55,13 @@ new ownership model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
+The checked-IR preparation foundation is implemented: calls and abandoned prefixes
+carry paired owned/borrowed operands, and argument copies are explicit checked
+operations. Native preparation consumes that plan; specialization preserves it
+without choosing copies from pass modes. Source headers, local/match conventions, access proofs, and their
+current ABI still need the value/reference migration below; this foundation is
+not new source-language ownership or reservation support.
+
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning
 read preparation/ABI proposal rather than adding a second mode family alongside it.

@@ -153,8 +153,11 @@ into an unsigned bounds check and native byte load. Immutable byte parameters
 retain a descriptor snapshot while available; mutable storage is read afresh.
 
 Lowering explicitly tracks initialized owner slots and temporary ownership.
-Moves disarm the previous owner; completed calls and constructors transfer
-prepared values. Interleaved expression and lexical cleanup regions preserve
+Each checked call/prefix operand pairs its expression with owned or borrowed
+storage. Copy/Move acquisition is explicit in the checked expression, not selected
+by native argument preparation. Moves disarm the previous owner; completed calls
+and constructors transfer prepared values. Abandoned prefixes retain their acquired
+owners for ordered cleanup; they do not transfer them to an uninvoked callee. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
 parameters drop in reverse declaration order; record fields in declaration
 order. Exclusive descriptors are affine but require no cleanup; destroying a

@@ -13,7 +13,8 @@ mod views;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
-    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, Passing, Stmt, Tag, Ty,
+    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, OperandStorage, PreparedOperand, Stmt,
+    Tag, Ty,
     cleanup::Contents as DestructionContents,
     instances::{Instance, Instances},
 };
@@ -769,14 +770,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn expression(&mut self, expr: &Expr) -> Option<Value> {
         let value = match &expr.kind {
-            ExprKind::Sequence {
-                prefix,
-                passes,
-                terminal,
-            } => {
-                assert_eq!(prefix.len(), passes.len());
-                for (value, passing) in prefix.iter().zip(passes) {
-                    self.prepare(value, *passing)?;
+            ExprKind::Sequence { prefix, terminal } => {
+                for operand in prefix {
+                    self.prepare(operand)?;
                 }
                 return self.expr(terminal);
             }
@@ -867,16 +863,15 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ExprKind::Call {
                 target,
                 args,
-                passes,
                 origins: _,
                 types: _,
-            } => return self.invocation(*target, args, passes, &expr.ty),
+            } => return self.invocation(*target, args, &expr.ty),
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
                 // Constructor fields take values, with the same written-order
                 // preparation and early-exit cleanup as taking call arguments.
                 for (field, value) in fields {
-                    prepared.push((*field, self.prepare(value, Passing::Take)?));
+                    prepared.push((*field, self.prepare_owned(value)?));
                 }
                 let output = self.slot(&expr.ty, true);
                 let llvm = self.module.llvm(&output.ty);
@@ -1169,60 +1164,52 @@ impl<'m, 'p> Emitter<'m, 'p> {
             None
         }
     }
-    fn prepare(&mut self, arg: &Expr, passing: Passing) -> Option<Value> {
-        let value = self.expr(arg)?;
-        match passing {
-            Passing::ReadCopy => Some(self.copy_value(&value)),
-            Passing::Take => {
-                assert!(
-                    arg.is_value(),
-                    "taking operands must be acquired during checking"
-                );
-                let prepared = self.slot(&arg.ty, true);
-                self.transfer(&prepared, &value);
-                Some(prepared)
-            }
-            Passing::Shared | Passing::Exclusive => Some(value),
+    fn prepare_owned(&mut self, value: &Expr) -> Option<Value> {
+        let acquired = self.expr(value)?;
+        assert!(
+            value.is_value(),
+            "owned operands must be acquired during checking"
+        );
+        let prepared = self.slot(&value.ty, true);
+        self.transfer(&prepared, &acquired);
+        Some(prepared)
+    }
+    fn prepare(&mut self, operand: &PreparedOperand) -> Option<Value> {
+        match operand.storage {
+            OperandStorage::Owned => self.prepare_owned(&operand.value),
+            OperandStorage::Borrowed(_) => self.expr(&operand.value),
         }
     }
-    fn invocation(
-        &mut self,
-        target: Call,
-        args: &[Expr],
-        passes: &[Passing],
-        ty: &Ty,
-    ) -> Option<Value> {
-        assert_eq!(args.len(), passes.len());
+    fn invocation(&mut self, target: Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
         if let Call::Function(id) = target {
             assert!(
-                passes
-                    .iter()
-                    .copied()
+                args.iter()
+                    .map(|operand| operand.storage)
                     .eq(self.module.instances.functions[id]
                         .signature
                         .params
                         .iter()
-                        .map(|parameter| parameter.passing)),
+                        .map(|parameter| parameter.passing.storage())),
                 "call passing must match its checked signature"
             );
         }
         let mut prepared = Vec::new();
         // Value arguments are fixed when evaluated, before later mutations.
-        for (arg, passing) in args.iter().zip(passes) {
-            prepared.push(self.prepare(arg, *passing)?);
+        for operand in args {
+            prepared.push(self.prepare(operand)?);
         }
         match target {
             Call::Function(id) => {
                 let mut arguments = vec![("%ctx".into(), PTR.into())];
-                for (value, passing) in prepared.iter().zip(passes) {
-                    if passing.borrowed() {
+                for (value, operand) in prepared.iter().zip(args) {
+                    if matches!(operand.storage, OperandStorage::Borrowed(_)) {
                         arguments.push((value.ptr.clone(), PTR.into()));
                     } else {
                         arguments.push((self.load(value), self.module.llvm(&value.ty)));
                     }
                 }
-                for (value, passing) in prepared.iter().zip(passes) {
-                    if *passing == Passing::Take {
+                for (value, operand) in prepared.iter().zip(args) {
+                    if operand.storage == OperandStorage::Owned {
                         self.initialized(value, false);
                     }
                 }

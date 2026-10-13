@@ -1,7 +1,7 @@
 use super::FunctionChecker;
 use crate::ast;
 use crate::check::call_header::CallHeader;
-use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
+use crate::ir::{Call, Expr, ExprKind, Passing, PreparedOperand, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -45,7 +45,6 @@ impl FunctionChecker<'_> {
         }
         let base = self.active_arguments.len();
         let mut values = Vec::new();
-        let mut passes = Vec::new();
         let mut stopped = false;
         let mut isolated = None;
         let mut syntax_args = args.iter();
@@ -124,15 +123,21 @@ impl FunctionChecker<'_> {
             self.validate_inference(value.span)?;
             let value = self.argument_for(value, parameter.passing, &parameter.ty)?;
             stopped |= !self.program.inhabited(&value.ty);
-            values.push(value);
-            passes.push(parameter.passing);
+            values.push(PreparedOperand {
+                value,
+                storage: parameter.passing.storage(),
+            });
         }
         if let Some((scope, start)) = isolated {
-            self.finish_hypothetical_operands(scope, &mut values[start..], span)?;
+            self.finish_hypothetical_operands(
+                scope,
+                values[start..].iter_mut().map(|operand| &mut operand.value),
+                span,
+            )?;
         }
         if stopped {
             self.active_arguments.truncate(base);
-            return Ok(self.invocation(Call::Function(id), values, passes, Ty::Never, span));
+            return Ok(self.invocation(Call::Function(id), values, Ty::Never, span));
         }
         for origin in &mut header.origins {
             *origin = self.inference.resolve(*origin);
@@ -141,15 +146,19 @@ impl FunctionChecker<'_> {
             .params
             .iter()
             .zip(values)
-            .map(|(parameter, value)| self.coerce(value, &header.ty(&parameter.ty)))
+            .map(|(parameter, mut operand)| {
+                operand.value = self.coerce(operand.value, &header.ty(&parameter.ty))?;
+                Ok(operand)
+            })
             .collect::<crate::source::Result<Vec<_>>>()?;
         let output_ty = header.ty(&signature.result);
-        if !values.iter().all(|value| self.program.inhabited(&value.ty))
+        if !values
+            .iter()
+            .all(|operand| self.program.inhabited(&operand.value.ty))
             || !self.program.inhabited(&output_ty)
         {
             self.active_arguments.truncate(base);
-            let mut invocation =
-                self.invocation(Call::Function(id), values, passes, output_ty, span);
+            let mut invocation = self.invocation(Call::Function(id), values, output_ty, span);
             if let ExprKind::Call {
                 origins: actual,
                 types,
@@ -163,7 +172,7 @@ impl FunctionChecker<'_> {
         }
         let operands = values
             .iter()
-            .map(super::inputs::Operand::from)
+            .map(|operand| super::inputs::Operand::from(&operand.value))
             .collect::<Vec<_>>();
         let result = self.function_effects(
             &header,
@@ -171,7 +180,7 @@ impl FunctionChecker<'_> {
             &crate::ir::capabilities::CallSite::Source(span),
         )?;
         self.active_arguments.truncate(base);
-        let mut invocation = self.invocation(Call::Function(id), values, passes, output_ty, span);
+        let mut invocation = self.invocation(Call::Function(id), values, output_ty, span);
         if let ExprKind::Call {
             origins: actual,
             types,

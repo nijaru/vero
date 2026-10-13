@@ -146,6 +146,7 @@ fn read(before: Counter, later: I64) -> I64 { before.value * 10 + later }
 fn take(move before: Counter, later: I64) -> I64 { before.value * 10 + later }
 fn scalar(before: I64, later: I64) -> I64 { before * 10 + later }
 fn descriptor(before: ByteView, ignored: I64) -> I64 { I64.from(before.len()) }
+fn first[T: Copy](before: T, ignored: I64) -> T { before }
 fn main() -> Result[I64, IoError] {
     var counter = Counter { value: 1 }
     print_i64(read(counter, bump(counter)))?
@@ -156,6 +157,10 @@ fn main() -> Result[I64, IoError] {
     print_i64(descriptor(view, { view = b"longer"
 0 }))?
     print_i64(I64.from(view.len()))?
+    var number = 5
+    print_i64(first(number, { number = 9
+0 }))?
+    print_i64(number)?
     Ok(0)
 }
 "#,
@@ -164,7 +169,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"12\n23\n34\n4\n2\n6\n",
+        b"12\n23\n34\n4\n2\n6\n5\n9\n",
         b"",
     );
 }

@@ -27,7 +27,7 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn complete_value(&mut self, value: &mut Expr) {
-        use crate::ir::{ExprKind, Passing};
+        use crate::ir::{ExprKind, OperandStorage};
         match &mut value.kind {
             ExprKind::Record { fields } => {
                 for (_, field) in fields {
@@ -38,10 +38,10 @@ impl FunctionChecker<'_> {
                 payload: Some(payload),
                 ..
             } => self.consume_temporary(payload),
-            ExprKind::Call { args, passes, .. } => {
-                for (argument, passing) in args.iter().zip(passes) {
-                    if *passing == Passing::Take {
-                        self.consume_temporary(argument);
+            ExprKind::Call { args, .. } => {
+                for operand in args {
+                    if operand.storage == OperandStorage::Owned {
+                        self.consume_temporary(&operand.value);
                     }
                 }
             }

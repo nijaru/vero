@@ -125,13 +125,14 @@ impl Substitute<'_> {
 
     fn expr(&mut self, expression: &Expr) -> Expr {
         let kind = match &expression.kind {
-            ExprKind::Sequence {
-                prefix,
-                passes,
-                terminal,
-            } => ExprKind::Sequence {
-                prefix: prefix.iter().map(|expr| self.expr(expr)).collect(),
-                passes: passes.clone(),
+            ExprKind::Sequence { prefix, terminal } => ExprKind::Sequence {
+                prefix: prefix
+                    .iter()
+                    .map(|operand| super::super::PreparedOperand {
+                        value: self.expr(&operand.value),
+                        storage: operand.storage,
+                    })
+                    .collect(),
                 terminal: Box::new(self.expr(terminal)),
             },
             ExprKind::NumericLiteral => unreachable!("numeric inference finished before instances"),
@@ -160,7 +161,6 @@ impl Substitute<'_> {
                 types,
                 origins,
                 args,
-                passes,
             } => {
                 let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
                 let target = match target {
@@ -171,8 +171,13 @@ impl Substitute<'_> {
                     target,
                     types,
                     origins: origins.clone(),
-                    args: args.iter().map(|arg| self.expr(arg)).collect(),
-                    passes: passes.clone(),
+                    args: args
+                        .iter()
+                        .map(|operand| super::super::PreparedOperand {
+                            value: self.expr(&operand.value),
+                            storage: operand.storage,
+                        })
+                        .collect(),
                 }
             }
             ExprKind::Record { fields } => ExprKind::Record {

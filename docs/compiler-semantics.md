@@ -285,10 +285,20 @@ Signed zero and same-signed infinity survive exact floating conversions.
 
 ## Access and acquisition
 
-Source parameter modes resolve to four logical pass kinds: read-copy, shared
-borrow, exclusive borrow, and take. Signatures, locals, calls, and prepared
-operands retain those facts. Lowering does not reclassify them from physical
-representation or concrete copyability.
+Source parameter modes still resolve to four logical pass kinds: read-copy,
+shared borrow, exclusive borrow, and take. Signatures and locals retain those
+legacy facts. Calls and abandoned-expression prefixes instead store one checked
+`PreparedOperand` per expression: an acquired owned value or a frozen borrowed
+place with shared/exclusive access. There are no parallel expression/pass vectors.
+
+Read-copy arguments carry explicit Copy expressions; taken arguments carry their
+checked acquisition. The checker validates the original storage before freezing
+copied contents or borrowed addresses. Native instance substitution preserves both
+the acquisition operation and operand storage, even when a symbolic transfer
+specializes to a Copy type. Emission only transfers already-acquired values into
+preparation storage or evaluates frozen borrowed places; it does not select Copy
+from a parameter mode or concrete copyability. This internal migration does not
+change the still-mode-based source contracts.
 
 Read parameters copy Copy values and borrow affine values. Mutable parameters
 borrow writable storage exclusively. Taken parameters receive owned values;

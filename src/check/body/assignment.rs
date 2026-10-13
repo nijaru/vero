@@ -1,7 +1,7 @@
 use super::FunctionChecker;
 use crate::{
     ast,
-    ir::{self, ExprKind, Passing, Ty},
+    ir::{self, ExprKind, OperandStorage, PreparedOperand, Ty},
     source::{Diagnostic, Result, Span},
 };
 
@@ -34,8 +34,10 @@ impl FunctionChecker<'_> {
             return Ok(ir::Stmt::Expr(self.expression(
                 Ty::Never,
                 ExprKind::Sequence {
-                    prefix: vec![value],
-                    passes: vec![Passing::Take],
+                    prefix: vec![PreparedOperand {
+                        value,
+                        storage: OperandStorage::Owned,
+                    }],
                     terminal: Box::new(target),
                 },
                 span,

@@ -1,7 +1,7 @@
 use super::FunctionChecker;
 use crate::{
     ast::{self, Binary, Unary},
-    ir::{Expr, ExprKind, Passing, Ty},
+    ir::{Expr, ExprKind, OperandStorage, PreparedOperand, Ty},
     source::{Result, Span},
 };
 
@@ -62,11 +62,14 @@ impl FunctionChecker<'_> {
             self.join(&before, &paths, span, &[]);
         }
         Ok(if !self.program.inhabited(&right.ty) && !short_circuit {
+            let left = self.acquisition(left, ExprKind::Copy);
             self.expression(
                 Ty::Never,
                 ExprKind::Sequence {
-                    prefix: vec![left],
-                    passes: vec![Passing::ReadCopy],
+                    prefix: vec![PreparedOperand {
+                        value: left,
+                        storage: OperandStorage::Owned,
+                    }],
                     terminal: Box::new(right),
                 },
                 span,

@@ -2,7 +2,7 @@ use super::FunctionChecker;
 use crate::ast;
 use crate::check::typing;
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, Tag, Ty};
+use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, PreparedOperand, Tag, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -146,10 +146,10 @@ impl FunctionChecker<'_> {
             formal,
             &crate::ir::capabilities::CallSite::Source(value.span),
         )?;
-        // ReadCopy ABI values are evaluated now, not from the mutable source
-        // slot after later operands have run.
+        // Publish the declaration-selected copy as an acquisition operation;
+        // native preparation must not reload the source after later operands.
         if passing == Passing::ReadCopy {
-            value.borrowing = self.freeze_value(&value.borrowing, value.span);
+            value = self.acquisition(value, ExprKind::Copy);
         }
         if passing.borrowed() {
             // Later operands may rebind the descriptor which supplied this
@@ -332,23 +332,20 @@ impl FunctionChecker<'_> {
     pub(super) fn invocation(
         &self,
         target: Call,
-        mut args: Vec<Expr>,
-        mut passes: Vec<Passing>,
+        mut args: Vec<PreparedOperand>,
         output: Ty,
         span: Span,
     ) -> Expr {
         if let Some(index) = args
             .iter()
-            .position(|value| !self.program.inhabited(&value.ty))
+            .position(|operand| !self.program.inhabited(&operand.value.ty))
         {
             args.truncate(index + 1);
-            let terminal = args.pop().expect("diverging argument");
-            passes.truncate(index);
+            let terminal = args.pop().expect("diverging argument").value;
             self.expression(
                 Ty::Never,
                 ExprKind::Sequence {
                     prefix: args,
-                    passes,
                     terminal: Box::new(terminal),
                 },
                 span,
@@ -361,7 +358,6 @@ impl FunctionChecker<'_> {
                     types: vec![],
                     origins: vec![],
                     args,
-                    passes,
                 },
                 span,
             )
@@ -378,14 +374,17 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let base = self.active_arguments.len();
         let mut args = Vec::new();
-        let mut passes = Vec::new();
         if let Some(receiver) = receiver {
             let pass = header.receiver.expect("checked builtin receiver");
             let receiver = self.argument(receiver, pass)?;
-            args.push(receiver);
-            passes.push(pass);
+            args.push(PreparedOperand {
+                value: receiver,
+                storage: pass.storage(),
+            });
         }
-        let mut stopped = args.iter().any(|value| !self.program.inhabited(&value.ty));
+        let mut stopped = args
+            .iter()
+            .any(|operand| !self.program.inhabited(&operand.value.ty));
         let mut isolated = None;
         for (syntax, (pass, ty)) in syntax_args.iter().zip(header.parameters) {
             if stopped && isolated.is_none() {
@@ -396,22 +395,27 @@ impl FunctionChecker<'_> {
             let value = self.coerce(value, &ty)?;
             let value = self.argument(value, pass)?;
             stopped |= !self.program.inhabited(&value.ty);
-            args.push(value);
-            passes.push(pass);
+            args.push(PreparedOperand {
+                value,
+                storage: pass.storage(),
+            });
         }
         if let Some((scope, start)) = isolated {
-            self.finish_hypothetical_operands(scope, &mut args[start..], span)?;
+            self.finish_hypothetical_operands(
+                scope,
+                args[start..].iter_mut().map(|operand| &mut operand.value),
+                span,
+            )?;
         }
         self.active_arguments.truncate(base);
-        let mut expression =
-            self.invocation(Call::Builtin(builtin), args, passes, header.output, span);
+        let mut expression = self.invocation(Call::Builtin(builtin), args, header.output, span);
         if let ExprKind::Call { args, .. } = &expression.kind {
-            if matches!(builtin, Builtin::Push) && matches!(args[0].ty, Ty::List(_)) {
-                let value = &args[1];
-                let place = args[0].place.as_ref().expect("writable list storage");
+            if matches!(builtin, Builtin::Push) && matches!(args[0].value.ty, Ty::List(_)) {
+                let value = &args[1].value;
+                let place = args[0].value.place.as_ref().expect("writable list storage");
                 // Old and new members coexist. Their envelope unions possible
                 // shapes without selecting one tag for all instances.
-                self.insert_member_presence(place, &args[0].ty, &value.borrowing);
+                self.insert_member_presence(place, &args[0].value.ty, &value.borrowing);
                 if !value.borrowing.is_empty() {
                     if self
                         .loans
@@ -448,7 +452,7 @@ impl FunctionChecker<'_> {
                 } else {
                     vec![]
                 };
-                let owner = &args[0];
+                let owner = &args[0].value;
                 let descriptor = matches!(
                     owner.ty,
                     Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. }
@@ -509,10 +513,11 @@ impl FunctionChecker<'_> {
             }
             if matches!(builtin, Builtin::ListAt) {
                 let contents = args[0]
+                    .value
                     .borrowing
                     .project(crate::ir::borrowing::Component::Element);
                 expression.borrowing = self.complete_projection(&expression.ty, contents, span);
-                expression.place = args[0].place.as_ref().map(|place| {
+                expression.place = args[0].value.place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(crate::ir::borrowing::Component::Element);
                     place

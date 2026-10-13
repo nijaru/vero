@@ -128,7 +128,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 ExprKind::Sequence {
                     prefix, terminal, ..
                 } => {
-                    pending.extend(prefix.iter().map(Node::Expr));
+                    pending.extend(prefix.iter().map(|operand| Node::Expr(&operand.value)));
                     pending.push(Node::Expr(terminal));
                 }
                 ExprKind::Copy(value)
@@ -151,7 +151,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                     if let Call::Function(id) = target {
                         calls.push((*id, types.as_slice(), expr.span));
                     }
-                    pending.extend(args.iter().map(Node::Expr));
+                    pending.extend(args.iter().map(|operand| Node::Expr(&operand.value)));
                 }
                 ExprKind::Record { fields } => {
                     pending.extend(fields.iter().map(|(_, expr)| Node::Expr(expr)))

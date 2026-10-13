@@ -106,8 +106,8 @@ impl Types {
             ExprKind::Sequence {
                 prefix, terminal, ..
             } => {
-                for value in prefix {
-                    self.expr(program, value)?;
+                for operand in prefix {
+                    self.expr(program, &operand.value)?;
                 }
                 self.expr(program, terminal)?;
             }
@@ -125,7 +125,7 @@ impl Types {
             }
             ExprKind::Call { args, .. } => {
                 for arg in args {
-                    self.expr(program, arg)?;
+                    self.expr(program, &arg.value)?;
                 }
             }
             ExprKind::Record { fields, .. } => {

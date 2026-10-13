@@ -1,6 +1,6 @@
 use super::FunctionChecker;
 use crate::ast;
-use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, Ty};
+use crate::ir::{Builtin, Call, Expr, ExprKind, OperandStorage, PreparedOperand, Ty};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -39,14 +39,6 @@ impl FunctionChecker<'_> {
         if let Some(ty) = expected {
             right = self.exchange_operand(right, ty)?;
         }
-        let passes = vec![
-            Passing::Exclusive,
-            if matches!(builtin, Builtin::Replace) {
-                Passing::Take
-            } else {
-                Passing::Exclusive
-            },
-        ];
         if self.program.inhabited(&right.ty) {
             if matches!(builtin, Builtin::Replace) {
                 // Relocation exercises storage, not embedded referents. Ordinary
@@ -75,16 +67,32 @@ impl FunctionChecker<'_> {
         };
         let mut value = self.invocation(
             Call::Builtin(builtin),
-            vec![left, right],
-            passes,
+            vec![
+                PreparedOperand {
+                    value: left,
+                    storage: OperandStorage::Borrowed(crate::ir::loans::Access::Exclusive),
+                },
+                PreparedOperand {
+                    value: right,
+                    storage: if matches!(builtin, Builtin::Replace) {
+                        OperandStorage::Owned
+                    } else {
+                        OperandStorage::Borrowed(crate::ir::loans::Access::Exclusive)
+                    },
+                },
+            ],
             output,
             span,
         );
         let ExprKind::Call { args, .. } = &value.kind else {
             return Ok(value);
         };
-        let left_place = args[0].place.as_ref().expect("initialized exchange target");
-        let right = &args[1];
+        let left_place = args[0]
+            .value
+            .place
+            .as_ref()
+            .expect("initialized exchange target");
+        let right = &args[1].value;
         if matches!(builtin, Builtin::Replace) {
             if self
                 .loans
@@ -102,7 +110,7 @@ impl FunctionChecker<'_> {
                 span,
             )?;
             // Snapshot the displaced DATA before replacing its current positions.
-            value.borrowing = self.freeze_value(&args[0].borrowing, span);
+            value.borrowing = self.freeze_value(&args[0].value.borrowing, span);
             self.store_contents(left_place, &[], &right.borrowing, false, span)?;
         } else {
             let right_place = right.place.as_ref().expect("initialized swap target");
@@ -125,10 +133,10 @@ impl FunctionChecker<'_> {
             )?;
             self.check_storage_retention(
                 right_place,
-                self.retained_loans(args[0].borrowing.loans()),
+                self.retained_loans(args[0].value.borrowing.loans()),
                 span,
             )?;
-            let left_contents = self.freeze_value(&args[0].borrowing, args[0].span);
+            let left_contents = self.freeze_value(&args[0].value.borrowing, args[0].value.span);
             let right_contents = self.freeze_value(&right.borrowing, right.span);
             self.store_contents(left_place, &[], &right_contents, false, span)?;
             self.store_contents(right_place, &[], &left_contents, false, span)?;

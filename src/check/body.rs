@@ -949,12 +949,16 @@ impl<'a> FunctionChecker<'a> {
                 {
                     values.truncate(index + 1);
                     let terminal = values.pop().expect("diverging initializer").1;
-                    let passes = vec![Passing::Take; index];
                     self.expression(
                         Ty::Never,
                         ExprKind::Sequence {
-                            prefix: values.into_iter().map(|(_, value)| value).collect(),
-                            passes,
+                            prefix: values
+                                .into_iter()
+                                .map(|(_, value)| ir::PreparedOperand {
+                                    value,
+                                    storage: ir::OperandStorage::Owned,
+                                })
+                                .collect(),
                             terminal: Box::new(terminal),
                         },
                         span,

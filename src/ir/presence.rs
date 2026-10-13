@@ -601,6 +601,7 @@ fn main()->I64{0}
             };
             assert!(
                 args[0]
+                    .value
                     .borrowing
                     .presence
                     .may_contain(&[Component::Element]),

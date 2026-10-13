@@ -445,8 +445,8 @@ impl Inference {
             ir::ExprKind::Sequence {
                 prefix, terminal, ..
             } => {
-                for value in prefix {
-                    self.expression(value);
+                for operand in prefix {
+                    self.expression(&mut operand.value);
                 }
                 self.expression(terminal);
             }
@@ -474,8 +474,8 @@ impl Inference {
                 for origin in origins {
                     *origin = self.resolve(*origin);
                 }
-                for value in args {
-                    self.expression(value);
+                for operand in args {
+                    self.expression(&mut operand.value);
                 }
             }
             ir::ExprKind::Record { fields } => {

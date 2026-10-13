@@ -179,6 +179,31 @@ fn main()->Result[I64,IoError]{{
 }
 
 #[test]
+fn abandoned_mixed_operands_keep_only_actual_cleanup_owners() {
+    let directory = Directory::new();
+    let source = format!(
+        r#"
+{LOG}
+fn unfinished(borrowed:Log,move owned:Log,n:I64)->Unit{{let _=print_i64(999)}}
+fn interrupted()->Unit{{
+    let caller=Log{{n:1}}
+    unfinished(caller,Log{{n:2}},{{let inner=Log{{n:3}};return}})
+}}
+fn main()->I64{{interrupted();0}}
+"#
+    );
+    let binary = directory.build(&source, "mixed-abandoned-operands");
+    // The terminal block exits first, followed by the acquired operand and
+    // caller owner. The borrowed operand adds no owner; the callee never runs.
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"3\n2\n1\n",
+        b"",
+    );
+}
+
+#[test]
 fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",

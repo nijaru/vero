@@ -1,6 +1,7 @@
 use super::*;
 use crate::ir::{
-    Arm, Call, Expr, ExprKind, Function, Param, Passing, PatternBinding, Stmt, Tag,
+    Arm, Call, Expr, ExprKind, Function, Param, Passing, PatternBinding, PreparedOperand, Stmt,
+    Tag,
     origins::{Origin, Owner},
     parameters::{Parameter, Parameters, TypeParameter},
 };
@@ -104,15 +105,16 @@ fn call(target: usize, types: Vec<Ty>) -> Expr {
                     types: vec![],
                     origins: vec![],
                     args: vec![],
-                    passes: vec![],
                 },
                 Ty::Reference { .. } => ExprKind::Local(0),
                 _ => unreachable!("fixture value"),
             };
-            expression(ty.clone(), kind)
+            PreparedOperand {
+                value: expression(ty.clone(), kind),
+                storage: Passing::Shared.storage(),
+            }
         })
         .collect();
-    let passes = vec![Passing::Shared; types.len()];
     expression(
         Ty::Unit,
         ExprKind::Call {
@@ -120,7 +122,6 @@ fn call(target: usize, types: Vec<Ty>) -> Expr {
             types,
             origins: vec![],
             args,
-            passes,
         },
     )
 }
@@ -172,6 +173,52 @@ fn closed_instances_are_shared_distinct_and_preserve_read_contracts() {
     }
     let calls = super::calls(&instances.functions[0].body);
     assert_eq!(calls.iter().map(|c| c.0).collect::<Vec<_>>(), [1, 2, 1]);
+}
+
+#[test]
+fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
+    let program = crate::check_source(
+        "fn id[T](move value:T)->T{value}\n\
+         fn forward[T](move value:T)->T{id(value)}\n\
+         fn first[T:Copy](value:T,n:I64)->T{value}\n\
+         fn copied[T:Copy](value:T)->T{first(value,0)}\n\
+         fn interrupted[T:Copy](value:T)->T{first(value,{return value})}\n\
+         fn main()->I64{forward(1)+copied(2)+interrupted(3)}",
+    )
+    .unwrap();
+    let instances = Instances::build(&program);
+    for (name, copy, prefix) in [
+        ("forward", false, false),
+        ("copied", true, false),
+        ("interrupted", true, true),
+    ] {
+        let declaration = program
+            .signatures
+            .iter()
+            .position(|signature| signature.name == name)
+            .unwrap();
+        let instance = instances
+            .functions
+            .iter()
+            .find(|instance| instance.declaration == declaration)
+            .unwrap();
+        let tail = instance.body.tail.as_ref().unwrap();
+        let operands = match (&tail.kind, prefix) {
+            (ExprKind::Call { args, .. }, false) => args,
+            (ExprKind::Sequence { prefix, .. }, true) => prefix,
+            _ => panic!("unexpected prepared operation for {name}"),
+        };
+        let operand = &operands[0];
+        assert_eq!(operand.storage, crate::ir::OperandStorage::Owned);
+        assert_eq!(operand.value.ty, i64_ty());
+        assert!(
+            matches!(
+                (&operand.value.kind, copy),
+                (ExprKind::Copy(_), true) | (ExprKind::Move(_), false)
+            ),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -286,7 +333,7 @@ fn origins_share_machine_instances_without_becoming_runtime_arguments() {
     let ExprKind::Call { args, .. } = &mut second.kind else {
         unreachable!()
     };
-    args[0].kind = ExprKind::Local(1);
+    args[0].value.kind = ExprKind::Local(1);
     set_calls(&mut program, 0, vec![first, second]);
     let instances = Instances::build(&program);
     assert_eq!(instances.functions.len(), 2);
@@ -360,7 +407,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
     let ExprKind::Call { args, .. } = &mut root_call.kind else {
         unreachable!()
     };
-    args[0] = expression(
+    args[0].value = expression(
         Ty::Result(Box::new(i64_ty()), Box::new(Ty::Never)),
         ExprKind::Construct {
             tag: Tag::Ok,

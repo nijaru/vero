@@ -134,6 +134,27 @@ impl Passing {
     pub fn borrowed(self) -> bool {
         matches!(self, Self::Shared | Self::Exclusive)
     }
+
+    pub fn storage(self) -> OperandStorage {
+        match self {
+            Self::ReadCopy | Self::Take => OperandStorage::Owned,
+            Self::Shared => OperandStorage::Borrowed(Access::Shared),
+            Self::Exclusive => OperandStorage::Borrowed(Access::Exclusive),
+        }
+    }
+}
+
+// Acquisition is an explicit Copy/Move/value expression before preparation.
+// Neither instance substitution nor emission may choose it from a passing mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OperandStorage {
+    Owned,
+    Borrowed(Access),
+}
+
+pub(crate) struct PreparedOperand {
+    pub value: Expr,
+    pub storage: OperandStorage,
 }
 
 // Frozen from the declaration, never reconstructed from an actual type.
@@ -770,8 +791,7 @@ pub(crate) enum ExprKind {
     // Completed argument/field preparations stay owned or borrowed until the
     // terminal expression exits; the enclosing operation is never invoked.
     Sequence {
-        prefix: Vec<Expr>,
-        passes: Vec<Passing>,
+        prefix: Vec<PreparedOperand>,
         terminal: Box<Expr>,
     },
     NumericLiteral,
@@ -793,8 +813,7 @@ pub(crate) enum ExprKind {
         target: Call,
         types: Vec<Ty>,
         origins: Vec<Origin>,
-        args: Vec<Expr>,
-        passes: Vec<Passing>,
+        args: Vec<PreparedOperand>,
     },
     Record {
         fields: Vec<(usize, Expr)>,
