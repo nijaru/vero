@@ -184,8 +184,8 @@ Builtin mutable receivers use this same protocol: `items.push(items.len())` work
 when the element type matches, and a Copy entry can be read from a List before
 insertion into that same List. Builtin inspectors own shared descriptors or Copy
 values; private byte-mutating intrinsics take explicit `&mut Bytes` inputs.
-The current place-based exchange APIs still prepare eagerly. The old proposal to
-unify nonowning reads is superseded, not pending work to implement.
+Initialized exchange uses the same address preparation and activation protocol.
+The old proposal to unify nonowning reads is superseded, not pending work to implement.
 
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
@@ -199,12 +199,19 @@ old initialized value, and installs the new one. An early-exiting RHS skips dest
 evaluation; completed RHS effects are not rolled back. A destination exit cleans the
 prepared RHS normally. Joins require definite initialization on continuing paths.
 
-`replace[T](target,value)` returns an initialized place's old owner while installing
-the prepared new owner without destruction. `swap[T](left,right)` exchanges two
-nonoverlapping initialized places. They preserve invariant embedded origins, allocate/
-clone nothing, and cannot repair missing storage. Checked storage reservations protect
-their prepared operands; no exchange occurs if preparation exits. Their current call
-syntax does not require the redesigned explicit &mut arguments.
+`replace[T](target: &mut T,value: T) -> T` returns the initialized target's old
+owner while installing the new owner without destruction. `swap[T](left: &mut T,
+right: &mut T) -> Unit` exchanges nonoverlapping initialized storage. Supply explicit
+references: `replace(&mut value,next)` or a final owned `target` descriptor; use
+`&mut *target` when retaining that descriptor. Exchanging reference descriptor slots
+uses `swap(&mut first,&mut second)`, not a pointee exchange.
+
+Exchange preserves invariant embedded origins; its outer reference origins are
+independent. It transports embedded descriptors without exercising their suspended
+referents, but never bypasses a live child protecting borrowed descriptor storage.
+It allocates/clones nothing and cannot repair missing storage. Pending inputs allow
+reads such as `replace(&mut n,n+1)`; writes to reserved storage reject. No exchange
+occurs if preparation exits, and canceled reservations end before crossed cleanup.
 
 ### Patterns and partial ownership
 
@@ -572,7 +579,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body call privileges; callable receiver contracts |
-| Call preparation | Migrate place-based exchange to explicit references and the shared reservation lifecycle; indirect/callable targets |
+| Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

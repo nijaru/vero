@@ -1297,7 +1297,7 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
 fn exclusive_slot_replacement_preserves_shared_referent_contents() {
     let declarations = r#"struct Row['data]{piece:ByteView['data],payload:Bytes}
 fn old['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
-let previous=replace(*parent,move next)
+let previous=replace(parent,move next)
 &previous.piece
 }
 fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot mut Row['data])->&'outer mut Row['data]{
@@ -1392,7 +1392,7 @@ fn exclusive_slot_replacement_preserves_outgoing_lineage() {
         .expect("inner-origin child must not escape");
     assert_eq!(error.code, "B003", "{}", error.message);
     assert_eq!(&source[error.span.start..error.span.end], "&mut **parent");
-    let old = "fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{let previous=replace(*parent,move replacement);&mut *previous}\n";
+    let old = "fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{let previous=replace(parent,move replacement);&mut *previous}\n";
     check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);*parent=10;*child=20;*parent+*child}}")).unwrap();
     check_source(&format!("{old}fn write_pair(left:&mut I64,right:&mut I64)->Unit{{*left=31;*right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);write_pair(&mut *parent,&mut *child);*parent+*child}}")).unwrap();
     let ancestor = "fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{*slot=&mut *parent;move parent}\n";

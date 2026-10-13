@@ -58,7 +58,7 @@ redesigned matching, unknown destruction, or the complete new loan model.
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
 The checked-IR preparation foundation is implemented: calls and abandoned prefixes
-carry paired owned/borrowed operands, and argument copies are explicit checked
+carry owned operands or captured reference recipes, and argument copies are explicit checked
 operations. Native preparation consumes that plan; specialization preserves it
 without choosing copies from pass modes. Source headers and native entries now own
 values; `var` changes only local binding writability. Drop receives an owned exclusive
@@ -68,7 +68,9 @@ the outer slot region, while shared copies and whole displacement keep their
 independent data validity. Source-function direct exclusive arguments and adjusted
 dot receivers now use pending address guards, whole-boundary activation, and selective
 cancellation before cleanup. Intrinsic receivers share that lifecycle and their inputs
-own values or explicit reference descriptors. Exchange still prepares places eagerly.
+own values or explicit reference descriptors. Initialized exchange now owns explicit
+exclusive inputs under storage-only transport entitlement and shares address
+reservation, activation, and cancellation.
 Matching and modular access proofs also need migration below.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
@@ -81,9 +83,9 @@ Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
 including qualified receivers and intrinsic inputs. Dot receiver elaboration is
 separate. Source parameter mode aliases reject; standard APIs and records callers
 use owned values or explicit reference types. Callable receivers remain unfinished.
-Migrate exchange to explicit reference inputs and complete its reservation lifecycle, preserving
-frozen addresses, whole-boundary activation, no first-class reservation value, and
-correct cancellation before crossed cleanup. Preserve genuine retained-loan negatives.
+Preserve this preparation boundary while completing callable and modular invocation:
+frozen addresses, whole-boundary activation, no first-class reservation value,
+correct cancellation before crossed cleanup, and genuine retained-loan negatives.
 
 Complete generic discard, chooser, replacement, and container error recovery with
 unknown non-Copy T. Use interface permissions and conservative invalidation, not

@@ -22,7 +22,7 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
         "let empty:Pick['static]=Pick.Empty;match move empty{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
         "var n=7;let empty:Pick=Pick.Empty;*select(move empty,&mut n)",
         // Whole exchange gives each child its own continuing descriptor storage.
-        "var n=7;var m=8;var slot=Pick.Full(&mut n);var previous=replace(slot,Pick.Full(&mut m));let old=child(&mut previous);let fresh=child(&mut slot);read(move old)+read(move fresh)",
+        "var n=7;var m=8;var slot=Pick.Full(&mut n);var previous=replace(&mut slot,Pick.Full(&mut m));let old=child(&mut previous);let fresh=child(&mut slot);read(move old)+read(move fresh)",
     ] {
         vero::check_source(&format!("{TYPES}\nfn main()->I64{{{body}}}")).unwrap();
     }
@@ -97,7 +97,7 @@ struct Edit['a]{value:&'a mut I64}
 impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
 struct Outer['a]{work:Work['a]}
-impl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{let old=replace(self.work,Work.Empty);let _=move old}}
+impl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{let old=replace(&mut self.work,Work.Empty);let _=move old}}
 enum Direct['a]{Empty,Full(&'a mut I64)}
 impl['a] Drop for Direct['a]{fn drop(self:&mut Direct['a])->Unit{match mut *self{Direct.Empty=>{},Direct.Full(p)=>{**p=**p+1}}}}
 fn error()->Result[Unit,IoError]{Err(IoError.Read)}
@@ -172,7 +172,7 @@ fn main()->I64{{
     let _=print_i64(read(move installed))
     let _=print_i64(read(move slot))
     var slot=Pick.Full(&mut n)
-    var previous=replace(slot,Pick.Full(&mut m))
+    var previous=replace(&mut slot,Pick.Full(&mut m))
     let old=child(&mut previous)
     let fresh=child(&mut slot)
     let _=print_i64(read(move old)+read(move fresh))

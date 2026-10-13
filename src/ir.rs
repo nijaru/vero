@@ -146,7 +146,6 @@ pub(crate) enum OperandStorage {
     // Capture only address bits during preparation; deliver the owned exclusive
     // descriptor after the checked whole-boundary activation.
     ReservedReference { adjusted: bool },
-    Borrowed(Access),
 }
 
 pub(crate) struct PreparedOperand {

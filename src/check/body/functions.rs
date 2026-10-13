@@ -135,7 +135,11 @@ impl FunctionChecker<'_> {
             .iter()
             .map(|parameter| parameter.ty.clone())
             .collect::<Vec<_>>();
-        self.activate_call_operands(&mut values, &formal)?;
+        self.activate_call_operands(
+            &mut values,
+            &formal,
+            super::preparation::CallEntitlement::ReferentContents,
+        )?;
         for (id, (parameter, operand)) in signature.params.iter().zip(&values).enumerate() {
             for input in
                 self.input_descriptors(id, Passing::Take, &parameter.ty, (&operand.value).into())

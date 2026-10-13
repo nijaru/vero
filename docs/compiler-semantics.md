@@ -209,10 +209,11 @@ is the first prepared argument in the ordinary call path; outgoing authority,
 all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
 No executable method wrapper or hidden bound-method environment is introduced.
 
-Checked replace/swap operations use initialized-place contracts, not ordinary
-callee referent access. Preparation reserves storage and freezes its address and
-embedded DATA, retaining dependencies through later operands without granting new
-referent authority. Descriptor loads check storage reads independently of referent
+Checked replace/swap operations own explicit exclusive reference inputs under
+initialized-storage contracts, not ordinary full-referent invocation. They share
+pending address preparation, activation, and cancellation. Target contents retain
+validity through later operands without exercising embedded referents; activation
+uses current contents rather than an obsolete payload snapshot. Descriptor loads check storage reads independently of referent
 access. Invariant type/origin checking precedes relocation. Snapshotting both sides
 before stores preserves old loan roots and current-value permissions across exact
 or weak storage updates. Noncontinuing preparation uses the existing Sequence and
@@ -313,16 +314,16 @@ parameter storage, including descriptor slots. Borrowed caller storage is reache
 only through explicit reference values, not an alternate parameter ABI.
 
 Calls and abandoned-expression prefixes store one checked `PreparedOperand` per
-expression: an acquired owned value, a delayed exclusive-reference recipe, or a
-frozen borrowed place with shared/exclusive access. Borrowed prepared operands remain only in the current initialized-exchange place
-contract, not function or intrinsic parameter modes. Matching still has its own
-internal access selection pending the pattern migration. There are no parallel expression/pass vectors.
+expression: an acquired owned value or a delayed exclusive-reference recipe.
+There is no borrowed-place call operand or alternate parameter ABI. Matching still
+has its own internal access selection pending the pattern migration. There are no
+parallel expression/pass vectors.
 
 Owned arguments carry their checked acquisition. The checker validates original
 storage before freezing copied contents or borrowed addresses. Native instance
 substitution preserves acquisition and operand storage, even when a symbolic transfer
 specializes to a Copy type. Emission transfers already-acquired values into preparation
-storage, captures recipe addresses, or evaluates frozen borrowed places; it does
+storage or captures recipe addresses; it does
 not choose Copy from concrete copyability. A recipe remains canonical `Borrow(address)`
 through origin coercion and specialization. Native preparation evaluates only that
 address; activation materializes its owned descriptor after every operand completes. Caller-backed ByteView loans remain distinct from copied descriptor slots.
@@ -474,7 +475,9 @@ actual descriptor loans, acquired owners, and held results retain their obligati
 Intrinsic inputs own their complete types. Mutable receivers use the same pending
 address lifecycle; shared inspectors receive owned shared descriptors or Copy values.
 Trusted collection effects query the declared referent without inventing a caller
-descriptor-slot dependency. Exchange still uses the eager internal place contract below.
+descriptor-slot dependency. Initialized exchange uses this lifecycle with an
+explicit storage-only entitlement: target references grant initialized slot access,
+not permission to exercise the embedded descriptors being transported.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
@@ -510,12 +513,13 @@ apply only among that invocation's new values. Relationships to retained older
 values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Prepared data and descriptor
-storage retain separate reservations through later operands. Every borrowed leaf,
-including recursively referenced contents, receives its passing-mode DATA check.
-Readonly routes clamp nested grants to Shared. Internal eager storage operands
-resolve current addressed caller storage rather than lending a readonly descriptor
-snapshot. Function/intrinsic reservations freeze addresses, not old payload shapes;
-activation checks the current typed referent contents. Actual acquired values
+storage retain separate reservations through later operands. Ordinary invocation
+checks DATA and requested access for every declared borrowed occurrence, including
+recursively referenced contents. Readonly routes clamp nested grants to Shared.
+Initialized exchange checks only its outer reference entitlement and transports
+embedded DATA without exercising it. Function/intrinsic reservations freeze
+addresses, not old payload shapes; ordinary activation checks the current typed
+referent contents, while exchange requires initialized writable target storage. Actual acquired values
 remain frozen rather than reloading their source slots. Aggregate acquisition cannot
 hide internal suspension by moving the source. Simultaneous entitlement respects
 requested access: a shared child permits compatible parent reads, not mutation.
@@ -906,7 +910,7 @@ no DATA or peer authority. An already-selected view cannot re-expand its origina
 multi-target roots into other address worlds. Multiple independently selectable arguments retain the
 ordinary conservative effect path.
 
-Borrowed operand addresses freeze after preparation, before later operands can
+Pending reference addresses freeze during preparation, before later operands can
 rebind their source descriptors. Address positions are separate from recursively
 prepared descriptor roles: capturing an address cannot overwrite a reference-valued
 argument's referent reservation or regain current-holder identity.

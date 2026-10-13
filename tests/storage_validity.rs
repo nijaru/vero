@@ -7,7 +7,7 @@ const HEADERS: &str = r#"
 fn exclusive['slot,'data](slot:&'slot mut &'data mut I64)->&'slot mut I64 where 'data:'slot {&mut **slot}
 fn shared['slot,'data](slot:&'slot &'data mut I64)->&'slot I64 where 'data:'slot {&**slot}
 fn copied['slot,'data](slot:&'slot &'data I64)->&'data I64 where 'data:'slot {*slot}
-fn displaced['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'data mut I64 where 'data:'slot {replace(*slot,next)}
+fn displaced['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'data mut I64 where 'data:'slot {replace(slot,next)}
 "#;
 
 #[test]
@@ -95,7 +95,7 @@ fn native_slot_lending_copy_and_whole_descriptor_exchange_preserve_independent_d
 fn main()->I64{{
     var n=1;var m=2;var slot=&mut n;
     {{let child=exclusive(&mut slot);*child=3;let _=print_i64(*child)}};
-    let previous=replace(slot,&mut m);
+    let previous=replace(&mut slot,&mut m);
     *previous=4;*slot=5;
     let _=print_i64(n);let _=print_i64(m);
     let copy={{let descriptor=&n;copied(&descriptor)}};

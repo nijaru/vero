@@ -104,7 +104,6 @@ pub enum Position {
     Exit(Span, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),
-    Argument(CallSite),
     Destruction(CallSite, super::Place),
     // Concrete graph substitution is qualified by the whole opaque port; its
     // inner coordinates belong to the actual type, never a projected T route.

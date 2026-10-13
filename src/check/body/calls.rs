@@ -125,12 +125,46 @@ impl FunctionChecker<'_> {
         formal: &Ty,
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
+        self.prepare_call_inputs(
+            value,
+            passing,
+            formal,
+            site,
+            super::preparation::CallEntitlement::ReferentContents,
+        )
+    }
+
+    pub(super) fn prepare_call_reference(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        formal: &Ty,
+        site: &crate::ir::capabilities::CallSite,
+        entitlement: super::preparation::CallEntitlement,
+    ) -> Result<()> {
+        self.prepare_call_inputs(value, Passing::Take, formal, site, entitlement)
+    }
+
+    fn prepare_call_inputs(
+        &mut self,
+        value: super::inputs::Operand<'_>,
+        passing: Passing,
+        formal: &Ty,
+        site: &crate::ir::capabilities::CallSite,
+        entitlement: super::preparation::CallEntitlement,
+    ) -> Result<()> {
         if let Some(place) = value.place {
             self.available(place, value.span)?;
         }
         // Check every declared occurrence before removing inactive or
         // physically empty roles from storage access and reservations.
-        let inputs = self.input_descriptors(0, passing, formal, value);
+        let mut inputs = self.input_descriptors(0, passing, formal, value);
+        if matches!(
+            entitlement,
+            super::preparation::CallEntitlement::InitializedStorage
+        ) {
+            assert!(formal.borrow().is_some(), "exchange reference contract");
+            inputs.retain(|input| input.source.route.is_empty());
+        }
         for input in &inputs {
             if let Some(graph) = &input.family_graph {
                 self.require_input_data(input, value.span);
@@ -233,44 +267,6 @@ impl FunctionChecker<'_> {
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
         self.prepare_descriptors_for(value, Passing::Take, formal, site)?;
-        Ok(())
-    }
-
-    pub(super) fn reserve_exclusive(&mut self, value: &Expr) -> Result<()> {
-        self.reserve_exclusive_operand(
-            value.into(),
-            &crate::ir::capabilities::CallSite::Source(value.span),
-        )
-    }
-
-    fn reserve_exclusive_operand(
-        &mut self,
-        value: super::inputs::Operand<'_>,
-        site: &crate::ir::capabilities::CallSite,
-    ) -> Result<()> {
-        let place = value.place.ok_or_else(|| {
-            Diagnostic::new(value.span, "B004", "mut argument needs writable storage")
-        })?;
-        match site {
-            crate::ir::capabilities::CallSite::Source(_) => self.writable(place, value.span)?,
-            crate::ir::capabilities::CallSite::Cleanup { .. }
-            | crate::ir::capabilities::CallSite::Replacement { .. } => {
-                self.destruction_storage(place, site)?;
-            }
-        }
-        let position = crate::ir::capabilities::Position::Argument(site.clone());
-        self.capabilities.seed(
-            position.clone(),
-            super::capabilities::Value {
-                loans: value.borrowing.loans().collect(),
-                supply: super::capabilities::Supply::real(),
-                access: Access::Exclusive,
-                places: self.physical(place),
-                derived: crate::check::authority::proof::Proof::no(),
-            },
-        );
-        self.active_arguments
-            .push(super::preparation::Preparation::Actual(position));
         Ok(())
     }
 
@@ -377,7 +373,11 @@ impl FunctionChecker<'_> {
             )?;
         }
         if !stopped {
-            self.activate_call_operands(&mut args, &formal)?;
+            self.activate_call_operands(
+                &mut args,
+                &formal,
+                super::preparation::CallEntitlement::ReferentContents,
+            )?;
             for (index, (argument, ty)) in args.iter().zip(&formal).enumerate() {
                 for input in
                     self.input_descriptors(index, Passing::Take, ty, (&argument.value).into())

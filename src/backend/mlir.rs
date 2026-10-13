@@ -1185,7 +1185,6 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn prepare(&mut self, operand: &PreparedOperand) -> Option<NativeOperand> {
         match operand.storage {
             OperandStorage::Owned => self.prepare_owned(&operand.value).map(NativeOperand::Value),
-            OperandStorage::Borrowed(_) => self.expr(&operand.value).map(NativeOperand::Value),
             OperandStorage::ReservedReference { .. } => {
                 let ExprKind::Borrow(address) = &operand.value.kind else {
                     unreachable!("checked delayed borrow recipe")
@@ -1349,13 +1348,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
         value
     }
     fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
-        // Collection and private byte operations receive owned descriptors.
+        // Collection, byte, and initialized exchange targets own descriptors.
         // Their trusted implementation accesses the declared referent, never
         // interprets descriptor storage as the owner handle slot.
         let owner = args.first().and_then(|value| {
-            if matches!(builtin, Builtin::Replace | Builtin::Swap) {
-                return None;
-            }
             let Ty::Reference { referent, .. } = &value.ty else {
                 return None;
             };
@@ -1371,6 +1367,20 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 .collect::<Vec<_>>()
         });
         let args = projected.as_deref().unwrap_or(args);
+        let swap = matches!(builtin, Builtin::Swap).then(|| {
+            let Ty::Reference { referent, .. } = &args[1].ty else {
+                unreachable!("swap reference input")
+            };
+            vec![
+                args[0].clone(),
+                Value {
+                    ptr: self.load(&args[1]),
+                    ty: *referent.clone(),
+                    storage: Storage::Borrowed,
+                },
+            ]
+        });
+        let args = swap.as_deref().unwrap_or(args);
         match builtin {
             Builtin::Replace => {
                 // Raw relocation is atomic: no destructor or fallible operation

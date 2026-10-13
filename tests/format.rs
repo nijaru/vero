@@ -153,7 +153,7 @@ let bits=if marked(5)&marked(1)==1{7}else{9};print_i64(bits)?;
 let tail={40+2
 };print_i64(tail)?;unit();
 'outer:loop{while n<2{n=n+1;continue;};break 'outer;};
-var x=1;let old=replace(x,2);swap(x,n);print_i64(old+x+n)?;
+var x=1;let old=replace(&mut x,2);swap(&mut x,&mut n);print_i64(old+x+n)?;
 let result:Result[I64,NumericError]=(8).try_add(1);
 let value=match result{Ok(v)=>{v},Err(e)=>{0}};print_i64(value)?;Ok(0)
 }

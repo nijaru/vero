@@ -133,7 +133,7 @@ fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
             result.unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         }
     }
-    let exchange = "fn exchange[T](slot:&mut T,incoming:T)->T{replace(*slot,incoming)}";
+    let exchange = "fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}";
     for (body, code) in [
         ("let _=print_i64(*child);*old=7;*parent=9;x+y", None),
         ("*old=7;*child", Some("B002")),
@@ -169,7 +169,7 @@ fn inspected_id[T](value:T)->T { let _=reference(&value);value }
 struct Pair[T] { left:T, right:T }
 fn relay[T](left:T,right:T)->Pair[T] { pack(left,right) }
 fn pack[T](left:T,right:T)->Pair[T] { Pair[T]{left:left,right:right} }
-fn exchange[T](slot:&mut T,incoming:T)->T { replace(*slot,incoming) }
+fn exchange[T](slot:&mut T,incoming:T)->T { replace(slot,incoming) }
 struct Guard { tag:I64 }
 impl Drop for Guard {
     fn drop(self:&mut Guard)->Unit { let _=print_i64(self.tag) }

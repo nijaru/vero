@@ -56,7 +56,7 @@ fn main()->Result[I64,IoError]{
     print_i64(I64.from(value.data.len()))?
     print_i64(I64.from(value.items.len()))?
     grow(&mut value)
-    let old=replace(value.data,bytes())
+    let old=replace(&mut value.data,bytes())
     print_i64(I64.from(old.at(0)))?
     through(&mut value)
     var outer:List[Buffers]=list()

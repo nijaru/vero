@@ -271,7 +271,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",
         "Log{n:1};0",
-        "var l=Log{n:1};let old=replace(l,Log{n:2});0",
+        "var l=Log{n:1};let old=replace(&mut l,Log{n:2});0",
         "let l=Log{n:1};let other=move l;0",
     ] {
         vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
@@ -282,7 +282,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         ("Log.drop(unknown);0", "T001"),
         ("let Log{n}=Log{n:1};n", "B001"),
         (
-            "let l=Log{n:1};let p=&l;let old=replace(l,Log{n:2});p.n",
+            "let l=Log{n:1};let p=&l;let old=replace(&mut l,Log{n:2});p.n",
             "B004",
         ),
     ] {
@@ -404,7 +404,7 @@ fn native_drop_uses_existing_regions_transfers_and_field_order() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"{LOG}
 struct Parent{{a:Log,b:Log}}
-impl Drop for Parent{{fn drop(self:&mut Parent)->Unit{{let _=print_i64(0);let old=replace(self.a,Log{{n:13}})}}}}
+impl Drop for Parent{{fn drop(self:&mut Parent)->Unit{{let _=print_i64(0);let old=replace(&mut self.a,Log{{n:13}})}}}}
 fn take(a:Log,b:Log)->Unit{{let local=Log{{n:3}}}}
 enum Choice{{Item(Log),None}}
 impl Drop for Choice{{fn drop(self:&mut Choice)->Unit{{let _=print_i64(14)}}}}
@@ -412,7 +412,7 @@ struct Zero{{}}
 impl Drop for Zero{{fn drop(self:&mut Zero)->Unit{{let _=print_i64(16)}}}}
 fn main()->I64{{
     {{let outer=Log{{n:4}};take(Log{{n:1}},{{let inner=Log{{n:5}};Log{{n:2}}}})}}
-    {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(second,Log{{n:10}});swap(first,second)}}
+    {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(&mut second,Log{{n:10}});swap(&mut first,&mut second)}}
     {{let parent=Parent{{b:Log{{n:12}},a:Log{{n:11}}}}}}
     {{let one=Choice.Item(Log{{n:15}});let empty=Choice.None}}
     {{var zeros:List[Zero]=list();zeros.push(Zero{{}});zeros.push(Zero{{}})}}

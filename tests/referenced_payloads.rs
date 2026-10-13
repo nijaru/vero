@@ -8,13 +8,13 @@ enum Pick['data]{Empty,Full(&'data mut I64)}
 fn read['data](value:Pick['data])->I64{match move value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
 fn inspect['slot,'data](value:&'slot Pick['data])->I64{match *value{Pick.Empty=>{0},Pick.Full(p)=>{**p}}}
 fn child['slot,'data](value:&'slot mut Pick['data])->Pick['slot]{match mut *value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
-fn install['slot,'data](value:&'slot mut Pick['data],parent:&'data mut I64)->Pick['slot]{let old=replace(*value,Pick.Full(move parent));let _=move old;child(move value)}
+fn install['slot,'data](value:&'slot mut Pick['data],parent:&'data mut I64)->Pick['slot]{let old=replace(&mut *value,Pick.Full(move parent));let _=move old;child(move value)}
 fn rebind['slot,'data](var original:&'slot mut Pick['data],other:&'slot mut Pick['data])->Pick['slot]{original=move other;child(move original)}
 fn result_child['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Pick['slot]{match mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
 enum Pointer['slot,'data]{Empty,Full(&'slot mut Pick['data])}
 fn deep['slot,'data](value:Pointer['slot,'data])->Pick['slot]{match move value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
 fn touch['outer,'slot,'data](value:&'outer mut Pointer['slot,'data])->Unit{}
-fn displace['outer,'slot,'data](value:&'outer mut &'slot mut Pick['data],next:&'slot mut Pick['data])->&'slot mut Pick['data]{replace(*value,move next)}
+fn displace['outer,'slot,'data](value:&'outer mut &'slot mut Pick['data],next:&'slot mut Pick['data])->&'slot mut Pick['data]{replace(value,move next)}
 fn increment_choice['data](left:&mut Pick['data],right:&mut Pick['data],first:Bool)->Unit{let selected=if first{&mut *left}else{&mut *right};match mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}
 "#;
 
@@ -24,7 +24,7 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
         "var empty:Pick['static]=Pick.Empty;read(child(&mut empty))+inspect(&empty)",
         "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);let _=read(move selected);inspect(&value)",
         "var n=7;var value:Pick=Pick.Empty;let selected=install(&mut value,&mut n);let _=read(move selected);inspect(&value)",
-        "var n=7;var value=Pick.Full(&mut n);var old=replace(value,Pick.Empty);let selected=child(&mut old);inspect(&value)+read(move selected)",
+        "var n=7;var value=Pick.Full(&mut n);var old=replace(&mut value,Pick.Empty);let selected=child(&mut old);inspect(&value)+read(move selected)",
         "var n=1;var m=2;var left=Pick.Full(&mut n);var right=Pick.Full(&mut m);let selected=rebind(&mut left,&mut right);let independent=inspect(&left);independent+read(move selected)",
         "var n=7;var value:Result[&mut I64,IoError]=Ok(&mut n);read(result_child(&mut value))",
         "var empty:Pick['static]=Pick.Empty;read(deep(Pointer.Full(&mut empty)))",
@@ -34,7 +34,7 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
     }
     for body in [
         "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);let parent=inspect(&value);parent+read(move selected)",
-        "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);let old=replace(value,Pick.Empty);let _=move old;read(move selected)",
+        "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);let old=replace(&mut value,Pick.Empty);let _=move old;read(move selected)",
         "var n=7;var value:Pick=Pick.Empty;let selected=install(&mut value,&mut n);let parent=inspect(&value);parent+read(move selected)",
         "var n=1;var m=2;var left=Pick.Full(&mut n);var right=Pick.Full(&mut m);let selected=rebind(&mut left,&mut right);let parent=inspect(&right);parent+read(move selected)",
         "var n=1;var m=2;var value:Pick=Pick.Empty;let first=install(&mut value,&mut n);let second=install(&mut value,&mut m);read(move first)+read(move second)",
@@ -230,7 +230,7 @@ fn selected_mutable_calls_correlate_original_slots_and_returned_owners() {
 {CHOSEN_REPLACEMENT}
 struct Envelope['a]{{item:Work['a]}}
 fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
-fn take_one['a](value:&mut Work['a])->Work['a]{{replace(*value,Work.Empty)}}
+fn take_one['a](value:&mut Work['a])->Work['a]{{replace(value,Work.Empty)}}
 fn exercise(first:Bool,take:Bool)->Unit{{
     var n=0;var m=10
     {{
@@ -261,7 +261,7 @@ fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);e
     let peers = directory.build(
         r#"
 struct Pair['a]{first:&'a mut I64,second:&'a mut I64}
-fn swap_pair['a](value:&mut Pair['a])->Unit{swap(value.first,value.second)}
+fn swap_pair['a](value:&mut Pair['a])->Unit{swap(&mut value.first,&mut value.second)}
 fn exercise(first:Bool)->Unit{
     var n1=1;var n2=2;var m1=10;var m2=20
     {
@@ -306,7 +306,7 @@ fn main()->I64{
     vero::check_source(&format!(
         r#"
 {CHOSEN_REPLACEMENT}
-fn take_one['a](value:&mut Work['a])->Work['a]{{replace(*value,Work.Empty)}}
+fn take_one['a](value:&mut Work['a])->Work['a]{{replace(value,Work.Empty)}}
 fn main()->I64{{
     var n=0;var m=10
     {{
@@ -362,11 +362,11 @@ fn clear_ref['slot,'data](value:&'slot mut Work['data])->Unit{*value=Work.Empty}
 fn rebind_ref['slot,'data](value:&mut &'slot mut Work['data],replacement:&'slot mut Work['data])->Work['data]{
     **value=Work.Empty
     *value=move replacement
-    replace(**value,Work.Empty)
+    replace(&mut **value,Work.Empty)
 }
 fn take_previous_ref['slot,'data](value:&mut &'slot mut Work['data],replacement:&'slot mut Work['data])->Work['data]{
-    let previous=replace(*value,move replacement)
-    replace(*previous,Work.Empty)
+    let previous=replace(value,move replacement)
+    replace(previous,Work.Empty)
 }
 "#;
 
@@ -463,7 +463,7 @@ const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
 struct Clear['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(*self.target,Pick.Empty);let _=move old}}
+impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
 struct Pending['outer,'slot,'data]{target:&'outer mut Pointer['slot,'data]}
 impl['outer,'slot,'data] Drop for Pending['outer,'slot,'data]{fn drop(self:&mut Pending['outer,'slot,'data])->Unit{}}
 "#;
@@ -553,7 +553,7 @@ fn main()->I64{{
     increment(move first)
     let _=print_i64(inspect(&value))
     # Exchange the whole descriptor before lending from its new owned storage.
-    var old=replace(value,Pick.Empty)
+    var old=replace(&mut value,Pick.Empty)
     let old_child=child(&mut old)
     increment(move old_child)
     let _=move old

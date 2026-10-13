@@ -45,14 +45,42 @@ impl Elaborator<'_> {
                         .uses
                         .insert(span, self.facts.type_use(syntax.span).clone());
                 }
-                let left = self.expr(&args[0], annotation.as_ref(), true, admitted)?;
+                let referent = annotation
+                    .clone()
+                    .unwrap_or_else(|| self.components.variable(TypeVariable::Call(span, 0)));
+                let target = Ty::Reference {
+                    origin: crate::ir::origins::Origin::inferred(
+                        self.values.function,
+                        args[0].span,
+                        0,
+                    ),
+                    access: crate::ir::loans::Access::Exclusive,
+                    referent: Box::new(referent.clone()),
+                };
+                let left = self.expr(&args[0], Some(&target), true, admitted)?;
                 let continuing = self.inhabited(&left) != Some(false);
-                let context = annotation.as_ref().or_else(|| continuing.then_some(&left));
-                let right = self.expr(&args[1], context, true, admitted && continuing)?;
+                if continuing {
+                    self.constrain_shape(&left, &target, args[0].span)?;
+                }
+                let right_context = if matches!(builtin, Builtin::Swap) {
+                    Ty::Reference {
+                        origin: crate::ir::origins::Origin::inferred(
+                            self.values.function,
+                            args[1].span,
+                            0,
+                        ),
+                        access: crate::ir::loans::Access::Exclusive,
+                        referent: Box::new(referent.clone()),
+                    }
+                } else {
+                    referent.clone()
+                };
+                let right =
+                    self.expr(&args[1], Some(&right_context), true, admitted && continuing)?;
                 let output = if !continuing || !(self.inhabited(&right) != Some(false)) {
                     Ty::Never
                 } else if matches!(builtin, Builtin::Replace) {
-                    left
+                    self.resolved(&referent)
                 } else {
                     Ty::Unit
                 };

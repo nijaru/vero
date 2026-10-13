@@ -26,6 +26,13 @@ pub(super) struct Reservation {
     pub adjusted: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum CallEntitlement {
+    ReferentContents,
+    // Initialized exchange transports T without exercising its embedded referents.
+    InitializedStorage,
+}
+
 pub(super) enum CallOperand {
     Value(Box<Expr>),
     Reserved(usize),
@@ -290,6 +297,7 @@ impl FunctionChecker<'_> {
         &mut self,
         values: &mut [crate::ir::PreparedOperand],
         formal: &[Ty],
+        entitlement: CallEntitlement,
     ) -> Result<()> {
         let base = self.active_arguments.len();
         let addresses = values
@@ -337,12 +345,14 @@ impl FunctionChecker<'_> {
                 );
                 current.borrowing = &contents;
                 self.writable(current.place.expect("reserved address"), value.value.span)?;
-                self.prepare_descriptors_for(
-                    current,
-                    crate::ir::Passing::Exclusive,
-                    referent,
-                    &crate::ir::capabilities::CallSite::Source(value.value.span),
-                )?;
+                if matches!(entitlement, CallEntitlement::ReferentContents) {
+                    self.prepare_descriptors_for(
+                        current,
+                        crate::ir::Passing::Exclusive,
+                        referent,
+                        &crate::ir::capabilities::CallSite::Source(value.value.span),
+                    )?;
+                }
             }
         }
         for value in values.iter() {
@@ -391,10 +401,11 @@ impl FunctionChecker<'_> {
                 value.storage,
                 crate::ir::OperandStorage::ReservedReference { .. }
             ) {
-                self.prepare_owned_operand(
+                self.prepare_call_reference(
                     (&value.value).into(),
                     ty,
                     &crate::ir::capabilities::CallSite::Source(value.value.span),
+                    entitlement,
                 )?;
             }
         }

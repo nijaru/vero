@@ -82,7 +82,7 @@ impl BuiltinHeader {
     ) -> Result<Self> {
         let (output, parameters): (Ty, Vec<Ty>) = match builtin {
             Builtin::Replace | Builtin::Swap => {
-                unreachable!("exchange has initialized-place contracts")
+                unreachable!("exchange has initialized-reference contracts")
             }
             Builtin::NumericConversion {
                 destination,

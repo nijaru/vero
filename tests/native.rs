@@ -2508,11 +2508,11 @@ fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
         r#"
 struct Row['data]{piece:ByteView['data],payload:Bytes}
 fn old_row['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
-let previous=replace(*parent,move next)
+let previous=replace(parent,move next)
 &previous.piece
 }
 fn old_pointer['slot,'data](parent:&mut &'slot mut &'data I64,next:&'slot mut &'data I64)->&'slot &'data I64{
-let previous=replace(*parent,move next)
+let previous=replace(parent,move next)
 &*previous
 }
 fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{
@@ -2520,7 +2520,7 @@ fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'sl
 &mut **parent
 }
 fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{
-let previous=replace(*parent,move replacement)
+let previous=replace(parent,move replacement)
 &mut *previous
 }
 fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{

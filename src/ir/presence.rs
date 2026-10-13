@@ -619,7 +619,7 @@ fn mutate(choice:&mut Choice)->Unit{{*choice=Choice.Full(Leaf{{n:1}})}}
 fn write(target:&mut Choice)->Unit{{*target=Choice.Full(Leaf{{n:2}})}}
 fn probe()->I64{{
     var choice=Choice.Empty
-    let old=replace(choice,Choice.Full(Leaf{{n:0}}))
+    let old=replace(&mut choice,Choice.Full(Leaf{{n:0}}))
     let selected=move choice
     var changed=Choice.Empty
     mutate(&mut changed)
