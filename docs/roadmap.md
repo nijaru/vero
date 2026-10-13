@@ -27,7 +27,12 @@ generic ownership. Associated types, origin-indexed families, ordinary closures,
 and general return-position opacity are the practical abstraction direction.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 
-Before replacing access checking, specify its executable model for initialized
+The test-only [bounded transition model](conformance.md#bounded-ownership-model)
+now exercises initialized owned fields, descriptor lineage, call reservations,
+conservative destruction, and held results. It is not wired into source checking
+or native lowering.
+
+Before replacing access checking, complete its executable model for initialized
 places, loan liveness, call reservation/activation, unknown destruction, and returned
 dependencies. A small model should reject an escaping reservation, conflicting
 activation, and cleanup that invalidates a held result. Counterexamples can revise
