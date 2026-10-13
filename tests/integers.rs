@@ -79,7 +79,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
     let directory = Directory::new();
     let mut source = String::new();
     for (name, _, _) in TYPES {
-        source.push_str(&format!("fn echo_{name}(n:{name})->{name}{{n}}\nfn bump_{name}(mut n:{name})->Unit{{n=n.wrapping_add(1)}}\nfn result_{name}(r:Result[{name},NumericError])->I64{{match r{{Ok(n)=>{{I64.wrapping_from(n)}},Err(e)=>{{match e{{NumericError.Overflow=>{{-101}},NumericError.ZeroDivisor=>{{-102}},NumericError.InvalidShift=>{{-103}},NumericError.OutOfRange=>{{-104}},NumericError.Inexact=>{{-105}}}}}}}}}}\n"));
+        source.push_str(&format!("fn echo_{name}(n:{name})->{name}{{n}}\nfn bump_{name}(n:&mut {name})->Unit{{*n=n.wrapping_add(1)}}\nfn result_{name}(r:Result[{name},NumericError])->I64{{match r{{Ok(n)=>{{I64.wrapping_from(n)}},Err(e)=>{{match e{{NumericError.Overflow=>{{-101}},NumericError.ZeroDivisor=>{{-102}},NumericError.InvalidShift=>{{-103}},NumericError.OutOfRange=>{{-104}},NumericError.Inexact=>{{-105}}}}}}}}}}\n"));
     }
     source.push_str("fn constrain(n:U8)->Unit{()}\nfn main()->Result[I64,IoError]{\nlet n=255\nlet sum=n.wrapping_add(1)\nif false{constrain(n)}\nprint_i64(I64.from(sum))?\nlet zero=I64.from(argument(1)?.len())-1\n");
     let mut expected = String::from("0\n");
@@ -123,7 +123,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
                 source.push_str(&format!("print_i64(result_{}({expression}))?\n", $name));
                 expected.push_str(&format!("{}\n", value.map_or(-101, |v| v as i64)));
             }
-            source.push_str(&format!("print_i64(result_{}(hi.try_div(0)))?\nprint_i64(result_{}(hi.try_shl(count)))?\nprint_i64(I64.wrapping_from(echo_{}(hi)))?\nvar live=lo\nbump_{}(live)\nprint_i64(I64.wrapping_from(live))?\n", $name, $name, $name, $name));
+            source.push_str(&format!("print_i64(result_{}(hi.try_div(0)))?\nprint_i64(result_{}(hi.try_shl(count)))?\nprint_i64(I64.wrapping_from(echo_{}(hi)))?\nvar live=lo\nbump_{}(&mut live)\nprint_i64(I64.wrapping_from(live))?\n", $name, $name, $name, $name));
             expected.push_str(&format!("-102\n-103\n{}\n{}\n", max as i64, min.wrapping_add(1) as i64));
             if min != 0 {
                 source.push_str(&format!("print_i64(result_{}(lo.try_div(-1)))?\nprint_i64(result_{}(lo.try_rem(-1)))?\n", $name, $name));

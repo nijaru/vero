@@ -32,6 +32,7 @@ pub(crate) enum Site {
     Lifetime(Span, Vec<Component>, Origin),
     Borrow(Span),
     Adjustment(Span),
+    Destruction(super::capabilities::CallSite, Place),
     Output(super::capabilities::CallSite, usize),
     Lend(
         super::capabilities::CallSite,

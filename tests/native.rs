@@ -56,30 +56,30 @@ fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
         "main.vro",
         r#"
 struct Pair { left: I64, right: I64 }
-fn bump(mut n: I64) -> I64 { n = n + 1
-n }
+fn bump(n: &mut I64) -> I64 { *n = *n + 1
+*n }
 fn combine(a: I64, b: I64) -> I64 { a * 10 + b }
-fn both(mut a: I64, mut b: I64) -> I64 { a = a + 1
-b = b + 1
-a + b }
-fn owned(move input: Bytes) -> Bytes { input }
-fn taken(move input: ByteView) -> I64 { I64.from(input.len()) }
-fn success(move input: Bytes) -> Result[Bytes, IoError] { Ok(move input) }
-fn forward(move input: Bytes) -> Result[Bytes, IoError] {
+fn both(a: &mut I64, b: &mut I64) -> I64 { *a = *a + 1
+*b = *b + 1
+*a + *b }
+fn owned(input: Bytes) -> Bytes { input }
+fn taken(input: ByteView) -> I64 { I64.from(input.len()) }
+fn success(input: Bytes) -> Result[Bytes, IoError] { Ok(move input) }
+fn forward(input: Bytes) -> Result[Bytes, IoError] {
     let output = success(move input)?
     Ok(move output)
 }
 fn main() -> Result[I64, IoError] {
     var count = 0
-    print_i64(combine(bump(count), bump(count)))?
-    if false && bump(count) > 0 { return Ok(99) }
-    if true || bump(count) > 0 {} else { return Ok(99) }
+    print_i64(combine(bump(&mut count), bump(&mut count)))?
+    if false && bump(&mut count) > 0 { return Ok(99) }
+    if true || bump(&mut count) > 0 {} else { return Ok(99) }
     print_i64(count)?
-    let arranged = Pair { right: bump(count), left: bump(count) }
+    let arranged = Pair { right: bump(&mut count), left: bump(&mut count) }
     print_i64(combine(arranged.left, arranged.right))?
     print_i64(I64.from(b"é".len()))?
     var pair = Pair { left: 1, right: 2 }
-    print_i64(both(pair.left, pair.right))?
+    print_i64(both(&mut pair.left, &mut pair.right))?
     var input = bytes()
     input.push(0)
     input.set(0, 65)
@@ -139,20 +139,18 @@ fn value_arguments_snapshot_before_later_argument_mutation() {
         r#"
 #[copy]
 struct Counter { value: I64 }
-fn bump(mut counter: Counter) -> I64 {
+fn bump(counter: &mut Counter) -> I64 {
     counter.value = counter.value + 1
     counter.value
 }
 fn read(before: Counter, later: I64) -> I64 { before.value * 10 + later }
-fn take(move before: Counter, later: I64) -> I64 { before.value * 10 + later }
 fn scalar(before: I64, later: I64) -> I64 { before * 10 + later }
 fn descriptor(before: ByteView, ignored: I64) -> I64 { I64.from(before.len()) }
 fn first[T: Copy](before: T, ignored: I64) -> T { before }
 fn main() -> Result[I64, IoError] {
     var counter = Counter { value: 1 }
-    print_i64(read(counter, bump(counter)))?
-    print_i64(take(counter, bump(counter)))?
-    print_i64(scalar(counter.value, bump(counter)))?
+    print_i64(read(counter, bump(&mut counter)))?
+    print_i64(scalar(counter.value, bump(&mut counter)))?
     print_i64(counter.value)?
     var view = b"ab"
     print_i64(descriptor(view, { view = b"longer"
@@ -170,7 +168,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"12\n23\n34\n4\n2\n6\n5\n9\n",
+        b"12\n23\n3\n2\n6\n5\n9\n",
         b"",
     );
 }
@@ -187,22 +185,22 @@ struct Flags { enabled: Bool }
 struct Packet { data: Bytes, count: I64 }
 #[copy]
 enum Choice { Value(Row), Empty }
-fn and_flag(mut flag: Bool) -> Bool { true && flag }
-fn or_field(flags: Flags) -> Bool { false || flags.enabled }
+fn and_flag(flag: &mut Bool) -> Bool { true && *flag }
+fn or_field(flags: &Flags) -> Bool { false || flags.enabled }
 fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
-fn copy_row(mut source: Row) -> Row {
-    let copy = source
+fn copy_row(source: &mut Row) -> Row {
+    let copy = *source
     source.count = 9
     copy
 }
-fn copy_choice(mut source: Choice) -> Choice {
-    let copy = move source
-    source = Choice.Empty
+fn copy_choice(source: &mut Choice) -> Choice {
+    let copy = *source
+    *source = Choice.Empty
     copy
 }
 fn main() -> Result[I64, IoError] {
     var row = Row { count: 3 }
-    let before = copy_row(row)
+    let before = copy_row(&mut row)
     print_i64(before.count)?
     print_i64(row.count)?
     var rows: List[Row] = list()
@@ -212,7 +210,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(element.count)?
     print_i64(packet().count)?
     var choice = Choice.Value(Row { count: 5 })
-    let copied = copy_choice(choice)
+    let copied = copy_choice(&mut choice)
     match copied {
         Choice.Value(value) => { print_i64(value.count)? },
         Choice.Empty => { return Ok(99) }
@@ -222,7 +220,7 @@ fn main() -> Result[I64, IoError] {
         Choice.Empty => { print_i64(0)? }
     }
     var enabled = true
-    if and_flag(enabled) && or_field(Flags { enabled: true }) { print_i64(1)? }
+    if and_flag(&mut enabled) && or_field(&Flags { enabled: true }) { print_i64(1)? }
     else { return Ok(99) }
     Ok(0)
 }
@@ -245,28 +243,28 @@ fn explicit_references_forward_and_resume_checked_capabilities() {
         r#"
 struct Row { left: I64, right: I64, data: Bytes }
 fn read(value: &I64) -> I64 { *value }
-fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
+fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
 fn field(row: &Row) -> &Bytes { &row.data }
-fn left(move row: &mut Row) -> &mut I64 { &mut row.left }
+fn left(row: &mut Row) -> &mut I64 { &mut row.left }
 fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
 where 'a: 'out, 'b: 'out { if first { a } else { b } }
 fn prefix(view: ByteView, end: I64) -> ByteView { view.slice(0, U64.from(end)) }
-fn shared_child(mut parent: &mut I64) -> &I64 { &*parent }
-fn exclusive_child(mut parent: &mut I64) -> &mut I64 { &mut *parent }
+fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &**parent }
+fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut **parent }
 fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
-fn save['a](mut target: ByteView['a], source: ByteView['a]) -> Unit { target = source }
-fn save_child['a](mut target: &'a I64, source: &'a mut I64) -> Unit { target = &*source }
-fn choose_taken['a](move a:&'a mut I64,move b:&'a mut I64,first:Bool)->&'a mut I64{
+fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> Unit { *target = source }
+fn save_child['a](target: &mut &'a I64, source: &'a I64) -> Unit { *target = source }
+fn choose_taken['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
     if first {return forward_taken(move a)}
     move b
 }
-fn roundtrip(move mut value:&mut I64)->&mut I64{
+fn roundtrip(var value:&mut I64)->&mut I64{
     var i=0
     while i<2 {value=relay_taken(move value);i=i+1}
     move value
 }
-fn forward_taken(move value:&mut I64)->&mut I64{relay_taken(move value)}
-fn relay_taken(move value:&mut I64)->&mut I64{move value}
+fn forward_taken(value:&mut I64)->&mut I64{relay_taken(move value)}
+fn relay_taken(value:&mut I64)->&mut I64{move value}
 fn correlated(first:Bool)->I64{
     var a=1
     var b=2
@@ -333,13 +331,13 @@ fn main() -> Result[I64, IoError] {
 0 }))?
     print_i64(*selected_ref)?
     var saved = b""
-    save(saved, row.data.view())
+    save(&mut saved, row.data.view())
     print_view(saved)?
     print_view(b"\n")?
     var datum = 7
     let exclusive = &mut datum
     var saved_child = &one
-    save_child(saved_child, exclusive)
+    save_child(&mut saved_child, &*exclusive)
     print_i64(*saved_child)?
     print_i64(*exclusive)?
     *exclusive = 8
@@ -354,9 +352,9 @@ fn main() -> Result[I64, IoError] {
     print_i64(read(&9))?
     var local = 1
     var local_parent = &mut local
-    let local_shared = shared_child(local_parent)
+    let local_shared = shared_child(&local_parent)
     print_i64(*local_shared)?
-    let local_exclusive = exclusive_child(local_parent)
+    let local_exclusive = exclusive_child(&mut local_parent)
     *local_exclusive = 3
     print_i64(*local_exclusive)?
     *local_parent = 4
@@ -400,33 +398,33 @@ fn taken_parameters_have_independent_storage_permissions() {
         "main.vro",
         r#"
 struct Packet { data: Bytes, count: I64 }
-fn grow(move mut data: Bytes) -> Bytes {
+fn grow(var data: Bytes) -> Bytes {
     data.push(65)
     data.push(66)
     if data.len() != 2 || data.at(1) != 66 { return bytes() }
     data.set(0, 67)
     data
 }
-fn consume(move data: Bytes) -> I64 { I64.from(data.len()) }
-fn reset(move mut data: Bytes) -> Bytes {
+fn consume(data: Bytes) -> I64 { I64.from(data.len()) }
+fn reset(var data: Bytes) -> Bytes {
     let previous = consume(move data)
     data = bytes()
     data.push(U8.from(previous))
     data
 }
-fn extend(move mut items: List[Bytes]) -> List[Bytes] {
+fn extend(var items: List[Bytes]) -> List[Bytes] {
     items.push(bytes())
     items
 }
-fn replace_field(move mut packet: Packet) -> Packet {
+fn replace_field(var packet: Packet) -> Packet {
     packet.data = bytes()
     packet.data.push(68)
     packet.count = packet.count + 1
     packet
 }
-fn increment(move mut value: I64) -> I64 { value = value + 1
+fn increment(var value: I64) -> I64 { value = value + 1
 value }
-fn rewrite(move mut view: ByteView) -> I64 {
+fn rewrite(var view: ByteView) -> I64 {
     let prior = view.slice(0, view.len())
     view = b"changed"
     let before = I64.from(prior.len() * 10 + view.len())
@@ -435,7 +433,7 @@ fn rewrite(move mut view: ByteView) -> I64 {
     view = owner.view()
     before + I64.from(view.at(0))
 }
-fn fail(move mut data: Bytes) -> Result[Bytes, IoError] {
+fn fail(var data: Bytes) -> Result[Bytes, IoError] {
     data.push(1)
     let unused = argument(9)?
     Ok(move data)
@@ -485,12 +483,12 @@ fn resolved_last_use_overwrites_and_reinitialization_execute_natively() {
     let source = directory.write(
         "flow.vro",
         r#"
-fn append(n: I64, mut b: Bytes) -> I64 { b.push(65)
+fn append(n: I64, b: &mut Bytes) -> I64 { b.push(65)
 n + I64.from(b.len()) }
 fn last_use() -> I64 {
     var b = bytes()
     let v = b.view()
-    append(I64.from(v.len()), b)
+    append(I64.from(v.len()), &mut b)
 }
 fn branch(flag: Bool) -> I64 {
     var a = bytes()
@@ -551,7 +549,7 @@ let _ = move b
 i = i + 1 }
     i
 }
-fn consume(move b: Bytes) -> Bool { b.len() > 0 }
+fn consume(b: Bytes) -> Bool { b.len() > 0 }
 fn loop_condition() -> I64 {
     var b = bytes()
     b.push(1)
@@ -618,9 +616,9 @@ struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
 struct Both['a]{p:&'a mut I64,c:&'a mut I64}
 struct Handle['a]{p:&'a mut I64}
 fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
-fn split(move packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
-fn early(move packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+I64.from(arg.len()))}
-fn rebind['a](move h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}
+fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
+fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+I64.from(arg.len()))}
+fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}
 fn main()->Result[I64,IoError]{
     let bytes=split(packet())
     print_view(bytes.view())?
@@ -811,9 +809,9 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         r#"
         pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
         pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
-        pub fn cleanup['a](move owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
-        pub fn bump['a](move p:&'a mut I64)->&'a mut I64{*p=*p+1;p}
-        pub fn rebind['a](mut slot:&'a I64,next:&'a I64)->&'a I64{slot=next;slot}
+        pub fn cleanup['a](owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
+        pub fn bump['a](p:&'a mut I64)->&'a mut I64{*p=*p+1;p}
+        pub fn rebind['a](slot:&mut &'a I64,next:&'a I64)->&'a I64{*slot=next;*slot}
         fn hidden['a](v:ByteView['a])->ByteView['a]{v}
     "#,
     );
@@ -835,7 +833,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             let left=12
             let right=13
             var slot:&I64=&left
-            let result=lib.rebind['_](slot,&right)
+            let result=lib.rebind['_](&mut slot,&right)
             print_i64(*result)?
             print_i64(*slot)?
             Ok(0)
@@ -879,7 +877,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
         r#"
         pub type Count=I64
         type Hidden=I64
-        pub fn convert(move owned:Bytes,n:I64)->Result[I64,NumericError]{Ok(Count.try_from(n)?)}
+        pub fn convert(owned:Bytes,n:I64)->Result[I64,NumericError]{Ok(Count.try_from(n)?)}
         pub enum Wrapper{from(I64)}
         pub type Wrapped=Wrapper
     "#,
@@ -958,7 +956,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
         pub fn identity['a](p:Ref['a])->Ref['a]{p}
-        pub fn mutate['a](move p:Exclusive['a])->Unit{*p=7}
+        pub fn mutate['a](p:Exclusive['a])->Unit{*p=7}
         pub fn strict['a](tag:ByteView['a],token:Relay['a])->I64{I64.from(tag.len())+token+app.tick()}
     "#,
     );
@@ -1112,8 +1110,8 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
     let source = directory.write(
         "loops.vro",
         r#"
-        fn unfinished(move b:Bytes,n:I64)->I64 { 999 }
-        fn keep(b:Bytes,n:I64)->I64 { I64.from(b.len())+n }
+        fn unfinished(b:Bytes,n:I64)->I64 { 999 }
+        fn keep(b:&Bytes,n:I64)->I64 { I64.from(b.len())+n }
         fn early()->Bytes {
             'done:loop {
                 var discarded=bytes();discarded.push(90)
@@ -1129,12 +1127,12 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 break parts
             }
         }
-        fn forward['a](move p:&'a mut I64)->&'a mut I64 { loop{break p} }
+        fn forward['a](p:&'a mut I64)->&'a mut I64 { loop{break p} }
         fn run()->Result[Unit,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(I64.from(pieces.len()))?
             var prefix=bytes();prefix.push(67)
-            print_i64(keep(prefix,loop{break 4}))?
+            print_i64(keep(&prefix,loop{break 4}))?
             var n=0
             let found='outer:loop {
                 n=n+1
@@ -1264,10 +1262,10 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
                 r#"
 struct Pending {{ data: Bytes, marker: I64, n: I64 }}
 enum Choice {{ Value(I64) }}
-fn consume(move b: Bytes) -> I64 {{ I64.from(b.len()) }}
+fn consume(b: Bytes) -> I64 {{ I64.from(b.len()) }}
 fn number(n: I64) -> I64 {{ n }}
-fn mutate(mut n: I64) -> I64 {{ n = n + 1
-n }}
+fn mutate(n: &mut I64) -> I64 {{ *n = *n + 1
+*n }}
 fn effect(n: I64) -> I64 {{ let _ = print_i64(n)
 n }}
 fn scenario(flag: Bool) -> I64 {{ {body} }}
@@ -1292,11 +1290,11 @@ fn main() -> Result[I64, IoError] {{
 enum Empty{}
 struct Dead{bytes:Bytes,empty:Empty}
 enum Choice{Missing(Dead),Present(Bytes)}
-fn absurd(move n:Empty)->Never{match move n{}}
-fn pointer(move p:&mut Empty)->I64{match p{}}
+fn absurd(n:Empty)->Never{match move n{}}
+fn pointer(p:&mut Empty)->I64{match p{}}
 fn from_error(r:Result[Never,I64])->Result[I64,I64]{r?}
 fn no_error(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}
-fn measure(move e:Choice)->I64{match move e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{I64.from(b.len())}}}
+fn measure(e:Choice)->I64{match move e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{I64.from(b.len())}}}
 fn main()->Result[I64,IoError]{
     match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
     print_i64(no_error(Ok(8))?)?
@@ -1395,15 +1393,15 @@ fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[Byte
     anchor_result(y, witness)
     match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
-fn same_list['a](x: List[ByteView['a]], y: List[ByteView['a]]) -> Unit {}
-fn anchor_list['a](x: List[ByteView['a]], witness: List[ByteView['a]]) -> Unit {}
-fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: List[ByteView['b]]) -> I64 where 'a: 'b {
+fn same_list['a](x: &List[ByteView['a]], y: &List[ByteView['a]]) -> Unit {}
+fn anchor_list['a](x: &List[ByteView['a]], witness: &List[ByteView['a]]) -> Unit {}
+fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: &List[ByteView['b]]) -> I64 where 'a: 'b {
     var x: List[ByteView] = list()
     var y: List[ByteView] = list()
     x.push(left)
     y.push(right)
-    same_list(x, y)
-    anchor_list(x, witness)
+    same_list(&x, &y)
+    anchor_list(&x, witness)
     I64.from(y.at(0).at(0))
 }
 fn shorten_success['a, 'b](r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
@@ -1422,7 +1420,7 @@ fn main() -> Result[I64, IoError] {
     var list_witness: List[ByteView['static]] = list()
     list_witness.push(b"B")
     print_i64(results(b"A", b"B", witness))?
-    print_i64(lists(b"A", b"B", list_witness))?
+    print_i64(lists(b"A", b"B", &list_witness))?
     print_i64(descriptor(b"B", witness))?
     print_i64(ordered(b"A", b"B", witness))?
     let success: Result[ByteView['static], ByteView['static]] = Ok(b"C")
@@ -1449,17 +1447,17 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
             "constructor",
             r#"
 struct Handle['a] { p: &'a mut I64 }
-fn make['a](move p: &'a mut I64)->Handle['a] { Handle {p:move p} }
-fn read['a](h:Handle['a])->I64 {*h.p}
-fn increment['a](move h:&mut Handle['a])->Unit {*h.p = *h.p + 1}
+fn make['a](p: &'a mut I64)->Handle['a] { Handle {p:move p} }
+fn read['a](h:&Handle['a])->I64 {*h.p}
+fn increment['a](h:&mut Handle['a])->Unit {*h.p = *h.p + 1}
 fn main()->Result[I64,IoError] {
  var x = 10
  var h = make(&mut x)
- print_i64(read(h))?
+ print_i64(read(&h))?
  increment(&mut h)
- print_i64(read(h))?
+ print_i64(read(&h))?
  let moved = move h
- print_i64(read(moved))?
+ print_i64(read(&moved))?
  Ok(0)
 }
 "#,
@@ -1470,14 +1468,14 @@ fn main()->Result[I64,IoError] {
             r#"
 struct Point { x:I64,y:I64 }
 struct Pair['a] { left:&'a mut I64,right:&'a mut I64 }
-fn split['a](move p:&'a mut Point)->Pair['a] {Pair{left:&mut p.x,right:&mut p.y}}
-fn edit['a](p:Pair['a])->I64 {*p.left+*p.right}
+fn split['a](p:&'a mut Point)->Pair['a] {Pair{left:&mut p.x,right:&mut p.y}}
+fn edit['a](p:&Pair['a])->I64 {*p.left+*p.right}
 fn main()->Result[I64,IoError]{
  var point=Point{x:1,y:2}
  let pair=split(&mut point)
  *pair.left=3
  *pair.right=4
- print_i64(edit(pair))?
+ print_i64(edit(&pair))?
  print_i64(point.x+point.y)?
  Ok(0)
 }
@@ -1488,11 +1486,11 @@ fn main()->Result[I64,IoError]{
             "replacement",
             r#"
 struct Handle['a] { p: &'a mut I64 }
-fn rebind_field['a](move h:&mut Handle['a], move n:&'a mut I64)->&'a mut I64 {
+fn rebind_field['a](h:&mut Handle['a], n:&'a mut I64)->&'a mut I64 {
  h.p = move n
  &mut *h.p
 }
-fn rebind['outer,'a](move mut h:&'outer mut Handle['a], move n:&'outer mut Handle['a])->&'a mut I64 {
+fn rebind['outer,'a](var h:&'outer mut Handle['a], n:&'outer mut Handle['a])->&'a mut I64 {
  h = move n
  &mut *h.p
 }
@@ -1527,17 +1525,17 @@ fn main()->Result[I64,IoError] {
             "cleanup",
             r#"
 struct Bundle['a] { p:&'a mut I64, data:Bytes }
-fn bundle['a](move p:&'a mut I64, mark:I64)->Bundle['a] {
+fn bundle['a](p:&'a mut I64, mark:I64)->Bundle['a] {
  var data=bytes()
  data.push(U8.from(mark))
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
-fn attempt['a](mut b:Bundle['a],move replacement:&'a mut I64)->Result[I64,IoError]{
- b=Bundle{p:move replacement,data:fail()?}
+fn attempt['a](b:&mut Bundle['a],replacement:&'a mut I64)->Result[I64,IoError]{
+ *b=Bundle{p:move replacement,data:fail()?}
  Ok(*b.p)
 }
-fn consume['a](move b:Bundle['a])->Result[Unit,IoError]{
+fn consume['a](b:Bundle['a])->Result[Unit,IoError]{
  print_i64(*b.p)?
  print_view(b.data.view())?
  Ok(())
@@ -1548,7 +1546,7 @@ fn main()->Result[I64,IoError]{
  var b=bundle(&mut x,65)
  let moved=move b
  b=move moved
- match attempt(b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(*b.p)?}}
+ match attempt(&mut b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(*b.p)?}}
  consume(move b)?
  print_i64(x)?
  print_i64(y)?
@@ -1661,7 +1659,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             nested.push(bytes())
             Owned{data:bytes(),nested:move nested}
         }
-        fn consume(move mut owner:Owned)->Result[Owned,Fault] {
+        fn consume(var owner:Owned)->Result[Owned,Fault] {
             owner.data.push(10)
             let _scratch=bytes()
             let amount=(9223372036854775807).try_add(1)?
@@ -2099,20 +2097,20 @@ fn make() -> Bundle {
     Bundle { mark: true, data: move data, spare: move spare }
 }
 fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
-fn read(data: Bytes) -> I64 { I64.from(data.len()) }
-fn fail(mut effects: I64) -> Result[List[Bytes], Failure] {
-    effects = effects + 1
+fn read(data: &Bytes) -> I64 { I64.from(data.len()) }
+fn fail(effects: &mut I64) -> Result[List[Bytes], Failure] {
+    *effects = *effects + 1
     Err(Failure.Input(bytes()))
 }
-fn partial(mut effects: I64) -> Result[Bundle, Failure] {
-    Ok(Bundle { mark: true, data: bytes(), spare: fail(effects)? })
+fn partial(effects: &mut I64) -> Result[Bundle, Failure] {
+    Ok(Bundle { mark: true, data: bytes(), spare: fail(&mut *effects)? })
 }
-fn early(move keep: Bundle, mut effects: I64) -> Result[Bundle, Failure] {
-    let _ = fail(effects)?
+fn early(keep: Bundle, effects: &mut I64) -> Result[Bundle, Failure] {
+    let _ = fail(&mut *effects)?
     Ok(move keep)
 }
 fn main() -> I64 {
-    var sum = read(make().data)
+    var sum = read(&make().data)
     var bundles: List[Bundle] = list()
     var index = 0
     while index < 4 {
@@ -2128,7 +2126,7 @@ fn main() -> I64 {
     units.push(())
     sum = sum + I64.from(units.len())
     var effects = 0
-    let result = partial(effects)
+    let result = partial(&mut effects)
     sum = sum + match move result {
         Ok(value) => { I64.from(value.data.len()) },
         Err(error) => { match move error {
@@ -2136,7 +2134,7 @@ fn main() -> I64 {
             Failure.Other => { 99 }
         } }
     }
-    let _ = early(make(), effects)
+    let _ = early(make(), &mut effects)
     sum + effects
 }
 "#,
@@ -2341,8 +2339,8 @@ pub struct Token { secret:Hidden, pub count:I64 }
 pub struct Open { pub value:I64 }
 pub enum Event { Data(Token),Empty }
 pub fn make(n:I64)->Token {Token{secret:Hidden{value:n},count:1}}
-pub fn secret(token:Token)->I64 {token.secret.value}
-pub fn borrow['a](move token:&'a Token)->&'a I64 {&token.secret.value}
+pub fn secret(token:&Token)->I64 {token.secret.value}
+pub fn borrow['a](token:&'a Token)->&'a I64 {&token.secret.value}
 "#,
     );
     let main = directory.write("main.vro", r#"
@@ -2351,7 +2349,7 @@ fn main()->Result[I64,IoError] {
     var token=vault.make(7)
     token.count=3
     print_i64(token.count)?
-    print_i64(vault.secret(token))?
+    print_i64(vault.secret(&token))?
     print_i64(*vault.borrow(&token))?
     let open=vault.Open{value:9}
     let vault.Open{value:opened}=open
@@ -2395,14 +2393,14 @@ fn main()->Result[I64,IoError] {
 fn shared_result_components_execute_acquisition_projection_and_propagation() {
     let directory = Directory::new();
     let source = directory.write("shared-result.vro", r#"
-fn round['a, 'b](move mut r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['a], ByteView['b]] { let copy = r
+fn round['a, 'b](var r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['a], ByteView['b]] { let copy = r
 copy }
 fn unwrap['a, 'b](r: Result[ByteView['a], Unit]) -> Result[ByteView['b], Unit] where 'a: 'b { Ok(r?) }
 fn pass_error['a](r: Result[I64, ByteView['a]]) -> Result[I64, ByteView['a]] { let n: I64 = r?
 Ok(n + 1) }
 fn reference(r: Result[&I64, Unit]) -> Result[&I64, Unit] { r }
-fn mixed['a](move r: Result[ByteView['a], Bytes]) -> Result[ByteView['a], Bytes] { r }
-fn save['a](mut r: Result[ByteView['a], Unit], v: ByteView['a]) -> Unit { r = Ok(v) }
+fn mixed['a](r: Result[ByteView['a], Bytes]) -> Result[ByteView['a], Bytes] { r }
+fn save['a](r: &mut Result[ByteView['a], Unit], v: ByteView['a]) -> Unit { *r = Ok(v) }
 fn main() -> Result[I64, IoError] {
 var data = bytes()
 data.push(65)
@@ -2421,7 +2419,7 @@ match reference(r5) { Ok(p) => { print_i64(*p)? }, Err(e) => { () } }
 let r6: Result[ByteView, Bytes] = Ok(b"affine\n")
 match mixed(move r6) { Ok(v) => { print_view(v)? }, Err(e) => { print_i64(I64.from(e.len()))? } }
 var r7: Result[ByteView, Unit] = Err(())
-save(r7, b"stored\n")
+save(&mut r7, b"stored\n")
 match r7 { Ok(v) => { print_view(v)? }, Err(e) => { () } }
 let nested: Result[Result[ByteView, Unit], Unit] = Ok(Ok(b"nested\n"))
 match nested { Ok(payload) => { match payload { Ok(v) => { print_view(v)? }, Err(e) => { () } } }, Err(e) => { () } }
@@ -2450,7 +2448,7 @@ struct Owned['a]{label:ByteView['a],data:Bytes}
 enum Envelope['a]{Data(Owned['a])}
 enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
 fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
-fn edit(move packet:&mut Packet)->&mut Bytes{match mut *packet{Packet.Data(data)=>{data}}}
+fn edit(packet:&mut Packet)->&mut Bytes{match mut *packet{Packet.Data(data)=>{data}}}
 fn inspect(data:&Bytes)->I64{I64.from(data.len())}
 fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
 fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
@@ -2509,33 +2507,33 @@ fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
         "exclusive-slots.vro",
         r#"
 struct Row['data]{piece:ByteView['data],payload:Bytes}
-fn old_row['slot,'data](mut parent:&'slot mut Row['data],move next:&'slot mut Row['data])->&'slot ByteView['data]{
+fn old_row['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
 let previous=&parent.piece
-parent=move next
+*parent=move next
 previous
 }
-fn old_pointer['slot,'data](mut parent:&'slot mut &'data I64,move next:&'slot mut &'data I64)->&'slot &'data I64{
-let previous=&*parent
-parent=move next
+fn old_pointer['slot,'data](parent:&mut &'slot mut &'data I64,next:&'slot mut &'data I64)->&'slot &'data I64{
+let previous=&**parent
+*parent=move next
 previous
 }
-fn rebind['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
-parent=move replacement
-&mut *parent
+fn rebind['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{
+*parent=move replacement
+&mut **parent
 }
-fn old['a](mut parent:&'a mut I64,move replacement:&'a mut I64)->&'a mut I64{
-let child=&mut *parent
-parent=move replacement
+fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{
+let child=&mut **parent
+*parent=move replacement
 move child
 }
-fn ancestor['a](mut slot:&'a mut I64,move parent:&'a mut I64)->&'a mut I64{
-slot=&mut *parent
+fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{
+*slot=&mut *parent
 move parent
 }
-fn reset['a](mut slot:&'a mut I64,move parent:&'a mut I64)->Unit{
-slot=move parent
+fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->Unit{
+*slot=move parent
 }
-fn write_pair(move left:&mut I64,move right:&mut I64)->Unit{
+fn write_pair(left:&mut I64,right:&mut I64)->Unit{
 *left=31
 *right=32
 }
@@ -2563,7 +2561,7 @@ fn main()->Result[I64,IoError]{
 var a=1
 var b=2
 var parent=&mut a
-let child=rebind(parent,&mut b)
+let child=rebind(&mut parent,&mut b)
 *child=12
 print_i64(*child)?
 *parent=13
@@ -2571,7 +2569,7 @@ print_i64(*parent)?
 var c=3
 var d=4
 var peer=&mut c
-let previous=old(peer,&mut d)
+let previous=old(&mut peer,&mut d)
 *previous=20
 *peer=30
 print_i64(*previous+*peer)?
@@ -2580,7 +2578,7 @@ print_i64(*previous+*peer)?
 var e=5
 var f=6
 var slot=&mut e
-let whole=ancestor(slot,&mut f)
+let whole=ancestor(&mut slot,&mut f)
 *slot=40
 print_i64(*slot)?
 *whole=41
@@ -2589,7 +2587,7 @@ var g=7
 var h=8
 var continuing=&mut g
 let original=&mut h
-reset(continuing,&mut *original)
+reset(&mut continuing,&mut *original)
 *continuing=60
 print_i64(*continuing)?
 *original=61
@@ -2605,7 +2603,7 @@ var left=Row{piece:data_a.view(),payload:bytes()}
 var right=Row{piece:data_b.view(),payload:bytes()}
 right.payload.push(88)
 var current=&mut left
-let previous=old_row(current,&mut right)
+let previous=old_row(&mut current,&mut right)
 *current=Row{piece:data_b.view(),payload:bytes()}
 print_view(*previous)?
 print_view(current.piece)?
@@ -2619,7 +2617,7 @@ let replacement=9
 var first=&n
 var second=&m
 var outer=&mut first
-let old_inner=old_pointer(outer,&mut second)
+let old_inner=old_pointer(&mut outer,&mut second)
 *outer=&replacement
 print_i64(* *old_inner)?
 print_i64(* *outer)?
@@ -2642,16 +2640,16 @@ fn shared_list_components_execute_growth_transfer_and_nested_cleanup() {
     let source = directory.write(
         "shared-lists.vro",
         r#"
-fn append['a](mut saved:List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
-fn first['a](saved:List[ByteView['a]])->ByteView['a]{saved.at(0)}
-fn forward['a](move saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
-fn append_number(move saved:&mut List[I64])->Unit{saved.push(9)}
+fn append['a](saved:&mut List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
+fn first['a](saved:&List[ByteView['a]])->ByteView['a]{saved.at(0)}
+fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
+fn append_number(saved:&mut List[I64])->Unit{saved.push(9)}
 fn main()->Result[I64,IoError]{
 var data=bytes()
 data.push(65)
 var saved:List[ByteView]=list()
-append(saved,data.view())
-let view=first(saved)
+append(&mut saved,data.view())
+let view=first(&saved)
 saved.push(b"second\n")
 print_view(view)?
 print_view(b"\n")?
@@ -2703,8 +2701,8 @@ struct Owned['a]{piece:ByteView['a],payload:Bytes}
 fn copy['r,'a](row:&'r Row['a])->ByteView['a]{row.piece}
 fn slot['r,'a](row:&'r Row['a])->&'r ByteView['a]{&row.piece}
 fn project['r,'a](outer:&'r Outer['a])->&'r Row['a]{&outer.row}
-fn save['r,'a](move row:&'r mut Row['a],piece:ByteView['a])->Unit{row.piece=piece}
-fn add['r,'a](move values:&'r mut List[ByteView['a]],piece:ByteView['a])->Unit{values.push(piece)}
+fn save['r,'a](row:&'r mut Row['a],piece:ByteView['a])->Unit{row.piece=piece}
+fn add['r,'a](values:&'r mut List[ByteView['a]],piece:ByteView['a])->Unit{values.push(piece)}
 fn nested['r,'s,'a](row:&'r &'s Row['a])->ByteView['a]{row.piece}
 fn equivalent['r,'a,'b](row:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {row}
 fn independent['a](piece:ByteView['a])->ByteView['a]{
@@ -2712,21 +2710,21 @@ fn independent['a](piece:ByteView['a])->ByteView['a]{
     owned_piece(&owned)
 }
 fn owned_piece['r,'a](owned:&'r Owned['a])->ByteView['a]{owned.piece}
-fn save_owned['a](move owned:&'a mut Owned['a],piece:ByteView['a])->Unit{owned.piece=piece}
-fn reset_slot['a](move slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
-fn reset_row['a](move row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
-fn reset_branch['a](move slot:&mut ByteView['a],first:Bool)->ByteView['static]{
+fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->Unit{owned.piece=piece}
+fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
+fn reset_row['a](row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
+fn reset_branch['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
     if first {*slot=b"R"}else{*slot=b"S"}
     *slot
 }
-fn release_row['a](move row:&mut Row['a],move data:&'a mut Bytes)->Unit{
+fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->Unit{
     row.piece=data.view()
     row.piece=b"T"
     data.set(0,85)
 }
-fn release_slot['a](mut slot:ByteView['a],move data:&'a mut Bytes)->Unit{
-    slot=data.view()
-    slot=b"V"
+fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->Unit{
+    *slot=data.view()
+    *slot=b"V"
     data.set(0,87)
 }
 fn main()->Result[I64,IoError] {
@@ -2796,7 +2794,7 @@ copy(&row)}
     print_view(released_row.piece)?
     print_view(data.view())?
     var released_slot=b""
-    release_slot(released_slot,&mut data)
+    release_slot(&mut released_slot,&mut data)
     print_view(released_slot)?
     print_view(data.view())?
     Ok(0)
@@ -2834,9 +2832,9 @@ enum Maybe['a] {
     Empty
     Found(Envelope['a])
 }
-fn forward['a,'b](link:Link['a,'b])->ByteView['b]{link.first}
-fn rebind['a,'b](mut link:Link['a,'b],piece:ByteView['a])->Unit{link.first=piece}
-fn take['a](move value:Maybe['a])->Result[I64,IoError] {
+fn forward['a,'b](link:&Link['a,'b])->ByteView['b]{link.first}
+fn rebind['a,'b](link:&mut Link['a,'b],piece:ByteView['a])->Unit{link.first=piece}
+fn take['a](value:Maybe['a])->Result[I64,IoError] {
     match value {
         Maybe.Empty=>{Ok(0)},
         Maybe.Found(payload)=>{print_view(payload.link.second)?
@@ -2846,9 +2844,9 @@ Ok(I64.from(payload.payload.len()))}
 fn token_size['a,'r](token:&'r Token['a])->I64{9}
 fn main()->Result[I64,IoError] {
     var link=Link{first:b"alpha",second:b"beta"}
-    print_view(forward(link))?
+    print_view(forward(&link))?
     print_view(link.second)?
-    rebind(link,b"gamma")
+    rebind(&mut link,b"gamma")
     print_view(link.first)?
     var left=bytes()
     left.push(65)

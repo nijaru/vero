@@ -110,10 +110,7 @@ impl Typing {
             deferred_results: Vec::new(),
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
-            let ty = if parameter.mutable
-                && !parameter.passing.borrowed()
-                && parameter.ty.borrow().is_some()
-            {
+            let ty = if parameter.mutable && parameter.ty.borrow().is_some() {
                 elaborator.open_descriptor(&parameter.ty, syntax.params[id].span, 0)
             } else {
                 parameter.ty.clone()

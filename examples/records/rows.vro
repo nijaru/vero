@@ -24,7 +24,7 @@ pub enum ParseError {
     MissingEquals(U64)
     MissingNewline(U64)
 }
-fn paired[T](move key: T, move value: T) -> Entry[T] {
+fn paired[T](key: T, value: T) -> Entry[T] {
     Entry[T] {key: key, value: value}
 }
 fn same_bytes(left: ByteView, right: ByteView) -> Bool {
@@ -41,7 +41,7 @@ fn same_bytes(left: ByteView, right: ByteView) -> Bool {
     true
 }
 impl Index {
-    pub fn count(self: Index) -> U64 {
+    pub fn count(self: &Index) -> U64 {
         self.rows.len()
     }
     pub fn entry(self: &Index, row: U64) -> Entry[ByteView] {
@@ -62,7 +62,7 @@ impl Index {
         }
         Lookup.Missing
     }
-    pub fn into_bytes(move self: Index) -> Bytes {
+    pub fn into_bytes(self: Index) -> Bytes {
         let Index {bytes, rows} = self
         bytes
     }
@@ -71,7 +71,7 @@ fn key_byte(byte: U8) -> Bool {
     ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
         || (byte >= 48 && byte <= 57) || byte == 95)
 }
-pub fn parse(move input: Bytes) -> Result[Index, ParseError] {
+pub fn parse(input: Bytes) -> Result[Index, ParseError] {
     var rows = list()
     var start = 0
     var cursor = 0

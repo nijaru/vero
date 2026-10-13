@@ -6,8 +6,8 @@ use support::{Directory, expect};
 fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     for source in [
         "fn main()->I64{var b=bytes();let _=b.try_reserve(8);0}",
-        "import std.alloc\nfn grow['a](move b:&'a mut Bytes)->Result[Unit,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow(&mut b)}",
-        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(b,0)}",
+        "import std.alloc\nfn grow['a](b:&'a mut Bytes)->Result[Unit,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow(&mut b)}",
+        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(&mut b,0)}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -44,7 +44,7 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N",
         ),
         (
-            "impl Bytes{fn try_reserve(mut self:Bytes,n:U64)->Unit{let _=n}}\nfn main()->I64{0}",
+            "impl Bytes{fn try_reserve(self:&mut Bytes,n:U64)->Unit{let _=n}}\nfn main()->I64{0}",
             "T",
         ),
         (
@@ -64,7 +64,7 @@ fn native_bytes_reservation_preserves_contents_and_propagates_structured_errors(
         r#"
 import std.alloc
 struct Guard{number:I64}
-impl Drop for Guard{fn drop(mut self:Guard)->Unit{let _=print_i64(self.number)}}
+impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.number)}}
 fn fail()->Result[Unit,alloc.AllocationError]{
     let _guard=Guard{number:99}
     var b=bytes()
@@ -74,7 +74,7 @@ fn fail()->Result[Unit,alloc.AllocationError]{
 }
 fn main()->Result[Unit,alloc.AllocationError]{
     var b=bytes()
-    Bytes.try_reserve(b,0)?
+    Bytes.try_reserve(&mut b,0)?
     b.try_reserve(3)?
     let _=print_u64(b.len())
     b.push(65);b.push(66);b.push(67)
@@ -108,16 +108,16 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
     let directory = Directory::new();
     directory.write(
         "grow.vro",
-        "import std.alloc as memory\npub fn grow(mut b:Bytes)->Result[Unit,memory.AllocationError]{b.try_reserve(1)}",
+        "import std.alloc as memory\npub fn grow(b:&mut Bytes)->Result[Unit,memory.AllocationError]{b.try_reserve(1)}",
     );
     let binary = directory.build(
-        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow.grow(b)}",
+        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow.grow(&mut b)}",
         "allocation-identity",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     directory.write(
         "std/alloc.vro",
-        "pub fn reserve(mut b:Bytes,n:U64)->I64{_bytes_try_reserve(b,n)}",
+        "pub fn reserve(b:&mut Bytes,n:U64)->I64{_bytes_try_reserve(b,n)}",
     );
     let main = directory.write(
         "forged.vro",

@@ -8,20 +8,20 @@ fn local_components_follow_insertions_assignments_and_later_contracts() {
     let declarations = r#"
 #[copy]
 struct Row { n: I64 }
-fn integers(values: List[U16]) -> I64 { I64.from(values.at(0)) }
+fn integers(values: &List[U16]) -> I64 { I64.from(values.at(0)) }
 fn result(value: Result[U8, IoError]) -> I64 {
     match value { Ok(n) => { I64.from(n) }, Err(_) => { 0 } }
 }
-fn consume(move value: Result[Bytes, Bool]) -> I64 {
+fn consume(value: Result[Bytes, Bool]) -> I64 {
     match move value { Ok(data) => { I64.from(data.len()) }, Err(_) => { 0 } }
 }
 fn number(n: U8) -> Unit {}
 fn empty(value: Result[Never, Unit]) -> I64 { 0 }
-fn dead(values: List[Never]) -> I64 { 0 }
+fn dead(values: &List[Never]) -> I64 { 0 }
 fn pair(left: I64, right: I64) -> I64 { left + right }
 "#;
     for body in [
-        "var values=list();values.push(65535);integers(values)",
+        "var values=list();values.push(65535);integers(&values)",
         "var values=list();let n=values.at(0);number(n);values.push(7);0",
         "var values=list();let row=values.at(0);let n=row.n;values.push(Row{n:7});n",
         "var values=list();let n=values.at(0);values.push(true);if n{1}else{0}",
@@ -29,12 +29,12 @@ fn pair(left: I64, right: I64) -> I64 { left + right }
         "let value=Ok(255);result(value)",
         "let value=Err(());pair(match value{Ok(_)=>{true},Err(_)=>{1}},empty(value))",
         "let value=Err(());pair(match value{Err(_)=>{1}},empty(value))",
-        "var values=list();pair(if values.at(0){true}else{1},dead(values))",
-        "var values=list();let _=if true{values.at(0)}else{true};dead(values)",
-        "var values=list();let _=loop{if true{break values.at(0)}else{break true}};dead(values)",
-        "var values=list();pair(values.at(0)+1,dead(values))",
+        "var values=list();pair(if values.at(0){true}else{1},dead(&values))",
+        "var values=list();let _=if true{values.at(0)}else{true};dead(&values)",
+        "var values=list();let _=loop{if true{break values.at(0)}else{break true}};dead(&values)",
+        "var values=list();pair(values.at(0)+1,dead(&values))",
         "var values=list();let n=-values.at(0);values.push(1);n",
-        "var values=list();let tag:Result[I64,Bool]=Ok(1);let _=match tag{Ok(_)=>{values.at(0)},Err(_)=>{2}};integers(values)",
+        "var values=list();let tag:Result[I64,Bool]=Ok(1);let _=match tag{Ok(_)=>{values.at(0)},Err(_)=>{2}};integers(&values)",
         "var values=list();values.push(list());let _:List[List[Bool]]=values;0",
         "var values=list();let item=values.at(0);let count=match item{Ok(n)=>{n},Err(_)=>{0}};values.push(Err(false));let _:List[Result[I64,Bool]]=values;count",
         "let value=Err(IoError.Read);result(value)",
@@ -103,15 +103,15 @@ fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
 fn native_component_inference_matches_annotations_and_once_only_cleanup() {
     let source = r#"
 struct Item { id: I64 }
-impl Drop for Item { fn drop(mut self: Item) -> Unit { let _=print_i64(self.id) } }
-fn first(values: List[U16]) -> I64 { I64.from(values.at(0)) }
-fn consume(move value: Result[Item, Bool]) -> I64 {
+impl Drop for Item { fn drop(self: &mut Item) -> Unit { let _=print_i64(self.id) } }
+fn first(values: &List[U16]) -> I64 { I64.from(values.at(0)) }
+fn consume(value: Result[Item, Bool]) -> I64 {
     match move value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }
 }
 fn main() -> Result[I64, IoError] {
     var values LIST_TYPE = list()
     values.push(65535)
-    print_i64(first(values))?
+    print_i64(first(&values))?
     var value RESULT_TYPE = Ok(Item { id: 11 })
     value = Err(true)
     print_i64(consume(value))?

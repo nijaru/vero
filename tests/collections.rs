@@ -8,10 +8,10 @@ use vero::check_source;
 #[test]
 fn collection_counts_offsets_and_byte_elements_require_unsigned_types() {
     for source in [
-        "fn length(b:Bytes)->U64{b.len()}\nfn main()->I64{I64.from(length(bytes()))}",
+        "fn length(b:&Bytes)->U64{b.len()}\nfn main()->I64{I64.from(length(&bytes()))}",
         "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs.at(i);i=i+1;let length:U64=xs.len();I64.from(length+i)+I64.from(value)}",
         "fn slice['a](v:ByteView['a],start:U64,end:U64)->ByteView['a]{v.slice(start,end)}\nfn main()->I64{let length:U64=slice(b\"AB\",0,2).len();I64.from(length)}",
-        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(mut b:Bytes,byte:U8)->Unit{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(b,byte);byte=255;append(b,byte);I64.from(first(b.view()))}",
+        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(b:&mut Bytes,byte:U8)->Unit{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(&mut b,byte);byte=255;append(&mut b,byte);I64.from(first(b.view()))}",
         "fn main()->I64{var b=bytes();b.push(U8.wrapping_from(256));b.set(0,U8.saturating_from(-1));I64.from(b.at(0))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
@@ -47,15 +47,15 @@ fn native_empty_owners_initialize_caller_slots_after_transfer_and_replacement() 
     let binary = directory.build(
         r#"
 struct Buffers{data:Bytes,items:List[I64]}
-fn grow(mut value:Buffers)->Unit{value.data.push(65);value.items.push(7)}
-fn through(move target:&mut Buffers)->Unit{grow(*target)}
+fn grow(value:&mut Buffers)->Unit{value.data.push(65);value.items.push(7)}
+fn through(target:&mut Buffers)->Unit{grow(&mut *target)}
 fn main()->Result[I64,IoError]{
     let empty=argument(1)?
     print_i64(I64.from(empty.len()))?
     var value=Buffers{data:bytes(),items:list()}
     print_i64(I64.from(value.data.len()))?
     print_i64(I64.from(value.items.len()))?
-    grow(value)
+    grow(&mut value)
     let old=replace(value.data,bytes())
     print_i64(I64.from(old.at(0)))?
     through(&mut value)
@@ -82,7 +82,7 @@ fn native_unsigned_offsets_evaluate_once_and_preserve_lending_and_cleanup() {
     let binary = directory.build(
         r#"
 struct Token{n:I64}
-impl Drop for Token{fn drop(mut self:Token)->Unit{let _=print_i64(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}}
 fn offset(mark:I64)->U64{let _=print_i64(mark);1}
 fn main()->Result[I64,IoError]{
     var data=bytes()
@@ -192,7 +192,7 @@ fn high_unsigned_offsets_trap_after_operands_without_unwinding() {
         ),
     ] {
         let source = format!(
-            "struct Log{{n:I64}}\nimpl Drop for Log{{fn drop(mut self:Log)->Unit{{let _=print_i64(self.n)}}}}\nfn offset(mark:I64,value:U64)->U64{{let _=print_i64(mark);value}}\nfn byte()->U8{{let _=print_i64(2);66}}\nfn main()->I64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[I64]=list();items.push(7);{body};0}}"
+            "struct Log{{n:I64}}\nimpl Drop for Log{{fn drop(self:&mut Log)->Unit{{let _=print_i64(self.n)}}}}\nfn offset(mark:I64,value:U64)->U64{{let _=print_i64(mark);value}}\nfn byte()->U8{{let _=print_i64(2);66}}\nfn main()->I64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[I64]=list();items.push(7);{body};0}}"
         );
         let binary = directory.build(&source, "unsigned-bounds");
         expect(

@@ -13,11 +13,6 @@ use crate::{
     source::{Diagnostic, Result},
 };
 
-enum Selection {
-    Storage,
-    Referent,
-}
-
 impl FunctionChecker<'_> {
     pub(super) fn function_effects(
         &mut self,
@@ -29,21 +24,14 @@ impl FunctionChecker<'_> {
         // address. Independent arguments need their own value correlation.
         let mut selected = None;
         for (index, (parameter, value)) in header.signature.params.iter().zip(values).enumerate() {
-            let storage = (parameter.passing == Passing::Exclusive)
-                .then(|| value.place.and_then(|place| self.address_choices(place)))
-                .flatten();
-            let choice = if let Some(choices) = storage {
-                Some((Selection::Storage, choices))
-            } else if matches!(parameter.passing, Passing::Take | Passing::Exclusive)
-                && matches!(parameter.ty, Ty::Reference { .. })
+            let choice = if matches!(parameter.ty, Ty::Reference { .. })
                 && matches!(
                     value.ty,
                     Ty::Reference {
                         access: Access::Exclusive,
                         ..
                     }
-                )
-            {
+                ) {
                 let referent = Place {
                     root: PlaceRoot::Through {
                         loans: value.borrowing.roots().to_vec(),
@@ -54,45 +42,33 @@ impl FunctionChecker<'_> {
                     fields: vec![],
                 };
                 self.address_choices(&referent)
-                    .map(|choices| (Selection::Referent, choices))
             } else {
                 None
             };
-            if let Some((kind, choices)) = choice {
+            if let Some(choices) = choice {
                 if selected.is_some() {
                     return self.function_effects_once(header, values, site);
                 }
-                selected = Some((index, kind, choices));
+                selected = Some((index, choices));
             }
         }
-        let Some((index, kind, choices)) = selected else {
+        let Some((index, choices)) = selected else {
             return self.function_effects_once(header, values, site);
         };
         self.selected_address_effects(choices, site.span(), |checker, place| {
             let mut operands = values.to_vec();
-            let borrowing = match kind {
-                Selection::Storage => {
-                    // Reload only this owner's contents, preserving ancestor DATA.
-                    operands[index].place = Some(place);
-                    checker.contents(place, operands[index].ty, operands[index].span)
-                }
-                Selection::Referent => {
-                    let PlaceRoot::Through {
-                        loans, positions, ..
-                    } = &place.root
-                    else {
-                        unreachable!("selected reference value")
-                    };
-                    let mut borrowing = Borrowing::default();
-                    borrowing.presence = operands[index].borrowing.presence.clone();
-                    borrowing.insert(vec![], loans.iter().copied());
-                    borrowing.locate(&[], positions.iter().cloned());
-                    // The descriptor's original caller slot stays unchanged.
-                    // Descendant discovery follows this captured referent even
-                    // if the invocation replaces that descriptor slot.
-                    borrowing
-                }
+            let PlaceRoot::Through {
+                loans, positions, ..
+            } = &place.root
+            else {
+                unreachable!("selected reference value")
             };
+            let mut borrowing = Borrowing::default();
+            borrowing.presence = operands[index].borrowing.presence.clone();
+            borrowing.insert(vec![], loans.iter().copied());
+            borrowing.locate(&[], positions.iter().cloned());
+            // Descendants follow the captured referent, never the callee's
+            // owned descriptor slot or a later replacement of that slot.
             operands[index].borrowing = &borrowing;
             checker.function_effects_once(header, &operands, site)
         })
@@ -116,7 +92,7 @@ impl FunctionChecker<'_> {
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
             inputs.extend(self.input_descriptors(
                 parameter_id,
-                parameter.passing,
+                Passing::Take,
                 &parameter.ty,
                 *value,
             ));
@@ -408,13 +384,6 @@ impl FunctionChecker<'_> {
         // A mutable interface may replace any reachable owned sum, including
         // borrow-free nodes with no descriptor-slot write. Keep before-call
         // candidates frozen, then invalidate the entire destination shape.
-        for (parameter, value) in signature.params.iter().zip(values) {
-            if parameter.passing == Passing::Exclusive
-                && let Some(place) = value.place
-            {
-                self.unknown_presence(place, value.ty);
-            }
-        }
         for input in &inputs {
             if input.passing != Passing::Shared
                 && let Ty::Reference {

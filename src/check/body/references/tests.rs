@@ -3,7 +3,7 @@ use crate::{ast, ir::CheckedProgram};
 use crate::{
     check::Names,
     ir::{
-        Param, Signature,
+        Param, Passing, Signature,
         borrowing::Holder,
         capabilities::Position,
         incoming::Incoming,
@@ -24,7 +24,7 @@ fn bind_local(
         name: name.into(),
         ty,
         mutable: false,
-        parameter: None,
+        parameter: false,
         depth: checker.depth,
     });
     checker.bind(id, borrowing);
@@ -32,11 +32,8 @@ fn bind_local(
 
 #[test]
 fn exact_current_holders_waive_only_the_loaded_descriptor() {
-    let syntax = crate::parser::parse(
-        "fn f['a,'b](move r:&'a mut &'b mut I64)->I64 where 'b:'a {0}",
-        0,
-    )
-    .unwrap();
+    let syntax =
+        crate::parser::parse("fn f['a,'b](r:&'a mut &'b mut I64)->I64 where 'b:'a {0}", 0).unwrap();
     let ast::Decl::Function(syntax) = &syntax.declarations[0] else {
         unreachable!()
     };
@@ -77,7 +74,6 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             bounds,
             params: vec![Param {
                 name: "r".into(),
-                passing: Passing::Take,
                 mutable: false,
                 ty: outer.clone(),
             }],
@@ -338,7 +334,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         referent: Box::new(Ty::List(Box::new(nested))),
     };
     let syntax = crate::parser::parse(
-        "fn f['a,'b](move r:&'a mut List[&'a mut &'b mut I64])->I64 where 'b:'a {0}",
+        "fn f['a,'b](r:&'a mut List[&'a mut &'b mut I64])->I64 where 'b:'a {0}",
         0,
     )
     .unwrap();

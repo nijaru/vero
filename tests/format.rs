@@ -9,7 +9,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         "# UTF-8 é; #[must_use] in a comment\r\n",
         "#[must_use]pub struct Row['a]{pub value:&'a I64, count:I64}\n",
         "type Read['a]=& &'a I64\n",
-        "fn f['a](x:&'a I64)->&'a I64 where 'a:'static {x}\n",
+        "fn f['a](var x:&'a I64)->&'a I64 where 'a:'static {x}\n",
         "fn main()->I64{let raw=\"#not a comment é\\0\";",
         "let a=0xFF;let b=0b1_0;let c=1.00e+0;",
         "if a&b==b {1}else{0}}\n",
@@ -19,6 +19,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n#[must_use]\npub struct Row")
     );
     assert!(formatted.contains("value: &'a I64"));
+    assert!(formatted.contains("var x: &'a I64"));
     assert!(formatted.contains("type Read['a] = & &'a I64"));
     assert!(formatted.contains("\"#not a comment é\\0\""));
     assert!(
@@ -138,7 +139,7 @@ fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects
     let source = r#"
 #[must_use]struct Resource{n:I64}
 impl Resource{fn new(n:I64)->Resource{Resource{n:n}}}
-impl Drop for Resource{fn drop(mut self:Resource)->Unit{let _=print_i64(self.n);}}
+impl Drop for Resource{fn drop(self:&mut Resource)->Unit{let _=print_i64(self.n);}}
 fn forward['a](x:&'a I64)->&'a I64{x}
 fn marked(n:I64)->I64{let _=print_i64(n);n}
 fn unit()->Unit{99;}

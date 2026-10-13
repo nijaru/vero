@@ -53,7 +53,6 @@ fn program(arities: &[usize]) -> CheckedProgram {
         let params: Vec<_> = (0..arity)
             .map(|index| Param {
                 name: format!("p{index}"),
-                passing: Passing::Shared,
                 mutable: false,
                 ty: rigid(id, index),
             })
@@ -64,8 +63,8 @@ fn program(arities: &[usize]) -> CheckedProgram {
                 name: p.name.clone(),
                 ty: p.ty.clone(),
                 mutable: p.mutable,
-                parameter: Some(p.passing),
-                depth: 0,
+                parameter: true,
+                depth: 1,
             })
             .collect();
         program.signatures.push(Signature {
@@ -110,7 +109,7 @@ fn call(target: usize, types: Vec<Ty>) -> Expr {
             };
             PreparedOperand {
                 value: expression(ty.clone(), kind),
-                storage: Passing::Shared.storage(),
+                storage: crate::ir::OperandStorage::Owned,
             }
         })
         .collect();
@@ -132,7 +131,7 @@ fn i64_ty() -> Ty {
 }
 
 #[test]
-fn closed_instances_are_shared_distinct_and_preserve_read_contracts() {
+fn closed_instances_are_shared_distinct_and_preserve_owned_parameters() {
     let mut program = program(&[0, 1, 1]);
     set_calls(
         &mut program,
@@ -158,8 +157,7 @@ fn closed_instances_are_shared_distinct_and_preserve_read_contracts() {
         [Ty::List(Box::new(i64_ty()))]
     );
     for instance in &instances.functions[1..] {
-        assert_eq!(instance.signature.params[0].passing, Passing::Shared);
-        assert_eq!(instance.locals[0].parameter, Some(Passing::Shared));
+        assert!(instance.locals[0].parameter);
         assert_eq!(instance.locals[0].ty, instance.arguments[0]);
         assert_eq!(
             super::calls(&instance.body)[0].0,
@@ -177,8 +175,8 @@ fn closed_instances_are_shared_distinct_and_preserve_read_contracts() {
 #[test]
 fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
     let program = crate::check_source(
-        "fn id[T](move value:T)->T{value}\n\
-         fn forward[T](move value:T)->T{id(value)}\n\
+        "fn id[T](value:T)->T{value}\n\
+         fn forward[T](value:T)->T{id(value)}\n\
          fn first[T:Copy](value:T,n:I64)->T{value}\n\
          fn copied[T:Copy](value:T)->T{first(value,0)}\n\
          fn interrupted[T:Copy](value:T)->T{first(value,{return value})}\n\
@@ -315,15 +313,14 @@ fn origins_share_machine_instances_without_becoming_runtime_arguments() {
         program.signatures[0].params.push(Param {
             name: format!("input{index}"),
             ty: reference(origin),
-            passing: Passing::ReadCopy,
             mutable: false,
         });
         program.functions[0].locals.push(Local {
             name: format!("input{index}"),
             ty: reference(origin),
-            parameter: Some(Passing::ReadCopy),
+            parameter: true,
             mutable: false,
-            depth: 0,
+            depth: 1,
         });
     }
     let first = call(1, vec![reference(a)]);
@@ -370,7 +367,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
         name: "payload".into(),
         ty: borrowed,
         mutable: false,
-        parameter: None,
+        parameter: false,
         depth: 1,
     });
     program.functions[1].body = body(vec![Stmt::Expr(expression(

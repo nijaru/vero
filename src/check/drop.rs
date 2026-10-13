@@ -1,8 +1,9 @@
-//! Compiler-known Drop headers, checked like ordinary exclusive receiver calls.
+//! Compiler-known Drop headers own an exclusive descriptor to dying storage.
 use crate::{
     ast,
     ir::{
-        CheckedProgram, Passing, Ty,
+        CheckedProgram, Ty,
+        loans::Access,
         origins::{Bounds, Origin, Owner},
     },
     source::{Diagnostic, Result, Span},
@@ -115,10 +116,20 @@ pub(super) fn signature(
     let target = program
         .implementation_target(function)
         .expect("Drop implementation");
-    if signature.params.len() != 1
+    let inherited = program.implementations[signature.implementation.expect("Drop implementation")]
+        .origins
+        .len();
+    if signature.parameters.origins.len() != inherited + 1
+        || signature.params.len() != 1
         || signature.params[0].name != "self"
-        || signature.params[0].passing != Passing::Exclusive
-        || signature.params[0].ty != target
+        || !matches!(
+            &signature.params[0].ty,
+            Ty::Reference {
+                origin: Origin::Parameter { owner: Owner::Function(id), index },
+                access: Access::Exclusive,
+                referent,
+            } if *id == function && *index == inherited && **referent == target
+        )
         || signature.result != Ty::Unit
         || !syntax.parameters.is_empty()
         || !syntax.bounds.is_empty()
@@ -126,7 +137,7 @@ pub(super) fn signature(
         return Err(Diagnostic::new(
             syntax.span,
             "T001",
-            "Drop requires drop(mut self: Type) -> Unit without additional origins or bounds",
+            "Drop requires drop(self: &mut Type) -> Unit without additional origins or bounds",
         ));
     }
     Ok(())

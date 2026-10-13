@@ -563,7 +563,7 @@ mod tests {
 
     #[test]
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
-        let syntax = function("fn f(move p:&'static mut I64,value:I64)->Unit{*p=value}");
+        let syntax = function("fn f(p:&'static mut I64,value:I64)->Unit{*p=value}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -571,7 +571,15 @@ mod tests {
         assert_eq!(flow.after[&value.span], Live::from([0]));
         assert!(flow.after[&target.span].is_empty());
 
-        let syntax = function("fn f(mut slot:I64,value:I64)->Unit{slot=value; use(slot)}");
+        let syntax = function("fn f(slot:&mut I64,value:I64)->Unit{*slot=value; use(*slot)}");
+        let flow = resolve(&syntax).unwrap();
+        let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
+            panic!("assignment");
+        };
+        assert_eq!(flow.after[&target.span], Live::from([0]));
+        assert_eq!(flow.after[&value.span], Live::from([0]));
+
+        let syntax = function("fn f(var slot:I64,value:I64)->Unit{slot=value; use(slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");

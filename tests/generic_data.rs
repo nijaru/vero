@@ -48,7 +48,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "B001",
-            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(mut self:Guard)->Unit{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
+            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:&mut Guard)->Unit{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
         ),
         (
             "T003",
@@ -136,7 +136,7 @@ fn parameterized_declaration_classification_preserves_shared_dags() {
 
 #[test]
 fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
-    check_source("struct Hold[T]{value:T}\nfn forward['a](move x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});*h.value=7;n}").unwrap();
+    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});*h.value=7;n}").unwrap();
     for (code, source) in [
         (
             "B002",
@@ -148,11 +148,11 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B004",
-            "struct Hold[T]{value:T}\nfn bad['a](h:Hold[&'a mut I64])->Unit{*h.value=2}\nfn main()->I64{0}",
+            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->Unit{*h.value=2}\nfn main()->I64{0}",
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(mut self:Guard['a])->Unit{let _=print_u64(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_u64(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
         (
             "T010",
@@ -175,9 +175,9 @@ struct Hold[T] { value:T }
 enum Maybe[T] { Some(T), None }
 struct Guard { tag:I64 }
 impl Drop for Guard {
-    fn drop(mut self:Guard)->Unit { let _=print_i64(self.tag) }
+    fn drop(self:&mut Guard)->Unit { let _=print_i64(self.tag) }
 }
-fn forward['a](move x:Hold[&'a mut I64])->Hold[&'a mut I64] { x }
+fn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64] { x }
 fn main()->I64 {
     let small=Hold[U8]{value:7}
     let wide=Hold[U64]{value:18446744073709551615}

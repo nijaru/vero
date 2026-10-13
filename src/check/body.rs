@@ -32,7 +32,7 @@ use crate::ir::borrowing::{Borrowing, Component};
 use crate::ir::incoming::Incoming;
 use crate::ir::loans::{Access, Loans, Site, Target};
 use crate::ir::origins::Origin;
-use crate::ir::{self, CheckedProgram, Expr, ExprKind, Passing, Place, PlaceRoot, Ty};
+use crate::ir::{self, CheckedProgram, Expr, ExprKind, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -119,8 +119,8 @@ impl<'a> FunctionChecker<'a> {
                 name: parameter.name.clone(),
                 ty: typing.local(id).clone(),
                 mutable: parameter.mutable,
-                parameter: Some(parameter.passing),
-                depth: usize::from(!parameter.passing.borrowed()),
+                parameter: true,
+                depth: 1,
             })
             .chain(
                 flow.declarations
@@ -129,7 +129,7 @@ impl<'a> FunctionChecker<'a> {
                         name: declaration.name.clone(),
                         ty: typing.local(id).clone(),
                         mutable: declaration.mutable,
-                        parameter: None,
+                        parameter: false,
                         depth: declaration.depth,
                     }),
             )
@@ -159,19 +159,13 @@ impl<'a> FunctionChecker<'a> {
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(id, Borrowing::default());
-            if !parameter.passing.borrowed() {
-                checker
-                    .cleanup_regions
-                    .register_parameter(cleanup::Owner::Local(id));
-            }
+            checker
+                .cleanup_regions
+                .register_parameter(cleanup::Owner::Local(id));
             for (component, leaf) in program.borrow_leaves(&parameter.ty) {
                 let leaf = leaf.ty();
                 if let Ty::Parameter(type_parameter) = leaf {
-                    let exposure = if parameter.passing == Passing::Shared {
-                        ir::borrowing::Exposure::Readonly
-                    } else {
-                        ir::borrowing::Exposure::Full
-                    };
+                    let exposure = ir::borrowing::Exposure::Full;
                     checker
                         .states
                         .get_mut(&id)
@@ -206,7 +200,6 @@ impl<'a> FunctionChecker<'a> {
                         access: leaf.borrow().expect("input descriptor").1,
                         places: checker.loans.places([loan]).into_iter().collect(),
                         derived: if leaf.borrow().expect("input descriptor").1 == Access::Exclusive
-                            && parameter.passing != Passing::Shared
                         {
                             authority::proof::Proof::yes()
                         } else {
@@ -256,7 +249,7 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn bind(&mut self, id: usize, mut borrowing: Borrowing) -> usize {
-        if self.locals[id].parameter.is_none() {
+        if !self.locals[id].parameter {
             assert_eq!(
                 self.locals[id].depth, self.depth,
                 "resolved lexical binding depth"
@@ -354,13 +347,7 @@ impl<'a> FunctionChecker<'a> {
                 "cannot extract ownership from a borrowed temporary",
             )
         })?;
-        if place.local().is_none()
-            || !place.fields.is_empty()
-            || matches!(
-                self.locals[place.local().expect("whole owned place")].parameter,
-                Some(Passing::Shared | Passing::Exclusive)
-            )
-        {
+        if place.local().is_none() || !place.fields.is_empty() {
             return Err(Diagnostic::new(
                 value.span,
                 "B001",
@@ -565,7 +552,7 @@ impl<'a> FunctionChecker<'a> {
             return Err(Diagnostic::new(
                 span,
                 "B004",
-                "modification requires var storage, a mut parameter, or a move mut parameter",
+                "modification requires var storage or exclusive &mut reference access",
             ));
         }
         Ok(())

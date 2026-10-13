@@ -154,8 +154,9 @@ nodes before duplicating arguments; it does not impose an alias-chain or
 nominal-recursion depth limit.
 
 Function templates resolve once under rigid parameters and complete input facts.
-Headers freeze Passing only after input well-formedness and final Copy
-classification. Ordinary argument inference matches the complete written type;
+Headers validate complete input well-formedness and conditional Copy requirements.
+Source parameter ownership is structural, with no Passing flag in signatures or
+local metadata. Ordinary argument inference matches the complete written type;
 there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`
 elaborates every declaration before its access walk, then uses typed call
 postorder to expose checked callee route proposals. Each original body is checked
@@ -195,7 +196,7 @@ incoming grants. Associated-function alias arguments and function arguments use
 distinct source sites. A bound on a phantom alias parameter cannot anchor an unrelated function
 origin merely because both applications occur in one call.
 
-Only dot receiver adjustment uses the declared type and frozen Passing to construct
+Only dot receiver adjustment uses the declared type to construct
 borrow/dereference operations. Ordinary function, qualified-method, and intrinsic
 inputs require explicit source borrows/dereferences/reborrows, preserving the
 complete descriptor shell in inference. Operational argument preparation does not
@@ -267,7 +268,7 @@ valid text is not rescanned to form a slice.
 Primitive methods retain resolved operations and policies. Conversion calls
 freeze their numeric destination and conversion policy while typing the source
 independently within that policy's family. They preserve type-prefix privacy and
-value shadowing and accept one numeric read-copy argument. Native lowering uses the selected scalar width,
+value shadowing and accept one owned numeric argument. Native lowering uses the selected scalar width,
 signed or unsigned overflow/comparison/division operations, and safe normalized
 counts and divisors before operations that could otherwise produce LLVM poison.
 Integer conversion range comparisons use internal i128 mathematical values;
@@ -279,7 +280,7 @@ NumericError; constructors, aliases, matching, and lowering share those identiti
 Intrinsic headers specify owned ordinary inputs directly, independently of source
 parameter modes. Their checked acquisition uses the same Copy/Move rule as other
 owning positions. Dot receivers and the two private byte-storage primitives retain
-explicit shared/exclusive storage contracts pending their header migration.
+explicit shared/exclusive storage contracts.
 I/O builtin headers constrain argument indexes and file limits to U64.
 `print_u64` accepts U64; `print_i64` accepts I64. Signed inputs to nonnegative
 contracts must use an explicit numeric conversion; no call adjustment or native
@@ -305,31 +306,28 @@ Signed zero and same-signed infinity survive exact floating conversions.
 
 ## Access and acquisition
 
-Source parameter modes still resolve to four logical pass kinds: read-copy,
-shared borrow, exclusive borrow, and take. Signatures and locals retain those
-legacy facts. Calls and abandoned-expression prefixes instead store one checked
-`PreparedOperand` per expression: an acquired owned value or a frozen borrowed
-place with shared/exclusive access. There are no parallel expression/pass vectors.
+Source parameters always own their values. `var` controls local binding writability;
+reference types control access to referents. Every native entry creates local
+parameter storage, including descriptor slots. Borrowed caller storage is reached
+only through explicit reference values, not an alternate parameter ABI.
 
-Read-copy arguments carry explicit Copy expressions; taken arguments carry their
-checked acquisition. The checker validates the original storage before freezing
-copied contents or borrowed addresses. Native instance substitution preserves both
-the acquisition operation and operand storage, even when a symbolic transfer
-specializes to a Copy type. Emission only transfers already-acquired values into
-preparation storage or evaluates frozen borrowed places; it does not select Copy
-from a parameter mode or concrete copyability. This internal migration does not
-change the still-mode-based source contracts.
+Calls and abandoned-expression prefixes store one checked `PreparedOperand` per
+expression: an acquired owned value or a frozen borrowed place with shared/exclusive
+access. Borrowed operands remain internal contracts for privileged storage primitives,
+intrinsic receivers, and the current matching implementation, not source parameter
+modes. There are no parallel expression/pass vectors.
 
-Read parameters copy Copy values and borrow affine values. Mutable parameters
-borrow writable storage exclusively. Taken parameters receive owned values;
-`move mut` separately grants binding writability. Copied and taken parameter
-slots are local to the callee; borrowed slots remain caller storage. Caller-backed
-ByteView loans are distinct from copied descriptor slots.
+Owned arguments carry their checked acquisition. The checker validates original
+storage before freezing copied contents or borrowed addresses. Native instance
+substitution preserves acquisition and operand storage, even when a symbolic transfer
+specializes to a Copy type. Emission transfers already-acquired values into preparation
+storage or evaluates frozen borrowed places; it does not choose Copy from concrete
+copyability. Caller-backed ByteView loans remain distinct from copied descriptor slots.
 
 The checker emits Copy acquisition only after proving Copy. One acquisition
 rule checks whole affine ownership, availability, and conflicts for bindings,
-taking arguments, constructors, return/block results, `match move`, and `?`.
-Explicit `move` uses that same rule. Taking arguments acquire before reservation,
+owning arguments, constructors, return/block results, `match move`, and `?`.
+Explicit `move` uses that same rule. Owning arguments acquire before reservation,
 so subsequent argument evaluation observes the transfer exactly as with an
 explicit source move. Fields and
 list elements denote storage until a checked acquisition copies them. Partial
@@ -806,13 +804,22 @@ The compiler-known Drop implementation registers one ordinary function ID on its
 canonical nominal owner. Coverage checks reject specialization, repeated origins,
 and additional bounds; nominal bounds reparent into its implementation scope.
 Structural classification precedes registration; final memoized ownership
-classification incorporates every hook before freezing any function's Passing.
+classification incorporates every hook before checking owning acquisition.
 This also changes affinity in enclosing records, enums, and Results, without
 changing their layout or must-use markers.
 
-The hook must have exactly `drop(mut self: Type) -> Unit`, without additional
-method origins or bounds. Its body uses the ordinary checker and authority
-publication pipeline. Lookup rejects explicit calls before argument preparation;
+The hook must have exactly `drop(self: &mut Type) -> Unit`, without additional
+written method binders or bounds. Its elided receiver origin is independent of the
+nominal origins; input well-formedness supplies the corresponding outlives facts.
+Cleanup constructs a real exclusive descriptor after proving entitlement to the exact
+dying subtree, independently of binding writability. Its descriptor loan/position and
+inferred origin have destruction-site/captured-storage identities, separate from
+source borrows.
+Header substitution fills the outer receiver origin separately from nominal origins,
+including phantom/permuted binders. Preparation follows that descriptor into current
+contents and still checks embedded referent authority. The native hook receives the
+dying storage address as the reference value, then stores it in an ordinary owned
+parameter slot. Its body uses the ordinary checker and authority publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
 Borrow-containing records and enums admit finite shared dependency schemas,
 including owned Variant/Element paths. Exclusive dependencies admit finite Variant
@@ -833,9 +840,9 @@ after the enclosing hook, checks each possible active payload in an isolated sta
 and joins its effects before later siblings. Mutually exclusive payload hooks are
 not checked as a sequence. Each child reloads contents after preceding effects.
 Exact finite address choices use the same alternative traversal without refining
-all possible owners to one selected tag. For assignment through a direct finite
-reference choice, one current descriptor role owns the choice and each
-already-singleton loan root identifies one alternative address. When canonical
+all possible owners to one selected tag. For assignment through a finite
+reference choice, one current descriptor role owns the choice. Canonical addresses
+may belong to distinct roots or one reborrow's multi-target root. When canonical
 resolution and descriptor footprints agree, checking
 splits the entire replacement: one address covers displaced-value cleanup, all
 nested effects, and strong installation; unselected owners remain unchanged.
@@ -843,21 +850,19 @@ It joins complete resulting states, rather than independently choosing a target
 for each slot write. Original pointer DATA and exclusive entitlement remain
 required, and the prepared RHS stays held throughout.
 
-The same bounded selection applies to a call with one mutable argument through
-such a choice: either implicit caller-storage access or an explicit root exclusive
-reference passed by take or exclusive access. Argument evaluation, DATA,
-simultaneous entitlement, and reservations cover every alternative before the split. Each world reloads only
-its chosen implicit argument's current contents, or selects only an explicit
-reference's root loans and positions. A mutable descriptor argument keeps its
-original caller-slot address; descendants follow the captured original referent
-even if that slot is rebound. Frozen reservations and other operands remain
-unchanged. All stored and returned candidates come from one before-call
+The same bounded selection applies to a call with one owned exclusive reference
+through such a choice. Argument evaluation, DATA, simultaneous entitlement, and
+reservations cover every alternative before the split. Each world selects only
+that reference's root loans and positions; descendants follow its captured original
+referent, never the callee's owned descriptor slot. Frozen reservations and other
+operands remain unchanged. All stored and returned candidates come from one before-call
 input graph, followed by one complete invocation and its queued writes. Complete
 storage states and results join together. The checked selected view captures a
 canonical base address; storage resolution and retained projections append their
 suffixes to that base even if replay grows the original loan roots. Those roots
 and dependencies still accumulate conservatively, and the captured address grants
-no DATA or peer authority. Multiple independently selectable arguments retain the
+no DATA or peer authority. An already-selected view cannot re-expand its original
+multi-target roots into other address worlds. Multiple independently selectable arguments retain the
 ordinary conservative effect path.
 
 Borrowed operand addresses freeze after preparation, before later operands can

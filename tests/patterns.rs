@@ -28,7 +28,7 @@ fn sequential_shadowing_resolves_initializers_before_fresh_local_identities() {
     rejects(
         r#"
 struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(mut self:Hold['a])->Unit{let _=self.owner.len()}}
+impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}
 fn main()->I64{var owner=bytes();let h=Hold{owner:&owner};let h=1;let taken=move owner;h}
 "#,
         "B002",
@@ -65,13 +65,13 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
         );
         rejects(
             &format!(
-                "{types}fn inspect(e:Event)->I64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->I64{{0}}"
+                "{types}fn inspect(e:&Event)->I64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->I64{{0}}"
             ),
             code,
         );
     }
-    let drop_types = "struct Inner{n:I64}\nimpl Drop for Inner{fn drop(mut self:Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
-    check_source(&format!("{drop_types}fn f(e:Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}\nfn main()->I64{{0}}")).unwrap();
+    let drop_types = "struct Inner{n:I64}\nimpl Drop for Inner{fn drop(self:&mut Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
+    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}\nfn main()->I64{{0}}")).unwrap();
     rejects(
         &format!(
             "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:1}}}};n}}"
@@ -100,7 +100,7 @@ fn main()->I64{0}
     .unwrap();
     let guards = r#"
 struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(mut self:Hold['a])->Unit{let _=self.owner.len()}}
+impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}
 struct Inner['a]{hold:Hold['a],n:I64}
 struct Outer['a]{inner:Inner['a]}
 "#;
@@ -141,9 +141,9 @@ fn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let o=Outer{inner:Inner{parent
 fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
     let types = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
 struct Read['a]{value:&'a I64}
-impl['a] Drop for Read['a]{fn drop(mut self:Read['a])->Unit{let _=print_i64(*self.value)}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=print_i64(*self.value)}}
 "#;
     let view_types = format!(
         "{types}\nstruct Parts['a]{{edit:Edit['a],view:&'a I64}}\nenum Event['a]{{Full(Parts['a])}}"
@@ -192,7 +192,7 @@ fn discarded_views_may_use_expression_local_owners_but_named_views_may_not() {
         rejects(&format!("{record}\nfn main()->I64{{{body}}}"), "B003");
     }
     rejects(
-        "fn discard[T](move value:T)->Unit{let _=value}\nfn main()->I64{discard(7);0}",
+        "fn discard[T](value:T)->Unit{let _=value}\nfn main()->I64{discard(7);0}",
         "T010",
     );
 }
@@ -203,11 +203,11 @@ fn native_wildcards_dispose_whole_values_not_borrowed_referents() {
     let binary = directory.build(
         r#"
 struct Log{n:I64}
-impl Drop for Log{fn drop(mut self:Log)->Unit{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:&mut Log)->Unit{let _=print_i64(self.n)}}
 enum Event{Full(Log)}
-impl Drop for Event{fn drop(mut self:Event)->Unit{let _=print_i64(40)}}
+impl Drop for Event{fn drop(self:&mut Event)->Unit{let _=print_i64(40)}}
 struct Inspect['a]{view:ByteView['a]}
-impl['a] Drop for Inspect['a]{fn drop(mut self:Inspect['a])->Unit{let _=print_i64(I64.from(self.view.len()))}}
+impl['a] Drop for Inspect['a]{fn drop(self:&mut Inspect['a])->Unit{let _=print_i64(I64.from(self.view.len()))}}
 struct Parts['a]{inspect:Inspect['a],n:I64}
 fn data()->Bytes{var data=bytes();data.push(65);move data}
 fn main()->Result[I64,IoError]{
@@ -295,7 +295,7 @@ fn native_discarded_components_precede_body_and_named_lexical_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(r#"
 struct Log{n:I64}
-impl Drop for Log{fn drop(mut self:Log)->Unit{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:&mut Log)->Unit{let _=print_i64(self.n)}}
 struct Inner{first:Log,middle:Log,last:Log}
 struct Outer{before:Log,inner:Inner,after:Log}
 enum Event{Full(Outer)}

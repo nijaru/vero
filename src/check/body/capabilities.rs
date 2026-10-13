@@ -339,7 +339,10 @@ impl Frame {
                 };
                 let mut reverse = forward.clone();
                 for parent in parents {
-                    if parent != other {
+                    // A selected-address or DATA-qualified view still denotes
+                    // its current source holder. Retaining that parent permits
+                    // its new child, without granting reverse/peer authority.
+                    if self.storage_role(parent) != self.storage_role(other) {
                         forward = forward.and(&self.permission(other, parent));
                     }
                     // Only peers transport to a retained descendant. One-way
@@ -805,11 +808,7 @@ impl super::FunctionChecker<'_> {
                 continue;
             }
             let cleanup;
-            let contents = if self.live.contains(&local)
-                || self.locals[local]
-                    .parameter
-                    .is_some_and(crate::ir::Passing::borrowed)
-            {
+            let contents = if self.live.contains(&local) {
                 &state.borrowing
             } else {
                 cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);

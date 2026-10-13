@@ -150,7 +150,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         pub struct Resource{n:I64}
         impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
         impl Drop for Resource{
-            fn drop(mut self:Resource)->Unit{
+            fn drop(self:&mut Resource)->Unit{
                 let _=print_i64(self.n);
                 if self.n==1{
                     match move argument(1){
@@ -160,7 +160,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
             }
         }
         pub enum Failure{Bare,Full(Resource)}
-        impl Drop for Failure{fn drop(mut self:Failure)->Unit{let _=print_view(b"D")}}
+        impl Drop for Failure{fn drop(self:&mut Failure)->Unit{let _=print_view(b"D")}}
         pub type Fault=Failure
         pub fn fail(flag:Bool)->Fault{
             if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}
@@ -208,7 +208,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     let trapping = directory.build(
         r#"
         struct Fault{}
-        impl Drop for Fault{fn drop(mut self:Fault)->Unit{var zero=0;let _=1/zero}}
+        impl Drop for Fault{fn drop(self:&mut Fault)->Unit{var zero=0;let _=1/zero}}
         fn main()->Result[Unit,Fault]{Err(Fault{})}
     "#,
         "trapping",

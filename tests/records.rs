@@ -133,7 +133,7 @@ fn borrowed_queries_compose_with_generic_storage_and_owner_recovery() {
     let program = r#"
 import "rows.vro"
 
-fn append(mut buffer: Bytes, part: ByteView) -> Unit {
+fn append(buffer: &mut Bytes, part: ByteView) -> Unit {
     var cursor = 0
     while cursor < part.len() {
         buffer.push(part.at(cursor))
@@ -155,7 +155,7 @@ fn main() -> Result[I64, IoError] {
     }
     let found = {
         var key = bytes()
-        append(key, b"mode")
+        append(&mut key, b"mode")
         index.find(key.view())
     }
     match found {
@@ -176,7 +176,7 @@ fn main() -> Result[I64, IoError] {
         row = row + 1
     }
     var recovered = index.into_bytes()
-    append(recovered, b"extra=yes\n")
+    append(&mut recovered, b"extra=yes\n")
     match move rows.parse(recovered) {
         Ok(updated) => { print_u64(updated.count())? },
         Err(error) => { return Ok(2) }

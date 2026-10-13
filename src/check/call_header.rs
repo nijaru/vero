@@ -215,7 +215,12 @@ impl<'a> CallHeader<'a> {
         }
     }
 
-    pub fn destructor(program: &'a CheckedProgram, function: usize, ty: &Ty) -> Self {
+    pub fn destructor(
+        program: &'a CheckedProgram,
+        function: usize,
+        ty: &Ty,
+        receiver: Origin,
+    ) -> Self {
         let target = program
             .implementation_target(function)
             .expect("checked Drop target");
@@ -252,6 +257,22 @@ impl<'a> CallHeader<'a> {
                 "unique Drop origin binder"
             );
         }
+        let Ty::Reference {
+            origin:
+                Origin::Parameter {
+                    owner: Owner::Function(id),
+                    index,
+                },
+            ..
+        } = program.signatures[function].params[0].ty
+        else {
+            unreachable!("checked Drop descriptor origin");
+        };
+        assert_eq!(id, function, "Drop receiver origin namespace");
+        assert!(
+            origins[index].replace(receiver).is_none(),
+            "distinct receiver origin"
+        );
         let origins = origins
             .into_iter()
             .map(|o| o.expect("complete Drop origin vector"))

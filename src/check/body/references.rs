@@ -3,7 +3,7 @@ mod tests;
 
 use super::FunctionChecker;
 use crate::ir::{
-    Expr, ExprKind, Passing, Place, PlaceRoot, Ty,
+    Expr, ExprKind, Place, PlaceRoot, Ty,
     loans::{Access, LoanId, Target},
     origins::Origin,
 };
@@ -406,9 +406,8 @@ impl FunctionChecker<'_> {
 
     fn shared_storage(&self, storage: Option<&Place>) -> bool {
         storage.is_some_and(|place| match &place.root {
-            PlaceRoot::Local(local) => self.locals[*local].parameter == Some(Passing::Shared),
             PlaceRoot::Through { access, .. } => *access == Access::Shared,
-            PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
+            PlaceRoot::Local(_) | PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
         })
     }
 

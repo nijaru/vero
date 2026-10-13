@@ -65,7 +65,7 @@ fn native_text_transfers_bytes_returns_invalid_owners_and_appends_valid_text() {
 import std.text
 type Text=text.Text
 struct Mark{number:I64}
-impl Drop for Mark{fn drop(mut self:Mark)->Unit{let _=print_i64(self.number)}}
+impl Drop for Mark{fn drop(self:&mut Mark)->Unit{let _=print_i64(self.number)}}
 fn reject()->Result[I64,text.InvalidText]{let _guard=Mark{number:99};var raw=bytes();raw.push(65);raw.push(255);let value=Text.from_bytes(move raw)?;Ok(I64.from(value.len()))}
 fn main()->Result[I64,text.InvalidText]{
     var raw=bytes()

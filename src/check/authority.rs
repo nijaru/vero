@@ -358,11 +358,11 @@ mod tests {
 #[copy]
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
-fn forward['a](move input:List[&'a I64])->List[&'a I64]{move input}
+fn forward['a](input:List[&'a I64])->List[&'a I64]{move input}
 fn empty_forward['a](anchor:&'a I64)->List[&'a I64]{forward(empty(anchor))}
-fn append['a](mut target:List[&'a I64],value:&'a I64)->Unit{target.push(value)}
-fn install['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append(target,value);target}
-fn append_ref['a,'slot](move target:&'slot mut List[&'a I64],value:&'a I64)->Unit
+fn append['a](target:&mut List[&'a I64],value:&'a I64)->Unit{target.push(value)}
+fn install['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append(&mut target,value);target}
+fn append_ref['a,'slot](target:&'slot mut List[&'a I64],value:&'a I64)->Unit
 where 'a:'slot{target.push(value)}
 fn install_ref['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append_ref(&mut target,value);target}
 fn make['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{
@@ -370,7 +370,7 @@ fn make['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{
     values.push(Choice.A(a));values.push(Choice.Empty);values.push(Choice.B(b))
     values
 }
-fn pass['a](move values:List[Choice['a]])->List[Choice['a]]{move values}
+fn pass['a](values:List[Choice['a]])->List[Choice['a]]{move values}
 fn round['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{pass(make(a,b))}
 fn main()->I64{0}
 "#).unwrap();
@@ -418,7 +418,10 @@ fn main()->I64{0}
             );
         }
         for (name, port) in [
-            ("append", Port::Slot(Incoming::new(0, vec![Element]))),
+            (
+                "append",
+                Port::Slot(Incoming::new(0, vec![]).contents(&[Element])),
+            ),
             (
                 "append_ref",
                 Port::Slot(Incoming::new(0, vec![]).contents(&[Element])),
@@ -537,10 +540,10 @@ fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
 fn unknown['a](anchor:&'a I64)->List[&'a I64]{unknown(anchor)}
 fn never['a](anchor:&'a I64)->List[&'a I64]{loop{}}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
-fn select['a](move left:List[&'a I64],move right:List[&'a I64],flag:Bool)->List[&'a I64]{if flag{left}else{right}}
+fn select['a](left:List[&'a I64],right:List[&'a I64],flag:Bool)->List[&'a I64]{if flag{left}else{right}}
 fn mixed['a](anchor:&'a I64)->List[&'a I64]{select(empty(anchor),unknown(anchor),true)}
-fn clear['a](mut target:List[&'a I64])->Unit{target=list()}
-fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(target);target}
+fn clear['a](target:&mut List[&'a I64])->Unit{*target=list()}
+fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(&mut target);target}
 fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
     values.push(Choice.A(anchor));values.push(ghost(anchor))
@@ -600,8 +603,8 @@ fn independent['a](v:&'a List[&'a I64])->List[&'a I64]{let ignored=ghost(v).at(0
 fn copied_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*ghost_opt(&value)}
 fn direct_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*(&value)}
 struct Edit['a]{value:&'a mut I64}
-fn id['a,'slot](move p:&'slot mut Edit['a])->&'slot mut Edit['a] where 'a:'slot{move p}
-fn current['a,'slot](move p:&'slot mut Edit['a])->I64 where 'a:'slot{
+fn id['a,'slot](p:&'slot mut Edit['a])->&'slot mut Edit['a] where 'a:'slot{move p}
+fn current['a,'slot](p:&'slot mut Edit['a])->I64 where 'a:'slot{
     let chosen=id(move p)
     *chosen.value=*chosen.value+1
     *chosen.value
@@ -658,16 +661,16 @@ fn main()->I64{0}
     #[test]
     fn unconditional_data_requires_every_exit_and_current_payload_presence() {
         let program=crate::check_source(r#"
-fn same['a](move p:&'a mut I64)->&'a mut I64{move p}
-fn forwarded['a](move p:&'a mut I64)->&'a mut I64{same(move p)}
-fn choose['a](move p:&'a mut I64,move q:&'a mut I64,flag:Bool)->&'a mut I64{if flag{move p}else{move q}}
+fn same['a](p:&'a mut I64)->&'a mut I64{move p}
+fn forwarded['a](p:&'a mut I64)->&'a mut I64{same(move p)}
+fn choose['a](p:&'a mut I64,q:&'a mut I64,flag:Bool)->&'a mut I64{if flag{move p}else{move q}}
 fn optional['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{if flag{Ok(p)}else{Err(IoError.Read)}}
 fn certain['a](p:&'a I64)->Result[&'a I64,IoError]{Ok(p)}
 fn opaque['a](p:&'a I64)->Result[&'a I64,IoError]{certain(p)}
-fn frozen['a](mut old:&'a I64,move replacement:&'a I64)->&'a I64{let result=old;old=move replacement;result}
+fn frozen['a](old:&mut &'a I64,replacement:&'a I64)->&'a I64{let result=*old;*old=move replacement;result}
 fn early['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{if flag{return Err(IoError.Read)};Ok(p)}
 fn propagated['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{optional(p,flag)?;Ok(p)}
-fn cycle['a](move p:&'a mut I64)->&'a mut I64{cycle(move p)}
+fn cycle['a](p:&'a mut I64)->&'a mut I64{cycle(move p)}
 fn main()->I64{0}
 "#).unwrap();
         let data = |name: &str| {
@@ -686,7 +689,7 @@ fn main()->I64{0}
         for name in ["optional", "early", "propagated", "opaque", "cycle"] {
             assert!(data(name).is_empty(), "{name}");
         }
-        assert!(data("frozen").contains(&Port::Slot(Incoming::new(0, vec![]))));
+        assert!(data("frozen").contains(&Port::Slot(Incoming::new(0, vec![]).contents(&[]))));
     }
 
     #[test]
@@ -739,12 +742,15 @@ fn main()->I64{0}
 
     #[test]
     fn exclusive_conditional_certificates_do_not_manufacture_physical_data() {
-        let program=crate::check_source(r#"
+        let program = crate::check_source(
+            r#"
 enum Hold['a]{Empty,Full(&'a mut I64)}
-fn unwrap['a](move v:Hold['a])->&'a mut I64{match move v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
+fn unwrap['a](v:Hold['a])->&'a mut I64{match move v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
 fn phantom()->&'static mut I64{let empty:Hold['static]=Hold.Empty;unwrap(move empty)}
 fn main()->I64{0}
-"#).unwrap();
+"#,
+        )
+        .unwrap();
         let id = program
             .signatures
             .iter()
@@ -778,11 +784,11 @@ fn empty_forward['a]()->Opt['a]{let v:Opt['a]=Opt.None;identity(v)}
 fn selected['a](v:Opt['a])->&'a I64{match forward(v){Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
 fn early['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{if flag{return Err(IoError.Read)};Ok(forward(v))}
 fn propagate['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{early(v,flag)?;Ok(forward(v))}
-fn clear['a](mut v:Opt['a])->Unit{v=Opt.None}
-fn rebind['r,'a](move mut p:&'r mut Opt['a],move next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{*p=Opt.None;p=move next;result}
+fn clear['a](v:&mut Opt['a])->Unit{*v=Opt.None}
+fn rebind['r,'a](var p:&'r mut Opt['a],next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{*p=Opt.None;p=move next;result}
 fn ghost()->&'static I64{ghost()}
-fn broken(mut v:Opt['static])->Unit{v=Opt.Some(ghost())}
-fn invalidated()->Opt['static]{var v:Opt['static]=Opt.None;broken(v);v}
+fn broken(v:&mut Opt['static])->Unit{*v=Opt.Some(ghost())}
+fn invalidated()->Opt['static]{var v:Opt['static]=Opt.None;broken(&mut v);v}
 fn loop_value()->Opt['static]{loop_value()}
 fn loop_forward()->Opt['static]{loop_value()}
 fn main()->I64{0}
@@ -818,10 +824,9 @@ fn main()->I64{0}
             assert!(facts(name).data_when_present.contains(&nested), "{name}");
             assert!(!facts(name).data.contains(&nested), "{name}");
         }
-        let slot = Port::Slot(Incoming::new(
-            0,
-            vec![crate::ir::borrowing::Component::Variant(1)],
-        ));
+        let slot = Port::Slot(
+            Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Variant(1)]),
+        );
         assert!(facts("clear").data_when_present.contains(&slot));
         let original = Port::Slot(
             Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Variant(1)]),
@@ -845,9 +850,9 @@ fn main()->I64{0}
             r#"
 enum Side{Missing,Bad,Good}
 fn ghost()->&'static mut I64{ghost()}
-fn cyclic['a](move p:&'a mut I64)->&'a mut I64{cyclic(move p)}
-fn mixed(move p:&'static mut I64,flag:Bool)->&'static mut I64{if flag{ghost()}else{move p}}
-fn combine(move p:&'static mut I64,side:Side)->&'static mut I64{
+fn cyclic['a](p:&'a mut I64)->&'a mut I64{cyclic(move p)}
+fn mixed(p:&'static mut I64,flag:Bool)->&'static mut I64{if flag{ghost()}else{move p}}
+fn combine(p:&'static mut I64,side:Side)->&'static mut I64{
     match side{Side.Missing=>{ghost()},Side.Bad=>{cyclic(move p)},Side.Good=>{move p}}
 }
 fn main()->I64{0}
@@ -874,33 +879,33 @@ fn main()->I64{0}
 fn step(first:Bool)->Result[I64,IoError]{
     if first {Err(IoError.Open)}else{Ok(0)}
 }
-fn propagated['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
-    saved=parent.view()
+fn propagated['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+    *saved=parent.view()
     step(first)?
-    saved=b"fixed"
+    *saved=b"fixed"
     Ok(0)
 }
-fn returned['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
-    saved=parent.view()
+fn returned['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+    *saved=parent.view()
     if first {return Err(IoError.Open)}
-    saved=b"fixed"
+    *saved=b"fixed"
     Ok(0)
 }
-fn cleared['a](mut saved:ByteView['a],mut parent:&'a mut Bytes,first:Bool)->Result[I64,IoError]{
-    saved=parent.view()
-    saved=b"fixed"
+fn cleared['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+    *saved=parent.view()
+    *saved=b"fixed"
     step(first)?
     Ok(0)
 }
-fn fallthrough['a](mut saved:ByteView['a],mut parent:&'a mut Bytes)->Unit{
-    saved=parent.view()
+fn fallthrough['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->Unit{
+    *saved=parent.view()
 }
 fn main()->I64{0}
 "#,
         )
         .unwrap();
-        let saved = Port::Slot(Incoming::new(0, vec![]));
-        let parent = Port::Slot(Incoming::new(1, vec![]));
+        let saved = Port::Slot(Incoming::new(0, vec![]).contents(&[]));
+        let parent = Port::Slot(Incoming::new(1, vec![]).contents(&[]));
         for name in ["propagated", "returned", "cleared", "fallthrough"] {
             let id = program
                 .signatures

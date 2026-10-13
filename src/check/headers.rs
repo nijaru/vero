@@ -6,9 +6,8 @@ use super::{
     well_formed,
 };
 use crate::{
-    ast::Mode,
     ir::{
-        self, CheckedProgram, Ty,
+        self, CheckedProgram,
         origins::{Origin, Owner},
     },
     source::{Diagnostic, Result},
@@ -68,8 +67,6 @@ pub(super) fn check(
             well_formed::check(program, &ty, &mut bounds, true, parameter.span)?;
             params.push(ir::Param {
                 name: parameter.name.clone(),
-                // Freeze only after ALL input well-formedness facts are known.
-                passing: ir::Passing::Shared,
                 mutable: parameter.mutable,
                 ty,
             });
@@ -133,30 +130,8 @@ pub(super) fn check(
             function.result.span,
         )?;
         parameters::validate_copy(program, &signature.type_requirements, function.span)?;
-        let passes = signature
-            .params
-            .iter()
-            .zip(&function.params)
-            .map(|(parameter, syntax)| parameter_passing(program, syntax.mode, &parameter.ty))
-            .collect::<Vec<_>>();
-        for (parameter, pass) in program.signatures[function_id]
-            .params
-            .iter_mut()
-            .zip(passes)
-        {
-            parameter.passing = pass;
-        }
     }
     Ok(())
-}
-
-fn parameter_passing(program: &CheckedProgram, mode: Mode, ty: &Ty) -> ir::Passing {
-    match mode {
-        Mode::Read if program.copyable(ty) => ir::Passing::ReadCopy,
-        Mode::Read => ir::Passing::Shared,
-        Mode::Mut => ir::Passing::Exclusive,
-        Mode::Take => ir::Passing::Take,
-    }
 }
 
 #[cfg(test)]

@@ -1,12 +1,5 @@
 use crate::source::Span;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Read,
-    Mut,
-    Take,
-}
-
 #[derive(Clone, Debug)]
 pub struct OriginExpr {
     pub name: String,
@@ -160,7 +153,6 @@ pub struct Function {
 #[derive(Clone, Debug)]
 pub struct Param {
     pub name: String,
-    pub mode: Mode,
     pub mutable: bool,
     pub ty: TypeExpr,
     pub span: Span,

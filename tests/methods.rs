@@ -14,29 +14,30 @@ impl Counter {
     fn len(self:Counter)->I64 { self.value }
     fn read_ref(c:&Counter)->I64 { c.value }
     fn from['a](n:&'a I64)->Counter { Counter{value:*n} }
-    fn take(move self:Counter)->I64 { self.value }
-    fn add(mut self:Counter,n:I64)->Unit { self.value=self.value+n }
+    fn take(self:Counter)->I64 { self.value }
+    fn add(self:&mut Counter,n:I64)->Unit { self.value=self.value+n }
     fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
-    fn bump['a](move self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
-    fn inspect['a](self:&'a mut Counter)->I64 { self.value }
+    fn bump['a](self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    fn inspect['a](self:&'a Counter)->I64 { self.value }
     fn independent['a,'b](self:&'b Counter,n:&'a I64)->&'a I64 { n }
-    fn slot['a](mut self:&'a mut Counter)->Unit { self.value=self.value+1 }
+    fn slot['a](slot:&'a mut &mut Counter)->Unit { slot.value=slot.value+1 }
 }
 "#;
     for body in [
         "var c=Counter.new(1);c.add(2);let n=c.get();let p=c.peek();*p+n",
-        "var c=Counter.new(1);c.bump(2);var r=&mut c;r.bump(3);r.slot();r.inspect()",
+        "var c=Counter.new(1);c.bump(2);var r=&mut c;r.bump(3);Counter.slot(&mut r);r.inspect()",
         "var c=Counter.new(1);let r=&c;r.get()",
         "var c=Counter.new(1);let r=&mut c;r.inspect();r.bump(2);0",
         "let c=Counter.new(1);let p=c.peek['_]();*p",
         "let c=Counter.new(1);let n=(move c).take();c.get()+n",
         "let c=Counter.new(1);c.take()",
         "let c=Counter.new(1);Counter.read_ref(&c)",
-        "var c=Counter.new(1);Counter.add(c,2);Counter.get(c)",
+        "var c=Counter.new(1);Counter.add(&mut c,2);Counter.get(c)",
         "var c=Counter.new(1);(&mut c).bump(2);c.get()",
+        "var c=Counter.new(1);c.inspect()",
         "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",
         "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
-        "var c=Counter.new(1);var r=&mut c;let p=&mut r;p.slot();p.inspect()",
+        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(p);p.inspect()",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
@@ -47,15 +48,17 @@ impl Counter {
         ("let c=Counter.new(1);c.add(2);0", "B004"),
         ("let c=Counter.new(1);c.bump(2);0", "B004"),
         ("var c=Counter.new(1);c.slot();0", "T001"),
-        ("var c=Counter.new(1);(&mut c).slot();0", "B004"),
+        ("var c=Counter.new(1);Counter.slot(&mut (&mut c));0", "B004"),
         ("let p=Counter.new(1).peek();*p", "B003"),
         ("let c=Counter.new(1);let p=c.peek['static]();*p", "B003"),
-        ("var c=Counter.new(1);c.inspect()", "T001"),
         (
             "var c=Counter.new(1);let r=&mut c;let p=&r;p.bump(1);0",
             "B004",
         ),
-        ("var c=Counter.new(1);let r=&mut c;r.slot();0", "B004"),
+        (
+            "var c=Counter.new(1);let r=&mut c;Counter.slot(&mut r);0",
+            "B004",
+        ),
         ("var c=Counter.new(1);let r=&c;r.bump(1);0", "B004"),
         ("var c=Counter.new(1);let p=c.peek();c.add(1);*p", "B002"),
         ("var c=Counter.new(1);Counter.get()", "T001"),
@@ -81,7 +84,7 @@ impl Counter {
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "T001");
     }
-    for parameter in ["self:Counter", "mut self:Counter"] {
+    for parameter in ["self:Counter", "var self:Counter"] {
         let source = format!(
             "{declarations}\nimpl Counter{{fn bad['a]({parameter})->&'a I64{{&self.value}}}}\nfn main()->I64{{0}}"
         );
@@ -89,7 +92,7 @@ impl Counter {
     }
     for body in ["self.value=1", "self.bump(1)"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a mut Counter)->Unit{{{body}}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a Counter)->Unit{{{body}}}}}\nfn main()->I64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B004");
     }
@@ -98,7 +101,9 @@ impl Counter {
 #[test]
 fn native_methods_use_existing_calls_borrows_slots_and_owned_cleanup() {
     let directory = Directory::new();
-    directory.write("counter.vro", r#"
+    directory.write(
+        "counter.vro",
+        r#"
 #[copy]
 pub struct Counter { value:I64 }
 pub type Count=Counter
@@ -106,28 +111,29 @@ impl Counter {
     pub fn new(value:I64)->Counter { Counter{value:value} }
     pub fn get(self:Counter)->I64 { self.value }
     pub fn snapshot(self:Counter,n:I64)->I64 { self.value+n }
-    pub fn add(mut self:Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn add(self:&mut Counter,n:I64)->Unit { self.value=self.value+n }
     pub fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
-    pub fn bump['a](move self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
-    pub fn inspect['a](self:&'a mut Counter)->I64 { self.value }
-    pub fn redirect['a](mut self:&'a mut Counter,move other:&'a mut Counter)->Unit { self=move other }
+    pub fn bump['a](self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn inspect['a](self:&'a Counter)->I64 { self.value }
+    pub fn redirect['a](slot:&mut &'a mut Counter,other:&'a mut Counter)->Unit { *slot=move other }
     fn hidden(self:Counter)->I64 { self.value }
 }
 pub struct Bag { data:Bytes }
 impl Bag {
     pub fn new()->Bag { var b=bytes();b.push(65);Bag{data:move b} }
-    pub fn len(self:Bag)->I64 { I64.from(self.data.len()) }
-    pub fn try_len(self:Bag)->Result[I64,IoError] { Ok(I64.from(self.data.len())) }
-    pub fn consume(move self:Bag)->I64 { I64.from(self.data.len()) }
-    pub fn append(move mut self:Bag)->Bag { self.data.push(66);move self }
+    pub fn len(self:&Bag)->I64 { I64.from(self.data.len()) }
+    pub fn try_len(self:&Bag)->Result[I64,IoError] { Ok(I64.from(self.data.len())) }
+    pub fn consume(self:Bag)->I64 { I64.from(self.data.len()) }
+    pub fn append(var self:Bag)->Bag { self.data.push(66);move self }
 }
 impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }
 pub enum Code { Ready(I64), Empty }
 impl Code {
     pub fn new(n:I64)->Code { Code.Ready(n) }
-    pub fn value(self:Code)->I64 { match self { Code.Ready(n)=>{n},Code.Empty=>{0} } }
+    pub fn value(self:&Code)->I64 { match self { Code.Ready(n)=>{n},Code.Empty=>{0} } }
 }
-"#);
+"#,
+    );
     let binary = directory.build(
         r#"
 import "counter.vro" as c
@@ -142,7 +148,7 @@ fn main()->Result[I64,IoError] {
     r.bump(1)
     print_i64(r.inspect())?
     var b=c.Counter.new(9)
-    r.redirect(&mut b)
+    c.Counter.redirect(&mut r,&mut b)
     r.bump(1)
     print_i64(a.get())?
     print_i64(b.get())?

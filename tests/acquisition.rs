@@ -8,18 +8,18 @@ fn declared_contracts_acquire_owners_and_explicit_reference_arguments() {
     let declarations = r#"
 struct Packet { bytes: Bytes }
 impl Packet {
-    fn take(move self: Packet) -> Bytes { let Packet { bytes } = self; bytes }
+    fn take(self: Packet) -> Bytes { let Packet { bytes } = self; bytes }
 }
-fn relay(move bytes: Bytes) -> Bytes { bytes }
+fn relay(bytes: Bytes) -> Bytes { bytes }
 fn shared(value: &I64) -> I64 { *value }
 fn nested(value: & &I64) -> I64 { **value }
 fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
-fn lend(move value: &mut I64) -> &mut I64 { value }
-fn scalar(mut value: I64) -> Unit { value = value + 1 }
-fn redirect['a](mut slot: &'a mut I64, move other: &'a mut I64) -> Unit { slot = other }
+fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn lend(value: &mut I64) -> &mut I64 { value }
+fn scalar(value: &mut I64) -> Unit { *value = *value + 1 }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> Unit { *slot = other }
 struct Holder['a] { p: &'a I64 }
-fn hold['a,'b](move slot: &'b mut Holder['a]) -> &'b mut Holder['a] { slot }
+fn hold['a,'b](slot: &'b mut Holder['a]) -> &'b mut Holder['a] { slot }
 fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
 "#;
     for body in [
@@ -35,8 +35,8 @@ fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
         "let n=7;let r=&n;let p=inside(&r);*p",
         "var n=1;let parent=&mut n;edit(&mut *parent);edit(&mut *parent);*parent",
         "var n=1;let parent=&mut n;let child=lend(&mut *parent);*child=4;*parent",
-        "var n=1;edit(&mut n);scalar(n);n",
-        "var n=1;var m=2;var p=&mut n;let q=&mut m;redirect(p,&mut *q);*p=7;*q",
+        "var n=1;edit(&mut n);scalar(&mut n);n",
+        "var n=1;var m=2;var p=&mut n;let q=&mut m;redirect(&mut p,&mut *q);*p=7;*q",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
@@ -48,7 +48,7 @@ fn ordinary_arguments_do_not_inherit_receiver_adjustment() {
     let declarations = r#"
 fn read(value:&I64)->I64{*value}
 fn nested(value:& &I64)->I64{**value}
-fn relay(move value:&mut I64)->&mut I64{value}
+fn relay(value:&mut I64)->&mut I64{value}
 fn reference[T](value:&T)->&T{value}
 struct Counter{n:I64}
 impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
@@ -88,17 +88,17 @@ impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
 fn inferred_acquisition_never_repairs_invalid_ownership_or_authority() {
     let declarations = r#"
 struct Item { n: I64 }
-impl Drop for Item { fn drop(mut self: Item) -> Unit {} }
-impl Item { fn take(move self: Item) -> I64 { self.n } }
+impl Drop for Item { fn drop(self: &mut Item) -> Unit {} }
+impl Item { fn take(self: Item) -> I64 { self.n } }
 #[copy]
 struct Counter { n: I64 }
-impl Counter { fn take(move self: Counter) -> I64 { self.n } }
-fn number(move n: I64) -> I64 { n }
-fn take(move bytes: Bytes) -> Unit {}
+impl Counter { fn take(self: Counter) -> I64 { self.n } }
+fn number(n: I64) -> I64 { n }
+fn take(bytes: Bytes) -> Unit {}
 fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(move value: &mut I64) -> Unit { *value = 2 }
-fn lend(move value: &mut I64) -> &mut I64 { value }
-fn redirect['a](mut slot: &'a mut I64, move other: &'a mut I64) -> Unit { slot = other }
+fn edit(value: &mut I64) -> Unit { *value = 2 }
+fn lend(value: &mut I64) -> &mut I64 { value }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> Unit { *slot = other }
 "#;
     for (body, code) in [
         ("let a=bytes();let b=a;I64.from(a.len()+b.len())", "B001"),
@@ -143,17 +143,21 @@ fn redirect['a](mut slot: &'a mut I64, move other: &'a mut I64) -> Unit { slot =
             "var n=7;let p=&mut n;var refs:List[&mut I64]=list();refs.push(p);0",
             "T010",
         ),
-        ("var n=1;var m=2;let p=&mut n;redirect(p,&mut m);0", "B004"),
-        ("var n=1;var m=2;redirect(n,&mut m);0", "T001"),
+        (
+            "var n=1;var m=2;let p=&mut n;redirect(&mut p,&mut m);0",
+            "B004",
+        ),
+        ("var n=1;var m=2;redirect(&mut n,&mut m);0", "T001"),
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted {body}"));
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
-    let error = vero::check_source("fn steal(input:Bytes)->Bytes{input}\nfn main()->I64{0}")
+    vero::check_source("fn relay(input:Bytes)->Bytes{input}\nfn main()->I64{0}").unwrap();
+    let error = vero::check_source("fn steal(input:&Bytes)->Bytes{*input}\nfn main()->I64{0}")
         .err()
-        .expect("read parameter is borrowed storage");
+        .expect("shared inspector cannot transfer borrowed storage");
     assert_eq!(error.code, "B001");
 }
 
@@ -163,15 +167,16 @@ fn native_implicit_and_explicit_transfers_preserve_cleanup_and_reborrowing() {
     let source = r#"
 struct Item { id: I64 }
 impl Drop for Item {
-    fn drop(mut self: Item) -> Unit { let _ = print_i64(self.id) }
+    fn drop(self: &mut Item) -> Unit { let _ = print_i64(self.id) }
 }
 impl Item {
-    fn take(move self: Item) -> I64 { self.id }
+    fn take(self: Item) -> I64 { self.id }
 }
 struct Packet { item: Item }
-fn relay(move item: Item) -> Item { item }
-fn edit(move value: &mut I64) -> Unit { *value = *value + 1 }
-fn lend(move value: &mut I64) -> &mut I64 { value }
+fn relay(item: Item) -> Item { item }
+fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn lend(value: &mut I64) -> &mut I64 { value }
+fn scalar(var value: I64) -> I64 { value = value + 1; value }
 fn shared(value: &I64) -> I64 { *value }
 fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
 fn main() -> Result[I64, IoError] {
@@ -192,6 +197,8 @@ fn main() -> Result[I64, IoError] {
     let transferred = lend(parent)
     *transferred = 8
     print_i64(*transferred)?
+    print_i64(scalar(*transferred))?
+    print_i64(*transferred)?
     let last = Item { id: 22 }
     Ok(0)
 }
@@ -201,7 +208,7 @@ fn main() -> Result[I64, IoError] {
         expect(
             &Command::new(executable).output().unwrap(),
             0,
-            b"11\n11\n7\n8\n22\n",
+            b"11\n11\n7\n8\n9\n8\n22\n",
             b"",
         );
     }

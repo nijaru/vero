@@ -290,74 +290,79 @@ mod tests {
 
     #[test]
     fn noncontinuing_operands_do_not_publish_hypothetical_exits() {
-        for (body, result, passing, publishes) in [
-            ("loop{break move p}", "&'a mut I64", "move", true),
-            ("loop{break {return move p}}", "&'a mut I64", "move", true),
+        for (body, result, input, publishes) in [
+            ("loop{break move p}", "&'a mut I64", "value", true),
+            ("loop{break {return move p}}", "&'a mut I64", "value", true),
             (
                 "loop{if stop(){break move p}else{break move p}}",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
             (
                 "loop{target(stop(),{break move p})}",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
-            ("while {continue}{}", "Unit", "mut", false),
-            ("while {break}{}", "Unit", "mut", true),
+            ("while {continue}{}", "Unit", "slot", false),
+            ("while {break}{}", "Unit", "slot", true),
             (
                 "target({return move p},stop())",
                 "&'a mut I64",
-                "move",
+                "value",
                 true,
             ),
             (
                 "target(stop(),{return move p})",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
-            ("stop()+{return move p}", "&'a mut I64", "move", false),
+            ("stop()+{return move p}", "&'a mut I64", "value", false),
             (
                 "Pair{a:stop(),b:{return move p}}",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
             (
                 "read_file(stop(),{return move p})",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
             (
                 "if stop(){return move p}else{return move p}",
                 "&'a mut I64",
-                "move",
+                "value",
                 false,
             ),
-            ("while stop(){return move p}", "&'a mut I64", "move", false),
+            ("while stop(){return move p}", "&'a mut I64", "value", false),
             (
-                "if stop(){let r:Result[Unit,&'a I64]=Err(&*p);r?;}else{()}",
-                "Result[Unit,&'a I64]",
-                "mut",
+                "if stop(){let r:Result[Unit,&'slot I64]=Err(&**p);r?;}else{()}",
+                "Result[Unit,&'slot I64]",
+                "slot",
                 false,
             ),
-            ("if {return move p}{}", "&'a mut I64", "move", true),
-            ("while {return move p}{}", "&'a mut I64", "move", true),
+            ("if {return move p}{}", "&'a mut I64", "value", true),
+            ("while {return move p}{}", "&'a mut I64", "value", true),
             (
-                "if {let r:Result[Never,&'a I64]=Err(&*p);r?}{}",
-                "Result[Unit,&'a I64]",
-                "mut",
+                "if {let r:Result[Never,&'slot I64]=Err(&**p);r?}{}",
+                "Result[Unit,&'slot I64]",
+                "slot",
                 true,
             ),
         ] {
             // Error payloads here are Shared (Ex beneath Result is guarded).
             // A continuing Ex caller slot still provides an observable port.
+            let header = if input == "slot" {
+                "fn ghost['a,'slot](p:&'slot mut &'a mut I64)"
+            } else {
+                "fn ghost['a](p:&'a mut I64)"
+            };
             let source = format!(
-                "struct Pair{{a:I64,b:I64}}\nfn stop()->Never{{stop()}}\nfn ghost['a]({passing} p:&'a mut I64)->{result}{{{body}}}\nfn target(a:I64,b:I64)->I64{{a+b}}\nfn main()->I64{{0}}"
+                "struct Pair{{a:I64,b:I64}}\nfn stop()->Never{{stop()}}\n{header}->{result}{{{body}}}\nfn target(a:I64,b:I64)->I64{{a+b}}\nfn main()->I64{{0}}"
             );
             let syntax = crate::parser::parse(&source, 0).unwrap();
             let program = crate::check::check(&[crate::check::Input {
@@ -368,8 +373,8 @@ mod tests {
             }])
             .unwrap();
             let expected = if publishes {
-                BTreeSet::from([if passing == "mut" {
-                    Port::Slot(Incoming::new(0, vec![]))
+                BTreeSet::from([if input == "slot" {
+                    Port::Slot(Incoming::new(0, vec![]).contents(&[]))
                 } else {
                     Port::Result(vec![])
                 }])
@@ -394,8 +399,8 @@ mod tests {
         let syntax = crate::parser::parse(
             r#"
             struct Row['data] { v: ByteView['data] }
-            fn rebind['row,'data](move mut old: &'row mut Row['data],
-                move replacement: &'row mut Row['data]) -> &'row mut ByteView['data]
+            fn rebind['row,'data](var old: &'row mut Row['data],
+                replacement: &'row mut Row['data]) -> &'row mut ByteView['data]
             where 'data:'row {
                 old = move replacement
                 &mut old.v

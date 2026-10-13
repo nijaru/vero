@@ -6,7 +6,7 @@
 - Use [docs/README.md](docs/README.md) to select references. For semantic work, read
   the constitution and affected core-design contracts; read the roadmap for sequencing.
 - The 2026-10-12 value/reference redesign is the accepted baseline. The compiler is
-  still mode-based. [docs/language.md](docs/language.md) describes actual support;
+  partially migrated. [docs/language.md](docs/language.md) describes actual support;
   core-design owns intended meaning. Compiler architecture/backend describe existing
   implementation, not constraints to preserve. Do not implement retired read/mut/take,
   unified nonowning read, no_copy, or private-body call privileges from old records.

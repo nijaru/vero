@@ -427,19 +427,12 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new();
         while !self.at(&Kind::RParen) {
             let param_start = self.peek().span;
-            let mode = if self.eat(&Kind::Mut).is_some() {
-                Mode::Mut
-            } else if self.eat(&Kind::Move).is_some() {
-                Mode::Take
-            } else {
-                Mode::Read
-            };
-            self.newlines();
-            let mutable =
-                mode == Mode::Mut || (mode == Mode::Take && self.eat(&Kind::Mut).is_some());
-            if mode == Mode::Mut && self.at(&Kind::Move) {
-                return Err(self.error("use move mut, not mut move, for writable ownership"));
+            if self.at(&Kind::Mut) || self.at(&Kind::Move) {
+                return Err(self.error(
+                    "parameters own values; use var for writable bindings or & and &mut in the type",
+                ));
             }
+            let mutable = self.eat(&Kind::Var).is_some();
             self.newlines();
             let (name, _) = self.name()?;
             self.newlines();
@@ -449,7 +442,6 @@ impl<'a> Parser<'a> {
             let span = param_start.join(ty.span);
             params.push(Param {
                 name,
-                mode,
                 mutable,
                 ty,
                 span,
@@ -1333,8 +1325,8 @@ mod tests {
     }
 
     #[test]
-    fn implementations_preserve_member_visibility_receiver_modes_and_spans() {
-        let source = "impl Counter {\n pub fn peek['a](move self:&'a mut Counter)->&'a I64 { &self.value }\n fn new()->Counter { Counter{value:0} }\n}";
+    fn implementations_preserve_member_visibility_receiver_bindings_and_spans() {
+        let source = "impl Counter {\n pub fn peek['a](self:&'a mut Counter)->&'a I64 { &self.value }\n fn new()->Counter { Counter{value:0} }\n}";
         let module = parse(source, 2).unwrap();
         let Decl::Implementation {
             ty,
@@ -1352,7 +1344,7 @@ mod tests {
         assert_eq!(functions.len(), 2);
         assert!(functions[0].public);
         assert_eq!(functions[0].params[0].name, "self");
-        assert_eq!(functions[0].params[0].mode, Mode::Take);
+        assert!(!functions[0].params[0].mutable);
         assert_eq!(functions[0].parameters[0].origin().unwrap().name, "a");
         assert!(source[functions[0].span.start..functions[0].span.end].starts_with("pub fn"));
         assert!(!functions[1].public);
@@ -1368,7 +1360,7 @@ mod tests {
 
     #[test]
     fn implementation_origins_and_bounds_scope_over_member_headers() {
-        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:Row['data])->ByteView['data]{self.data} }";
+        let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:&Row['data])->ByteView['data]{self.data} }";
         let module = parse(source, 0).unwrap();
         let Decl::Implementation {
             origins,
@@ -1747,7 +1739,7 @@ mod tests {
     }
 
     #[test]
-    fn records_enums_modes_imports_matches_and_typed_calls() {
+    fn records_enums_bindings_imports_matches_and_typed_calls() {
         let text = r#"import "rows.vro"
 pub struct Entry {
     pub
@@ -1758,9 +1750,9 @@ pub enum Event {
     Empty,
     Data(Entry)
 }
-pub fn handle(mut
-    state: rows.Index, move items: List[Int], event: Event, move
-    mut delta: I64) -> Result[Int, Error] {
+pub fn handle(var
+    state: rows.Index, items: List[Int], event: Event, var
+    delta: I64) -> Result[Int, Error] {
     let entry: Entry = rows.Entry{index: state, values: items}
     state.offset = 1
     match entry.read(move items)? {
@@ -1809,10 +1801,6 @@ pub fn handle(mut
             panic!()
         };
         assert!(function.public);
-        assert_eq!(
-            function.params.iter().map(|p| p.mode).collect::<Vec<_>>(),
-            [Mode::Mut, Mode::Take, Mode::Read, Mode::Take]
-        );
         assert_eq!(
             function
                 .params
@@ -1990,7 +1978,7 @@ pub fn handle(mut
 
     #[test]
     fn function_origin_headers_treat_newlines_as_whitespace_until_body() {
-        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nmove\nmut\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
+        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nvar\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
         let module = parse(text, 8).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -2016,7 +2004,6 @@ pub fn handle(mut
                 .collect::<Vec<_>>(),
             [("a", "out"), ("b", "out")]
         );
-        assert_eq!(function.params[0].mode, Mode::Take);
         assert!(function.params[0].mutable);
         assert_eq!(named(&function.result).0, ["ByteView"]);
         assert_eq!(&text[function.span.start..function.span.end], text);
@@ -2359,6 +2346,14 @@ pub fn handle(mut
     }
 
     #[test]
+    fn retired_parameter_modes_reject_at_the_source_boundary() {
+        for prefix in ["move", "mut", "move mut", "mut move", "read", "take"] {
+            let text = format!("fn f({prefix} x:I64)->Unit{{}}");
+            assert_eq!(parse(&text, 0).unwrap_err().code, "parse", "{text}");
+        }
+    }
+
+    #[test]
     fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
         for text in [
             "fn f[]() -> Unit {}",
@@ -2369,7 +2364,6 @@ pub fn handle(mut
             "fn f(x: &&Item) -> Unit {}",
             "fn f(x: &mut 'a Item) -> Unit {}",
             "fn f(x: ByteView[]) -> Unit {}",
-            "fn f(mut move x: Item) -> Unit {}",
             "fn f() -> Unit { g['a][ 'b ]() }",
             "fn f() -> Unit { g[]() }",
             "fn f() -> Unit { &'a x }",

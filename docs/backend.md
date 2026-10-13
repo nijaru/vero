@@ -4,7 +4,7 @@
 
 `src/backend/mlir.rs` lowers the opaque `CheckedProgram` to MLIR's LLVM,
 arithmetic, and control-flow dialects. Function, field, and variant IDs, types,
-parameter modes, lexical blocks, and explicit affine extractions come from the
+owned parameter types, lexical blocks, and checked Copy/Move acquisitions come from the
 checker. Lowering neither reparses source nor supplies missing semantics. The
 compilation's source table maps checked spans to static trap-location labels;
 source text is not used to recover operations or ownership facts.
@@ -14,7 +14,7 @@ Their machine identity uses the declaration and concrete physical type arguments
 origins erase only after checking. Calls, entry, and Drop hooks use remapped
 instance IDs, while source identities and proof ownership stay with declarations.
 Concrete field/payload types determine layout and destruction. Instance generation
-does not rerun type/access checking or rederive parameter modes, argument
+does not rerun type/access checking or rederive acquisition, receiver
 adjustment, pattern acquisition, or reachability. The supported generic contracts
 and remaining restrictions are in the [language reference](language.md#generic-functions).
 

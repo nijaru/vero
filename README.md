@@ -6,8 +6,8 @@ checks a program before lowering through MLIR/LLVM to a native executable. The l
 and APIs are unstable.
 
 **Migration boundary:** the accepted design is now an affine value language with
-explicit references and modular interfaces. The compiler still implements the earlier
-parameter-mode subset. [Core design](docs/core-design.md) owns the new contract;
+explicit references and modular interfaces. The compiler is partway through that
+breaking migration. [Core design](docs/core-design.md) owns the new contract;
 [language reference](docs/language.md) owns what actually works. The commands and
 example source below target the current compiler, not an unimplemented design example.
 

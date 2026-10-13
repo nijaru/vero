@@ -162,7 +162,6 @@ pub(crate) struct PreparedOperand {
 #[derive(Clone, Debug)]
 pub(crate) struct Param {
     pub name: String,
-    pub passing: Passing,
     pub mutable: bool,
     pub ty: Ty,
 }
@@ -666,7 +665,7 @@ pub(crate) struct Local {
     pub name: String,
     pub ty: Ty,
     pub mutable: bool,
-    pub parameter: Option<Passing>,
+    pub parameter: bool,
     pub depth: usize,
 }
 

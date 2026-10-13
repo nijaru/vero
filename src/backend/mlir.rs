@@ -210,39 +210,23 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let mut header = format!("  llvm.func internal @k_fn_{id}(%ctx: {PTR}");
         let mut param = 0;
         for local in &function.locals {
-            if let Some(passing) = local.parameter {
+            if local.parameter {
                 let parameter = &params[param];
                 let ty = &parameter.ty;
-                assert_eq!(passing, parameter.passing);
                 assert_eq!(local.mutable, parameter.mutable);
-                let borrowed = passing.borrowed();
-                let llvm = if borrowed {
-                    PTR.into()
-                } else {
-                    this.module.llvm(ty)
-                };
+                let llvm = this.module.llvm(ty);
                 write!(header, ", %arg{param}: {llvm}").unwrap();
-                let slot = if borrowed {
-                    Value {
-                        ptr: format!("%arg{param}"),
-                        ty: ty.clone(),
-                        storage: Storage::Borrowed,
-                    }
-                } else {
-                    let slot = this.slot(ty, false);
-                    let llvm = this.module.llvm(ty);
-                    writeln!(
-                        this.entry,
-                        "    llvm.store %arg{param}, {} : {llvm}, {PTR}",
-                        slot.ptr
-                    )
-                    .unwrap();
-                    if let Some(flag) = slot.cleanup_flag() {
-                        writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
-                        this.regions.register_parameter(slot.clone());
-                    }
-                    slot
-                };
+                let slot = this.slot(ty, false);
+                writeln!(
+                    this.entry,
+                    "    llvm.store %arg{param}, {} : {llvm}, {PTR}",
+                    slot.ptr
+                )
+                .unwrap();
+                if let Some(flag) = slot.cleanup_flag() {
+                    writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
+                    this.regions.register_parameter(slot.clone());
+                }
                 if !local.mutable && *ty == Ty::Bytes {
                     // Immutable parameter bindings cannot mutate their buffer. Snapshot
                     // while initialized; a later ownership transfer forbids any
@@ -1201,15 +1185,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
     }
     fn invocation(&mut self, target: Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
         if let Call::Function(id) = target {
+            assert_eq!(
+                args.len(),
+                self.module.instances.functions[id].signature.params.len()
+            );
             assert!(
                 args.iter()
-                    .map(|operand| operand.storage)
-                    .eq(self.module.instances.functions[id]
-                        .signature
-                        .params
-                        .iter()
-                        .map(|parameter| parameter.passing.storage())),
-                "call passing must match its checked signature"
+                    .all(|operand| operand.storage == OperandStorage::Owned),
+                "source calls own every input"
             );
         }
         let mut prepared = Vec::new();
@@ -1220,17 +1203,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
         match target {
             Call::Function(id) => {
                 let mut arguments = vec![("%ctx".into(), PTR.into())];
-                for (value, operand) in prepared.iter().zip(args) {
-                    if matches!(operand.storage, OperandStorage::Borrowed(_)) {
-                        arguments.push((value.ptr.clone(), PTR.into()));
-                    } else {
-                        arguments.push((self.load(value), self.module.llvm(&value.ty)));
-                    }
+                for value in &prepared {
+                    arguments.push((self.load(value), self.module.llvm(&value.ty)));
                 }
-                for (value, operand) in prepared.iter().zip(args) {
-                    if operand.storage == OperandStorage::Owned {
-                        self.initialized(value, false);
-                    }
+                for value in &prepared {
+                    self.initialized(value, false);
                 }
                 if self.module.program.inhabited(ty) {
                     let llvm = self.module.llvm(ty);
@@ -1614,10 +1591,25 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let schema = self.module.program.destruction(ty);
         if let Some(declaration) = schema.hook {
             let function = self.module.instances.root(declaration);
+            let signature = &self.module.instances.functions[function].signature;
+            assert_eq!(signature.params.len(), 1, "checked Drop receiver arity");
+            let receiver = signature.params[0].ty.clone();
+            assert!(
+                matches!(
+                    &receiver,
+                    Ty::Reference { access: crate::ir::loans::Access::Exclusive, referent, .. }
+                        if referent.physical() == ty.physical()
+                ),
+                "Drop receives a descriptor to this exact dying type"
+            );
+            assert_eq!(signature.result, Ty::Unit);
+            let argument = self.module.llvm(&receiver);
             let unit = self.module.llvm(&Ty::Unit);
+            // The dying storage address IS the reference value, not a slot
+            // containing one. The ordinary owned entry creates that slot.
             self.rt(
                 &format!("k_fn_{function}"),
-                &[("%ctx", PTR), (ptr, PTR)],
+                &[("%ctx", PTR), (ptr, &argument)],
                 Some(&unit),
             );
         }

@@ -15,6 +15,7 @@ pub(crate) enum Site {
     Source(Span),
     Adjustment(Span),
     Component(super::TypeVariable),
+    Destruction(super::loans::LoanId),
 }
 
 // Declaration parameters are rigid. Inferred origins identify a semantic use

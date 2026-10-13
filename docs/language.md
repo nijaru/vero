@@ -1,9 +1,9 @@
 # Implemented language subset
 
-**The compiler still implements the pre-redesign mode-based subset.** The accepted
-[value/reference design](core-design.md) is a breaking migration, not current syntax
-or a delivered feature list. This reference describes current compiler behavior;
-adopting the design alone did not migrate its ownership semantics.
+**The compiler is partway through the value/reference migration.** The accepted
+[value/reference design](core-design.md) includes contracts not yet implemented.
+This reference describes current compiler behavior; design acceptance alone does
+not establish compiler support.
 [Roadmap](roadmap.md) owns replacement order; [conformance](conformance.md) owns exact
 qualified source/platform checkpoints. Both the language and its APIs are unstable.
 
@@ -92,7 +92,7 @@ prelude name, but reserved primitive/builtin names cannot be declarations or imp
 ### Generic functions
 
 ```vero
-fn identity[T](move value: T) -> T { value }
+fn identity[T](value: T) -> T { value }
 fn reference[T](value: &T) -> &T { value }
 fn copied[T: Copy](value: &T) -> T { *value }
 fn main() -> I64 {
@@ -102,10 +102,10 @@ fn main() -> I64 {
 ```
 
 Every declaration is checked under rigid parameters, including unused functions.
-Unknown T grants no Copy, arithmetic, equality, or arbitrary members. Passing modes,
-argument adjustment, pattern acquisition, and reachability are frozen at declaration
-checking. A generic read remains lent when T later becomes Copy; a taking opaque T
-specialized to an exclusive reference transfers rather than gaining a reborrow.
+Unknown T grants no Copy, arithmetic, equality, or arbitrary members. Acquisition,
+receiver adjustment, pattern acquisition, and reachability are frozen at declaration
+checking. A generic body's transfer remains a transfer when T later becomes Copy;
+an owned opaque T specialized to an exclusive reference does not gain a reborrow.
 Specialization does not recheck source or rescue an invalid body/partial match.
 
 Whole-value transport preserves actual embedded loans, readonly exposure, suspension,
@@ -142,41 +142,40 @@ both components are Copy. Owning Bytes/List and exclusive references are affine.
 A descriptor owns neither its referent nor its destruction, and copying a marked
 borrowed aggregate preserves its embedded borrowing obligations.
 
-Current parameter modes are:
+Every parameter receives an owned value. Binding writability is separate from
+reference access:
 
-| Declaration | Current behavior |
+| Declaration | Behavior |
 |---|---|
-| `x: T` | Copy when proved in the declaration; otherwise shared nonowning access |
-| `mut x: T` | Exclusive access to caller storage |
-| `move x: T` | Take a value into an immutable local binding |
-| `move mut x: T` | Take a value into writable local storage |
+| `x: T` | Own T in immutable local storage |
+| `var x: T` | Own T in writable local storage |
+| `x: &T` | Own a shared descriptor; access T through that descriptor |
+| `x: &mut T` | Own an exclusive descriptor; mutate T without replacing x |
 
-Taking a Copy value still copies. Use exactly move mut, not mut move. A writable
-shared descriptor slot may be replaced without gaining permission to mutate its
-referent. An owned exclusive descriptor may exercise its referent even when its
-binding is immutable. The new `x:T` owning and `var x:T` parameter meanings are
-not implemented; do not reinterpret these current source examples as the redesign.
+Owning inputs copy when Copy is proved, otherwise transfer the whole affine owner.
+Replacing a parameter's local descriptor slot requires `var`; this never replaces
+the caller's descriptor slot. A descriptor does not own or destroy its referent.
+The retired `mut`, `move`, and `move mut` parameter prefixes reject.
 
 ```vero
-fn size(input: Bytes) -> U64 { input.len() }
-fn append(mut input: Bytes, byte: U8) -> Unit { input.push(byte) }
-fn consume(move input: Bytes) -> U64 { input.len() }
-fn extend(move mut input: Bytes) -> Bytes { input.push(65); input }
+fn size(input: &Bytes) -> U64 { input.len() }
+fn append(input: &mut Bytes, byte: U8) -> Unit { input.push(byte) }
+fn consume(input: Bytes) -> U64 { input.len() }
+fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
 
-Calls currently use `append(buffer,65)` and `consume(buffer)`: the signature selects
-borrow/copy/take, but ordinary inputs must have the written parameter's type.
+Write `append(&mut buffer,65)` to lend and `consume(buffer)` to transfer.
 Free, qualified, and intrinsic arguments never implicitly borrow, dereference, or
 reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as needed.
-A taking `&mut T` argument transfers an existing descriptor unless the caller creates
-a child; its written reference type does not request an automatic reborrow.
+An `&mut T` input transfers an existing descriptor unless the caller creates a child;
+its written reference type does not request an automatic reborrow.
 Ordinary mutable argument access is eager;
 `items.push(items.len())` or a free-function equivalent may reject B002 while staging
 the independent Copy argument succeeds. The old proposal to unify nonowning reads is
 superseded, not pending work to implement. The new immediate-call reservation protocol
 arrives with the value/reference migration.
 
-Bindings, constructor fields, taking arguments, returns, break/block results, ?, and
+Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
 expression move is optional in these current owning positions. Later use cannot change
 an invalid transfer into a clone or borrow. A whole writable owner can be reinitialized
@@ -230,9 +229,8 @@ Only dot receivers have implicit reference adjustment. Qualified calls such as
 | Receiver shape | Current dot adjustment |
 |---|---|
 | `self: &T` | Copy descriptor or shared-borrow a T place |
-| `self: &mut T` | Read an existing exclusive descriptor without exclusive referent use |
-| `move self: &mut T` | Reborrow writable T/existing descriptor, or transfer a fresh/explicitly moved descriptor |
-| `mut self: &mut T` | Borrow an existing writable descriptor slot; no invented temporary slot |
+| `self: &mut T` | Reborrow writable T/an existing descriptor, or transfer a fresh/explicitly moved descriptor |
+| `self: T` | Acquire T; Copy copies, otherwise a whole owner transfers |
 
 Excess receiver shells may dereference to the declared type under access checks.
 Readonly paths never grant exclusive authority; borrowed affine referents cannot be
@@ -502,18 +500,21 @@ independent source. Append does not revalidate existing text.
 
 Normal exits, including typed errors and loop jumps, destroy initialized owners once.
 Returned/break results transfer before cleanup. Locals use reverse declaration order;
-taken parameters follow in reverse parameter order; record fields use declaration
+owned parameters follow in reverse parameter order; record fields use declaration
 order; List elements ascending index; expression temporaries reverse completion order.
 Interleaved expression/lexical regions preserve prepared owners on early exits.
 Wildcards/remainders dispose at pattern completion; named `_guard` bindings retain
 lexical lifetime. A plain `let _` discard ends at its full expression.
 
 A defining module may implement the compiler-known Drop trait with
-`fn drop(mut self: Type) -> Unit`. It makes the type affine and runs before automatic
-field/payload cleanup. It cannot be directly called, take self, leave holes, or return
-an error; initialized replacement is allowed. Cleanup receives temporary writable
-authority even for an immutable owner, never permission through a shared reference.
-Origin-only Drop must cover all nominal origins under exactly its nominal bounds;
+`fn drop(self: &mut Type) -> Unit`. It makes the type affine and runs before automatic
+field/payload cleanup. The hook owns an exclusive descriptor to the exact dying
+storage, not ownership of Type. It cannot be directly called, extract the referent,
+leave holes, or return an error; initialized replacement is allowed. Cleanup has
+storage authority even for an immutable owner, never permission through a shared
+reference or a suspended embedded descriptor.
+Origin-only Drop must cover all nominal origins under exactly its nominal bounds,
+with an independent elided receiver origin;
 conditional/specialized and type-parameterized Drop implementations are unsupported.
 
 Drop conservatively uses the entire typed value, including borrowed referents, even
@@ -550,11 +551,11 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Acquisition/interfaces | Owned T parameters, explicit reference arguments, local var, bounded receiver borrowing, no private-body call privileges |
+| Interfaces | Complete modular invocation/destruction without private-body call privileges; callable receiver contracts |
 | Call preparation | Immediate-call explicit/receiver reservations with no escaping reservation value and correct cleanup cancellation |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
-| Borrowing | Origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
+| Borrowing | Slot-limited lending through continuing descriptor storage, origin variance/domain checks, recursive borrowing, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |

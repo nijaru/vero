@@ -4,10 +4,10 @@ pub enum AllocationError {
     CapacityOverflow
 }
 impl Bytes {
-    pub fn try_reserve(mut self: Bytes, additional: U64) -> Result[Unit, AllocationError] {
+    pub fn try_reserve(self: &mut Bytes, additional: U64) -> Result[Unit, AllocationError] {
         # The private runtime primitive returns exactly 0 (success), 1
         # (allocator refusal), or 2 (unaddressable capacity).
-        let status = _bytes_try_reserve(self, additional)
+        let status = _bytes_try_reserve(*self, additional)
         if status == 0 {
             Ok(())
         } else {

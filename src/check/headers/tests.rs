@@ -7,7 +7,7 @@ use crate::{
         typing::{Call, Typing},
     },
     ir::{
-        IntegerType, Passing,
+        IntegerType, Ty,
         parameters::{Parameter, TypeParameter, TypeRequirement},
     },
     source::Result,
@@ -98,12 +98,6 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
                     signature.parameters.order.as_slice(),
                     [Parameter::Type(0), Parameter::Origin(0)]
                 ));
-                assert!(
-                    signature
-                        .params
-                        .iter()
-                        .all(|p| p.passing == Passing::ReadCopy)
-                );
                 let rigid = Ty::Parameter(TypeParameter {
                     owner: Owner::Function(0),
                     index: 0,
@@ -125,13 +119,13 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
         .unwrap();
     }
     front_end(
-        "fn f[T](move value:T, read:T, reference:&T)->&T{reference}",
+        "fn f[T](value:T, read:T, reference:&T)->&T{reference}",
         |program, _, _| {
             let signature = &program.signatures[0];
             assert_eq!(signature.parameters.order.len(), 1);
             assert_eq!(signature.parameters.origins.len(), 1);
-            assert_eq!(signature.params[0].passing, Passing::Take);
-            assert_eq!(signature.params[1].passing, Passing::Shared);
+            assert!(!program.copyable(&signature.params[0].ty));
+            assert!(program.copyable(&signature.params[2].ty));
             assert!(program.needs_drop(&signature.params[0].ty));
             assert!(program.has_drop_hook(&signature.params[0].ty));
             Ok(())
@@ -174,7 +168,7 @@ fn infer(source: &str, expected: &[Ty]) -> Result<()> {
 fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
     let u8_ty = Ty::Integer(IntegerType::U8);
     for application in ["id(n)", "id[_](n)", "id[U8](n)", "id[Id[_]](n)"] {
-        infer(&format!("type Id[T]=T\nfn id[T](move value:T)->T{{value}}\nfn use_u8(n:U8)->Unit{{()}}\nfn main()->U8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
+        infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:U8)->Unit{{()}}\nfn main()->U8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
     }
     infer(
         "fn make[T]()->List[T]{list()}\nfn main()->List[U8]{make()}",
@@ -182,16 +176,16 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
     )
     .unwrap();
     infer(
-        "fn id[T](move value:T)->T{value}\nfn main()->I64{id(7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->I64{id(7)}",
         &[Ty::Integer(IntegerType::I64)],
     )
     .unwrap();
     for source in [
         "fn unused[T](n:I64)->I64{n}\nfn main()->I64{unused(7)}",
         "fn same[T](a:T,b:T)->T{a}\nfn main()->I64{same(1,true)}",
-        "fn id[T](move value:T)->T{value}\nfn main()->I64{id[Bool](7)}",
-        "fn id[T,'a](move value:T)->T{value}\nfn main()->I64{id['static,I64](7)}",
-        "fn id[T](move value:T)->T{value}\nfn main()->I64{id[I64,'static](7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->I64{id[Bool](7)}",
+        "fn id[T,'a](value:T)->T{value}\nfn main()->I64{id['static,I64](7)}",
+        "fn id[T](value:T)->T{value}\nfn main()->I64{id[I64,'static](7)}",
     ] {
         assert_eq!(infer(source, &[]).unwrap_err().code, "T001", "{source}");
     }
@@ -199,7 +193,7 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
 
 #[test]
 fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
-    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:Row['owner],p:&'call I64,q:&I64)->I64{*p+*q}}\nfn main()->I64{0}").unwrap();
+    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:&Row['owner],p:&'call I64,q:&I64)->I64{*p+*q}}\nfn main()->I64{0}").unwrap();
     let function = program
         .signatures
         .iter()
@@ -246,14 +240,14 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
         header.signature.parameters.order.as_slice(),
         [Parameter::Type(0), Parameter::Origin(1)]
     ));
-    assert_eq!(header.origins.len(), 3);
+    assert_eq!(header.origins.len(), 4);
     assert_eq!(
         header
             .origins
             .iter()
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
-        3
+        4
     );
     assert_eq!(header.types, [Ty::Integer(IntegerType::U8)]);
 }
@@ -269,7 +263,7 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     }
     let large = format!("{}Unit{}", "D[".repeat(13), "]".repeat(13));
     let source = format!(
-        "type D[T]=Result[T,T]\nfn f[T](a:T,b:T,c:T,d:T)->Unit{{()}}\nfn main(move n:{large})->Unit{{f(n,n,n,n)}}"
+        "type D[T]=Result[T,T]\nfn f[T](a:T,b:T,c:T,d:T)->Unit{{()}}\nfn main(n:{large})->Unit{{f(n,n,n,n)}}"
     );
     let error = infer(&source, &[]).unwrap_err();
     assert_eq!(
@@ -309,7 +303,7 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     crate::check_source("fn f[T](n:I64)->I64{n}\nfn main()->I64{f[ByteView['static]](7)}").unwrap();
     // Typed, phantom function binders and ordinary methods need no family storage.
     crate::check_source(
-        "struct S{}\nimpl S{fn value[T:Copy](self:S)->I64{7}}\nfn main()->I64{S{}.value[U8]()}",
+        "struct S{}\nimpl S{fn value[T:Copy](self:&S)->I64{7}}\nfn main()->I64{S{}.value[U8]()}",
     )
     .unwrap();
 }

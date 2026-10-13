@@ -8,10 +8,10 @@ fn exchanges_require_initialized_storage_and_preserve_descriptor_lineage() {
 struct Pair { a:Bytes, b:Bytes }
 struct Holder['a] { p:&'a mut I64 }
 struct Row['a] { piece:ByteView['a] }
-fn choose['r,'a](move x:&'r mut Row['a],move y:&'r mut Row['a])->&'r mut Row['a] { move x }
+fn choose['r,'a](x:&'r mut Row['a],y:&'r mut Row['a])->&'r mut Row['a] { move x }
 fn stop()->Never { loop{} }
-fn refs['a](mut a:&'a mut I64,mut b:&'a mut I64)->Unit { swap[&'a mut I64](a,b) }
-fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,move b) }
+fn refs['a](a:&mut &'a mut I64,b:&mut &'a mut I64)->Unit { swap[&'a mut I64](*a,*b) }
+fn take_old['a](a:&mut &'a mut I64,b:&'a mut I64)->&'a mut I64 { replace(*a,move b) }
 "#;
     for body in [
         "var x=1;var y=2;swap(x,y);let old=replace[U8](x,255);I64.from(old)+I64.from(x)",
@@ -20,8 +20,8 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         "var x=1;var y=2;var r=&mut x;let old=replace(r,&mut y);*old=3;*r=4;x+y",
         "var x=1;var y=2;var z=3;var r=&mut x;let child=&mut *r;let old=replace(r,&mut y);*child=4;*old=5;*r=6;x+y+z",
         "var x=1;var r=&mut x;let child=&mut *r;let old=replace(r,move child);*r=2;*old=3;x",
-        "var x=1;var y=2;var a=&mut x;var b=&mut y;refs(a,b);*a=3;*b=4;x+y",
-        "var x=1;var y=2;var a=&mut x;let old=take_old(a,&mut y);*old=3;*a=4;x+y",
+        "var x=1;var y=2;var a=&mut x;var b=&mut y;refs(&mut a,&mut b);*a=3;*b=4;x+y",
+        "var x=1;var y=2;var a=&mut x;let old=take_old(&mut a,&mut y);*old=3;*a=4;x+y",
         "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(h.p,&mut y);*old=3;*h.p=4;x+y",
         "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(x,3);let _=old};x",
@@ -90,8 +90,8 @@ fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64 { replace(a,m
         assert_eq!(e.code, code, "{body}: {e:?}");
     }
     for source in [
-        "fn bad['a,'b](mut a:&'a I64,mut b:&'b I64)->Unit{swap(a,b)}\nfn main()->I64{0}",
-        "fn bad['a](mut a:&'a I64,b:&'static I64)->&'a I64{replace(a,b)}\nfn main()->I64{0}",
+        "fn bad['a,'b](a:&mut &'a I64,b:&mut &'b I64)->Unit{swap(*a,*b)}\nfn main()->I64{0}",
+        "fn bad['a](a:&mut &'a I64,b:&'static I64)->&'a I64{replace(*a,b)}\nfn main()->I64{0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "B003");
     }
@@ -110,23 +110,23 @@ fn native_exchange_relocates_owned_fields_and_leaves_slots_intact_on_early_exit(
 pub enum Optional { Some(Bytes), None }
 pub struct Cell { pub value:Optional, pub other:Bytes }
 pub struct Row['a] { pub piece:ByteView['a] }
-pub fn choose['r,'a](move x:&'r mut Row['a],move y:&'r mut Row['a])->&'r mut Row['a]{move x}
+pub fn choose['r,'a](x:&'r mut Row['a],y:&'r mut Row['a])->&'r mut Row['a]{move x}
 pub type Buffer=Bytes
 type Hidden=Bytes
 pub fn new()->Cell{var a=bytes();a.push(65);var b=bytes();b.push(66);Cell{value:Optional.Some(move a),other:move b}}
-pub fn extract(mut c:Cell)->Bytes{match move replace(c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
-pub fn references['a](mut a:&'a mut I64,mut b:&'a mut I64)->Unit{swap(a,b)}
-pub fn take_old['a](mut a:&'a mut I64,move b:&'a mut I64)->&'a mut I64{replace[&'a mut I64](a,move b)}
-pub fn destination['a](move c:&'a mut Cell)->&'a mut Cell{let _=print_view(b"L");move c}
+pub fn extract(c:&mut Cell)->Bytes{match move replace(c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
+pub fn references['a](a:&mut &'a mut I64,b:&mut &'a mut I64)->Unit{swap(*a,*b)}
+pub fn take_old['a](a:&mut &'a mut I64,b:&'a mut I64)->&'a mut I64{replace[&'a mut I64](*a,move b)}
+pub fn destination['a](c:&'a mut Cell)->&'a mut Cell{let _=print_view(b"L");move c}
 pub fn fresh()->Bytes{let _=print_view(b"R");var b=bytes();b.push(67);move b}
 pub fn fail()->Result[Bytes,IoError]{let _=print_view(b"F");Err(IoError.Read)}
-pub fn attempt(mut b:Bytes)->Result[I64,IoError]{let old=replace[Buffer](b,fail()?);Ok(I64.from(old.len()))}
+pub fn attempt(b:&mut Bytes)->Result[I64,IoError]{let old=replace[Buffer](*b,fail()?);Ok(I64.from(old.len()))}
 "#);
     let binary=directory.build(r#"
 import "cells.vro" as c
 fn main()->Result[I64,IoError]{
     var cell=c.new()
-    let a=c.extract(cell)
+    let a=c.extract(&mut cell)
     print_view(a.view())?
     var old=replace[c.Buffer]((*c.destination(&mut cell)).other,c.fresh())
     print_view(old.view())?
@@ -134,11 +134,11 @@ fn main()->Result[I64,IoError]{
     print_view(cell.other.view())?
     print_view(old.view())?
     var left=1;var right=2;var r=&mut left;var s=&mut right
-    c.references(r,s)
+    c.references(&mut r,&mut s)
     *r=7;*s=8
     print_i64(*r+*s)?
     var third=3
-    let previous=c.take_old(r,&mut third)
+    let previous=c.take_old(&mut r,&mut third)
     *previous=9;*r=10
     print_i64(right)?
     print_i64(third)?
@@ -153,7 +153,7 @@ fn main()->Result[I64,IoError]{
     swap(f,g)
     let zero=replace(g,2.0)
     print_i64(if 1.0/zero== -F32.INFINITY && f==1.0{1}else{0})?
-    match c.attempt(cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
+    match c.attempt(&mut cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
     var d=bytes();d.push(68)
     var spare=c.Optional.Some(move d)
     swap(cell.value,spare)

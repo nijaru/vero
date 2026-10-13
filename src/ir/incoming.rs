@@ -157,7 +157,7 @@ impl CheckedProgram {
             .iter()
             .enumerate()
             .flat_map(|(parameter, declaration)| {
-                self.input_schema_for(parameter, declaration.passing, &declaration.ty, true)
+                self.input_schema_for(parameter, Passing::Take, &declaration.ty, true)
             })
             .filter(|descriptor| descriptor.writable)
             .map(|descriptor| (descriptor.source, descriptor.ty))
@@ -189,7 +189,7 @@ impl CheckedProgram {
 mod tests {
     use super::Incoming;
     use crate::ir::{
-        CheckedProgram, Param, Passing, Record, Signature, Ty,
+        CheckedProgram, Param, Record, Signature, Ty,
         borrowing::Component,
         loans::Access,
         origins::{Bounds, Origin, Owner},
@@ -253,7 +253,6 @@ mod tests {
                 bounds,
                 params: vec![Param {
                     name: "row".into(),
-                    passing: Passing::ReadCopy,
                     mutable: false,
                     ty: Ty::Reference {
                         origin: outer,
@@ -288,7 +287,6 @@ mod tests {
         assert_ne!(piece, view);
         assert!(program.writable_slots(0).is_empty());
         let mut program = program;
-        program.signatures[0].params[0].passing = Passing::Take;
         let Ty::Reference { access, .. } = &mut program.signatures[0].params[0].ty else {
             unreachable!()
         };
@@ -316,9 +314,11 @@ mod tests {
         );
         assert_eq!(view.storage(), Some((piece, vec![])));
         assert_eq!(storage.storage(), None);
-        program.signatures[0].params[0].passing = Passing::Shared;
+        let Ty::Reference { access, .. } = &mut program.signatures[0].params[0].ty else {
+            unreachable!()
+        };
+        *access = Access::Shared;
+        program.signatures[0].params[0].mutable = true;
         assert!(program.writable_slots(0).is_empty());
-        program.signatures[0].params[0].passing = Passing::Exclusive;
-        assert!(program.writable_slots(0).contains_key(&storage));
     }
 }

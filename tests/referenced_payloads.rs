@@ -5,16 +5,16 @@ use support::{Directory, expect};
 
 const TYPES: &str = r#"
 enum Pick['data]{Empty,Full(&'data mut I64)}
-fn read['data](move value:Pick['data])->I64{match move value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
+fn read['data](value:Pick['data])->I64{match move value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
 fn inspect['slot,'data](value:&'slot Pick['data])->I64{match *value{Pick.Empty=>{0},Pick.Full(p)=>{**p}}}
-fn child['slot,'data](move value:&'slot mut Pick['data])->Pick['data]{match mut *value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
-fn install['slot,'data](move value:&'slot mut Pick['data],move parent:&'data mut I64)->Pick['data]{let old=replace(*value,Pick.Full(move parent));let _=move old;child(move value)}
-fn rebind['slot,'data](move mut original:&'slot mut Pick['data],move other:&'slot mut Pick['data])->Pick['data]{original=move other;child(move original)}
-fn result_child['slot,'data](move value:&'slot mut Result[&'data mut I64,IoError])->Pick['data]{match mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
+fn child['slot,'data](value:&'slot mut Pick['data])->Pick['data]{match mut *value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
+fn install['slot,'data](value:&'slot mut Pick['data],parent:&'data mut I64)->Pick['data]{let old=replace(*value,Pick.Full(move parent));let _=move old;child(move value)}
+fn rebind['slot,'data](var original:&'slot mut Pick['data],other:&'slot mut Pick['data])->Pick['data]{original=move other;child(move original)}
+fn result_child['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Pick['data]{match mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
 enum Pointer['slot,'data]{Empty,Full(&'slot mut Pick['data])}
-fn deep['slot,'data](move value:Pointer['slot,'data])->Pick['data]{match move value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
-fn touch['outer,'slot,'data](move value:&'outer mut Pointer['slot,'data])->Unit{}
-fn increment_choice['data](mut left:Pick['data],mut right:Pick['data],first:Bool)->Unit{let selected=if first{&mut left}else{&mut right};match mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}
+fn deep['slot,'data](value:Pointer['slot,'data])->Pick['data]{match move value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
+fn touch['outer,'slot,'data](value:&'outer mut Pointer['slot,'data])->Unit{}
+fn increment_choice['data](left:&mut Pick['data],right:&mut Pick['data],first:Bool)->Unit{let selected=if first{&mut *left}else{&mut *right};match mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}
 "#;
 
 #[test]
@@ -53,7 +53,7 @@ fn readonly_and_missing_ancestor_data_cannot_supply_exclusive_payload_access() {
             "B004",
         ),
         (
-            "fn bad['slot,'data](move value:&'slot mut Pick['data])->Unit{match *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
+            "fn bad['slot,'data](value:&'slot mut Pick['data])->Unit{match *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
             "0",
             "B004",
         ),
@@ -73,7 +73,7 @@ fn readonly_and_missing_ancestor_data_cannot_supply_exclusive_payload_access() {
             "B002",
         ),
         (
-            "fn bad['slot,'data](move value:&'slot mut Result[&'data mut I64,IoError])->Result[&'data mut I64,IoError]{let p=(*value)?;Ok(move p)}",
+            "fn bad['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Result[&'data mut I64,IoError]{let p=(*value)?;Ok(move p)}",
             "0",
             "B001",
         ),
@@ -95,7 +95,7 @@ fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
         "var a=1;var b=2;var pair=Pair{left:&mut a,right:&mut b};let selected=if true{&mut pair.left}else{&mut pair.right};take(&mut **selected,{**selected=3;0})",
     ] {
         let error = vero::check_source(&format!(
-            "{pair}\nfn take(move p:&mut I64,n:I64)->I64{{*p+n}}\nfn main()->I64{{{body}}}"
+            "{pair}\nfn take(p:&mut I64,n:I64)->I64{{*p+n}}\nfn main()->I64{{{body}}}"
         ))
         .err()
         .expect("a holder choice cannot waive cross-candidate conflicts or reservations");
@@ -105,23 +105,23 @@ fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
     // objects' tags stay unknown; choosing one does not refine every owner.
     vero::check_source(r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{let dest=if first{&mut left}else{&mut right};*dest=Work.Empty}
+fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->Unit{let dest=if first{&mut *left}else{&mut *right};*dest=Work.Empty}
 fn main()->I64{0}
 "#).unwrap();
 }
 
 const CHOSEN_REPLACEMENT: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1;let _=print_i64(*self.value)}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1;let _=print_i64(*self.value)}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{
-    let destination=if first{&mut left}else{&mut right}
+fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->Unit{
+    let destination=if first{&mut *left}else{&mut *right}
     *destination=Work.Empty
 }
-fn install['a](first:Bool,mut left:Work['a],mut right:Work['a],move value:Work['a])->Unit{
-    let destination=if first{&mut left}else{&mut right}
+fn install['a](first:Bool,left:&mut Work['a],right:&mut Work['a],value:Work['a])->Unit{
+    let destination=if first{&mut *left}else{&mut *right}
     *destination=move value
 }
 "#;
@@ -138,7 +138,7 @@ fn exercise(first:Bool,replace:Bool)->Unit{{
     {{
         var left=Work.Left(Edit{{value:&mut n}})
         var right=Work.Left(Edit{{value:&mut m}})
-        if replace{{install(first,left,right,Work.Right(Edit{{value:&mut k}}))}}else{{clear(first,left,right)}}
+        if replace{{install(first,&mut left,&mut right,Work.Right(Edit{{value:&mut k}}))}}else{{clear(first,&mut left,&mut right)}}
     }}
     let _=print_i64(n)
     let _=print_i64(m)
@@ -154,12 +154,12 @@ fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);e
     );
     let pair_binary = directory.build(r#"
 struct EditPair['a]{first:&'a mut I64,second:&'a mut I64}
-impl['a] Drop for EditPair['a]{fn drop(mut self:EditPair['a])->Unit{*self.first=*self.first+1;*self.second=*self.second+2}}
+impl['a] Drop for EditPair['a]{fn drop(self:&mut EditPair['a])->Unit{*self.first=*self.first+1;*self.second=*self.second+2}}
 enum PairWork['a]{Empty,Full(EditPair['a])}
-fn clear['a](first:Bool,mut left:PairWork['a],mut right:PairWork['a])->Unit{let destination=if first{&mut left}else{&mut right};*destination=PairWork.Empty}
+fn clear['a](first:Bool,left:&mut PairWork['a],right:&mut PairWork['a])->Unit{let destination=if first{&mut *left}else{&mut *right};*destination=PairWork.Empty}
 fn exercise(first:Bool)->Unit{
     var n1=0;var n2=0;var m1=10;var m2=10
-    {var left=PairWork.Full(EditPair{first:&mut n1,second:&mut n2});var right=PairWork.Full(EditPair{first:&mut m1,second:&mut m2});clear(first,left,right)}
+    {var left=PairWork.Full(EditPair{first:&mut n1,second:&mut n2});var right=PairWork.Full(EditPair{first:&mut m1,second:&mut m2});clear(first,&mut left,&mut right)}
     let _=print_i64(n1);let _=print_i64(n2);let _=print_i64(m1);let _=print_i64(m2)
 }
 fn main()->I64{exercise(true);exercise(false);0}
@@ -175,7 +175,7 @@ fn main()->I64{exercise(true);exercise(false);0}
     vero::check_source(
         r#"
 struct Item{n:I64}
-impl Drop for Item{fn drop(mut self:Item)->Unit{}}
+impl Drop for Item{fn drop(self:&mut Item)->Unit{}}
 struct Slots['a]{left:&'a mut Item,right:&'a mut Item}
 fn probe(first:Bool)->I64{
     var left=Item{n:1};var right=Item{n:2}
@@ -198,22 +198,24 @@ fn main()->I64{probe(true)+probe(false)+alive(true)+alive(false)}
     // authority epoch. Both direct address alternatives remain checked.
     vero::check_source(&format!(r#"
 {CHOSEN_REPLACEMENT}
-fn repeat['a](first:Bool,mut left:Work['a],mut right:Work['a])->Unit{{
+fn repeat['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->Unit{{
     var count=0
-    while count<2{{let destination=if first{{&mut left}}else{{&mut right}};*destination=Work.Empty;count=count+1}}
+    while count<2{{let destination=if first{{&mut *left}}else{{&mut *right}};*destination=Work.Empty;count=count+1}}
 }}
-fn main()->I64{{var n=0;var m=10;{{var left=Work.Left(Edit{{value:&mut n}});var right=Work.Right(Edit{{value:&mut m}});repeat(true,left,right)}};n+m}}
+fn main()->I64{{var n=0;var m=10;{{var left=Work.Left(Edit{{value:&mut n}});var right=Work.Right(Edit{{value:&mut m}});repeat(true,&mut left,&mut right)}};n+m}}
 "#)).unwrap();
 }
 
 #[test]
 fn chosen_replacement_does_not_repair_ghost_data_or_waive_live_aliases() {
+    // A broken helper must not masquerade as the caller's expected B002.
+    vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn main()->I64{{0}}")).unwrap();
     for body in [
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;*selected=Work.Empty;match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,left,right);*child",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,&mut left,&mut right);*child",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};*selected=Work.Empty;0",
     ] {
-        let error = vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}\nfn main()->I64{{{body}}}"))
+        let error = vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn ghost['a,'b](value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}\nfn main()->I64{{{body}}}"))
             .err().expect("every destination retains original DATA and suspension obligations");
         assert_eq!(error.code, "B002", "{}", error.message);
     }
@@ -225,21 +227,21 @@ fn selected_mutable_calls_correlate_original_slots_and_returned_owners() {
     let binary = directory.build(&format!(r#"
 {CHOSEN_REPLACEMENT}
 struct Envelope['a]{{item:Work['a]}}
-fn clear_one['a](mut value:Work['a])->Unit{{value=Work.Empty}}
-fn take_one['a](mut value:Work['a])->Work['a]{{replace(value,Work.Empty)}}
+fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
+fn take_one['a](value:&mut Work['a])->Work['a]{{replace(*value,Work.Empty)}}
 fn exercise(first:Bool,take:Bool)->Unit{{
     var n=0;var m=10
     {{
         var left=Envelope{{item:Work.Left(Edit{{value:&mut n}})}}
         var right=Envelope{{item:Work.Right(Edit{{value:&mut m}})}}
         let selected=if first{{&mut left}}else{{&mut right}}
-        if take{{let removed=take_one(selected.item);let _=move removed}}else{{clear_one(selected.item)}}
+        if take{{let removed=take_one(&mut selected.item);let _=move removed}}else{{clear_one(&mut selected.item)}}
     }}
     let _=print_i64(n);let _=print_i64(m)
 }}
-fn via_refs['slot,'data](first:Bool,move left:&'slot mut Work['data],move right:&'slot mut Work['data])->Unit{{
+fn via_refs['slot,'data](first:Bool,left:&'slot mut Work['data],right:&'slot mut Work['data])->Unit{{
     let selected=if first{{move left}}else{{move right}}
-    clear_one(*selected)
+    clear_one(&mut *selected)
 }}
 fn exercise_refs(first:Bool)->Unit{{
     var n=0;var m=10
@@ -257,13 +259,13 @@ fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);e
     let peers = directory.build(
         r#"
 struct Pair['a]{first:&'a mut I64,second:&'a mut I64}
-fn swap_pair['a](mut value:Pair['a])->Unit{swap(value.first,value.second)}
+fn swap_pair['a](value:&mut Pair['a])->Unit{swap(value.first,value.second)}
 fn exercise(first:Bool)->Unit{
     var n1=1;var n2=2;var m1=10;var m2=20
     {
         var left=Pair{first:&mut n1,second:&mut n2};var right=Pair{first:&mut m1,second:&mut m2}
         let selected=if first{&mut left}else{&mut right}
-        swap_pair(*selected)
+        swap_pair(&mut *selected)
         *left.first=*left.first+1;*left.second=*left.second+2
         *right.first=*right.first+1;*right.second=*right.second+2
     }
@@ -280,12 +282,12 @@ fn main()->I64{exercise(true);exercise(false);0}
         b"",
     );
     let rebound = directory.build(r#"
-fn install['a](mut value:&'a mut I64,move replacement:&'a mut I64,ignored:I64)->Unit{value=move replacement}
+fn install['a](value:&mut &'a mut I64,replacement:&'a mut I64,ignored:I64)->Unit{*value=move replacement}
 fn main()->I64{
     var n=0;var m=10;var k=20
     {
         var left=&mut n;var right=&mut m;var cursor=&mut left
-        install(*cursor,&mut k,{cursor=&mut right;0})
+        install(&mut *cursor,&mut k,{cursor=&mut right;0})
         *left=*left+1;*right=*right+2
     }
     let _=print_i64(n);let _=print_i64(m);let _=print_i64(k);0
@@ -302,7 +304,7 @@ fn main()->I64{
     vero::check_source(&format!(
         r#"
 {CHOSEN_REPLACEMENT}
-fn take_one['a](mut value:Work['a])->Work['a]{{replace(value,Work.Empty)}}
+fn take_one['a](value:&mut Work['a])->Work['a]{{replace(*value,Work.Empty)}}
 fn main()->I64{{
     var n=0;var m=10
     {{
@@ -310,7 +312,7 @@ fn main()->I64{{
         var saved=Work.Empty;var count=0
         while count<2{{
             let selected=if true{{&mut left}}else{{&mut right}}
-            let current=take_one(*selected)
+            let current=take_one(&mut *selected)
             if count==0{{saved=move current}}else{{let _=move current}}
             count=count+1
         }}
@@ -325,21 +327,23 @@ fn main()->I64{{
 
 #[test]
 fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
+    // Qualify the shared helpers before checking each caller's rejection.
+    vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn main()->I64{{0}}")).unwrap();
     for body in [
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_one(*selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};clear_one(*selected);0",
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};both(*selected,right);0",
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};later(*selected,{clear(false,left,right);0});0",
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var saved=Work.Empty;var count=0;while count<2{let selected=if true{&mut left}else{&mut right};let current=child(*selected);if count==0{saved=move current}else{let _=move current};count=count+1};let _=move saved;0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_one(&mut *selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};clear_one(&mut *selected);0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};both(&mut *selected,&mut right);0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};later(&mut *selected,{clear(false,&mut left,&mut right);0});0",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var saved=Work.Empty;var count=0;while count<2{let selected=if true{&mut left}else{&mut right};let current=child(&mut *selected);if count==0{saved=move current}else{let _=move current};count=count+1};let _=move saved;0",
     ] {
         let error = vero::check_source(&format!(
             r#"
 {CHOSEN_REPLACEMENT}
-fn clear_one['a](mut value:Work['a])->Unit{{value=Work.Empty}}
-fn both['a](mut left:Work['a],mut right:Work['a])->Unit{{left=Work.Empty;right=Work.Empty}}
-fn later['a](mut value:Work['a],n:I64)->Unit{{value=Work.Empty}}
-fn child['a](mut value:Work['a])->Work['a]{{match mut value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
-fn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
+fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
+fn both['a](left:&mut Work['a],right:&mut Work['a])->Unit{{*left=Work.Empty;*right=Work.Empty}}
+fn later['a](value:&mut Work['a],n:I64)->Unit{{*value=Work.Empty}}
+fn child['a](value:&mut Work['a])->Work['a]{{match mut *value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
+fn ghost['a,'b](value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
 fn main()->I64{{{body}}}
 "#
         ))
@@ -350,57 +354,83 @@ fn main()->I64{{{body}}}
 }
 
 const SELECTED_REFERENCES: &str = r#"
-fn clear_ref['slot,'data](move value:&'slot mut Work['data])->Unit{*value=Work.Empty}
-fn rebind_ref['slot,'data](mut value:&'slot mut Work['data],move replacement:&'slot mut Work['data])->Work['data]{
-    *value=Work.Empty
-    value=move replacement
-    replace(*value,Work.Empty)
+fn clear_ref['slot,'data](value:&'slot mut Work['data])->Unit{*value=Work.Empty}
+fn rebind_ref['slot,'data](value:&mut &'slot mut Work['data],replacement:&'slot mut Work['data])->Work['data]{
+    **value=Work.Empty
+    *value=move replacement
+    replace(**value,Work.Empty)
 }
-fn child_ref['slot,'data](mut value:&'slot mut Work['data],move replacement:&'slot mut Work['data])->Work['data]{
-    let child=match mut *value{Work.Empty=>{Work.Empty},Work.Left(e)=>{Work.Left(Edit{value:&mut *e.value})},Work.Right(e)=>{Work.Right(Edit{value:&mut *e.value})}}
-    value=move replacement
+fn child_ref['slot,'data](value:&mut &'slot mut Work['data],replacement:&'slot mut Work['data])->Work['data]{
+    let child=match mut **value{Work.Empty=>{Work.Empty},Work.Left(e)=>{Work.Left(Edit{value:&mut *e.value})},Work.Right(e)=>{Work.Right(Edit{value:&mut *e.value})}}
+    *value=move replacement
     child
 }
 "#;
 
 #[test]
-fn selected_reference_calls_keep_descriptor_and_original_referent_effects_distinct() {
+fn native_selected_reference_calls_clear_both_finite_choices() {
     let directory = Directory::new();
-    let binary = directory.build(&format!(r#"
+    let binary = directory.build(
+        &format!(
+            r#"
 {CHOSEN_REPLACEMENT}
-{SELECTED_REFERENCES}
-fn exercise(first:Bool,rebind:Bool)->Unit{{
-    var n=0;var m=10;var k=20
+fn clear_ref['slot,'data](value:&'slot mut Work['data])->Unit{{*value=Work.Empty}}
+fn exercise(first:Bool)->Unit{{
+    var n=0;var m=10
     {{
-        var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}});var third=Work.Right(Edit{{value:&mut k}})
-        var selected=if first{{&mut left}}else{{&mut right}}
-        if rebind{{
-            let removed=rebind_ref(selected,&mut third)
-            match *selected{{Work.Empty=>{{let _=print_i64(99)}},Work.Left(e)=>{{let _=print_i64(98)}},Work.Right(e)=>{{let _=print_i64(98)}}}}
-            let _=move removed
-        }}else{{clear_ref(move selected)}}
+        var left=Work.Left(Edit{{value:&mut n}})
+        var right=Work.Left(Edit{{value:&mut m}})
+        let selected=if first{{&mut left}}else{{&mut right}}
+        clear_ref(selected)
     }}
-    let _=print_i64(n);let _=print_i64(m);let _=print_i64(k)
+    let _=print_i64(n);let _=print_i64(m)
 }}
-fn exercise_child(first:Bool)->Unit{{
-    var n=0;var m=10;var k=20
-    {{
-        var left=Work.Left(Edit{{value:&mut n}});var right=Work.Left(Edit{{value:&mut m}});var third=Work.Right(Edit{{value:&mut k}})
-        var selected=if first{{&mut left}}else{{&mut right}}
-        let child=child_ref(selected,&mut third)
-        match mut third{{Work.Empty=>{{}},Work.Left(e)=>{{*e.value=*e.value+1}},Work.Right(e)=>{{*e.value=*e.value+1}}}}
-        let _=move child
-    }}
-    let _=print_i64(n);let _=print_i64(m);let _=print_i64(k)
-}}
-fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);exercise_child(true);exercise_child(false);0}}
-"#), "selected-reference-calls");
+fn main()->I64{{exercise(true);exercise(false);0}}
+"#
+        ),
+        "selected-reference-calls",
+    );
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"1\n21\n11\n1\n11\n21\n11\n21\n1\n1\n11\n21\n1\n99\n21\n11\n1\n11\n21\n11\n99\n21\n1\n1\n11\n21\n1\n22\n11\n2\n2\n11\n22\n11\n22\n12\n1\n1\n12\n22\n",
+        b"1\n11\n1\n11\n11\n1\n1\n11\n",
         b"",
     );
+}
+
+#[test]
+fn descriptor_rebinding_cannot_narrow_returned_cleanup_dependencies_from_a_body() {
+    let declarations = format!("{CHOSEN_REPLACEMENT}\n{SELECTED_REFERENCES}");
+    // Valid helper checking cannot satisfy a caller-specific negative by accident.
+    vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
+    for helper in ["rebind_ref", "child_ref"] {
+        let source = format!(
+            r#"
+{declarations}
+fn main()->I64{{
+    var n=0;var m=10;var k=20
+    {{
+        var left=Work.Left(Edit{{value:&mut n}})
+        var right=Work.Left(Edit{{value:&mut m}})
+        var third=Work.Right(Edit{{value:&mut k}})
+        var selected=if true{{&mut left}}else{{&mut right}}
+        let output={helper}(&mut selected,&mut third)
+        let _=move output
+    }}
+    0
+}}
+"#
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("compatible retained owners must remain held during returned cleanup");
+        assert_eq!(error.code, "B002", "{helper}: {error:?}");
+        let disposal = source.find("let _=move output").unwrap();
+        assert!(
+            error.span.start >= disposal && error.span.end <= disposal + "let _=move output".len(),
+            "must reject this caller's disposal, not helper checking: {error:?}"
+        );
+    }
 }
 
 #[test]
@@ -408,13 +438,14 @@ fn selected_reference_calls_do_not_repair_ghosts_or_unsuspend_original_parents()
     for body in [
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{ghost(&mut right)};clear_ref(move selected);0",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=child_ref(selected,&mut third);clear_ref(&mut left);let _=move child;0",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=child_ref(&mut selected,&mut third);clear_ref(&mut left);let _=move child;0",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=child_ref(&mut selected,&mut third);match mut third{Work.Empty=>{},Work.Left(e)=>{*e.value=*e.value+1},Work.Right(e)=>{*e.value=*e.value+1}};let _=move child;0",
     ] {
         let error = vero::check_source(&format!(
             r#"
 {CHOSEN_REPLACEMENT}
 {SELECTED_REFERENCES}
-fn ghost['a,'b](move value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
+fn ghost['a,'b](value:&'a mut Work['b])->&'a mut Work['b]{{ghost(move value)}}
 fn main()->I64{{{body}}}
 "#
         ))
@@ -426,11 +457,11 @@ fn main()->I64{{{body}}}
 
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Watch['slot,'data]{fn drop(mut self:Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
+impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
 struct Clear['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Clear['slot,'data]{fn drop(mut self:Clear['slot,'data])->Unit{let old=replace(*self.target,Pick.Empty);let _=move old}}
+impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(*self.target,Pick.Empty);let _=move old}}
 struct Pending['outer,'slot,'data]{target:&'outer mut Pointer['slot,'data]}
-impl['outer,'slot,'data] Drop for Pending['outer,'slot,'data]{fn drop(mut self:Pending['outer,'slot,'data])->Unit{}}
+impl['outer,'slot,'data] Drop for Pending['outer,'slot,'data]{fn drop(self:&mut Pending['outer,'slot,'data])->Unit{}}
 "#;
 
 #[test]
@@ -487,13 +518,13 @@ fn mutable_arguments_lend_current_cleanup_slots_not_readonly_snapshots() {
     let directory = Directory::new();
     let binary=directory.build(r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(mut self:Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn noop['a](mut left:Work['a],mut right:Work['a])->Unit{}
+fn noop['a](left:&mut Work['a],right:&mut Work['a])->Unit{}
 fn main()->I64{
     var n=0
     var m=10
-    {var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});noop(left,right)}
+    {var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});noop(&mut left,&mut right)}
     let _=print_i64(n)
     let _=print_i64(m)
     0
@@ -507,7 +538,7 @@ fn native_referenced_payloads_install_and_rebind_without_retargeting_children() 
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {TYPES}
-fn increment['data](move value:Pick['data])->Unit{{match move value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
+fn increment['data](value:Pick['data])->Unit{{match move value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
 fn main()->I64{{
     var empty:Pick['static]=Pick.Empty
     let _=print_i64(read(child(&mut empty)))
@@ -536,8 +567,8 @@ fn main()->I64{{
     let _=print_i64(read(result_child(&mut result)))
     var failed:Result[&'static mut I64,IoError]=Err(IoError.Read)
     let _=print_i64(read(result_child(&mut failed)))
-    increment_choice(left,right,true)
-    increment_choice(left,right,false)
+    increment_choice(&mut left,&mut right,true)
+    increment_choice(&mut left,&mut right,false)
     let _=print_i64(inspect(&left))
     let _=print_i64(inspect(&right))
     0

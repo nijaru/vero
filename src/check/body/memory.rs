@@ -299,8 +299,7 @@ impl FunctionChecker<'_> {
                 access: Access::Shared,
                 ..
             }
-        ) || matches!(&place.root, PlaceRoot::Local(local) if self.locals[*local].parameter == Some(crate::ir::Passing::Shared))
-        {
+        ) {
             contents.readonly_families();
         }
         contents

@@ -121,7 +121,7 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
         "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static mut I64]]\nfn main()->I64{0}",
         "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
         "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
-        "type Elements[T]=List[T]\nfn f(move x:Elements[&'static mut I64])->Unit{}\nfn main()->I64{0}",
+        "type Elements[T]=List[T]\nfn f(x:Elements[&'static mut I64])->Unit{}\nfn main()->I64{0}",
         "type Bad[T,'a]=List[&'a mut T]\nfn main()->I64{0}",
         "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
     ] {
@@ -184,15 +184,15 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for S{fn drop(mut self:S)->Unit{}}\nfn f(x:Gate[S])->Unit{}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for S{fn drop(self:&mut S)->Unit{}}\nfn f(x:Gate[S])->Unit{}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nstruct Wrap{s:S}\nimpl Drop for S{fn drop(mut self:S)->Unit{}}\ntype Bad=Gate[Wrap]\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nstruct Wrap{s:S}\nimpl Drop for S{fn drop(self:&mut S)->Unit{}}\ntype Bad=Gate[Wrap]\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for Gate[S]{fn drop(mut self:S)->Unit{}}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for Gate[S]{fn drop(self:&mut S)->Unit{}}\nfn main()->I64{0}",
             "T001",
         ),
         (
@@ -286,9 +286,9 @@ fn imported_aliases_preserve_native_exclusive_transport_and_ordered_cleanup() {
 import "aliases.vro" as types
 struct Guard { value:I64 }
 impl Drop for Guard {
-    fn drop(mut self:Guard)->Unit { let _=print_i64(self.value) }
+    fn drop(self:&mut Guard)->Unit { let _=print_i64(self.value) }
 }
-fn forward['a](move x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
+fn forward['a](x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
 fn main()->I64 {
     var n=7
     let p:types.Id[_]=forward(&mut n)

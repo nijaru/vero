@@ -54,7 +54,7 @@ impl FunctionChecker<'_> {
             }
             let contextual = header.ty(&parameter.ty);
             let value = if let Some((value, receiver_span)) = receiver.take() {
-                self.adjust_receiver(value, &contextual, parameter.passing, receiver_span)?
+                self.adjust_receiver(value, &contextual, Passing::Take, receiver_span)?
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
                 self.expr(syntax, None)?
@@ -79,32 +79,11 @@ impl FunctionChecker<'_> {
                         "borrow-containing applications require invariant origins",
                     ));
                 }
-                if parameter.passing == Passing::Exclusive
-                    && let (Some((supplied, _)), Some((required, _))) =
-                        (value.ty.borrow(), contextual.borrow())
-                {
-                    // A writable standalone descriptor slot constrains this call,
-                    // not all future replacements of a local inferred descriptor.
-                    let supplied = self.inference.resolve(supplied);
-                    if !matches!(supplied, Origin::Inferred { .. })
-                        && !self.inference.equate(
-                            required,
-                            supplied,
-                            &self.program.signatures[self.function].bounds,
-                        )
-                    {
-                        return Err(Diagnostic::new(
-                            value.span,
-                            "B003",
-                            "borrow-containing applications require invariant origins",
-                        ));
-                    }
-                }
                 // Keep evidence for the call's variables even for ordinary root
                 // descriptors, whose local slots may independently shorten later.
                 for input in self.input_descriptors(
                     parameter_id,
-                    parameter.passing,
+                    Passing::Take,
                     &parameter.ty,
                     (&value).into(),
                 ) {
@@ -114,11 +93,11 @@ impl FunctionChecker<'_> {
                 }
             }
             self.validate_inference(value.span)?;
-            let value = self.argument_for(value, parameter.passing, &parameter.ty)?;
+            let value = self.argument_for(value, Passing::Take, &parameter.ty)?;
             stopped |= !self.program.inhabited(&value.ty);
             values.push(PreparedOperand {
                 value,
-                storage: parameter.passing.storage(),
+                storage: crate::ir::OperandStorage::Owned,
             });
         }
         if let Some((scope, start)) = isolated {

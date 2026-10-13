@@ -42,15 +42,7 @@ impl FunctionChecker<'_> {
         match site {
             CallSite::Cleanup { owner, path, .. } => {
                 let root = match owner {
-                    Owner::Local(id) => {
-                        assert!(
-                            !self.locals[*id]
-                                .parameter
-                                .is_some_and(crate::ir::Passing::borrowed),
-                            "cleanup cannot own caller storage"
-                        );
-                        PlaceRoot::Local(*id)
-                    }
+                    Owner::Local(id) => PlaceRoot::Local(*id),
                     Owner::Temporary(source) => PlaceRoot::Temporary(*source),
                 };
                 assert_eq!(place.root, root, "cleanup owns this exact storage root");
@@ -318,16 +310,45 @@ impl FunctionChecker<'_> {
         place: &Place,
         site: &CallSite,
     ) -> Result<()> {
-        let header = crate::check::call_header::CallHeader::destructor(self.program, function, ty);
-        let borrowing = self.contents(place, ty, site.span());
+        use crate::ir::{
+            capabilities::Position,
+            loans::{Access, Site},
+            origins::{Origin, Site as OriginSite},
+        };
+        self.destruction_storage(place, site)?;
+        // One hook site can run in several selected-address worlds. Its
+        // descriptor must identify that captured storage, not accumulate both
+        // addresses while its current DATA still identifies only one world.
+        let storage = place.selected_target().unwrap_or_else(|| place.clone());
+        let borrowing = self.borrow_site(
+            place,
+            Access::Exclusive,
+            Site::Destruction(site.clone(), storage.clone()),
+            Position::Destruction(site.clone(), storage),
+        );
+        let origin = Origin::Inferred {
+            function: self.function,
+            site: OriginSite::Destruction(borrowing.roots()[0]),
+            index: 0,
+        };
+        self.inference.witness_type(self.program, ty, origin);
+        self.inference
+            .supply(origin, borrowing.roots().iter().copied());
+        let receiver = Ty::Reference {
+            origin,
+            access: Access::Exclusive,
+            referent: Box::new(ty.clone()),
+        };
+        let header =
+            crate::check::call_header::CallHeader::destructor(self.program, function, ty, origin);
         let operand = super::super::inputs::Operand {
-            ty,
+            ty: &receiver,
             borrowing: &borrowing,
-            place: Some(place),
+            place: None,
             span: site.span(),
         };
         let base = self.active_arguments.len();
-        self.prepare_argument(operand, header.signature.params[0].passing, site)?;
+        self.prepare_argument(operand, crate::ir::Passing::Take, site)?;
         let result = self.function_effects(&header, &[operand], site)?;
         self.active_arguments.truncate(base);
         assert!(

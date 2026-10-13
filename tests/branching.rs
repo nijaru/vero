@@ -50,7 +50,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
             "B001",
         ),
         (
-            "enum E{A(Bytes)}\nfn f(e:E)->I64{match move e{_=>{0}}}\nfn main()->I64{0}",
+            "enum E{A(Bytes)}\nfn f(e:&E)->I64{match move *e{_=>{0}}}\nfn main()->I64{0}",
             "B001",
         ),
         (
@@ -66,10 +66,10 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         rejects(source, code);
     }
     check_source(
-        "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(mut self:Hold['a])->Unit{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match move e{_=>{let taken=move owner;()}};0}",
+        "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match move e{_=>{let taken=move owner;()}};0}",
     ).unwrap();
     rejects(
-        "enum E{A}\nimpl Drop for E{fn drop(mut self:E)->Unit{}}\nfn main()->I64{match move E.A{E.A=>{0},_=>{0}}}",
+        "enum E{A}\nimpl Drop for E{fn drop(self:&mut E)->Unit{}}\nfn main()->I64{match move E.A{E.A=>{0},_=>{0}}}",
         "B001",
     );
 }
@@ -135,12 +135,12 @@ fn native_branches_preserve_precedence_and_ordered_whole_value_discard() {
     let binary = directory.build(
         r#"
 struct Guard{n:I64}
-impl Drop for Guard{fn drop(mut self:Guard)->Unit{let _=print_i64(self.n)}}
+impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.n)}}
 enum Event{Data(Guard),Empty}
 enum Hook{Data(Guard),Empty}
-impl Drop for Hook{fn drop(mut self:Hook)->Unit{let _=print_i64(10)}}
+impl Drop for Hook{fn drop(self:&mut Hook)->Unit{let _=print_i64(10)}}
 fn fail()->Result[I64,I64]{Err(99)}
-fn early(move e:Event)->Result[I64,I64]{match move e{_=>{let later=Guard{n:6};fail()?;Ok(0)}}}
+fn early(e:Event)->Result[I64,I64]{match move e{_=>{let later=Guard{n:6};fail()?;Ok(0)}}}
 fn choose(n:I64)->I64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}
 fn main()->Result[Unit,IoError]{
     print_i64(-1.wrapping_add(2))?

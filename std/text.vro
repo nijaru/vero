@@ -9,7 +9,7 @@ impl Text {
     pub fn new() -> Text {
         Text {data: bytes()}
     }
-    pub fn from_bytes(move data: Bytes) -> Result[Text, InvalidText] {
+    pub fn from_bytes(data: Bytes) -> Result[Text, InvalidText] {
         match move TextView.validate(data.view()) {
             Ok(valid) => {
                 let _ = valid
@@ -23,14 +23,14 @@ impl Text {
     pub fn from_view(part: TextView) -> Text {
         Text {data: _text_copy(part)}
     }
-    pub fn into_bytes(move self: Text) -> Bytes {
+    pub fn into_bytes(self: Text) -> Bytes {
         let Text {data} = move self
         data
     }
-    pub fn len(self: Text) -> U64 {
+    pub fn len(self: &Text) -> U64 {
         self.data.len()
     }
-    pub fn count_scalars(self: Text) -> U64 {
+    pub fn count_scalars(self: &Text) -> U64 {
         self.view().count_scalars()
     }
     pub fn view['a](self: &'a Text) -> TextView['a] {
@@ -46,7 +46,7 @@ impl Text {
     -> Result[TextView['a], SliceError] {
         self.view().try_slice(start, end)
     }
-    pub fn append(mut self: Text, part: TextView) -> Unit {
+    pub fn append(self: &mut Text, part: TextView) -> Unit {
         _text_append(self.data, part)
     }
 }

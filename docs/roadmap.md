@@ -1,7 +1,7 @@
 # Roadmap
 
 The [core design](core-design.md) is the accepted value/reference redesign.
-The [language reference](language.md) describes the still-mode-based compiler.
+The [language reference](language.md) describes the partially migrated compiler.
 This roadmap orders replacement of that implementation; it does not preserve
 superseded semantics, declare draft features delivered, or assign release dates.
 
@@ -10,7 +10,8 @@ superseded semantics, declare draft features delivered, or assign release dates.
 Keep [examples/records](../examples/README.md) as the runnable baseline: retain
 owned input and offsets, lend key/value views, query without retaining a temporary
 search key, recover input, and re-parse after views end. Existing source uses the
-current compiler's modes and U64 APIs. Migrate it with the compiler, not ahead of it.
+current compiler's owning headers, explicit reference APIs, and U64 counts. Migrate
+it with the compiler, not ahead of it.
 Keep independently specified output/error behavior unless a deliberately reviewed
 application change is required.
 
@@ -51,17 +52,18 @@ Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
 diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
-custom Drop. Phantom parameters do not impose Copy. This does not qualify owning
-headers, redesigned matching, unknown destruction, or the complete new loan model.
+custom Drop. Phantom parameters do not impose Copy. This does not qualify
+redesigned matching, unknown destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
 The checked-IR preparation foundation is implemented: calls and abandoned prefixes
 carry paired owned/borrowed operands, and argument copies are explicit checked
 operations. Native preparation consumes that plan; specialization preserves it
-without choosing copies from pass modes. Source headers, local/match conventions, access proofs, and their
-current ABI still need the value/reference migration below; this foundation is
-not new source-language ownership or reservation support.
+without choosing copies from pass modes. Source headers and native entries now own
+values; `var` changes only local binding writability. Drop receives an owned exclusive
+descriptor to exact dying storage, including immutable owners. Matching, modular
+access proofs, and immediate-call reservations still need migration below.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning
@@ -71,7 +73,8 @@ changing source ownership. Do not rerun generic source checking during specializ
 
 Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
 including qualified receivers and intrinsic inputs. Dot receiver elaboration is
-separate; source parameter modes and callable receivers still need migration.
+separate. Source parameter mode aliases reject; standard APIs and records callers
+use owned values or explicit reference types. Callable receivers remain unfinished.
 Implement immediate-call reservations with
 frozen places, simultaneous activation, no first-class reservation value, and
 correct cancellation before crossed cleanup. Preserve genuine retained-loan negatives.
@@ -90,8 +93,7 @@ initialized records or redesigned value/reference matching.
 MustUse is now independent of affinity: unmarked expression statements acquire and
 clean up their values, while marked owned aggregates (including List elements) still
 require acknowledgement. Abstract T has no visible marker; unknown owned destruction
-remains unsupported. Positive nominal Copy is also implemented; source headers
-still use the old modes.
+remains unsupported. Positive nominal Copy and owning source headers are implemented.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
@@ -100,7 +102,7 @@ checks against remaining cleanup. Default consuming match is a breaking change.
 
 ### Source migration is semantic, not textual
 
-| Current construct | Required migration |
+| Earlier construct | Semantic migration |
 |---|---|
 | Unmarked affine `x: T` reads | Choose `x: &T`, a borrowed view by value, or genuine owned T from intent |
 | `mut x: T` | `x: &mut T`; use explicit dereference when replacing the referent |
@@ -116,8 +118,8 @@ checks against remaining cleanup. Default consuming match is a breaking change.
 Migrate the standard library, examples, diagnostics, and tests with each change.
 Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old
 syntax. Intermediate committed slices must remain honest, runnable subsets; revise
-the implemented reference at the same time. No source/native change is delivered
-by this documentation revision alone.
+the implemented reference at the same time. Documentation alone does not deliver
+a source/native change.
 
 ## 3. Complete ordinary abstraction and borrowing
 

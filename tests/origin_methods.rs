@@ -8,16 +8,16 @@ struct Row['a] { data:ByteView['a], n:I64 }
 type Alias['a]=Row['a]
 impl['data] Alias['data] {
     fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1}}
-    fn read(self:Row['data])->ByteView['data]{self.data}
-    fn independent['other](self:Row['data],data:ByteView['other])->ByteView['other]{data}
+    fn read(self:&Row['data])->ByteView['data]{self.data}
+    fn independent['other](self:&Row['data],data:ByteView['other])->ByteView['other]{data}
     fn size(self:&Row['data])->I64{self.n}
-    fn bump['r](move self:&'r mut Row['data])->Unit{self.n=self.n+1}
+    fn bump['r](self:&'r mut Row['data])->Unit{self.n=self.n+1}
     fn borrow['r](self:&'r Row['data])->&'r I64{&self.n}
 }
 struct Token['a] { n:I64 }
 impl['bound] Token['bound] where 'bound:'static {
     fn count()->I64{7}
-    fn value(self:Token['bound])->I64{self.n}
+    fn value(self:&Token['bound])->I64{self.n}
 }
 "#;
 
@@ -106,14 +106,14 @@ impl['x,'y] Pair['y,'x] {
     fn new['extra](left:ByteView['y],right:ByteView['x],extra:ByteView['extra],n:&I64)->Pair['y,'x] {
         Pair{left:left,right:right}
     }
-    fn select['extra](self:Pair['y,'x],extra:ByteView['extra],n:&I64)->ByteView['extra]{extra}
+    fn select['extra](self:&Pair['y,'x],extra:ByteView['extra],n:&I64)->ByteView['extra]{extra}
     fn borrow['slot](self:&'slot Pair['y,'x])->&'slot ByteView['y]{&self.left}
 }
 fn elided(value:&I64)->&I64{value}
 "#;
     for body in [
         "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",&n);I64.from(p.select['static](b\"S\",&n).len())",
-        "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](p,b\"S\",&n).len())",
+        "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](&p,b\"S\",&n).len())",
         "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",&n);I64.from(p.borrow['_]().len())",
         "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](&p).len())",
         "let n=1;*elided(&n)",
@@ -170,25 +170,25 @@ pub type Alias['a]=Row['a]
 impl['data] Row['data] {
     pub fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1,owned:bytes()}}
     pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:&I64)->Row['data]{Row{data:data,n:*n,owned:bytes()}}
-    pub fn print(self:Row['data])->Result[Unit,IoError]{print_view(self.data)}
-    pub fn independent['other](self:Row['data],data:ByteView['other])->ByteView['other]{data}
-    pub fn bump['r](move self:&'r mut Row['data])->Unit{self.n=self.n+1}
+    pub fn print(self:&Row['data])->Result[Unit,IoError]{print_view(self.data)}
+    pub fn independent['other](self:&Row['data],data:ByteView['other])->ByteView['other]{data}
+    pub fn bump['r](self:&'r mut Row['data])->Unit{self.n=self.n+1}
     pub fn peek['r](self:&'r Row['data])->&'r I64{&self.n}
-    pub fn redirect['r](mut self:&'r mut Row['data],move other:&'r mut Row['data])->Unit{self=move other}
-    pub fn finish(move self:Row['data])->I64{self.n}
-    fn hidden(self:Row['data])->I64{self.n}
+    pub fn redirect['r](slot:&mut &'r mut Row['data],other:&'r mut Row['data])->Unit{*slot=move other}
+    pub fn finish(self:Row['data])->I64{self.n}
+    fn hidden(self:&Row['data])->I64{self.n}
 }
 pub struct Token['a] { n:I64 }
 impl['bound] Token['bound] where 'bound:'static { pub fn count()->I64{7} }
 pub enum Signal['a] { Data(ByteView['a]), Empty }
 impl['data] Signal['data] {
     pub fn new(data:ByteView['data])->Signal['data]{Signal.Data(data)}
-    pub fn length(self:Signal['data])->I64{match self{Signal.Data(v)=>{I64.from(v.len())},Signal.Empty=>{0}}}
+    pub fn length(self:&Signal['data])->I64{match self{Signal.Data(v)=>{I64.from(v.len())},Signal.Empty=>{0}}}
 }
 "#);
     let main_source = r#"
 import "row.vro" as r
-fn fail['a](move row:r.Row['a])->Result[I64,IoError]{row.print()?;Err(IoError.Read)}
+fn fail['a](row:r.Row['a])->Result[I64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
     var a=r.Alias['_].new_with['static](data.view(),b"S",&1)
@@ -198,7 +198,7 @@ fn main()->Result[I64,IoError]{
     print_i64(*r.Row['_].peek['_](&a))?
     var b=r.Row.new(b"B")
     var p=&mut a
-    p.redirect(&mut b)
+    r.Row.redirect(&mut p,&mut b)
     p.bump()
     print_i64(*a.peek())?
     print_i64(*b.peek())?
