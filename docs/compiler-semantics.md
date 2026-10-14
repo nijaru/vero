@@ -199,8 +199,11 @@ bounds and read-only type comparison, not callee origins or requested inference
 obligations as assumptions. Exclusive children from readonly continuing storage need
 the slot's region and guard; whole Full displacement keeps independent data validity.
 Typed absence removes current supplier/reachability evidence without changing old
-Frame histories; a newly possible slot with no concrete supplier has lifetime-only
-evidence, not invented DATA.
+Frame histories. Supply tracks that shape evidence separately from DATA possibility:
+lifetime-only evidence and conditional call validity do not prove absence. Loaded
+ancestor DATA requirements still apply before absence can discharge an occurrence.
+A newly possible slot with no concrete supplier has lifetime-only evidence, not
+invented DATA.
 
 One Frame invocation applies ordinary, family and reachable roles together, followed
 by stores and final shape invalidation. A reachable boundary role identifies continuing

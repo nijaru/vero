@@ -318,10 +318,7 @@ impl Frame {
     }
 
     pub fn seed_inactive(&mut self, position: Position, mut value: Value) {
-        assert!(
-            !value.supply.possible && value.supply.when_present() == &Proof::yes(),
-            "verified inactive schema role"
-        );
+        assert!(value.supply.is_absent(), "verified inactive schema role");
         value.derived = Proof::yes();
         self.seed(position.clone(), value);
         self.exclude(&position, &self.values.keys().cloned().collect());

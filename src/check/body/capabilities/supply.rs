@@ -5,6 +5,9 @@ use crate::check::authority::proof::Proof;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::check::body) struct Supply {
     pub possible: bool,
+    // DATA evidence and typed occurrence shape are independent. In particular,
+    // call validity promises cannot prove that an occurrence is absent.
+    absent: bool,
     guaranteed: Proof,
     when_present: Proof,
 }
@@ -13,6 +16,7 @@ impl Supply {
     pub fn real() -> Self {
         Self {
             possible: true,
+            absent: false,
             guaranteed: Proof::yes(),
             when_present: Proof::yes(),
         }
@@ -21,6 +25,7 @@ impl Supply {
     pub fn lifetime() -> Self {
         Self {
             possible: false,
+            absent: false,
             guaranteed: Proof::no(),
             when_present: Proof::no(),
         }
@@ -31,6 +36,7 @@ impl Supply {
     pub fn absent() -> Self {
         Self {
             possible: false,
+            absent: true,
             guaranteed: Proof::no(),
             when_present: Proof::yes(),
         }
@@ -44,6 +50,7 @@ impl Supply {
         let mut result = first.clone();
         for value in values {
             result.possible |= value.possible;
+            result.absent &= value.absent;
             result.guaranteed = result.guaranteed.and(&value.guaranteed);
             result.when_present = result.when_present.and(&value.when_present);
         }
@@ -56,15 +63,24 @@ impl Supply {
     }
 
     pub fn within(mut self, ancestor: &Self) -> Self {
+        // An absent ancestor removes this occurrence, but loaded ancestors'
+        // DATA requirements still apply before that absence can be exercised.
+        self.absent |= ancestor.absent;
+        self.possible &= !self.absent;
         self.guaranteed = self.guaranteed.and(&ancestor.guaranteed);
         self.when_present = self.when_present.and(&ancestor.when_present);
         self
     }
 
     pub fn called(mut self, universal: &Proof, conditional: &Proof, suppliers: &Proof) -> Self {
+        self.absent = false;
         self.guaranteed = self.guaranteed.and(universal);
         self.when_present = conditional.and(suppliers);
         self
+    }
+
+    pub fn is_absent(&self) -> bool {
+        self.absent && self.when_present == Proof::yes()
     }
 
     pub fn when_present(&self) -> &Proof {
@@ -74,5 +90,28 @@ impl Supply {
     #[cfg(test)]
     pub fn guarantee(&self) -> &Proof {
         &self.guaranteed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_valid_typed_shape_proves_absence() {
+        let lifetime = Supply::lifetime();
+        let absent = Supply::absent();
+        assert!(Supply::real().within(&absent).is_absent());
+        assert!(!absent.clone().within(&lifetime).is_absent());
+        assert!(!Supply::alternatives([&absent, &lifetime]).is_absent());
+        // A callee can promise conditional validity without promising that
+        // its result or a writable caller slot stays physically absent.
+        for source in [lifetime, absent] {
+            assert!(
+                !source
+                    .called(&Proof::yes(), &Proof::yes(), &Proof::yes())
+                    .is_absent()
+            );
+        }
     }
 }

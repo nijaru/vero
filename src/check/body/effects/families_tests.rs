@@ -373,7 +373,15 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
             index: 0,
         });
         let site = crate::ir::capabilities::CallSite::Source(span);
-        let mut collect = |passing, graph: &Borrowing| {
+        let mut collect = |passing, graph: &Borrowing, missing_data: bool| {
+            if missing_data {
+                checker
+                    .capabilities
+                    .values
+                    .get_mut(&Position::Local(11, vec![]))
+                    .expect("captured descriptor")
+                    .supply = super::super::capabilities::Supply::lifetime();
+            }
             let inputs = checker.input_descriptors(
                 0,
                 passing,
@@ -388,12 +396,22 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
             checker.reachable_effects(&inputs, &site).unwrap()
         };
         assert!(
-            collect(Passing::Take, &graph).writes.is_empty(),
+            collect(Passing::Take, &graph, false).writes.is_empty(),
             "an absent descriptor cannot authorize writes through retained site history"
         );
         graph.presence.select(&[], 1);
-        assert!(!collect(Passing::Take, &graph).writes.is_empty());
-        assert!(collect(Passing::Shared, &graph).writes.is_empty());
+        assert!(!collect(Passing::Take, &graph, false).writes.is_empty());
+        assert!(collect(Passing::Shared, &graph, false).writes.is_empty());
+        let missing = collect(Passing::Take, &graph, true);
+        assert!(
+            !missing.writes.is_empty(),
+            "missing DATA cannot erase a retained descriptor's reachable storage"
+        );
+        assert_eq!(
+            missing.outgoing[0].value.supply.when_present(),
+            &crate::check::authority::proof::Proof::no(),
+            "retaining dependencies cannot establish DATA"
+        );
     });
 }
 

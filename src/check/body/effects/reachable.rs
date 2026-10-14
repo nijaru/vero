@@ -98,7 +98,7 @@ impl FunctionChecker<'_> {
             let mut suppliers = destination.positions.clone();
             let preserved = destination.positions.clone();
             for source in &sources {
-                if !source.value.supply.possible {
+                if source.value.supply.is_absent() {
                     continue;
                 }
                 let (incoming, capability) = source.ty.borrow().expect("actual source descriptor");
@@ -393,7 +393,7 @@ impl FunctionChecker<'_> {
                 // Typed absence, including an absent ancestor, is not a
                 // callable path through old LoanSite targets. Keep historical
                 // copies in the Frame, but not as this current occurrence.
-                if !value.supply.possible {
+                if value.supply.is_absent() {
                     roots.clear();
                     positions.clear();
                     value.loans.clear();
