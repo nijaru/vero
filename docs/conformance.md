@@ -47,6 +47,31 @@ as passing or silently substituted into runnable examples. Changes to claimed de
 behavior require the affected semantic/native gates. Missing tools are unrun checks,
 not passes; no capability status changes merely to match a documentation patch.
 
+## Development-cost measurements
+
+Use this protocol when qualifying a compiler-cost change; it does not add a timing
+gate to every semantic edit. The [roadmap](roadmap.md#development-feedback-throughout-migration)
+owns the planned implementation work. No new measurements are recorded here.
+
+Record exact compiler/source revisions, host/target, Rust/LLVM versions, optimization
+and debug settings, cache state, and repeated-run conditions. Measure separately:
+
+- Source checking and diagnostic latency, without native tool invocation.
+- Clean native builds, warm unchanged builds, small body edits, and public-interface
+  edits. Name which artifacts were reused and which work was repeated.
+- Runtime compilation, MLIR lowering, LLVM optimization, and native linking.
+- Peak memory, retained artifact/cache bytes, and generated code size; distinguish
+  the Rust compiler workspace's build artifacts from artifacts of Vero programs.
+
+Use the real records entry points plus bounded type-DAG and generic-instance scaling
+cases. Vary source/type sharing and instance count rather than only input byte count.
+Compare the same observable behavior across proposed development/optimized settings;
+faster builds do not justify omitted checks, changed cleanup, or weaker arithmetic.
+Cache qualification also covers invalidation, incomplete entries, concurrent builds,
+and existing-output preservation on failure. Report latency and storage improvements
+together with runtime or debugging regressions; do not infer a general language-speed
+ranking from one workload.
+
 ## Redesign qualification boundary
 
 Existing tests protect the implemented modes and restrictions as well as enduring

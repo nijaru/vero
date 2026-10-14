@@ -19,6 +19,43 @@ The first milestone remains synchronous CPU data processing, not self-hosting,
 networking, packages, hardware, or all sibling projects. Small generic and lending
 witnesses extend its semantic pressure without becoming additional products.
 
+## Development feedback throughout migration
+
+Compiler costs and authoring friction are checked alongside each semantic slice,
+not postponed until the feature list is complete. Keep the current semantic order:
+hidden descriptor effects and interface DATA before unknown generic destruction.
+The following implementation work can proceed without replacing that model or
+the Rust frontend/MLIR/LLVM route:
+
+1. Establish phase timings and development-cost baselines on the records workload,
+   shared type DAGs, and bounded generic-instance growth. Separate checking, runtime
+   preparation, lowering, optimization, and linking. Use the
+   [measurement protocol](conformance.md#development-cost-measurements) before
+   attributing a bottleneck to ownership or selecting an optimization.
+2. First remove repeated invariant work: cache unchanged compiled runtime artifacts.
+   Key reuse by runtime content, resolved toolchain/target, and flags; retain matching
+   native library requirements with the cached artifacts. Publish atomically, handle
+   concurrent builders, and reject stale or incomplete entries. Cache misses retain
+   the normal build route and semantics; there is no execution fallback or public
+   cache-format commitment.
+3. Evaluate a faster development optimization level and suitable debug information
+   separately from optimized builds. Preserve identical source rules, checked
+   arithmetic, bounds, and cleanup. Keep useful backtraces and make full debugging
+   available; choose defaults from measured workflows, not smallest artifacts alone.
+4. Once public interface facts are coherent, add incremental reuse of checked work
+   and affected native instances. Interface identity includes bounds, conditional
+   Copy/variance, and dependency contracts; generic body changes invalidate affected
+   generated code. Reuse must not recheck source under favorable substitutions or
+   make an editor a second checker. No package framework is required first.
+5. Make retained artifacts inspectable and reclaimable, with bounded cache storage.
+   Measure peak memory, retained disk, and generated code alongside latency. Preserve
+   efficient specialization; deduplicate invariant work before considering shared
+   code or dispatch trade-offs. Do not introduce hidden boxing, GC, or runtime
+   indirection merely to reduce compilation time.
+
+These are planned changes, not delivered profiles, caches, or performance claims.
+The [backend reference](backend.md) describes the existing build route.
+
 ## 1. Close the semantic migration boundary
 
 Accepted choices are no longer open votes: owning T parameters, explicit reference
@@ -106,6 +143,21 @@ with unknown non-Copy T. Use interface permissions and conservative invalidation
 stronger private-body transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.
 
+Review diagnostics and ordinary authoring during each boundary change. Show the
+original acquisition/borrow, affected storage, and later use or destructor causing
+a conflict, with related spans and structured output. An invalid program, a checker
+precision limit, an unsupported facility, and a toolchain failure need different
+diagnoses.
+
+Qualify helper extraction, generic wrapping, and callback substitution against the
+same public contract as facilities arrive. For field-disjoint helpers, use narrow
+references and named view records first; a broad &mut Self signature cannot recover
+private-body privileges. If representative APIs still require repeated scaffolding,
+review explicit public access views before stabilizing those APIs. Do not qualify
+composition by adding Copy/static bounds, hidden clones, boxing, or unsafe escapes.
+The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
+own the accept/reject relationships; general view-type syntax remains unadopted.
+
 Immediate wildcard disposal is implemented for plain let, owned record/payload
 patterns, and consuming catchalls. Discarded components clean up before continuation
 in declaration order; named _guard retains lexical lifetime, and borrowed wildcards
@@ -186,14 +238,8 @@ cleanup when finish fails, and target-correct released-versus-retryable handles.
 Drop never certifies completion or durability. Keep ordinary print conveniences
 and a size-printing path; do not discard useful application ergonomics for purity.
 
-Improve diagnostics alongside these changes. Primary and related spans, inferred
-versus expected types, acquisition choices, keeping-alive uses (including Drop),
-and structured machine output belong in the core compiler. Neither an editor
-parser nor a language server can become an alternate semantic authority.
-
 Refine formatter layout once syntax stabilizes, using edited examples to guide
 vertical spacing rather than applying a blanket rule after closing braces.
-
 
 Measure optimized direct/indirect calls, small/large values, borrowed descriptors,
 container growth, generic cleanup, code size, and checker scaling. Vary program
@@ -214,7 +260,6 @@ uncovered risks.
 
 | Boundary | Chosen direction / required bounded probe | Not a prerequisite now |
 |---|---|---|
-| Field access across helpers | Narrow references and named view records; adopt explicit access views if representative code needs more, never private-body permission inference | General view-type syntax |
 | Custom allocation | Owner-carried matching policy, hosted default, generic allocator/storage parameter; exercise one custom allocator before freezing its API | Allocator parameter in every function |
 | Foreign embedding | Small explicit C import/export, layout, lifetime, allocator pairing, callbacks, no-unwind and FP environment policy | Native-language package imports or stable Vero ABI |
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |

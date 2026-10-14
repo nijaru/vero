@@ -16,8 +16,11 @@ old commits are evidence, not competing specifications.
 Choose memory/type safety and defined failure behavior first; then modular
 reasoning, ordinary safe composition, predictable cost, and understandable
 source/diagnostics. Evaluate implementation and compilation costs alongside
-those goals. Brevity and familiarity matter, but neither justifies invisible
-ownership changes or another mechanism to repair an inadequate abstraction.
+those goals. Compiler responsiveness, debugging, and bounded memory/disk use are
+product requirements, not costs excused by static safety. Measure ordinary edit/check/
+run workflows as well as optimized execution. Brevity and familiarity matter, but
+neither justifies invisible ownership changes or another mechanism to repair an
+inadequate abstraction.
 
 The accepted direction is an affine value language. Ordinary value positions
 copy when Copy is proved and otherwise transfer ownership. Shared and exclusive

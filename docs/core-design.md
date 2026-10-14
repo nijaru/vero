@@ -945,7 +945,10 @@ bounds, public type properties, explicit acquisitions/borrows, reserved versus a
 call operands, place and initialization state, actual loans, origin/domain proofs,
 control edges, captures, cleanup operations, and resolved numeric/library operations.
 Lowering may introduce further IRs, not a second semantic interpretation. Origins
-erase after checking; runtime pointer bits do not prove permission.
+erase after checking; runtime pointer bits do not prove permission. Optimization,
+debug-information, and cache settings must not change source acceptance, arithmetic
+failure policy, evaluation order, ownership, or specified cleanup. A faster development
+build uses the same checked meaning, not a weaker safety mode or another evaluator.
 
 Source models, native representations, and operational aliasing rules are different
 layers. Preserve a narrow trusted boundary for allocation, raw storage, and foreign
