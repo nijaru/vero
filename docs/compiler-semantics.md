@@ -190,8 +190,25 @@ changes, it freezes writable regions through owned fields and exclusive referenc
 edges; Shared paths clamp traversal. Calls widen tags in those regions, invalidate
 changed observations, and retire current shape/holder exclusions without retargeting
 older loans. This includes nested hidden references and borrow-free sum targets.
-Hidden descriptor-content reconstruction is still unfinished; these shape effects
-do not establish a complete family DATA or mutable-slot contract.
+`body/effects/reachable.rs` separately freezes finite exact descriptor destinations
+and typed source graphs before invocation. An occurrence keeps its declaration family
+anchor plus an actual suffix; the suffix never becomes an Incoming path through T.
+Unchanged contents, compatible exposed inputs and legal lending paths contribute
+caller DATA, lineage and inherited guards. Candidate queries use caller declaration
+bounds and read-only type comparison, not callee origins or requested inference
+obligations as assumptions. Exclusive children from readonly continuing storage need
+the slot's region and guard; whole Full displacement keeps independent data validity.
+Typed absence removes current supplier/reachability evidence without changing old
+Frame histories; a newly possible slot with no concrete supplier has lifetime-only
+evidence, not invented DATA.
+
+One Frame invocation applies ordinary, family and reachable roles together, followed
+by stores and final shape invalidation. A reachable boundary role identifies continuing
+holder eligibility for the finite result minimum, not a fabricated DATA Port or
+callee output annotation. Aliased destinations combine suppliers; overwritten current
+roles lose refinements without retargeting old loaded values. Element/coarse destinations
+remain unsupported. This bounded reconstruction does not complete interface-only DATA,
+unknown cleanup, or the readiness argument for future projection/trait/callable effects.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;

@@ -606,7 +606,7 @@ mod tests {
                 returned.clone(),
             )),
             preserved: BTreeSet::new(),
-            port: Some(returned.clone()),
+            role: Some(returned.clone().into()),
             sources: BTreeSet::new(),
             value: Value {
                 loans: Default::default(),

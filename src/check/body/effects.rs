@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod families_tests;
 
+mod reachable;
 mod shapes;
 
 use super::FunctionChecker;
@@ -103,6 +104,7 @@ impl FunctionChecker<'_> {
         }
 
         let shape_writes = self.mutation_shapes(&inputs, span);
+        let reachable = self.reachable_effects(&inputs, site)?;
 
         use super::capabilities::{Outgoing, Value};
         use crate::check::authority::proof::{Fact, Proof};
@@ -339,7 +341,7 @@ impl FunctionChecker<'_> {
                     position: position.clone(),
                     transport: transport.clone(),
                     preserved,
-                    port,
+                    role: port.map(Into::into),
                     value: Value {
                         loans: [root].into(),
                         guards: self
@@ -393,7 +395,7 @@ impl FunctionChecker<'_> {
                 position: position.clone(),
                 transport: Proof::fact(Fact::Derived(id, port.clone())),
                 preserved: BTreeSet::new(),
-                port: Some(port),
+                role: Some(port.into()),
                 value: Value {
                     loans: [root].into(),
                     guards: self
@@ -411,12 +413,16 @@ impl FunctionChecker<'_> {
             result.insert(path.clone(), [root]);
             result.locate(&path, [position]);
         }
+        outgoing.extend(reachable.outgoing);
         self.capabilities.invoke(outgoing);
         for (target, path, graph) in family_writes {
             self.store_contents(&target, &path, &graph, false, span)?;
         }
         for (target, path, borrowing, weak) in writes {
             self.store_contents(&target, &path, &borrowing, weak, span)?;
+        }
+        for (target, graph, weak) in reachable.writes {
+            self.store_contents(&target, &[], &graph, weak, span)?;
         }
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
@@ -525,7 +531,7 @@ impl FunctionChecker<'_> {
             // from the public invocation minimum, not copied private source Q.
             outgoing.push(super::capabilities::Outgoing {
                 position: position.clone(),
-                port: Some(port.clone()),
+                role: Some(port.clone().into()),
                 value: self.capabilities.supplied_value(&sources),
                 preserved: sources.clone(),
                 sources,

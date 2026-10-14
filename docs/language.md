@@ -130,9 +130,15 @@ instead require the full usable envelope of every known actual type, just like
 nongeneric calls: an opaque parameter cannot hide a suspended embedded descriptor.
 Shared inputs require only shared exposure. Mutable calls also invalidate known tags
 reachable through exclusive references hidden inside an actual T, including nested
-references. Shared paths do not supply that mutation authority. Hidden descriptor
-contents and their mutation contracts remain unfinished. Finite whole-family outputs
-retain every declaration-compatible occurrence of the same formal type parameter.
+references. Shared paths do not supply that mutation authority. Finite exact hidden
+descriptor slots are now reconstructed from frozen caller-typed suppliers, including
+unchanged contents and compatible inputs/lending paths. Caller origin assumptions,
+access clamps, actual guards and DATA constrain those suppliers. Typed absence stops
+reachability through historical targets; old loaded copies keep their original data.
+Unknown writes may populate an absent slot, but missing suppliers do not establish
+its DATA. Element/coarse hidden destinations reject T010. This bounded caller effect
+model does not complete interface-only DATA or unknown destruction. Finite
+whole-family outputs retain every declaration-compatible occurrence of the same formal type parameter.
 Changing-source branches are supported; T and U remain distinct even when their
 closed types coincide. Producer-checked result promises supply ready result peers
 and Slot-to-Result access, not inverse access to continuing slots. A private field

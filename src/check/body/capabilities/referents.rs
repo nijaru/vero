@@ -270,7 +270,7 @@ mod tests {
             );
             let output = |preserved| super::super::Outgoing {
                 position: target.clone(),
-                port: None,
+                role: None,
                 value: frame.value(&parent).clone(),
                 sources: [parent.clone()].into(),
                 transport: Proof::yes(),

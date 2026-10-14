@@ -98,7 +98,7 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-hidden descriptor-content effects, unknown destruction, or redesigned matching.
+the full hidden-effect boundary, unknown destruction, or redesigned matching.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -108,7 +108,8 @@ result-qualified readiness grants no underlying-slot or inverse Result-to-Slot
 privilege. Machine by-address passing does not change source ownership. Do not
 restore nonowning parameter modes or recheck generic source during specialization.
 
-Complete hidden descriptor effects and interface-only DATA contracts, then extend
+Complete interface-only DATA and hidden effects beyond the bounded finite caller
+reconstruction, then extend
 family/result envelopes beyond their finite whole-value closure. Qualify generic
 discard, chooser, replacement, and container error recovery
 with unknown non-Copy T. Use interface permissions and conservative invalidation, not

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -244,6 +244,157 @@ fn family_mutation_widens_hidden_tags_but_shared_exposure_does_not() {
             );
         });
     }
+}
+
+#[test]
+fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies() {
+    with_checker(|checker, span| {
+        let origin = Origin::inferred(0, span, 0);
+        let scalar = Ty::Integer(crate::ir::IntegerType::I64);
+        let pointer = Ty::Reference {
+            origin,
+            access: Access::Shared,
+            referent: Box::new(scalar.clone()),
+        };
+        for (id, name, ty) in [(1, "m", scalar), (2, "slot", pointer.clone())] {
+            checker.locals.push(crate::ir::Local {
+                name: name.into(),
+                ty,
+                mutable: true,
+                parameter: false,
+                depth: 1,
+            });
+            checker.bind(id, Borrowing::default());
+        }
+        let owner = |id| Place {
+            root: PlaceRoot::Local(id),
+            fields: vec![],
+        };
+        let n = checker.borrow_site(
+            &owner(0),
+            Access::Shared,
+            Site::Pattern(10),
+            Position::Local(2, vec![]),
+        );
+        checker.bind(2, n.clone());
+        let old = checker.freeze_value(&n, span);
+        let slot = checker.borrow_site(
+            &owner(2),
+            Access::Exclusive,
+            Site::Pattern(11),
+            Position::Local(10, vec![]),
+        );
+        let backup = checker.borrow_site(
+            &owner(1),
+            Access::Shared,
+            Site::Pattern(12),
+            Position::Local(11, vec![]),
+        );
+        let mut graph = Borrowing::default();
+        graph.embed(Component::Field(0), &slot);
+        graph.embed(Component::Field(1), &backup);
+        let actual = Ty::Record(2, vec![Argument::Origin(origin), Argument::Origin(origin)]);
+        let header = CallHeader::new(checker.program, 2, vec![actual.clone()], vec![]);
+        checker
+            .function_effects(
+                &header,
+                &[super::super::inputs::Operand {
+                    ty: &actual,
+                    borrowing: &graph,
+                    place: None,
+                    span,
+                }],
+                &crate::ir::capabilities::CallSite::Source(span),
+            )
+            .unwrap();
+        let current = &checker.states[&2].borrowing;
+        let referent = |graph: &Borrowing| Place {
+            root: PlaceRoot::Through {
+                storage: vec![],
+                loans: graph.roots().to_vec(),
+                positions: graph.positions_at(&[]).cloned().collect(),
+                access: Access::Shared,
+                holder: None,
+            },
+            fields: vec![],
+        };
+        assert_eq!(
+            checker.physical(&referent(current)),
+            BTreeSet::from([owner(0), owner(1)]),
+            "an interface call may publish a backup through hidden descriptor storage"
+        );
+        assert_eq!(
+            checker.physical(&referent(&old)),
+            BTreeSet::from([owner(0)]),
+            "the pre-call copy still denotes its original data, not the rewritten slot"
+        );
+    });
+}
+
+#[test]
+fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
+    with_checker(|checker, span| {
+        let origin = Origin::inferred(0, span, 0);
+        let pointer = Ty::Reference {
+            origin,
+            access: Access::Shared,
+            referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
+        };
+        checker.locals.push(crate::ir::Local {
+            name: "slot".into(),
+            ty: pointer,
+            mutable: true,
+            parameter: false,
+            depth: 1,
+        });
+        let owner = |id| Place {
+            root: PlaceRoot::Local(id),
+            fields: vec![],
+        };
+        let data = checker.borrow_site(
+            &owner(0),
+            Access::Shared,
+            Site::Pattern(20),
+            Position::Local(10, vec![]),
+        );
+        checker.bind(1, data);
+        let slot = checker.borrow_site(
+            &owner(1),
+            Access::Exclusive,
+            Site::Pattern(21),
+            Position::Local(11, vec![]),
+        );
+        let mut graph = Borrowing::default();
+        graph.embed(Component::Variant(1), &slot);
+        graph.presence.select(&[], 0);
+        let actual = Ty::Enum(1, vec![Argument::Origin(origin), Argument::Origin(origin)]);
+        let formal = Ty::Parameter(TypeParameter {
+            owner: Owner::Function(1),
+            index: 0,
+        });
+        let site = crate::ir::capabilities::CallSite::Source(span);
+        let mut collect = |passing, graph: &Borrowing| {
+            let inputs = checker.input_descriptors(
+                0,
+                passing,
+                &formal,
+                super::super::inputs::Operand {
+                    ty: &actual,
+                    borrowing: graph,
+                    place: None,
+                    span,
+                },
+            );
+            checker.reachable_effects(&inputs, &site).unwrap()
+        };
+        assert!(
+            collect(Passing::Take, &graph).writes.is_empty(),
+            "an absent descriptor cannot authorize writes through retained site history"
+        );
+        graph.presence.select(&[], 1);
+        assert!(!collect(Passing::Take, &graph).writes.is_empty());
+        assert!(collect(Passing::Shared, &graph).writes.is_empty());
+    });
 }
 
 #[test]

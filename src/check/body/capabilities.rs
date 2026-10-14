@@ -46,9 +46,35 @@ pub(super) struct Frame {
     pub(super) referents: BTreeMap<Position, Referent>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum BoundaryRole {
+    Declared(Port),
+    // Continuing storage reached through an opaque incoming family. This is
+    // holder eligibility for the same public result minimum, not a DATA port.
+    Reachable(crate::ir::incoming::Incoming),
+}
+
+impl From<Port> for BoundaryRole {
+    fn from(port: Port) -> Self {
+        Self::Declared(port)
+    }
+}
+
+impl BoundaryRole {
+    fn finite(&self) -> bool {
+        match self {
+            Self::Declared(port) => port.finite(),
+            Self::Reachable(source) => Port::Slot(source.clone()).finite(),
+        }
+    }
+    fn result(&self) -> bool {
+        matches!(self, Self::Declared(Port::Result(_)))
+    }
+}
+
 pub(super) struct Outgoing {
     pub position: Position,
-    pub port: Option<Port>,
+    pub role: Option<BoundaryRole>,
     pub value: Value,
     pub sources: BTreeSet<Position>,
     // Formal transport qualification does not select a physical destination.
@@ -641,8 +667,8 @@ impl Frame {
                     current.preserved.retain(|source| !fresh.contains(source));
                     current.transport = current.transport.and(&output.transport);
                     current.sources.extend(output.sources);
-                    if current.port != output.port {
-                        current.port = None;
+                    if current.role != output.role {
+                        current.role = None;
                     }
                 }
             }
@@ -706,9 +732,9 @@ impl Frame {
                 } else {
                     Proof::no()
                 };
-                if matches!((&left.port, &right.port),
-                    (Some(held), Some(exercised @ Port::Result(_)))
-                    if held.finite() && exercised.finite())
+                if matches!((&left.role, &right.role),
+                    (Some(held), Some(exercised))
+                    if held.finite() && exercised.finite() && exercised.result())
                 {
                     permission = Proof::yes();
                 }
@@ -719,7 +745,7 @@ impl Frame {
             .iter()
             .filter(|output| {
                 output.value.access == Access::Exclusive
-                    && matches!(&output.port, Some(port @ Port::Result(_)) if port.finite())
+                    && matches!(&output.role, Some(role) if role.finite() && role.result())
             })
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
@@ -1334,7 +1360,7 @@ mod tests {
             position: source.clone(),
             transport: Proof::no(),
             preserved: BTreeSet::new(),
-            port: None,
+            role: None,
             value: original,
             sources: BTreeSet::from([source.clone()]),
         }]);
@@ -1471,7 +1497,7 @@ mod tests {
                     position: target.clone(),
                     transport: Proof::fact(Fact::Derived(0, port.clone())),
                     preserved: BTreeSet::new(),
-                    port: Some(port),
+                    role: Some(port.into()),
                     value: v,
                     sources: BTreeSet::from([source.clone()]),
                 }
@@ -1544,7 +1570,7 @@ mod tests {
                     position: current.clone(),
                     transport: Proof::no(),
                     preserved: BTreeSet::new(),
-                    port: None,
+                    role: None,
                     value: contents,
                     sources: BTreeSet::from([source]),
                 }
@@ -1593,7 +1619,7 @@ mod tests {
                 position: p.clone(),
                 transport: Proof::fact(Fact::Derived(0, slot.clone())),
                 preserved: BTreeSet::new(),
-                port: Some(slot.clone()),
+                role: Some(slot.clone().into()),
                 value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
                 sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
             },
@@ -1601,7 +1627,7 @@ mod tests {
                 position: call.clone(),
                 transport: Proof::fact(Fact::Derived(0, result.clone())),
                 preserved: BTreeSet::new(),
-                port: Some(result.clone()),
+                role: Some(result.clone().into()),
                 value: value(BTreeSet::from([a.clone()])),
                 sources: BTreeSet::from([incoming_a.clone()]),
             },
@@ -1631,7 +1657,7 @@ mod tests {
                 position: p.clone(),
                 transport: Proof::fact(Fact::Derived(0, slot.clone())),
                 preserved: BTreeSet::new(),
-                port: Some(slot.clone()),
+                role: Some(slot.clone().into()),
                 value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
                 sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
             },
@@ -1639,7 +1665,7 @@ mod tests {
                 position: call.clone(),
                 transport: Proof::fact(Fact::Derived(0, result.clone())),
                 preserved: BTreeSet::new(),
-                port: Some(result),
+                role: Some(result.into()),
                 value: value(BTreeSet::from([b])),
                 sources: BTreeSet::from([incoming_b]),
             },

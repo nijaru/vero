@@ -42,6 +42,19 @@ pub(crate) enum Site {
         Vec<Component>,
     ),
     Stored(super::capabilities::CallSite, Incoming),
+    // Actual suffixes are invocation-local, not declaration paths through T.
+    ReachableStored(
+        super::capabilities::CallSite,
+        Incoming,
+        Vec<super::incoming::Step>,
+    ),
+    ReachableLend(
+        super::capabilities::CallSite,
+        usize,
+        Incoming,
+        Vec<super::incoming::Step>,
+        Vec<Component>,
+    ),
     Pattern(usize),
 }
 

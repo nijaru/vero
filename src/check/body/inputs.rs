@@ -411,7 +411,7 @@ impl FunctionChecker<'_> {
         parents
     }
 
-    fn lending_paths(
+    pub(super) fn lending_paths(
         &mut self,
         ty: &Ty,
         wanted: &Ty,
