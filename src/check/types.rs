@@ -327,6 +327,7 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
         span: Span,
         element: bool,
         active: &mut Vec<Ty>,
+        checked: &mut std::collections::BTreeSet<(Ty, bool)>,
     ) -> Result<()> {
         if !program.contains_borrow(ty) {
             return Ok(());
@@ -345,22 +346,37 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
                 "recursive referenced data needs finite alias summaries; not supported yet",
             ));
         }
+        if checked.contains(&(ty.clone(), element)) {
+            return Ok(());
+        }
         active.push(ty.clone());
         match ty {
-            Ty::Reference { referent, .. } => visit(program, referent, span, element, active)?,
+            Ty::Reference { referent, .. } => {
+                visit(program, referent, span, element, active, checked)?
+            }
             Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
                 for (path, leaf) in program.borrow_components(ty) {
                     use crate::ir::borrowing::Component;
                     let element = element || path.contains(&Component::Element);
-                    visit(program, &leaf, span, element, active)?;
+                    visit(program, &leaf, span, element, active, checked)?;
                 }
             }
             _ => {}
         }
         active.pop();
+        // Cache successful checks with the collection context; shared type DAGs
+        // need no repeated walks, but cycles and element restrictions still reject.
+        checked.insert((ty.clone(), element));
         Ok(())
     }
-    visit(program, ty, span, false, &mut Vec::new())
+    visit(
+        program,
+        ty,
+        span,
+        false,
+        &mut Vec::new(),
+        &mut Default::default(),
+    )
 }
 
 pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {

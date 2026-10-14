@@ -1,0 +1,323 @@
+use super::{Frame, Proof};
+use crate::ir::{Place, borrowing::Component, capabilities::Position};
+use std::collections::{BTreeMap, BTreeSet};
+
+// Current typed observations, not additional owners or loans. Each field keeps
+// its own descriptor-storage dependencies so sibling writes remain independent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::check::body) struct Referent {
+    pub descriptors: BTreeMap<Vec<Component>, BTreeSet<Position>>,
+    pub storage: BTreeMap<Vec<Component>, BTreeSet<Place>>,
+}
+
+impl Referent {
+    fn conjunction<'a>(views: impl IntoIterator<Item = &'a Self>) -> Self {
+        let mut views = views.into_iter();
+        let Some(first) = views.next() else {
+            return Self::default();
+        };
+        let mut result = first.clone();
+        for view in views {
+            result.descriptors.retain(|path, positions| {
+                if let Some(incoming) = view.descriptors.get(path) {
+                    positions.extend(incoming.iter().cloned());
+                    true
+                } else {
+                    false
+                }
+            });
+            result.storage.retain(|path, slots| {
+                if !result.descriptors.contains_key(path) {
+                    return false;
+                }
+                if let Some(incoming) = view.storage.get(path) {
+                    slots.extend(incoming.iter().cloned());
+                }
+                true
+            });
+        }
+        result
+    }
+}
+
+impl Frame {
+    pub(super) fn copy_referent(&self, sources: &BTreeSet<Position>) -> Option<Referent> {
+        let views = sources
+            .iter()
+            .map(|source| self.referents.get(source))
+            .collect::<Option<Vec<_>>>()?;
+        Some(Referent::conjunction(views))
+    }
+
+    pub(in crate::check::body) fn project(
+        &mut self,
+        position: Position,
+        sources: &BTreeSet<Position>,
+    ) {
+        // Observing a value is not acquiring another owner. Waive only each
+        // identical source; all other possible suppliers retain their direction.
+        let permissions = self
+            .values
+            .keys()
+            .map(|holder| {
+                let mut forward = Proof::yes();
+                let mut reverse = Proof::yes();
+                for source in sources {
+                    if source != holder {
+                        forward = forward.and(&self.permission(holder, source));
+                        reverse = reverse.and(&self.permission(source, holder));
+                    }
+                }
+                (holder.clone(), forward, reverse)
+            })
+            .collect::<Vec<_>>();
+        self.copy(position.clone(), sources);
+        for (holder, forward, reverse) in permissions {
+            self.permissions
+                .insert((holder.clone(), position.clone()), forward);
+            self.permissions.insert((position.clone(), holder), reverse);
+        }
+    }
+
+    pub(super) fn relocate_referent(&mut self, owner: &Position, mut view: Referent) {
+        for (path, sources) in &mut view.descriptors {
+            let position = Position::Referent(Box::new(owner.clone()), path.clone());
+            self.copy(position.clone(), sources);
+            *sources = [position].into();
+        }
+        self.referents.insert(owner.clone(), view);
+    }
+
+    pub(super) fn join_referents(
+        &mut self,
+        paths: &[Self],
+        absent: &impl Fn(usize, &Position) -> bool,
+    ) {
+        for owner in self.values.keys() {
+            let views = paths
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !absent(*index, owner))
+                .map(|(_, frame)| frame.referents.get(owner))
+                .collect::<Option<Vec<_>>>();
+            if let Some(views) = views {
+                let view = Referent::conjunction(views);
+                if !view.descriptors.is_empty() {
+                    self.referents.insert(owner.clone(), view);
+                }
+            }
+        }
+    }
+
+    pub(in crate::check::body) fn ready_referents(
+        &mut self,
+        projected: &BTreeSet<Position>,
+        roots: &BTreeSet<Position>,
+    ) {
+        for held in self.values.keys() {
+            for target in projected {
+                self.permissions
+                    .insert((held.clone(), target.clone()), Proof::yes());
+                self.storage.insert((held.clone(), target.clone()));
+            }
+        }
+        for held in projected {
+            for target in roots {
+                self.permissions
+                    .insert((held.clone(), target.clone()), Proof::yes());
+                self.storage.insert((held.clone(), target.clone()));
+            }
+        }
+    }
+
+    pub(in crate::check::body) fn lend_referent(
+        &mut self,
+        owner: &Position,
+        parents: &BTreeSet<Position>,
+        prefix: &[Component],
+    ) {
+        let Some(mut view) = self.copy_referent(parents) else {
+            return;
+        };
+        view.descriptors = view
+            .descriptors
+            .into_iter()
+            .filter_map(|(path, positions)| {
+                path.strip_prefix(prefix)
+                    .map(|path| (path.to_vec(), positions))
+            })
+            .collect();
+        if view.descriptors.is_empty() {
+            return;
+        }
+        view.storage = view
+            .storage
+            .into_iter()
+            .filter_map(|(path, slots)| {
+                path.strip_prefix(prefix).map(|path| (path.to_vec(), slots))
+            })
+            .collect();
+        self.relocate_referent(owner, view);
+    }
+
+    pub(in crate::check::body) fn invalidate_referents(&mut self, writes: &BTreeSet<Place>) {
+        self.referents.retain(|_, view| {
+            let invalid = view
+                .storage
+                .iter()
+                .filter_map(|(path, slots)| {
+                    slots
+                        .iter()
+                        .any(|slot| writes.iter().any(|write| slot.overlaps(write)))
+                        .then_some(path.clone())
+                })
+                .collect::<Vec<_>>();
+            for path in invalid {
+                view.storage.remove(&path);
+                view.descriptors.remove(&path);
+            }
+            !view.descriptors.is_empty()
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Supply, Value};
+    use super::*;
+    use crate::{
+        ir::{PlaceRoot, capabilities::CallSite, loans::Access},
+        source::Span,
+    };
+    fn place(id: usize) -> Place {
+        Place {
+            root: PlaceRoot::Local(id),
+            fields: vec![],
+        }
+    }
+    fn value(id: usize) -> Value {
+        Value {
+            supply: Supply::real(),
+            access: Access::Exclusive,
+            places: [place(id)].into(),
+            loans: BTreeSet::new(),
+            guards: BTreeSet::new(),
+            derived: Proof::yes(),
+        }
+    }
+    #[test]
+    fn typed_observations_freeze_older_results_and_retire_only_changed_slots() {
+        let mut frame = Frame::default();
+        let source = Position::Local(0, vec![]);
+        let root = Position::Prepared(
+            CallSite::Source(Span {
+                source: 0,
+                start: 1,
+                end: 2,
+            }),
+            vec![],
+        );
+        let projection = Position::Referent(Box::new(root.clone()), vec![]);
+        let saved = Position::Local(1, vec![]);
+        frame.seed(source.clone(), value(100));
+        frame.seed(root.clone(), value(10));
+        frame.project(projection.clone(), &[source.clone()].into());
+        frame.referents.insert(
+            root.clone(),
+            Referent {
+                descriptors: [(vec![], [projection.clone()].into())].into(),
+                storage: [(vec![], [place(10)].into())].into(),
+            },
+        );
+        frame.copy(saved.clone(), &[root.clone()].into());
+        let old = frame.referents[&saved].descriptors[&vec![]]
+            .first()
+            .unwrap()
+            .clone();
+        frame.seed(source.clone(), value(101));
+        frame.seed(root.clone(), value(20));
+        frame.project(projection.clone(), &[source].into());
+        frame.referents.insert(
+            root.clone(),
+            Referent {
+                descriptors: [(vec![], [projection.clone()].into())].into(),
+                storage: [(vec![], [place(20)].into())].into(),
+            },
+        );
+        assert_eq!(frame.value(&old).places, [place(100)].into());
+        assert_eq!(frame.value(&projection).places, [place(101)].into());
+        frame.invalidate_referents(&[place(99)].into());
+        assert!(frame.referents.contains_key(&saved));
+        frame.invalidate_referents(&[place(10)].into());
+        assert!(!frame.referents.contains_key(&saved));
+        assert!(frame.referents.contains_key(&root));
+    }
+    #[test]
+    fn unchanged_sources_preserve_direction_without_excusing_fresh_derivation() {
+        for (preserved, also_fresh) in [(false, false), (true, false), (true, true)] {
+            let mut frame = Frame::default();
+            let parent = Position::Local(0, vec![]);
+            let child = Position::Local(1, vec![]);
+            let target = Position::Local(2, vec![]);
+            frame.seed(parent.clone(), value(100));
+            frame.borrow(
+                child.clone(),
+                BTreeSet::new(),
+                BTreeSet::new(),
+                Access::Exclusive,
+                [place(100)].into(),
+                &[parent.clone()].into(),
+            );
+            let output = |preserved| super::super::Outgoing {
+                position: target.clone(),
+                port: None,
+                value: frame.value(&parent).clone(),
+                sources: [parent.clone()].into(),
+                transport: Proof::yes(),
+                preserved: if preserved {
+                    [parent.clone()].into()
+                } else {
+                    BTreeSet::new()
+                },
+            };
+            let mut outgoing = vec![output(preserved)];
+            if also_fresh {
+                outgoing.push(output(false))
+            }
+            frame.invoke(outgoing);
+            assert_eq!(
+                frame.permission(&target, &child),
+                if preserved && !also_fresh {
+                    Proof::yes()
+                } else {
+                    Proof::no()
+                }
+            );
+            assert_eq!(frame.permission(&child, &target), Proof::no());
+        }
+    }
+    #[test]
+    fn result_readiness_is_not_underlying_slot_or_future_child_permission() {
+        let mut frame = Frame::default();
+        let slot = Position::Local(0, vec![]);
+        let peer = Position::Local(1, vec![]);
+        let projected = Position::Referent(Box::new(Position::Local(2, vec![])), vec![]);
+        frame.seed(slot.clone(), value(100));
+        frame.seed(peer.clone(), value(100));
+        frame.project(projected.clone(), &[slot.clone()].into());
+        frame.ready_referents(&[projected.clone()].into(), &BTreeSet::new());
+        assert_eq!(frame.permission(&peer, &projected), Proof::yes());
+        assert_eq!(frame.permission(&peer, &slot), Proof::no());
+        assert_eq!(frame.permission(&projected, &peer), Proof::no());
+        let child = Position::Local(3, vec![]);
+        frame.borrow(
+            child.clone(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            Access::Exclusive,
+            [place(100)].into(),
+            &[projected.clone()].into(),
+        );
+        assert_eq!(frame.permission(&child, &projected), Proof::no());
+    }
+}

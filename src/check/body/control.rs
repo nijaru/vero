@@ -322,7 +322,7 @@ impl FunctionChecker<'_> {
             }
             let target = self.controls.pop().expect("current loop");
             backedges.extend(target.continues);
-            self.join(&entry, &backedges, id, &[]);
+            self.join(&entry, &backedges, id, &[], None);
             let next = self.snapshot();
             if next != header || (self.loans.revision(), self.inference.revision()) != revision {
                 header = next;
@@ -344,7 +344,7 @@ impl FunctionChecker<'_> {
                 .iter()
                 .map(|exit| Some(&exit.borrowing))
                 .collect::<Vec<_>>();
-            let borrowing = self.join(&entry, &paths, id, &values);
+            let borrowing = self.join(&entry, &paths, id, &values, Some(&ty));
             return Ok(CheckedLoop {
                 condition,
                 body,

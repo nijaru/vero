@@ -272,6 +272,23 @@ impl FunctionChecker<'_> {
             contents = self.complete_projection(ty, contents, span);
         }
         if let PlaceRoot::Through { positions, .. } = &place.root {
+            let views = positions
+                .iter()
+                .map(|position| self.capabilities.referents.get(position))
+                .collect::<Option<Vec<_>>>();
+            if let Some(views) = views.filter(|views| !views.is_empty()) {
+                for (path, _) in contents.clone().components() {
+                    let mut full = place.fields.clone();
+                    full.extend_from_slice(path);
+                    let projected = views
+                        .iter()
+                        .map(|view| view.descriptors.get(&full))
+                        .collect::<Option<Vec<_>>>();
+                    if let Some(projected) = projected {
+                        contents.locate(path, projected.into_iter().flatten().cloned());
+                    }
+                }
+            }
             let ancestor = super::capabilities::Supply::alternatives(
                 positions
                     .iter()
@@ -495,6 +512,15 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<()> {
         self.check_storage_retention(destination, self.retained_loans(value.loans()), span)?;
+        let writes = self
+            .physical(destination)
+            .into_iter()
+            .map(|mut place| {
+                place.fields.extend_from_slice(path);
+                place
+            })
+            .collect();
+        self.capabilities.invalidate_referents(&writes);
         if !self.loans.exact_address(destination) {
             assert!(
                 value.is_empty(),

@@ -1,7 +1,9 @@
+mod referents;
 mod supply;
+pub(super) use referents::Referent;
 pub(super) use supply::Supply;
 
-use crate::check::authority::proof::{Fact, Proof};
+use crate::check::authority::proof::Proof;
 use crate::ir::{
     Place,
     capabilities::{Port, Position},
@@ -39,6 +41,7 @@ pub(super) struct Frame {
     // Current-address views retain only reflexive holder identity. Replacing a
     // source revokes it; historical views never become current holders again.
     selected_roles: BTreeMap<Position, Position>,
+    pub(super) referents: BTreeMap<Position, Referent>,
 }
 
 pub(super) struct Outgoing {
@@ -46,6 +49,9 @@ pub(super) struct Outgoing {
     pub port: Option<Port>,
     pub value: Value,
     pub sources: BTreeSet<Position>,
+    // Formal transport qualification does not select a physical destination.
+    pub transport: Proof,
+    pub preserved: BTreeSet<Position>,
 }
 
 impl Frame {
@@ -63,6 +69,8 @@ impl Frame {
         self.values
             .retain(|position, _| !removed.contains(position));
         self.readonly.retain(|position| !removed.contains(position));
+        self.referents
+            .retain(|position, _| !removed.contains(position));
         self.storage
             .retain(|(held, target)| !removed.contains(held) && !removed.contains(target));
         self.permissions
@@ -188,6 +196,7 @@ impl Frame {
             }
         }
         self.readonly.remove(&position);
+        self.referents.remove(&position);
         self.storage
             .retain(|(held, target)| *held != position && *target != position);
         self.values.insert(position, value);
@@ -292,6 +301,7 @@ impl Frame {
 
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         assert!(!sources.is_empty(), "relocated descriptor sources");
+        let referent = self.copy_referent(sources);
         let access = self
             .value(sources.first().expect("descriptor source"))
             .access;
@@ -359,7 +369,10 @@ impl Frame {
             self.storage.insert((position.clone(), position.clone()));
         }
         if readonly {
-            self.readonly.insert(position);
+            self.readonly.insert(position.clone());
+        }
+        if let Some(view) = referent {
+            self.relocate_referent(&position, view);
         }
     }
 
@@ -520,7 +533,7 @@ impl Frame {
         }
     }
 
-    pub fn invoke(&mut self, function: usize, outgoing: Vec<Outgoing>) {
+    pub fn invoke(&mut self, outgoing: Vec<Outgoing>) {
         // Uncertain formal destinations can share a candidate address. One
         // current position retains all their effects, never the last formal's
         // candidates. Distinct formal ports cannot certify that merged value.
@@ -545,6 +558,15 @@ impl Frame {
                     current.value.guards.extend(output.value.guards);
                     current.value.supply =
                         Supply::alternatives([&current.value.supply, &output.value.supply]);
+                    let fresh = current
+                        .sources
+                        .difference(&current.preserved)
+                        .chain(output.sources.difference(&output.preserved))
+                        .cloned()
+                        .collect::<BTreeSet<_>>();
+                    current.preserved.extend(output.preserved);
+                    current.preserved.retain(|source| !fresh.contains(source));
+                    current.transport = current.transport.and(&output.transport);
                     current.sources.extend(output.sources);
                     if current.port != output.port {
                         current.port = None;
@@ -580,15 +602,15 @@ impl Frame {
                 let mut reverse = forward.clone();
                 for source in supplied_sources {
                     forward = forward.and(&self.permission(old, source));
-                    reverse = reverse
-                        .and(&self.permission(source, old))
-                        .and(&self.permission(old, source));
+                    reverse = reverse.and(&self.permission(source, old));
+                    if !output.preserved.contains(source) {
+                        // A fresh child needs peers; an unchanged old owner
+                        // keeps its original one-way permission while retained.
+                        reverse = reverse.and(&self.permission(old, source));
+                    }
                 }
-                let qualified = output.port.as_ref().map_or_else(Proof::no, |port| {
-                    Proof::fact(Fact::Derived(function, port.clone()))
-                });
-                forward = forward.and(&qualified);
-                reverse = reverse.and(&qualified);
+                forward = forward.and(&output.transport);
+                reverse = reverse.and(&output.transport);
                 if Self::disjoint(value, &output.value) {
                     forward = Proof::yes();
                     reverse = Proof::yes();
@@ -681,6 +703,7 @@ impl Frame {
                 }
             }
         }
+        result.join_referents(paths, &absent);
         let inactive = Supply::absent();
         let missing = Supply::lifetime();
         for (position, value) in &mut result.values {
@@ -1067,6 +1090,7 @@ impl super::FunctionChecker<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::check::authority::proof::Fact;
     use crate::{
         ir::{PlaceRoot, borrowing::Component, capabilities::Capabilities, incoming::Incoming},
         source::Span,
@@ -1188,15 +1212,14 @@ mod tests {
         assert_eq!(written.storage_role(&selected), &selected);
         let joined = Frame::join(&[frame.clone(), written], |_, _| false);
         assert_eq!(joined.storage_role(&selected), &selected);
-        frame.invoke(
-            0,
-            vec![Outgoing {
-                position: source.clone(),
-                port: None,
-                value: original,
-                sources: BTreeSet::from([source.clone()]),
-            }],
-        );
+        frame.invoke(vec![Outgoing {
+            position: source.clone(),
+            transport: Proof::no(),
+            preserved: BTreeSet::new(),
+            port: None,
+            value: original,
+            sources: BTreeSet::from([source.clone()]),
+        }]);
         assert_eq!(frame.storage_role(&selected), &selected);
 
         let mut ghost = Frame::default();
@@ -1328,13 +1351,15 @@ mod tests {
                 );
                 Outgoing {
                     position: target.clone(),
+                    transport: Proof::fact(Fact::Derived(0, port.clone())),
+                    preserved: BTreeSet::new(),
                     port: Some(port),
                     value: v,
                     sources: BTreeSet::from([source.clone()]),
                 }
             })
             .collect();
-        frame.invoke(0, outgoing);
+        frame.invoke(outgoing);
         let mut published = [Capabilities::default()];
         assert!(!frame.value(&target).supply.guarantee().evaluate(&published));
         published[0].data.insert(a);
@@ -1399,13 +1424,15 @@ mod tests {
                 contents.access = Access::Shared;
                 Outgoing {
                     position: current.clone(),
+                    transport: Proof::no(),
+                    preserved: BTreeSet::new(),
                     port: None,
                     value: contents,
                     sources: BTreeSet::from([source]),
                 }
             })
             .collect();
-        frame.invoke(0, outgoing);
+        frame.invoke(outgoing);
         assert_eq!(
             frame.value(&current).places,
             BTreeSet::from([place(100), place(101)])
@@ -1443,23 +1470,24 @@ mod tests {
         let result = Port::Result(vec![]);
         let mut published = [Capabilities::default()];
         published[0].derived.extend([slot.clone(), result.clone()]);
-        frame.invoke(
-            0,
-            vec![
-                Outgoing {
-                    position: p.clone(),
-                    port: Some(slot.clone()),
-                    value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
-                    sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
-                },
-                Outgoing {
-                    position: call.clone(),
-                    port: Some(result.clone()),
-                    value: value(BTreeSet::from([a.clone()])),
-                    sources: BTreeSet::from([incoming_a.clone()]),
-                },
-            ],
-        );
+        frame.invoke(vec![
+            Outgoing {
+                position: p.clone(),
+                transport: Proof::fact(Fact::Derived(0, slot.clone())),
+                preserved: BTreeSet::new(),
+                port: Some(slot.clone()),
+                value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
+                sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
+            },
+            Outgoing {
+                position: call.clone(),
+                transport: Proof::fact(Fact::Derived(0, result.clone())),
+                preserved: BTreeSet::new(),
+                port: Some(result.clone()),
+                value: value(BTreeSet::from([a.clone()])),
+                sources: BTreeSet::from([incoming_a.clone()]),
+            },
+        ]);
         frame.copy(old_result.clone(), &BTreeSet::from([call.clone()]));
         assert!(frame.permission(&p, &old_result).evaluate(&published));
         // A usable result does not promise the unknown slot remains usable.
@@ -1480,23 +1508,24 @@ mod tests {
             &BTreeSet::from([old_result.clone()]),
         );
         frame.seed(incoming_b.clone(), value(BTreeSet::from([b.clone()])));
-        frame.invoke(
-            0,
-            vec![
-                Outgoing {
-                    position: p.clone(),
-                    port: Some(slot.clone()),
-                    value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
-                    sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
-                },
-                Outgoing {
-                    position: call.clone(),
-                    port: Some(result),
-                    value: value(BTreeSet::from([b])),
-                    sources: BTreeSet::from([incoming_b]),
-                },
-            ],
-        );
+        frame.invoke(vec![
+            Outgoing {
+                position: p.clone(),
+                transport: Proof::fact(Fact::Derived(0, slot.clone())),
+                preserved: BTreeSet::new(),
+                port: Some(slot.clone()),
+                value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
+                sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
+            },
+            Outgoing {
+                position: call.clone(),
+                transport: Proof::fact(Fact::Derived(0, result.clone())),
+                preserved: BTreeSet::new(),
+                port: Some(result),
+                value: value(BTreeSet::from([b])),
+                sources: BTreeSet::from([incoming_b]),
+            },
+        ]);
         assert!(
             !frame.permission(&p, &old_result).evaluate(&published),
             "new p is a child of old result, not its TT peer"

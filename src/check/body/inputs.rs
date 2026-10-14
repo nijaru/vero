@@ -110,6 +110,19 @@ impl FunctionChecker<'_> {
         formal: &Ty,
         value: Operand<'_>,
     ) -> Vec<Input> {
+        self.descriptor_inputs(value, self.program.input_schema(parameter, passing, formal))
+    }
+
+    pub(super) fn result_descriptors(&mut self, value: Operand<'_>) -> Option<Vec<Input>> {
+        let schema = self.program.result_schema(value.ty)?;
+        Some(self.descriptor_inputs(value, schema))
+    }
+
+    fn descriptor_inputs(
+        &mut self,
+        value: Operand<'_>,
+        schema: Vec<InputDescriptor>,
+    ) -> Vec<Input> {
         struct Contents {
             actual: Ty,
             borrowing: crate::ir::borrowing::Borrowing,
@@ -136,7 +149,7 @@ impl FunctionChecker<'_> {
             contents,
             passing,
             writable,
-        } in self.program.input_schema(parameter, passing, formal)
+        } in schema
         {
             let state = parent.map_or(&root, |index| {
                 referents[index]

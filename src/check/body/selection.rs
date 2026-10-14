@@ -105,7 +105,7 @@ impl FunctionChecker<'_> {
             paths.push(self.snapshot());
         }
         let values = values.iter().map(Some).collect::<Vec<_>>();
-        Ok(self.join(&before, &paths, span, &values))
+        Ok(self.join(&before, &paths, span, &values, None))
     }
 }
 

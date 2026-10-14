@@ -291,16 +291,21 @@ not silently erase its type's outlives requirements or permit arbitrary retyping
 
 Calls conservatively retain every compatible input allowed by declared result origins,
 not the private body's chosen input. Private body permission matrices no longer grant
-caller access. Finite direct result descriptors must be jointly usable on every exit,
+caller access. Finite known result capability routes, including through returned
+references, must be jointly usable on every exit,
 including against continuing caller slots. Returning a child while its stored parent
 is suspended is allowed; returning that suspended parent is rejected even in an
 uncalled definition. This grants no inverse permission to exercise caller slots while
 holding results, and no special post-slot privilege for a Unit-returning helper.
-Owning named records can return jointly usable peers explicitly.
+Owning named records can return jointly usable peers explicitly. Returning a
+reference to a suspended descriptor is not an escape from this obligation. Result
+projection guarantees belong to that returned view, not to every underlying slot.
+Writes invalidate affected projections; unchanged sibling fields keep theirs. A
+later reborrow still creates its real storage guard and suspension.
 
 These finite checks do not complete the modular interface policy. DATA and qualified
-transport still use grounded all-exit publication; generic families and the complete
-capability envelope behind returned references remain staged. Origins alone supply
+transport still use grounded all-exit publication; opaque families, repeated
+collection elements, and recursive borrowed schemas remain staged. Origins alone supply
 neither actual data nor usable authority. Unknown mutable calls invalidate affected
 refinements, not actual loans.
 

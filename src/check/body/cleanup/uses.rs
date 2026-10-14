@@ -221,7 +221,7 @@ impl FunctionChecker<'_> {
                             pending.push(Visit::Enter(path, payload));
                         }
                     } else {
-                        self.join(&before, &paths, destruction.site(vec![]).span(), &[]);
+                        self.join(&before, &paths, destruction.site(vec![]).span(), &[], None);
                     }
                     continue;
                 }

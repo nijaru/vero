@@ -494,12 +494,12 @@ operands, including after their source wrapper has moved.
 Grounded body publication still separates DATA from qualified transport: DERIVED
 means transport from entitled explicit inputs whenever a role physically exists.
 Neither establishes presence or selects an owner. Directed Q remains local checker
-state, not an exported body permission matrix. Producers must prove finite direct
-result descriptors usable together and against continuing caller slots on every
-exit. Invocation grants that declared Slot→Result and Result→Result minimum among
-its new finite roles, never the inverse Result→Slot promise or a private Slot→Slot
-privilege. This slice does not check the entire transitive envelope behind result
-references; modular DATA, opaque families, and unknown destruction remain staged.
+state, not an exported body permission matrix. Producers must prove finite known
+result capability routes usable together and against continuing caller slots on every
+cleaned exit, including routes below reference shells. Invocation grants the declared
+Slot→Result and Result→Result minimum to result-qualified views, never the inverse
+Result→Slot promise or a private Slot→Slot privilege. Modular DATA, opaque families,
+repeated elements, recursive borrowed schemas, and unknown destruction remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit
@@ -512,7 +512,12 @@ Calls introduce result and current-slot values simultaneously. Peer guarantees
 apply only among that invocation's new values. Relationships to retained older
 values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
-when a callee leaves their pointer bits unchanged. Prepared data and descriptor
+when a callee leaves their pointer bits unchanged. Weak target reconstruction
+keeps unselected old owners as unchanged holders, not fresh derivation suppliers.
+Their original directed permissions survive without a peer-access requirement;
+freshly derived children still require supplier peers. Formal transport guarantees
+are separate from exact physical port identity and conjoin across merged targets.
+Prepared data and descriptor
 storage retain separate reservations through later operands. Ordinary invocation
 checks DATA and requested access for every declared borrowed occurrence, including
 recursively referenced contents. Readonly routes clamp nested grants to Shared.
@@ -547,6 +552,24 @@ even at a reused site. Result storage availability is producer-checked separatel
 from Q. Neither relation supplies DATA or waives a real coexistent storage guard.
 
 Returned references preserve projected addresses for later content queries.
+Typed referent observations have owner-relative identities, distinct from owned
+copies and actual borrows. Capture branch-local observations before joining so a
+selected child does not become an uncorrelated union of stored parents and children.
+Copies freeze their observation graph under the new pointer identity; reusing a call
+site cannot retarget an older result. Observation supplier conjunctions waive only
+the identical current supplier, not cross-candidate authority.
+
+Result qualification supplies finite projection permissions, not stronger permissions
+on the underlying caller-slot tokens. Later loans derive their ordinary suspension
+against those snapshots. Fresh descriptor loads still add their unconditional guards.
+Each observed descriptor field retains its own slot dependencies. Deeper fields
+invalidate their own observations without revoking unchanged ancestor pointers. Stores retire affected observations across aliases; disjoint
+siblings survive, and joins retain only observations valid in every continuing world
+where the pointer exists. Decoding the footprint does not require actual DATA, mint
+a borrowed-slot guard, or certify an opaque family. Entirely Shared type graphs need
+no nested authority observations; type reachability queries visit each type once.
+Supported-type validation similarly memoizes successful checks with their collection
+context, without hiding recursive or exclusive-element restrictions.
 Matching uses the same invariant application equality as coercion, including
 mutually equivalent header origins. Borrow-free subtrees may conservatively
 retain an enclosing address; memoized reachability avoids expanding shared

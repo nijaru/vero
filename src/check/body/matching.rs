@@ -199,7 +199,7 @@ impl FunctionChecker<'_> {
             .filter(|arm| arm.reachable && arm.body.ty != Ty::Never)
             .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
             .collect::<Vec<_>>();
-        let borrowing = self.join(&before, &paths, span, &values);
+        let borrowing = self.join(&before, &paths, span, &values, Some(&ty));
         let mut expression = self.expression(
             ty,
             ExprKind::Match {

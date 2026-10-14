@@ -12,6 +12,7 @@ use crate::{
     },
     source::{Diagnostic, Result},
 };
+use std::collections::BTreeSet;
 
 impl FunctionChecker<'_> {
     pub(super) fn function_effects(
@@ -287,6 +288,7 @@ impl FunctionChecker<'_> {
                         .chain(&store.path)
                         .all(|part| !matches!(part, crate::ir::borrowing::Component::Element))
                 });
+            let transport = Proof::fact(Fact::Derived(id, port.clone()));
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
@@ -294,6 +296,7 @@ impl FunctionChecker<'_> {
                 let port = exact.then_some(port.clone());
                 let inactive = self.position_inactive(&position);
                 let mut sources = store.candidates.positions.clone();
+                let mut preserved = BTreeSet::new();
                 let mut places = store.candidates.places.clone();
                 let mut supply = written_data.clone();
                 if weak {
@@ -310,6 +313,9 @@ impl FunctionChecker<'_> {
                     supply = super::capabilities::Supply::alternatives([&supply, &previous]);
                 }
                 if !inactive && self.capabilities.values.contains_key(&position) {
+                    if !sources.contains(&position) {
+                        preserved.insert(position.clone());
+                    }
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
                 }
@@ -324,6 +330,8 @@ impl FunctionChecker<'_> {
                 }
                 outgoing.push(Outgoing {
                     position: position.clone(),
+                    transport: transport.clone(),
+                    preserved,
                     port,
                     value: Value {
                         loans: [root].into(),
@@ -376,6 +384,8 @@ impl FunctionChecker<'_> {
             let derived = Proof::fact(Fact::Derived(id, port.clone())).and(&candidate_derivation);
             outgoing.push(Outgoing {
                 position: position.clone(),
+                transport: Proof::fact(Fact::Derived(id, port.clone())),
+                preserved: BTreeSet::new(),
                 port: Some(port),
                 value: Value {
                     loans: [root].into(),
@@ -419,7 +429,7 @@ impl FunctionChecker<'_> {
                 self.unknown_presence(&place, referent);
             }
         }
-        self.capabilities.invoke(id, outgoing);
+        self.capabilities.invoke(outgoing);
         for (target, path, graph) in family_writes {
             self.store_contents(&target, &path, &graph, false, span)?;
         }

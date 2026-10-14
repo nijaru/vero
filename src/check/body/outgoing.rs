@@ -21,6 +21,7 @@ impl FunctionChecker<'_> {
     ) -> crate::source::Result<()> {
         use ir::capabilities::Port;
         if let Some(value) = value {
+            self.require_result_envelope(value, span)?;
             // Result authority cannot waive a continuing borrowed-slot guard.
             // Include the returned owner itself so peer components also retain
             // one another's storage obligations.
@@ -594,22 +595,24 @@ mod tests {
             Proof::no()
         );
         let mut ghost = Frame::default();
-        ghost.invoke(
-            0,
-            vec![Outgoing {
-                position: result.clone(),
-                port: Some(returned.clone()),
-                sources: BTreeSet::new(),
-                value: Value {
-                    loans: Default::default(),
-                    guards: Default::default(),
-                    supply: Supply::lifetime(),
-                    access: Access::Exclusive,
-                    places: BTreeSet::new(),
-                    derived: Proof::yes(),
-                },
-            }],
-        );
+        ghost.invoke(vec![Outgoing {
+            position: result.clone(),
+            transport: Proof::fact(crate::check::authority::proof::Fact::Derived(
+                0,
+                returned.clone(),
+            )),
+            preserved: BTreeSet::new(),
+            port: Some(returned.clone()),
+            sources: BTreeSet::new(),
+            value: Value {
+                loans: Default::default(),
+                guards: Default::default(),
+                supply: Supply::lifetime(),
+                access: Access::Exclusive,
+                places: BTreeSet::new(),
+                derived: Proof::yes(),
+            },
+        }]);
         assert_eq!(ghost.value(&result).derived, Proof::no());
         let outcome = freeze(
             &ghost,

@@ -1,0 +1,192 @@
+use super::{
+    FunctionChecker,
+    capabilities::{Referent, Value},
+    inputs::Operand,
+};
+use crate::{
+    check::authority::{Access as Obligation, Requirement, proof::Proof},
+    ir::{
+        Passing, Ty,
+        borrowing::{Borrowing, Component},
+        capabilities::Position,
+        incoming::Step,
+        loans::Access,
+    },
+    source::{Diagnostic, Result, Span},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+impl FunctionChecker<'_> {
+    // Freeze finite typed observations while source selection and current slot
+    // contents still belong to the same continuing world. No borrow is minted.
+    pub(super) fn capture_referents(
+        &mut self,
+        ty: &Ty,
+        borrowing: &Borrowing,
+        span: Span,
+        ready: bool,
+    ) {
+        let operand = Operand {
+            ty,
+            borrowing,
+            place: None,
+            span,
+        };
+        let Some(inputs) = self.result_descriptors(operand) else {
+            return;
+        };
+        let mut routes = BTreeMap::new();
+        let mut views: BTreeMap<Position, Referent> = BTreeMap::new();
+        let mut projected = BTreeSet::new();
+        let mut roots = BTreeSet::new();
+        for input in inputs {
+            if input.family_graph.is_some()
+                || input
+                    .source
+                    .route
+                    .contains(&Step::Component(Component::Element))
+            {
+                continue;
+            }
+            let Some((parent, path)) = input.source.storage() else {
+                roots.extend(input.positions.iter().cloned());
+                routes.insert(input.source, input.positions);
+                continue;
+            };
+            let Some(parents) = routes.get(&parent) else {
+                continue;
+            };
+            let mut positions = BTreeSet::new();
+            for owner in parents {
+                let position = Position::Referent(Box::new(owner.clone()), path.clone());
+                if input.inactive {
+                    self.capabilities.seed_inactive(
+                        position.clone(),
+                        Value {
+                            supply: input.supply.clone(),
+                            access: input.ty.borrow().expect("result descriptor").1,
+                            places: BTreeSet::new(),
+                            loans: BTreeSet::new(),
+                            guards: BTreeSet::new(),
+                            derived: Proof::yes(),
+                        },
+                    );
+                } else if input.positions.is_empty() {
+                    let value = Value {
+                        supply: input.supply.clone(),
+                        access: input.ty.borrow().expect("result descriptor").1,
+                        places: BTreeSet::new(),
+                        loans: input.roots.iter().copied().collect(),
+                        guards: self
+                            .loans
+                            .places(self.loans.storage_guards(input.roots.iter().copied()))
+                            .into_iter()
+                            .collect(),
+                        derived: input.derived.clone(),
+                    };
+                    self.capabilities.seed(position.clone(), value);
+                } else {
+                    self.capabilities
+                        .project(position.clone(), &input.positions);
+                    let value = self
+                        .capabilities
+                        .values
+                        .get_mut(&position)
+                        .expect("referent observation");
+                    value.supply = input.supply.clone();
+                    value.derived = input.derived.clone();
+                }
+                let view = views.entry(owner.clone()).or_default();
+                view.descriptors
+                    .entry(path.clone())
+                    .or_default()
+                    .insert(position.clone());
+                if let Some(storage) = &input.storage {
+                    view.storage
+                        .entry(path.clone())
+                        .or_default()
+                        .extend(self.physical(&storage.descriptor()));
+                }
+                projected.insert(position.clone());
+                positions.insert(position);
+            }
+            routes.insert(input.source, positions);
+        }
+        // A pointee-field write changes that observation, not its ancestor
+        // pointer bits. Deeper views retain and invalidate their own slots.
+        self.capabilities.referents.extend(views);
+        if ready {
+            self.capabilities.ready_referents(&projected, &roots);
+        }
+    }
+
+    pub(super) fn require_result_envelope(&mut self, value: &Borrowing, span: Span) -> Result<()> {
+        let ty = self.program.signatures[self.function].result.clone();
+        self.capture_referents(&ty, value, span, false);
+        let inputs = self
+            .result_descriptors(Operand {
+                ty: &ty,
+                borrowing: value,
+                place: None,
+                span,
+            })
+            .ok_or_else(|| {
+                Diagnostic::new(
+                    span,
+                    "T010",
+                    "recursive result capability envelopes are not supported yet",
+                )
+            })?;
+        let held = self.held_positions();
+        for input in inputs {
+            if input.inactive
+                || input.family_graph.is_some()
+                || input
+                    .source
+                    .route
+                    .contains(&Step::Component(Component::Element))
+            {
+                continue;
+            }
+            let access = if input.passing == Passing::Shared {
+                Access::Shared
+            } else {
+                input.ty.borrow().expect("result descriptor").1
+            };
+            if access == Access::Exclusive
+                && self.descriptor_guard_conflict(&input.positions, &held)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "returned capabilities must be jointly usable alongside continuing caller storage",
+                ));
+            }
+            let mut permission = Proof::yes();
+            for target in &input.positions {
+                let target_value = self.capabilities.value(target);
+                for holder in &held {
+                    if target == holder {
+                        continue;
+                    }
+                    let holder_value = self.capabilities.value(holder);
+                    if (access == Access::Shared && holder_value.access == Access::Shared)
+                        || !holder_value
+                            .places
+                            .iter()
+                            .any(|a| target_value.places.iter().any(|b| a.overlaps(b)))
+                    {
+                        continue;
+                    }
+                    permission = permission.and(&self.capabilities.permission(holder, target));
+                }
+            }
+            self.proofs.accesses.push(Obligation {
+                kind: Requirement::Result,
+                permission,
+                span,
+            });
+        }
+        Ok(())
+    }
+}

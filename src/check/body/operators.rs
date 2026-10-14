@@ -59,7 +59,7 @@ impl FunctionChecker<'_> {
             if self.program.inhabited(&right.ty) {
                 paths.push(after);
             }
-            self.join(&before, &paths, span, &[]);
+            self.join(&before, &paths, span, &[], None);
         }
         Ok(if !self.program.inhabited(&right.ty) && !short_circuit {
             let left = self.acquisition(left, ExprKind::Copy);

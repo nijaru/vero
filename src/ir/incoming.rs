@@ -92,14 +92,54 @@ pub(crate) struct InputDescriptor {
     pub writable: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Schema {
+    Input,
+    Writable,
+    Result,
+}
+
 impl CheckedProgram {
+    // No authority check is needed below a graph containing only Shared
+    // descriptors. Visit types once, not every path through a shared DAG.
+    fn may_contain_exclusive(&self, root: &Ty) -> bool {
+        let mut pending = vec![root.clone()];
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(ty) = pending.pop() {
+            if !visited.insert(ty.clone()) {
+                continue;
+            }
+            match ty {
+                Ty::Parameter(_) => return true,
+                Ty::Reference {
+                    access: Access::Exclusive,
+                    ..
+                } => return true,
+                Ty::Reference { referent, .. } => pending.push(*referent),
+                _ if self.contains_borrow(&ty) => pending.extend(
+                    self.destruction(&ty)
+                        .contents
+                        .components()
+                        .map(|(_, child)| child),
+                ),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    pub(crate) fn result_schema(&self, ty: &Ty) -> Option<Vec<InputDescriptor>> {
+        self.input_schema_for(0, Passing::Take, ty, Schema::Result)
+    }
+
     pub(crate) fn input_schema(
         &self,
         parameter: usize,
         passing: Passing,
         ty: &Ty,
     ) -> Vec<InputDescriptor> {
-        self.input_schema_for(parameter, passing, ty, false)
+        self.input_schema_for(parameter, passing, ty, Schema::Input)
+            .expect("ordinary schema")
     }
 
     fn input_schema_for(
@@ -107,8 +147,8 @@ impl CheckedProgram {
         parameter: usize,
         passing: Passing,
         ty: &Ty,
-        writable_only: bool,
-    ) -> Vec<InputDescriptor> {
+        query: Schema,
+    ) -> Option<Vec<InputDescriptor>> {
         let mut descriptors = vec![];
         let mut pending = vec![(
             Incoming::new(parameter, vec![]),
@@ -117,15 +157,29 @@ impl CheckedProgram {
             passing,
             matches!(passing, Passing::Take | Passing::Exclusive),
             passing == Passing::Exclusive,
+            std::collections::BTreeSet::new(),
         )];
-        while let Some((base, parent, ty, passing, entitled, writable)) = pending.pop() {
+        while let Some((base, parent, ty, passing, entitled, writable, mut ancestors)) =
+            pending.pop()
+        {
             // Slot queries must not expand read-only referent graphs. In
             // particular, a shared DAG need not become an exponential tree
             // just to establish that none of its descendants is writable.
-            if writable_only && !entitled && !writable {
+            if query == Schema::Writable && !entitled && !writable {
                 continue;
             }
+            if query == Schema::Result && parent.is_some() {
+                if !self.may_contain_exclusive(&ty) {
+                    continue;
+                }
+                if !ancestors.insert(ty.clone()) {
+                    return None;
+                }
+            }
             for (component, leaf) in self.borrow_leaves(&ty) {
+                if query == Schema::Result && component.contains(&Component::Element) {
+                    continue;
+                }
                 let leaf = leaf.ty();
                 let mut source = base.clone();
                 source
@@ -153,6 +207,7 @@ impl CheckedProgram {
                         nested_passing,
                         entitled,
                         entitled,
+                        ancestors.clone(),
                     ));
                 }
                 descriptors.push(InputDescriptor {
@@ -166,7 +221,7 @@ impl CheckedProgram {
                 });
             }
         }
-        descriptors
+        Some(descriptors)
     }
 
     pub(crate) fn writable_slots(
@@ -178,7 +233,8 @@ impl CheckedProgram {
             .iter()
             .enumerate()
             .flat_map(|(parameter, declaration)| {
-                self.input_schema_for(parameter, Passing::Take, &declaration.ty, true)
+                self.input_schema_for(parameter, Passing::Take, &declaration.ty, Schema::Writable)
+                    .expect("writable schema")
             })
             .filter(|descriptor| descriptor.writable)
             .map(|descriptor| (descriptor.source, descriptor.ty))

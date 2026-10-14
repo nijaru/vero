@@ -6,6 +6,7 @@ mod cleanup;
 mod control;
 mod destructuring;
 mod effects;
+mod envelopes;
 mod exchange;
 mod fields;
 mod functions;
@@ -1142,7 +1143,7 @@ impl<'a> FunctionChecker<'a> {
                             .map(|tail| &tail.borrowing),
                     );
                 }
-                let borrowing = self.join(&before, &paths, span, &values);
+                let borrowing = self.join(&before, &paths, span, &values, Some(&ty));
                 let mut expression = self.expression(
                     ty,
                     ExprKind::If {

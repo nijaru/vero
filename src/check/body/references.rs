@@ -615,6 +615,8 @@ impl FunctionChecker<'_> {
             physical,
             &positions,
         );
+        self.capabilities
+            .lend_referent(&position, &positions, &place.fields);
         let mut borrowing = crate::ir::borrowing::Borrowing::default();
         borrowing.insert(vec![], [id]);
         borrowing.locate(&[], [position]);

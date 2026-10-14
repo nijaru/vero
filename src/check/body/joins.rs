@@ -10,6 +10,7 @@ impl FunctionChecker<'_> {
         paths: &[memory::Snapshot],
         span: Span,
         values: &[Option<&Borrowing>],
+        value_ty: Option<&crate::ir::Ty>,
     ) -> Borrowing {
         assert!(
             values.is_empty() || values.len() == paths.len(),
@@ -40,6 +41,11 @@ impl FunctionChecker<'_> {
             let Some(borrowing) = borrowing else {
                 continue;
             };
+            self.restore(paths[index].clone());
+            if let Some(ty) = value_ty {
+                self.capture_referents(ty, borrowing, span, false);
+            }
+            frames[index] = self.capabilities.clone();
             value.merge(borrowing);
             for (path, _) in borrowing.components() {
                 let position = Position::Expression(span, path.to_vec());
@@ -84,7 +90,13 @@ impl FunctionChecker<'_> {
         }
         self.capabilities = Frame::join(&frames, |index, position| {
             let snapshot = &paths[index];
-            let contents = match position {
+            // A referent observation cannot exist when its enclosing pointer
+            // payload is absent. Missing DATA alone is not such evidence.
+            let mut owner = position;
+            while let Position::Referent(parent, _) = owner {
+                owner = parent;
+            }
+            let contents = match owner {
                 Position::Local(local, path) => snapshot
                     .locals
                     .get(local)

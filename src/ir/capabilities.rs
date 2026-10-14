@@ -102,6 +102,8 @@ pub enum Position {
     // entitlement still come from the original descriptor, not this coordinate.
     Selected(Span, Box<Position>, super::Place),
     Exit(Span, Vec<Component>),
+    // A typed observation behind this current pointer, not another owner.
+    Referent(Box<Position>, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),
     Destruction(CallSite, super::Place),
@@ -122,6 +124,7 @@ impl Position {
     pub(crate) fn incompatible(&self, other: &Self) -> bool {
         let paths = match (self, other) {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
+            (Self::Referent(x, a), Self::Referent(y, b)) if x == y => Some((a, b)),
             (Self::Temporary(x, a), Self::Temporary(y, b))
             | (Self::Expression(x, a), Self::Expression(y, b))
             | (Self::Adjustment(x, a), Self::Adjustment(y, b))

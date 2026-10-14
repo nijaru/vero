@@ -201,6 +201,7 @@ impl FunctionChecker<'_> {
             *types = header.types;
         }
         invocation.borrowing = result;
+        self.capture_referents(&invocation.ty, &invocation.borrowing, span, true);
         Ok(invocation)
     }
 }
