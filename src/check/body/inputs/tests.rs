@@ -1,0 +1,50 @@
+use super::*;
+use crate::{
+    check::{Names, aliases::Aliases, body::Prepared},
+    ir::parameters::Argument,
+};
+use std::collections::BTreeMap;
+
+#[test]
+fn lending_candidate_queries_do_not_anchor_flexible_origins() {
+    let source = "struct Item['a]{value:&'a I64}\nfn main()->I64{0}\nfn witness['a,'b](left:&'a I64,right:&'b I64)->Unit{}";
+    let program = crate::check_source(source).unwrap();
+    let inputs = [crate::check::Input {
+        name: "test".into(),
+        syntax: crate::parser::parse(source, 0).unwrap(),
+        imports: BTreeMap::new(),
+        standard: None,
+    }];
+    let names = Names {
+        inputs: &inputs,
+        symbols: vec![BTreeMap::new()],
+        aliases: Aliases::new(vec![]),
+        methods: BTreeMap::new(),
+    };
+    let crate::ast::Decl::Function(syntax) = &inputs[0].syntax.declarations[2] else {
+        unreachable!()
+    };
+    let prepared = Prepared::resolve(&program, &names, 0, 1, syntax).unwrap();
+    let mut checker = FunctionChecker::new(&program, 1, prepared);
+    let flexible = crate::ir::origins::Origin::inferred(1, syntax.span, 0);
+    let ty = Ty::Record(0, vec![Argument::Origin(flexible)]);
+    let revision = checker.inference.revision();
+    for index in [0, 1] {
+        let rigid = crate::ir::origins::Origin::Parameter {
+            owner: Owner::Function(1),
+            index,
+        };
+        let wanted = Ty::Record(0, vec![Argument::Origin(rigid)]);
+        assert_eq!(
+            checker.lending_paths(&ty, &wanted, &Bounds::default()),
+            [(vec![], true)],
+            "eligibility must not depend on which candidate was queried first"
+        );
+        assert_eq!(
+            checker.inference.ty(&ty),
+            ty,
+            "potential suppliers do not impose application equality"
+        );
+        assert_eq!(checker.inference.revision(), revision);
+    }
+}

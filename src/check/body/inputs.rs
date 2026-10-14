@@ -1,3 +1,6 @@
+#[cfg(test)]
+mod tests;
+
 use super::{FunctionChecker, capabilities::Supply};
 use crate::ir::{
     Expr, Passing, Place, PlaceRoot, Ty,
@@ -428,7 +431,10 @@ impl FunctionChecker<'_> {
                 }
                 continue;
             }
-            if self.inference.applications(&ty, wanted, true, bounds) {
+            if self
+                .inference
+                .potential_applications(&ty, wanted, true, bounds)
+            {
                 matching.push((path.clone(), true));
             }
             match ty {
@@ -474,7 +480,10 @@ impl FunctionChecker<'_> {
         let mut pending = vec![ty.clone()];
         let mut seen = std::collections::BTreeSet::new();
         while let Some(ty) = pending.pop() {
-            if self.inference.applications(&ty, wanted, true, bounds) {
+            if self
+                .inference
+                .potential_applications(&ty, wanted, true, bounds)
+            {
                 return true;
             }
             match ty {

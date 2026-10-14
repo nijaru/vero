@@ -1,3 +1,4 @@
+mod applications;
 mod literals;
 mod numbers;
 pub(super) use numbers::Numbers;
@@ -134,62 +135,6 @@ impl Inference {
         self.links.insert(from, to);
         self.revision += 1;
         true
-    }
-
-    pub fn applications(
-        &mut self,
-        actual: &Ty,
-        expected: &Ty,
-        invariant: bool,
-        bounds: &Bounds,
-    ) -> bool {
-        let actual = self.ty(actual);
-        let expected = self.ty(expected);
-        match (&actual, &expected) {
-            (
-                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-                Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_),
-            ) => actual == expected,
-            (Ty::ByteView(a), Ty::ByteView(b)) | (Ty::TextView(a), Ty::TextView(b)) => {
-                !invariant || self.equate(*a, *b, bounds)
-            }
-            (
-                Ty::Reference {
-                    origin: a,
-                    access: x,
-                    referent: t,
-                },
-                Ty::Reference {
-                    origin: b,
-                    access: y,
-                    referent: u,
-                },
-            ) => {
-                x == y
-                    && (!invariant || self.equate(*a, *b, bounds))
-                    && self.applications(t, u, true, bounds)
-            }
-            (Ty::List(a), Ty::List(b)) => self.applications(a, b, true, bounds),
-            (Ty::Result(a, b), Ty::Result(c, d)) => {
-                self.applications(a, c, true, bounds) && self.applications(b, d, true, bounds)
-            }
-            (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
-                a == b
-                    && x.len() == y.len()
-                    && x.iter().zip(y).all(|(x, y)| match (x, y) {
-                        (
-                            crate::ir::parameters::Argument::Origin(x),
-                            crate::ir::parameters::Argument::Origin(y),
-                        ) => self.equate(*x, *y, bounds),
-                        (
-                            crate::ir::parameters::Argument::Type(x),
-                            crate::ir::parameters::Argument::Type(y),
-                        ) => self.applications(x, y, true, bounds),
-                        _ => false,
-                    })
-            }
-            _ => actual == expected,
-        }
     }
 
     pub fn supply(&mut self, origin: Origin, roots: impl IntoIterator<Item = LoanId>) {

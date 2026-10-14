@@ -28,7 +28,7 @@ inputs when parsing or staging fails.
 | Lexical resolution | `src/check/flow.rs` | Binding IDs, declaration metadata, and jump targets |
 | Function typing | `src/check/typing.rs`, `typing/`, `value_types.rs` | Expression contexts, resolved headers/members, raw origin terms, and numeric selection |
 | Access and bodies | `src/check/bodies.rs`, `body.rs`, `body/`, `flow.rs` | Declaration-once scheduling, type-informed liveness, initialization, loans, cleanup uses, calls, and storage effects |
-| Inference | `src/check/inference.rs`, `body/applications.rs` | Application equality, outlives obligations, supplier evidence, final type canonicalization |
+| Inference | `src/check/inference.rs`, `inference/applications.rs`, `body/applications.rs` | Application equality, read-only supplier eligibility, outlives obligations, final type canonicalization |
 | Authority | `src/check/body/capabilities.rs`, `src/check/authority.rs`, `authority/proof.rs` | Current-value relationships, frozen access obligations, and grounded outgoing publication |
 | Checked representation | `src/ir.rs`, `src/ir/` | Resolved operations, logical types, acquisition, loans, and storage components |
 | Native instances | `src/ir/instances.rs`, `instances/` | Closed checked-template substitution, finite recursion validation, physical instance identities |
@@ -464,7 +464,10 @@ List, Result, nominal, and reference-referent applications are invariant,
 including phantom arguments. Invariant constraints can equate inferred
 arguments; a one-way outlives relation cannot equate rigid ones. Opening a
 standalone shared descriptor may shorten its root without reopening its
-invariant referent arguments.
+invariant referent arguments. Supplier eligibility uses the same structural rules
+with query-local tentative links: it cannot anchor caller origins or make candidate
+order affect later evidence. Repeated invariant arguments must still agree within
+one query; obligations are not additional declaration assumptions.
 
 Every supplying loan must satisfy a later rigid anchor. Coercion retains raw
 destination evidence before application equality, so canonicalization cannot
