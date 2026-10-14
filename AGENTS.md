@@ -19,6 +19,11 @@
   tests/compiler convenience are not requirements. Distinguish safety invariants,
   deliberately staged facilities, and current implementation limitations. Do not
   declare universal optimality/soundness or restart broad redesign from preference.
+- Treat repeated routine scaffolding, failed behavior-preserving refactors, and
+  required checker-internals knowledge as language-UX signals to investigate early.
+  Correct the API/checker or reconcile the design before stabilizing affected APIs;
+  agent-generated boilerplate is not an excuse. Use concrete witnesses to separate
+  necessary constraints from accidental friction; the constitution owns UX goals.
 - CPU-first means the records parser/query plus bounded generic/lending/resource
   witnesses, not self-hosting, package infrastructure, hardware, or all sibling
   projects. Later boundary probes precede stabilization of their affected interfaces.

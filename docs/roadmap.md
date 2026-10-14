@@ -147,7 +147,9 @@ Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
 a conflict, with related spans and structured output. An invalid program, a checker
 precision limit, an unsupported facility, and a toolchain failure need different
-diagnoses.
+diagnoses. Make checked public contracts and derived type properties inspectable
+apart from bodies, using the same checked program; do not introduce a separate
+specification input or semantic checker merely to support interface review.
 
 Qualify helper extraction, generic wrapping, and callback substitution against the
 same public contract as facilities arrive. For field-disjoint helpers, use narrow
@@ -272,6 +274,19 @@ Safe references need a documented operational memory model before aggressive
 aliasing assumptions or public unsafe APIs: provenance, initialization, alignment,
 interior mutation, and foreign access cannot be inferred from &mut spelling alone.
 Keep solver/proof tools optional; source safety cannot rely on an unqualified solver.
+Before proposing verification interfaces, select a concrete property and state its
+assumptions, memory model, and trusted lowering/runtime boundary. Reuse authoritative
+checked facts rather than reconstruct semantics in a separate tool. A proof against
+a specification does not establish that the specification matches the user's intent,
+or verify the compiler that lowers it. No proof DSL, plugin framework, or new modeling
+language is required by this core.
+
+Scoped computed access/writeback is a later comparison, not an adopted projection
+feature. If a real accessor needs it, compare an ordinary owned result, callback, and
+explicit guard against a yield-once projection. Account for post-access effects,
+abandoned control flow, cleanup, and failure; writeback is not resource completion.
+Measure checking and native frame/allocation costs before importing another
+language's access conventions.
 
 ## Decisions deliberately outside the next core
 

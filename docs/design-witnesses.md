@@ -333,3 +333,17 @@ contract. Include the contrasting case where sibling fields retain overlapping
 referents or cleanup effects: different field addresses alone cannot qualify it.
 Repeated awkward decomposition is evidence for reviewing the public API, not for
 silently adding private-body permissions.
+
+Use a message processor retaining access to pending input while helpers update
+statistics and consult configuration. Compare narrow inputs with a named borrowed
+view, including an API over private owner fields. When draining iteration is available,
+preserve message order, buffer reuse, and cleanup; swapping in a new buffer, popping
+in reverse order, or cloning messages is not the same task. Review multi-field view
+construction and native passing costs before deciding whether explicit access views
+justify new syntax. Distinct field sets alone do not prove independent referents.
+
+For human/agent authoring, check whether the reader can predict acquisition, remaining
+usable storage, cleanup timing, and the cause of a rejected borrow from source and
+public contracts. Separate necessary ownership constraints from inference/diagnostic
+limitations and boilerplate. Compilation and passing tests establish neither that
+these rules are learnable nor that the requested application behavior was preserved.

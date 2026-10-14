@@ -48,6 +48,14 @@ references, exhaustive matching, loops, and expression results. Use one canonica
 surface for a construct rather than accumulating aliases. Formatting cannot
 change evaluation, ownership, statement boundaries, or destruction timing.
 
+Ordinary code should be understandable through a small, consistent model of values,
+access, validity, and cleanup, without learning checker-internal proof protocols.
+Explicit operations should reveal consequential behavior or cost, not obscure the
+happy path with routine scaffolding. Agents' ability to generate boilerplate is not
+an excuse for source that humans struggle to review. Investigate repeated authoring
+friction early; correct the API/checker or revise a contradicted contract before
+stabilizing it. Necessary advanced relationships remain explicit, not silently erased.
+
 Infer locally determined types and origins, including information supplied by
 later uses and expected anonymous-function contracts. A binding has one type;
 inference cannot introduce cloning, allocation, lifetime extension, a different
