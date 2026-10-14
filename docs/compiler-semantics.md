@@ -491,16 +491,16 @@ Implicit argument-slot loans are call-local and cannot escape. Prepared argument
 retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Private, body-checked interface facts separate DATA from qualified exclusive
-lineage and directed access. DERIVED means justified transport from entitled
-explicit incoming capabilities whenever a role physically exists. A directed
-Permission means retaining one role permits exercising the other whenever BOTH
-exist. Neither promise proves presence, selects an owner, or grants unsuspended
-parent access by itself. Initialized standalone references discharge their guards.
-These facts are verified for concrete checked functions. General traits and
-callable interfaces are not implemented; future abstract checking must use only
-the interface minimum, not stronger facts from a chosen concrete body. See
-[core design §3](core-design.md#3-borrow-types-origins-and-loans).
+Grounded body publication still separates DATA from qualified transport: DERIVED
+means transport from entitled explicit inputs whenever a role physically exists.
+Neither establishes presence or selects an owner. Directed Q remains local checker
+state, not an exported body permission matrix. Producers must prove finite direct
+result descriptors usable together and against continuing caller slots on every
+exit. Invocation grants that declared Slot→Result and Result→Result minimum among
+its new finite roles, never the inverse Result→Slot promise or a private Slot→Slot
+privilege. This slice does not check the entire transitive envelope behind result
+references; modular DATA, opaque families, and unknown destruction remain staged.
+See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit
 returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.
@@ -528,12 +528,23 @@ shared aggregate call. Constructor prefixes
 instead retain ordinary value holders: pure relocation preserves parent-child
 suspension without demanding call entitlement.
 
-Access and exit obligations freeze conditional proofs at evaluation points.
-Proofs are normalized finite formulas over callee interface facts, independent
-of later changes to retention summaries. Grounded publication validates accesses
-before exporting guarantees, independent of declaration order. A recursive
-promise cannot establish itself. Native lowering receives only the completed
-checked functions, not these temporary frames or obligations.
+Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
+and family facts at evaluation points, independently of later retention updates.
+Grounded publication validates those obligations and result-usability requirements,
+independently of declaration order; recursive promises cannot establish themselves.
+Native lowering receives only completed checked functions, not temporary frames,
+guard-availability relations, or publication obligations.
+
+Each current capability value also freezes its physical storage-guard footprint.
+A separate directed availability relation records that a holder's guards cannot
+conflict with a target when both exist. Joins conjoin that relation in each continuing
+world, with verified absence vacuous; they do not flatten mutually exclusive guards
+into coexistent ones. Copies preserve supplier conjunctions, including self-pairs,
+and replacement retires old identities. Borrow projections preserve availability
+only within their source regions. A fresh borrowed-slot load contributes an
+unconditional guard on a distinct loaded view, invalidating conflicting availability
+even at a reused site. Result storage availability is producer-checked separately
+from Q. Neither relation supplies DATA or waives a real coexistent storage guard.
 
 Returned references preserve projected addresses for later content queries.
 Matching uses the same invariant application equality as coercion, including
@@ -571,10 +582,11 @@ present. Shared Element facts require DATA for every coexistent member instance;
 alternative and member obligations both conjoin, never choose one valid supplier. Universal DATA additionally requires physical presence:
 singleton matching tags at each payload step, or an initialized root. A selected
 root can therefore discharge its earlier payload guard. Element facts prove neither
-physical presence nor distinct-instance authority: exclusive derivation and directed
-permissions remain finite-port-only. Original caller slots remain distinct from rebound
-pointers. All facts use the same grounded positive publication process; cycles
-cannot bootstrap them. No DATA fact creates provenance, derivation, or permission.
+physical presence nor distinct-instance authority: exclusive derivation and the
+declared result permission minimum remain finite-port-only. Original caller slots
+remain distinct from rebound pointers. Published DATA/DERIVED/family facts use
+grounded positive validation; cycles cannot bootstrap them. Directed permissions
+are not published facts. No DATA fact creates provenance, derivation, or permission.
 
 Call substitution includes every eligible supplier occurrence, even absent payloads
 and nested routes behind absent references. Eligibility follows the signature's
@@ -590,8 +602,9 @@ missing actual candidates. Weak updates also include the old destination's suppl
 exact replacement uses the whole-port guarantee without turning baseline retention
 into a new DATA alternative. No rule predicts an opaque call's selected tag.
 
-Finite owned payloads use conditional DATA, DERIVED, and Permission together.
-Preparation checks every declared descriptor's conditional validity before filtering
+Finite owned payloads combine conditional DATA, DERIVED, local directed Q, and
+independent storage availability. Preparation checks every declared descriptor's
+conditional validity before filtering
 verified inactive occurrences from physical access and reservations. Empty roots do
 not establish absence. A selected payload or initialized reference discharges its
 DATA guard when execution reaches it; this may consume a valid conditional proof

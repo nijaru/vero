@@ -117,6 +117,7 @@ Historical platform checkpoints below are unchanged.
 | Patterns/branching | tests/patterns.rs, tests/branching.rs | Nested patterns, duplicates/privacy, immediate wildcard/remainder disposal, named-result and later-Drop conflicts, temporary-view boundaries, custom-Drop restrictions, catchalls, impossible arms, exit order |
 | Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/checking.rs, tests/native.rs | Retention versus actual data/permission, grounded suppliers, origin/access separation, joins and repeated-call/loop independence |
 | Finite exclusive payloads/slots | tests/storage_validity.rs, tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Slot-limited children and protected borrowed storage, shared copies preserving inherited guards, whole displaced descriptors, conditional presence, ancestor validity, readonly paths, finite choices, post-hook mutation; source-call activation is qualified separately |
+| Finite modular result boundary | tests/modular_calls.rs; src/check/body/capabilities.rs | Header-equivalent Unit helpers, definition-level ready-result obligations, result peers versus suspended parents, independent guards, mutually exclusive payloads and cross-slot branch outcomes, fresh guard/identity retirement, native result-slot replacement and cleanup |
 | Initialized exchange | tests/exchange.rs | Explicit owning reference inputs, independent outer/invariant embedded origins, nonoverlap, retained data, suspended-descriptor transport, captured addresses, late reads, cancellation before cleanup |
 | Drop/cleanup | tests/owned_headers.rs, tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Universal independent receiver origins, immutable-owner descriptor calls, hook-before-fields, post-hook tags/contents, alternatives, lexical/parameter/element order, owned expression-statement acquisition and immediate cleanup, temporaries, early jumps/errors, no trap unwind |
 | Recursive data | tests/recursive.rs; layout/inhabitation unit tests | Finite List-indirected trees/mutual data, transfer/destruction, infinite inline and unsupported borrowed-schema rejection |
@@ -133,7 +134,8 @@ portability is not promised.
 
 Presence evidence distinguishes mutually exclusive variants from coexisting elements,
 and known emptiness from unknown contents. Inactive roles create no descriptor/address/
-permission. Grounded publication, not mere retention, establishes usable authority.
+permission. DATA/DERIVED publication, local authority checks, and producer-validated
+finite result minima are distinct from mere retention; private Q is not published.
 This catalog is not a specification of the new checker; implementation rationale remains
 in [compiler architecture](compiler-semantics.md).
 
@@ -141,8 +143,10 @@ in [compiler architecture](compiler-semantics.md).
 
 - Generic templates/instances are qualified only within [current limits](language.md#generic-functions): unknown non-Copy cleanup, variant/element families, and changing-source alternatives are unsupported. The larger redesign is not implemented.
 - Finite descriptor-slot lending now checks outer-region limits and protected storage
-  independently of referent access. General opaque/recursive guards and the complete
-  modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
+  independently of referent access. Finite direct result usability and conditional
+  guard coexistence are qualified by the current source/native tests; complete
+  transitive result envelopes, interface-only DATA/families, opaque/recursive guards,
+  and the full modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
   displaced descriptors rather than exporting longer-lived children from continuing
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
   conservative compatible dependencies; a particular body's final owner/slot identity

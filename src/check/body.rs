@@ -198,6 +198,7 @@ impl<'a> FunctionChecker<'a> {
                     position.clone(),
                     capabilities::Value {
                         loans: [loan].into(),
+                        guards: BTreeSet::new(),
                         supply: capabilities::Supply::real(),
                         access: leaf.borrow().expect("input descriptor").1,
                         places: checker.loans.places([loan]).into_iter().collect(),
@@ -428,22 +429,41 @@ impl<'a> FunctionChecker<'a> {
                 .any(|target| places.iter().any(|place| target.overlaps(place)))
         };
         if exclusive && !reserving {
-            let roots = self
-                .actual_arguments()
-                .chain(self.held_positions().iter())
-                .flat_map(|position| self.capabilities.value(position).loans.iter().copied())
-                .collect::<BTreeSet<_>>();
-            if self
-                .loans
-                .places(self.loans.storage_guards(roots))
-                .iter()
-                .any(|guard| places.iter().any(|target| guard.overlaps(target)))
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "B002",
-                    "live child protects borrowed descriptor storage",
-                ));
+            let held = self.held_positions();
+            let holders = self.actual_arguments().chain(held.iter());
+            let authorized = match &place.root {
+                PlaceRoot::Through { positions, .. } => positions.as_slice(),
+                _ => &[],
+            };
+            for holder in holders {
+                let guards = &self.capabilities.value(holder).guards;
+                if !guards
+                    .iter()
+                    .any(|guard| places.iter().any(|target| guard.overlaps(target)))
+                {
+                    continue;
+                }
+                let relevant = authorized
+                    .iter()
+                    .filter(|accessed| {
+                        self.capabilities
+                            .value(accessed)
+                            .places
+                            .iter()
+                            .any(|target| places.iter().any(|place| target.overlaps(place)))
+                    })
+                    .collect::<Vec<_>>();
+                if relevant.is_empty()
+                    || !relevant
+                        .iter()
+                        .all(|target| self.capabilities.storage_permitted(holder, target))
+                {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B002",
+                        "live child protects borrowed descriptor storage",
+                    ));
+                }
             }
         }
         if exclusive {

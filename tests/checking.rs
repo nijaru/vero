@@ -1296,9 +1296,10 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
 #[test]
 fn exclusive_slot_replacement_preserves_shared_referent_contents() {
     let declarations = r#"struct Row['data]{piece:ByteView['data],payload:Bytes}
-fn old['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
-let previous=replace(parent,move next)
-&previous.piece
+struct Rows['slot,'data]{parent:&'slot mut Row['data],previous:&'slot ByteView['data]}
+fn old['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
+let previous=replace(&mut parent,move next)
+Rows{parent:parent,previous:&previous.piece}
 }
 fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot mut Row['data])->&'outer mut Row['data]{
 *parent=move next
@@ -1308,14 +1309,14 @@ fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot 
     check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     let owners = "var a=bytes();var b=bytes();var left=Row{piece:a.view(),payload:bytes()};var right=Row{piece:b.view(),payload:bytes()};var parent=&mut left;";
     for body in [
-        "let previous=old(&mut parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};I64.from((*previous).len())",
+        "let Rows{parent:parent,previous:previous}=old(parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};I64.from((*previous).len())",
         "let child=new(&mut parent,&mut right);let before=I64.from(child.piece.len());*parent=Row{piece:b.view(),payload:bytes()};before",
     ] {
         check_source(&format!("{declarations}\nfn main()->I64{{{owners}{body}}}")).unwrap();
     }
     for body in [
         "let child=new(&mut parent,&mut right);*parent=Row{piece:b.view(),payload:bytes()};I64.from(child.piece.len())",
-        "let previous=old(&mut parent,&mut right);a.push(65);I64.from((*previous).len())",
+        "let Rows{parent:parent,previous:previous}=old(parent,&mut right);a.push(65);I64.from((*previous).len())",
     ] {
         rejects(
             &format!("{declarations}\nfn main()->I64{{{owners}{body}}}"),
@@ -1324,13 +1325,13 @@ fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot 
     }
     check_source(&format!(r#"{declarations}
 fn main()->I64{{let a=bytes();let b=bytes()
-let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let previous=old(&mut parent,&mut right);*previous}}
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let Rows{{parent:parent,previous:previous}}=old(parent,&mut right);*previous}}
 I64.from(escaped.len())}}"#)).unwrap();
     rejects(
         &format!(
             r#"{declarations}
 fn main()->I64{{let a=bytes();let b=bytes()
-let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;old(&mut parent,&mut right)}}
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let Rows{{parent:parent,previous:previous}}=old(parent,&mut right);previous}}
 I64.from((*escaped).len())}}"#
         ),
         "B003",
@@ -1392,26 +1393,16 @@ fn exclusive_slot_replacement_preserves_outgoing_lineage() {
         .expect("inner-origin child must not escape");
     assert_eq!(error.code, "B003", "{}", error.message);
     assert_eq!(&source[error.span.start..error.span.end], "&mut **parent");
-    let old = "fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{let previous=replace(parent,move replacement);&mut *previous}\n";
-    check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);*parent=10;*child=20;*parent+*child}}")).unwrap();
-    check_source(&format!("{old}fn write_pair(left:&mut I64,right:&mut I64)->Unit{{*left=31;*right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=old(&mut parent,&mut b);write_pair(&mut *parent,&mut *child);*parent+*child}}")).unwrap();
+    let old = "struct Peers['a]{parent:&'a mut I64,previous:&'a mut I64}\nfn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{let previous=replace(&mut parent,move replacement);Peers{parent:parent,previous:&mut *previous}}\n";
+    check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let Peers{{parent:parent,previous:child}}=old(parent,&mut b);*parent=10;*child=20;*parent+*child}}")).unwrap();
+    check_source(&format!("{old}fn write_pair(left:&mut I64,right:&mut I64)->Unit{{*left=31;*right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let Peers{{parent:parent,previous:child}}=old(parent,&mut b);write_pair(&mut *parent,&mut *child);*parent+*child}}")).unwrap();
     let ancestor = "fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{*slot=&mut *parent;move parent}\n";
-    check_source(&format!("{ancestor}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let parent=ancestor(&mut slot,&mut b);*slot=3;let n=*slot;*parent=4;n+*parent}}")).unwrap();
-    rejects(
-        &format!(
-            "{ancestor}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let parent=ancestor(&mut slot,&mut b);*parent=4;*slot}}"
-        ),
-        "B002",
-    );
+    // An ordinary result must be ready even when the function has saved a child
+    // in caller storage. This is a definition obligation, not a caller privilege.
+    rejects(&format!("{ancestor}fn main()->I64{{0}}"), "B002");
     let varying = "fn varying['a](slot:&mut &'a mut I64,parent:&'a mut I64,first:Bool)->&'a mut I64{if first{*slot=&mut *parent;move parent}else{let child=&mut *parent;*slot=move parent;move child}}\n";
-    for access in ["*slot=10;*returned", "*returned=10;*slot"] {
-        rejects(
-            &format!(
-                "{varying}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let returned=varying(&mut slot,&mut b,true);{access}}}"
-            ),
-            "B002",
-        );
-    }
+    // One valid lending branch cannot discharge the suspended-parent exit.
+    rejects(&format!("{varying}fn main()->I64{{0}}"), "B002");
     rejects(
         "fn bad['a](slot:&mut &'a mut I64)->Unit{var local=1;*slot=&mut local}\nfn main()->I64{0}",
         "B003",

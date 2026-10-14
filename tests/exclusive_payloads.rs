@@ -72,11 +72,14 @@ fn error_edges_and_original_scalar_pointer_slots_keep_conditional_authority() {
     let headers = r#"
 fn maybe['slot,'a](slot:&'slot mut Pick['a],p:&'a mut I64,fail:Bool)->Result[Pick['slot],IoError]{if fail{return Err(IoError.Read)};Ok(install(&mut *slot,move p))}
 fn pointer['slot,'data](var target:&'slot mut &'data mut I64,other:&'slot mut &'data mut I64)->Pick['slot]{target=move other;Pick.Full(&mut **target)}
+struct Pointers['a]{original:&'a mut I64,target:&'a mut I64}
+fn pointer_owned['a](var target:&'a mut I64,other:&'a mut I64)->Pointers['a]{let original=replace(&mut target,move other);Pointers{original:move original,target:move target}}
 fn sparse['a](var r:Result[&'a mut I64,IoError])->Result[I64,IoError]{match r{Ok(_)=>{let p=r?;Ok(*p)},Err(_)=>{let p=r?;Ok(*p)}}}
 "#;
     for body in [
         "var n=7;var slot:Pick=Pick.Empty;match move maybe(&mut slot,&mut n,true){Ok(v)=>{read(move v)},Err(_)=>{read(move slot)}}",
-        "var a=1;var b=2;var p=&mut a;var q=&mut b;let v=pointer(&mut p,&mut q);let _=read(move v);*p+*q",
+        // A named owning result promises joint usability; borrowed post-slots do not.
+        "var a=1;var b=2;let Pointers{original:p,target:q}=pointer_owned(&mut a,&mut b);let v=Pick.Full(&mut *q);let _=read(move v);*p+*q",
         "var n=7;let r:Result[&mut I64,IoError]=Err(IoError.Read);match sparse(move r){Ok(n)=>{n},Err(_)=>{0}}",
     ] {
         vero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}")).unwrap();

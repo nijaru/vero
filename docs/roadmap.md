@@ -71,7 +71,11 @@ cancellation before cleanup. Intrinsic receivers share that lifecycle and their 
 own values or explicit reference descriptors. Initialized exchange now owns explicit
 exclusive inputs under storage-only transport entitlement and shares address
 reservation, activation, and cancellation.
-Matching and modular access proofs also need migration below.
+Finite direct result descriptors now have a producer-checked joint-usability
+minimum against continuing caller slots; private body Q matrices no longer grant
+caller privileges. Conditional guard availability is separate from Q and preserves
+finite branch coexistence. This does not complete the transitive result envelope,
+modular DATA/opaque-family checking, unknown destruction, or matching migration.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning
@@ -87,8 +91,9 @@ Preserve this preparation boundary while completing callable and modular invocat
 frozen addresses, whole-boundary activation, no first-class reservation value,
 correct cancellation before crossed cleanup, and genuine retained-loan negatives.
 
-Complete generic discard, chooser, replacement, and container error recovery with
-unknown non-Copy T. Use interface permissions and conservative invalidation, not
+Complete the returned-reference capability envelope and interface-only DATA/family
+contracts, then generic discard, chooser, replacement, and container error recovery
+with unknown non-Copy T. Use interface permissions and conservative invalidation, not
 stronger private-body transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.
 

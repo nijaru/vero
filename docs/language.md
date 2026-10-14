@@ -290,22 +290,31 @@ Moving an aggregate preserves embedded obligations. Empty/cleared typed storage 
 not silently erase its type's outlives requirements or permit arbitrary retyping.
 
 Calls conservatively retain every compatible input allowed by declared result origins,
-not the private body's chosen input. However, the current checker also uses private
-all-exit authority/lineage proofs for exclusive and generic transport. Those existing
-mechanisms are not the new modular interface policy. They distinguish actual data,
-retention, access, parent/child lineage, and disjoint peers; none follows from origins
-alone. Recursive proposals cannot establish their own guarantees without grounded
-inputs. Unknown mutable calls invalidate affected refinements, not actual loans.
+not the private body's chosen input. Private body permission matrices no longer grant
+caller access. Finite direct result descriptors must be jointly usable on every exit,
+including against continuing caller slots. Returning a child while its stored parent
+is suspended is allowed; returning that suspended parent is rejected even in an
+uncalled definition. This grants no inverse permission to exercise caller slots while
+holding results, and no special post-slot privilege for a Unit-returning helper.
+Owning named records can return jointly usable peers explicitly.
+
+These finite checks do not complete the modular interface policy. DATA and qualified
+transport still use grounded all-exit publication; generic families and the complete
+capability envelope behind returned references remain staged. Origins alone supply
+neither actual data nor usable authority. Unknown mutable calls invalidate affected
+refinements, not actual loans.
 
 Finite owned exclusive fields/variant payloads, including through references, are
 supported within current checks. Inactive payloads and empty collections create no
 physical descriptor or permission; conditional proof is not manufactured presence.
 After a slot-limited child ends, its continuing mutable slot may be replaced.
 Whole displaced descriptors retain their original referents independently of that
-slot. Concrete functions still use the current private slot/output proof machinery;
-these checks do not qualify the complete modular interface policy. General collection
-exclusive elements, recursive borrowed schemas, and generic variant/element family
-routes remain restricted. Current implementation rationale is in
+slot. Storage guards are checked separately from access permissions. Finite conditional
+joins preserve whether a guard-holder and target can coexist, including a returned
+parent versus a child stored only on the opposite branch. A new borrowed-slot load
+adds its guard unconditionally; it cannot reuse that earlier absence guarantee.
+General collection exclusive elements, recursive borrowed schemas, and generic
+variant/element family routes remain restricted. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include

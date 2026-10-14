@@ -7,7 +7,8 @@ const HEADERS: &str = r#"
 fn exclusive['slot,'data](slot:&'slot mut &'data mut I64)->&'slot mut I64 where 'data:'slot {&mut **slot}
 fn shared['slot,'data](slot:&'slot &'data mut I64)->&'slot I64 where 'data:'slot {&**slot}
 fn copied['slot,'data](slot:&'slot &'data I64)->&'data I64 where 'data:'slot {*slot}
-fn displaced['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'data mut I64 where 'data:'slot {replace(slot,next)}
+struct Descriptors['data]{previous:&'data mut I64,current:&'data mut I64}
+fn displaced['data](var slot:&'data mut I64,next:&'data mut I64)->Descriptors['data]{let previous=replace(&mut slot,next);Descriptors{previous:previous,current:slot}}
 "#;
 
 #[test]
@@ -77,7 +78,7 @@ fn slot_guards_block_replacement_and_expiration_but_not_child_data_access() {
         "var slot=&mut n;let child=exclusive(&mut slot);*child=3;slot=&mut m;*slot",
         "let parent=&mut n;let child=&mut *parent;let moved=parent;*child=3;n",
         "let copy={var slot=&n;copied(&slot)};*copy",
-        "var slot=&mut n;let old=displaced(&mut slot,&mut m);*old=3;slot=&mut m;n",
+        "var Descriptors{previous:old,current:slot}=displaced(&mut n,&mut m);*old=3;slot=&mut m;n",
     ] {
         vero::check_source(&format!(
             "{HEADERS}\nfn main()->I64{{var n=1;var m=2;{body}}}"
@@ -95,8 +96,8 @@ fn native_slot_lending_copy_and_whole_descriptor_exchange_preserve_independent_d
 fn main()->I64{{
     var n=1;var m=2;var slot=&mut n;
     {{let child=exclusive(&mut slot);*child=3;let _=print_i64(*child)}};
-    let previous=replace(&mut slot,&mut m);
-    *previous=4;*slot=5;
+    let Descriptors{{previous:previous,current:current}}=displaced(slot,&mut m);
+    *previous=4;*current=5;
     let _=print_i64(n);let _=print_i64(m);
     let copy={{let descriptor=&n;copied(&descriptor)}};
     let _=print_i64(*copy);

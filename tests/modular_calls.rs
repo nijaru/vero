@@ -1,0 +1,133 @@
+mod support;
+
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+#[test]
+fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
+    for implementation in ["*saved=b\"fixed\"", "*saved=parent.view()"] {
+        let header = format!(
+            "fn reset['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->Unit{{{implementation}}}\n"
+        );
+        let setup = "var owner=bytes();var parent=&mut owner;var saved=b\"start\";reset(&mut saved,&mut parent);";
+        let bad = format!("{header}fn main()->I64{{{setup}parent.push(1);I64.from(saved.len())}}");
+        let error = check_source(&bad)
+            .err()
+            .expect("the declared interface may retain a parent view");
+        assert_eq!(error.code, "B002", "{}", error.message);
+        assert!(error.span.start >= bad.find("fn main").unwrap());
+        // End the actual view first, not its type obligations or caller storage.
+        check_source(&format!(
+            "{header}fn main()->I64{{{setup}let n=I64.from(saved.len());parent.push(1);n}}"
+        ))
+        .unwrap();
+    }
+}
+
+#[test]
+fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
+    let handles =
+        "struct Handles['slot,'data]{parent:&'slot mut &'data mut I64,child:&'slot mut I64}\n";
+    let local = "var n=1;var parent=&mut n;let outer=&mut parent;let child=&mut **outer;let value=Handles{parent:outer,child:child};";
+    // Relocation and plain descriptor release do not exercise either referent.
+    check_source(&format!(
+        "{handles}fn main()->I64{{{local}let _=move value;0}}"
+    ))
+    .unwrap();
+    let source = format!(
+        "{handles}fn consume['slot,'data](value:Handles['slot,'data])->Unit{{}}\nfn main()->I64{{{local}consume(value);0}}"
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("the input cannot exercise protected parent storage");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    assert!(error.message.contains("borrowed descriptor storage"));
+    let source = format!(
+        "{handles}fn bad['slot,'data](parent:&'slot mut &'data mut I64)->Handles['slot,'data]{{let child=&mut **parent;Handles{{parent:parent,child:child}}}}\nfn main()->I64{{0}}"
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("result peers cannot waive their own guards");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    assert!(error.message.contains("returned capabilities"));
+}
+
+#[test]
+fn mutually_exclusive_guarded_payloads_are_not_coexistent() {
+    check_source(
+        r#"
+enum Choice['slot,'data]{Parent(&'slot mut &'data mut I64),Child(&'slot mut I64)}
+fn choose['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Choice['slot,'data]{
+    if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
+}
+fn consume['slot,'data](value:Choice['slot,'data])->Unit{}
+fn exercise['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Unit{
+    let chosen=if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
+    consume(chosen)
+}
+enum Child['s]{Empty,Full(&'s mut I64)}
+fn conditional['s,'d](parent:&'s mut &'d mut I64,out:&mut Child['s],first:Bool)->Result[&'s mut &'d mut I64,IoError]{
+    if first{Ok(parent)}else{*out=Child.Full(&mut **parent);Err(IoError.Read)}
+}
+fn main()->I64{var n=1;var parent=&mut n;exercise(&mut parent,true);exercise(&mut parent,false);0}
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn native_result_and_continuing_guards_preserve_opposite_branches() {
+    let directory = Directory::new();
+    let binary = directory.build(r#"enum Child['s]{Empty,Full(&'s mut I64)}
+fn conditional['s,'d](parent:&'s mut &'d mut I64,out:&mut Child['s],first:Bool)->Result[&'s mut &'d mut I64,IoError]{
+ if first{Ok(parent)}else{*out=Child.Full(&mut **parent);Err(IoError.Read)}
+}
+fn show(n:I64)->Unit{let _=print_i64(n);}
+fn exercise(first:Bool)->Unit{
+ var n=1;var m=2;var parent=&mut n;var child=Child.Empty;
+ let result=conditional(&mut parent,&mut child,first);
+ match move result{
+  Ok(returned)=>{*returned=&mut m;show(2);},
+  Err(_)=>{show(-1);}
+ }
+ let _=move child;
+ show(*parent);*parent=9;show(n);show(m)
+}
+fn main()->I64{exercise(true);exercise(false);0}
+"#, "conditional");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n2\n1\n9\n-1\n1\n9\n2\n",
+        b"",
+    );
+}
+
+#[test]
+fn ordinary_results_are_ready_through_the_declared_interface() {
+    let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=next;&mut **slot}\n";
+    check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);*child=3;let n=*child;*slot=4;n+*slot}}")).unwrap();
+
+    let peers = "struct Peers['a]{left:&'a mut I64,right:&'a mut I64}\nfn peers['a](left:&'a mut I64,right:&'a mut I64)->Peers['a]{Peers{left:left,right:right}}\n";
+    check_source(&format!("{peers}fn main()->I64{{var a=1;var b=2;let Peers{{left:left,right:right}}=peers(&mut a,&mut b);*left=3;*right=4;a+b}}")).unwrap();
+
+    for invalid in [
+        // Same signature as lend, but returns an ancestor suspended by the slot.
+        "fn bad['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=&mut *next;move next}",
+        // A record's coexistent exclusive results must be usable together.
+        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn bad['a](parent:&'a mut I64)->Pair['a]{let child=&mut *parent;Pair{parent:parent,child:child}}",
+    ] {
+        let source = format!("{invalid}\nfn main()->I64{{0}}");
+        let error = check_source(&source)
+            .err()
+            .expect("even an uncalled definition must fulfill its result contract");
+        assert_eq!(error.code, "B002", "{}", error.message);
+        assert!(
+            error.message.contains("returned capabilities"),
+            "{}",
+            error.message
+        );
+        assert!(error.span.start < source.find("fn main").unwrap());
+    }
+}

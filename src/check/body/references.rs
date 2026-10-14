@@ -429,7 +429,12 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn dereference(&mut self, value: Expr, span: Span, reading: bool) -> Result<Expr> {
+    pub(super) fn dereference(
+        &mut self,
+        mut value: Expr,
+        span: Span,
+        reading: bool,
+    ) -> Result<Expr> {
         let Ty::Reference {
             access, referent, ..
         } = &value.ty
@@ -472,6 +477,21 @@ impl FunctionChecker<'_> {
             && let Some(guard) = self.descriptor_storage(slot, span)
         {
             storage.insert(guard);
+            let guards = self.loans.places([guard]).into_iter().collect();
+            let sources = value
+                .borrowing
+                .positions_at(&[])
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut located = Vec::new();
+            for source in sources {
+                let current = self.capabilities.storage_role(&source).clone();
+                let guarded = crate::ir::capabilities::Position::Loaded(span, Box::new(current));
+                self.capabilities.copy(guarded.clone(), &[source].into());
+                self.capabilities.add_guard(&guarded, &guards);
+                located.push(guarded);
+            }
+            value.borrowing.locate(&[], located);
         }
         let place = Place {
             root: PlaceRoot::Through {
@@ -582,8 +602,19 @@ impl FunctionChecker<'_> {
             .loans
             .issue(site, access, Some(Target::Storage(place.clone())), parents);
         self.loans.retain_storage(id, storage);
-        self.capabilities
-            .borrow(position.clone(), [id].into(), access, physical, &positions);
+        let guards = self
+            .loans
+            .places(self.loans.storage_guards([id]))
+            .into_iter()
+            .collect();
+        self.capabilities.borrow(
+            position.clone(),
+            [id].into(),
+            guards,
+            access,
+            physical,
+            &positions,
+        );
         let mut borrowing = crate::ir::borrowing::Borrowing::default();
         borrowing.insert(vec![], [id]);
         borrowing.locate(&[], [position]);

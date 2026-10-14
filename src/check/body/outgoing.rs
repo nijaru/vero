@@ -18,8 +18,34 @@ impl FunctionChecker<'_> {
         &mut self,
         value: Option<&Borrowing>,
         span: crate::source::Span,
-    ) {
+    ) -> crate::source::Result<()> {
         use ir::capabilities::Port;
+        if let Some(value) = value {
+            // Result authority cannot waive a continuing borrowed-slot guard.
+            // Include the returned owner itself so peer components also retain
+            // one another's storage obligations.
+            let held = self.held_positions();
+            for (path, leaf) in self
+                .program
+                .borrow_leaves(&self.program.signatures[self.function].result)
+            {
+                if leaf
+                    .ty()
+                    .borrow()
+                    .is_some_and(|(_, access)| access == ir::loans::Access::Exclusive)
+                    && self.descriptor_guard_conflict(
+                        &value.positions_at(&path).cloned().collect(),
+                        &held,
+                    )
+                {
+                    return Err(crate::source::Diagnostic::new(
+                        span,
+                        "B002",
+                        "returned capabilities must be jointly usable alongside continuing caller storage",
+                    ));
+                }
+            }
+        }
         let mut frame = BTreeMap::new();
         let mut families = vec![];
         let mut exclusive = std::collections::BTreeSet::new();
@@ -122,6 +148,18 @@ impl FunctionChecker<'_> {
             frame.insert(Port::Slot(source), positions);
         }
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
+        // A returned owner promises usable finite descriptors, including against
+        // caller slots left live by this exit. Check that promise rather than
+        // publishing a private, possibly weaker permission matrix to callers.
+        for ((held, exercised), permission) in &outcome.permissions {
+            if held.finite() && matches!(exercised, Port::Result(_)) {
+                self.proofs.accesses.push(crate::check::authority::Access {
+                    kind: crate::check::authority::Requirement::Result,
+                    permission: permission.clone(),
+                    span,
+                });
+            }
+        }
         for (port, family) in families {
             use crate::check::authority::{
                 Access, Requirement,
@@ -160,6 +198,7 @@ impl FunctionChecker<'_> {
             });
         }
         self.proofs.outgoing.push(outcome);
+        Ok(())
     }
 
     pub(super) fn observe_error(
@@ -385,12 +424,6 @@ mod tests {
                 program.functions[1].capabilities.derived, expected,
                 "{source}"
             );
-            if !publishes {
-                assert!(
-                    program.functions[1].capabilities.permissions.is_empty(),
-                    "{source}"
-                );
-            }
         }
     }
 
@@ -420,16 +453,6 @@ mod tests {
         let result = Port::Result(vec![]);
         let capabilities = &program.functions[0].capabilities;
         assert!(capabilities.derived.contains(&result));
-        for parameter in [0, 1] {
-            let slot =
-                Port::Slot(Incoming::new(parameter, vec![]).contents(&[Component::Field(0)]));
-            assert!(
-                capabilities
-                    .permissions
-                    .contains(&(slot.clone(), result.clone()))
-            );
-            assert!(capabilities.permissions.contains(&(result.clone(), slot)));
-        }
         capabilities.check_schema(&program, 0);
     }
 
@@ -446,6 +469,7 @@ mod tests {
             parent.clone(),
             Value {
                 loans: Default::default(),
+                guards: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: places.clone(),
@@ -454,6 +478,7 @@ mod tests {
         );
         frame.borrow(
             child.clone(),
+            BTreeSet::new(),
             BTreeSet::new(),
             Access::Exclusive,
             places,
@@ -504,6 +529,7 @@ mod tests {
             parent.clone(),
             Value {
                 loans: Default::default(),
+                guards: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: BTreeSet::from([Place {
@@ -517,6 +543,7 @@ mod tests {
             result.clone(),
             Value {
                 loans: Default::default(),
+                guards: Default::default(),
                 supply: Supply::lifetime(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -543,6 +570,7 @@ mod tests {
             result.clone(),
             Value {
                 loans: Default::default(),
+                guards: Default::default(),
                 supply: Supply::real(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -574,6 +602,7 @@ mod tests {
                 sources: BTreeSet::new(),
                 value: Value {
                     loans: Default::default(),
+                    guards: Default::default(),
                     supply: Supply::lifetime(),
                     access: Access::Exclusive,
                     places: BTreeSet::new(),

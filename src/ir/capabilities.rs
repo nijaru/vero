@@ -219,8 +219,6 @@ pub struct Capabilities {
     pub data_when_present: BTreeSet<Port>,
     // Whenever present: qualified exclusive transport from entitled inputs.
     pub derived: BTreeSet<Port>,
-    // Whenever BOTH are present: directed (retained, exercised) permission.
-    pub permissions: BTreeSet<(Port, Port)>,
 }
 
 impl Capabilities {
@@ -283,16 +281,6 @@ impl Capabilities {
                 .iter()
                 .all(|port| port.finite() && ports.get(port) == Some(&Access::Exclusive)),
             "qualified exclusive interface ports"
-        );
-        assert!(
-            self.permissions
-                .iter()
-                .all(|(held, accessed)| held != accessed
-                    && held.finite()
-                    && accessed.finite()
-                    && ports.contains_key(held)
-                    && ports.contains_key(accessed)),
-            "resolved directed interface permissions"
         );
     }
 }

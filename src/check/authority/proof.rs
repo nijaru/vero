@@ -1,30 +1,27 @@
 use crate::ir::capabilities::{Capabilities, Port};
 use std::collections::BTreeSet;
 
-// Only published callee guarantees are symbols, never executable IR or a
-// request to recheck a callee body. Derived retains its qualified exclusive
-// meaning: transport from entitled explicit incoming inputs.
+// Checked callee obligations, never executable IR or a request to recheck a
+// body. Private sibling permission is not an interface fact.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check) enum Fact {
     Data(usize, Port),
     DataWhenPresent(usize, Port),
     Derived(usize, Port),
-    Permission(usize, Port, Port),
     Family(crate::ir::borrowing::Transport),
 }
 
-// An OR of minimal AND clauses. The finite function/port fact universe and
-// canonical antichain let evaluation-point loop frames converge by equality,
-// without accumulating loan epochs or proof history.
+// Every retained supplier/path must satisfy its obligations. None is false;
+// an empty set is true. Set union keeps repeated loop/call requirements finite.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::check) struct Proof {
-    clauses: BTreeSet<BTreeSet<Fact>>,
+    facts: Option<BTreeSet<Fact>>,
 }
 
 impl Proof {
     pub fn yes() -> Self {
         Self {
-            clauses: BTreeSet::from([BTreeSet::new()]),
+            facts: Some(BTreeSet::new()),
         }
     }
 
@@ -34,31 +31,23 @@ impl Proof {
 
     pub fn fact(fact: Fact) -> Self {
         Self {
-            clauses: BTreeSet::from([BTreeSet::from([fact])]),
+            facts: Some(BTreeSet::from([fact])),
         }
     }
 
     pub fn and(&self, other: &Self) -> Self {
-        let mut result = Self::no();
-        for left in &self.clauses {
-            for right in &other.clauses {
-                result.insert(left.union(right).cloned().collect());
-            }
+        Self {
+            facts: self
+                .facts
+                .as_ref()
+                .zip(other.facts.as_ref())
+                .map(|(left, right)| left.union(right).cloned().collect()),
         }
-        result
-    }
-
-    pub fn or(&self, other: &Self) -> Self {
-        let mut result = self.clone();
-        for clause in &other.clauses {
-            result.insert(clause.clone());
-        }
-        result
     }
 
     pub fn evaluate(&self, published: &[Capabilities]) -> bool {
-        self.clauses.iter().any(|clause| {
-            clause.iter().all(|fact| match fact {
+        self.facts.as_ref().is_some_and(|facts| {
+            facts.iter().all(|fact| match fact {
                 Fact::DataWhenPresent(function, port) => {
                     published[*function].data_when_present.contains(port)
                 }
@@ -77,21 +66,8 @@ impl Proof {
                             Exposure::Full,
                         )))
                 }
-                Fact::Permission(function, held, exercised) => published[*function]
-                    .permissions
-                    .contains(&(held.clone(), exercised.clone())),
             })
         })
-    }
-
-    fn insert(&mut self, clause: BTreeSet<Fact>) {
-        // A weaker clause already proves this alternative. In particular,
-        // the empty TRUE clause absorbs every other clause.
-        if self.clauses.iter().any(|known| known.is_subset(&clause)) {
-            return;
-        }
-        self.clauses.retain(|known| !clause.is_subset(known));
-        self.clauses.insert(clause);
     }
 }
 
@@ -101,63 +77,48 @@ mod tests {
     use crate::ir::incoming::Incoming;
 
     #[test]
-    fn minimal_requirements_preserve_meaning_and_stabilize_cycles() {
+    fn conjunctions_preserve_obligations_and_stabilize_cycles() {
         let result = Port::Result(vec![]);
         let slot = Port::Slot(Incoming::new(0, vec![]));
         let a = Proof::fact(Fact::Derived(0, result.clone()));
-        let b = Proof::fact(Fact::Permission(1, result.clone(), slot.clone()));
-        let either = a.or(&b);
+        let b = Proof::fact(Fact::DataWhenPresent(1, slot.clone()));
         let both = a.and(&b);
-        assert_eq!(either.and(&a), a);
-        assert_eq!(both.or(&a), a);
-        assert_eq!(a.or(&both), a);
-        assert_eq!(a.and(&either), a);
-        assert_eq!(a.or(&Proof::yes()), Proof::yes());
+        assert_eq!(a.and(&a), a);
+        assert_eq!(a.and(&Proof::yes()), a);
         assert_eq!(a.and(&Proof::no()), Proof::no());
+        assert_eq!(both.and(&a), both);
 
         for (has_a, has_b) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut published = [Capabilities::default(), Capabilities::default()];
-            // Wrong function, port, and direction must not satisfy a fact.
+            // Wrong function, port, and kind must not satisfy an obligation.
             published[1].derived.insert(result.clone());
             published[0].derived.insert(slot.clone());
-            published[0]
-                .permissions
-                .insert((result.clone(), slot.clone()));
-            published[1]
-                .permissions
-                .insert((slot.clone(), result.clone()));
+            published[0].data_when_present.insert(slot.clone());
+            published[1].data_when_present.insert(result.clone());
+            published[1].data.insert(slot.clone());
             if has_a {
                 published[0].derived.insert(result.clone());
             }
             if has_b {
-                published[1]
-                    .permissions
-                    .insert((result.clone(), slot.clone()));
+                published[1].data_when_present.insert(slot.clone());
             }
-            assert_eq!(either.evaluate(&published), has_a || has_b);
             assert_eq!(both.evaluate(&published), has_a && has_b);
-            assert_eq!(either.and(&a).evaluate(&published), has_a);
         }
 
-        let entry = Proof::yes();
-        let first = entry.and(&a.and(&entry));
-        let second = entry.and(&a.and(&first));
+        let first = Proof::yes().and(&a);
+        let second = first.and(&a);
         assert_eq!(first, a);
         assert_eq!(second, first);
-        assert_eq!(entry.and(&a.and(&second)), second);
-
-        // Mutually dependent publications cannot bootstrap themselves. An OR
-        // alternative requires a real fact too, not merely a cycle's presence.
         let other = Proof::fact(Fact::Derived(1, result.clone()));
-        let outgoing = [other.or(&b), a.clone()];
+        let outgoing = [other, a];
         let mut published = [Capabilities::default(), Capabilities::default()];
         assert!(outgoing.iter().all(|proof| !proof.evaluate(&published)));
-        published[1].permissions.insert((result.clone(), slot));
+        published[1].derived.insert(result.clone());
         assert!(outgoing[0].evaluate(&published));
         assert!(!outgoing[1].evaluate(&published));
         published[0].derived.insert(result);
         assert!(outgoing[1].evaluate(&published));
         assert!(Proof::yes().evaluate(&[]));
-        assert!(!Proof::default().evaluate(&[]));
+        assert!(!Proof::no().evaluate(&[]));
     }
 }

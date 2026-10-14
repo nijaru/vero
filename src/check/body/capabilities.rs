@@ -17,6 +17,8 @@ pub(super) struct Value {
     pub places: BTreeSet<Place>,
     // Actual descriptor roots locate validity guards independently of Q lineage.
     pub loans: BTreeSet<crate::ir::loans::LoanId>,
+    // Frozen validity footprint; joins preserve its coexistence with targets.
+    pub guards: BTreeSet<Place>,
     // Qualified incoming lineage whenever this role physically exists.
     pub derived: Proof,
 }
@@ -32,6 +34,8 @@ pub(super) struct Frame {
     readonly: BTreeSet<Position>,
     // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
+    // Conditional absence of a guard conflict, independent of access Q.
+    storage: BTreeSet<(Position, Position)>,
     // Current-address views retain only reflexive holder identity. Replacing a
     // source revokes it; historical views never become current holders again.
     selected_roles: BTreeMap<Position, Position>,
@@ -59,6 +63,8 @@ impl Frame {
         self.values
             .retain(|position, _| !removed.contains(position));
         self.readonly.retain(|position| !removed.contains(position));
+        self.storage
+            .retain(|(held, target)| !removed.contains(held) && !removed.contains(target));
         self.permissions
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
         self.selected_roles.retain(|view, source| {
@@ -120,6 +126,37 @@ impl Frame {
         }
     }
 
+    pub fn storage_permitted(&self, held: &Position, target: &Position) -> bool {
+        held.incompatible(target)
+            || self.storage.contains(&(held.clone(), target.clone()))
+            || !self.value(held).guards.iter().any(|guard| {
+                self.value(target)
+                    .places
+                    .iter()
+                    .any(|place| guard.overlaps(place))
+            })
+    }
+
+    pub fn add_guard(&mut self, position: &Position, guards: &BTreeSet<Place>) {
+        // A newly loaded borrowed slot contributes an unconditional guard,
+        // even if a previous value at this site had a conditional one.
+        let values = &self.values;
+        self.storage.retain(|(held, target)| {
+            held != position
+                || !guards.iter().any(|guard| {
+                    values[target]
+                        .places
+                        .iter()
+                        .any(|place| guard.overlaps(place))
+                })
+        });
+        self.values
+            .get_mut(position)
+            .expect("guarded data view")
+            .guards
+            .extend(guards.iter().cloned());
+    }
+
     fn disjoint(left: &Value, right: &Value) -> bool {
         left.supply.possible
             && right.supply.possible
@@ -151,6 +188,8 @@ impl Frame {
             }
         }
         self.readonly.remove(&position);
+        self.storage
+            .retain(|(held, target)| *held != position && *target != position);
         self.values.insert(position, value);
     }
 
@@ -198,9 +237,20 @@ impl Frame {
     }
 
     pub fn simultaneous(&self, components: &[(Access, BTreeSet<Position>)]) -> Proof {
+        self.simultaneous_when(components, |_, _| true)
+    }
+
+    pub fn simultaneous_when(
+        &self,
+        components: &[(Access, BTreeSet<Position>)],
+        coexist: impl Fn(usize, usize) -> bool,
+    ) -> Proof {
         let mut proof = Proof::yes();
         for (index, (left_access, left)) in components.iter().enumerate() {
-            for (right_access, right) in &components[..index] {
+            for (other, (right_access, right)) in components[..index].iter().enumerate() {
+                if !coexist(index, other) {
+                    continue;
+                }
                 for held in left {
                     for accessed in right {
                         let a = self.value(held);
@@ -251,14 +301,17 @@ impl Frame {
             places: BTreeSet::new(),
             derived: Proof::yes(),
             loans: BTreeSet::new(),
+            guards: BTreeSet::new(),
         };
         for source in sources {
             let incoming = self.value(source);
             assert_eq!(incoming.access, access, "descriptor access class");
             if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
-                value.loans.extend(&incoming.loans);
             }
+            // Storage validity is independent of possible DATA.
+            value.loans.extend(&incoming.loans);
+            value.guards.extend(incoming.guards.iter().cloned());
             value.derived = value.derived.and(&incoming.derived);
         }
         value.supply =
@@ -276,8 +329,35 @@ impl Frame {
                 (other.clone(), (forward, reverse))
             })
             .collect();
+        let storage = self
+            .values
+            .keys()
+            .filter(|other| **other != position)
+            .flat_map(|other| {
+                let forward = sources
+                    .iter()
+                    .all(|source| self.storage_permitted(other, source));
+                let reverse = sources
+                    .iter()
+                    .all(|source| self.storage_permitted(source, other));
+                [
+                    (other.clone(), position.clone(), forward),
+                    (position.clone(), other.clone(), reverse),
+                ]
+            })
+            .filter_map(|(held, target, allowed)| allowed.then_some((held, target)))
+            .collect::<Vec<_>>();
+        let self_storage = sources.iter().all(|held| {
+            sources
+                .iter()
+                .all(|target| self.storage_permitted(held, target))
+        });
         let readonly = sources.iter().any(|source| self.is_readonly(source));
         self.replace(position.clone(), value, permissions);
+        self.storage.extend(storage);
+        if self_storage {
+            self.storage.insert((position.clone(), position.clone()));
+        }
         if readonly {
             self.readonly.insert(position);
         }
@@ -323,6 +403,7 @@ impl Frame {
         &mut self,
         position: Position,
         loans: BTreeSet<crate::ir::loans::LoanId>,
+        guards: BTreeSet<Place>,
         access: Access,
         places: BTreeSet<Place>,
         parents: &BTreeSet<Position>,
@@ -346,6 +427,7 @@ impl Frame {
             places,
             derived,
             loans,
+            guards,
         };
         let permissions = self
             .values
@@ -382,7 +464,60 @@ impl Frame {
                 (other.clone(), (forward, reverse))
             })
             .collect();
-        self.replace(position, value, permissions);
+        let inherited = parents
+            .iter()
+            .flat_map(|parent| self.value(parent).guards.iter().cloned())
+            .collect::<BTreeSet<_>>();
+        let added = value
+            .guards
+            .difference(&inherited)
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let subset = !parents.is_empty()
+            && value.places.iter().all(|place| {
+                parents.iter().any(|parent| {
+                    self.value(parent).places.iter().any(|base| {
+                        base.root == place.root && place.fields.starts_with(&base.fields)
+                    })
+                })
+            });
+        let storage = self
+            .values
+            .iter()
+            .filter(|(other, _)| **other != position)
+            .flat_map(|(other, existing)| {
+                let forward = subset
+                    && parents
+                        .iter()
+                        .all(|parent| self.storage_permitted(other, parent));
+                let reverse = !parents.is_empty()
+                    && parents
+                        .iter()
+                        .all(|parent| self.storage_permitted(parent, other))
+                    && !added
+                        .iter()
+                        .any(|guard| existing.places.iter().any(|target| guard.overlaps(target)));
+                [
+                    (other.clone(), position.clone(), forward),
+                    (position.clone(), other.clone(), reverse),
+                ]
+            })
+            .filter_map(|(held, target, allowed)| allowed.then_some((held, target)))
+            .collect::<Vec<_>>();
+        let self_storage = subset
+            && parents.iter().all(|held| {
+                parents
+                    .iter()
+                    .all(|target| self.storage_permitted(held, target))
+            })
+            && !added
+                .iter()
+                .any(|guard| value.places.iter().any(|target| guard.overlaps(target)));
+        self.replace(position.clone(), value, permissions);
+        self.storage.extend(storage);
+        if self_storage {
+            self.storage.insert((position.clone(), position));
+        }
     }
 
     pub fn invoke(&mut self, function: usize, outgoing: Vec<Outgoing>) {
@@ -405,8 +540,9 @@ impl Frame {
                     current.value.derived = current.value.derived.and(&output.value.derived);
                     if output.value.supply.possible {
                         current.value.places.extend(output.value.places);
-                        current.value.loans.extend(output.value.loans);
                     }
+                    current.value.loans.extend(output.value.loans);
+                    current.value.guards.extend(output.value.guards);
                     current.value.supply =
                         Supply::alternatives([&current.value.supply, &output.value.supply]);
                     current.sources.extend(output.sources);
@@ -417,8 +553,9 @@ impl Frame {
             }
         }
         let outgoing = positions.into_values().collect::<Vec<_>>();
-        // Compute old/new relationships from the before-call values. Private
-        // sibling guarantees relate ONLY this invocation's fresh roles.
+        // Compute old/new relationships from before-call values. Only the
+        // owning result's declared usability supplies fresh sibling permission;
+        // a particular body's slot relationships are not caller authority.
         let fresh = outgoing
             .iter()
             .map(|output| output.position.clone())
@@ -478,14 +615,30 @@ impl Frame {
                 } else {
                     Proof::no()
                 };
-                if let (Some(held), Some(exercised)) = (&left.port, &right.port) {
-                    permission = permission.or(&Proof::fact(Fact::Permission(
-                        function,
-                        held.clone(),
-                        exercised.clone(),
-                    )));
+                if matches!((&left.port, &right.port),
+                    (Some(held), Some(exercised @ Port::Result(_)))
+                    if held.finite() && exercised.finite())
+                {
+                    permission = Proof::yes();
                 }
                 pairs.insert((left.position.clone(), right.position.clone()), permission);
+            }
+        }
+        let ready = outgoing
+            .iter()
+            .filter(|output| {
+                output.value.access == Access::Exclusive
+                    && matches!(&output.port, Some(port @ Port::Result(_)) if port.finite())
+            })
+            .map(|output| output.position.clone())
+            .collect::<BTreeSet<_>>();
+        self.storage
+            .retain(|(held, target)| !fresh.contains(held) && !fresh.contains(target));
+        // The producer checked storage availability too, independently of Q.
+        // A returned child may still guard old storage; never grant the inverse.
+        for held in self.values.keys().chain(fresh.iter()) {
+            for target in &ready {
+                self.storage.insert((held.clone(), target.clone()));
             }
         }
         self.permissions
@@ -520,8 +673,9 @@ impl Frame {
                     assert_eq!(joined.access, value.access, "joined descriptor access");
                     if value.supply.possible {
                         joined.places.extend(value.places.iter().cloned());
-                        joined.loans.extend(&value.loans);
                     }
+                    joined.loans.extend(&value.loans);
+                    joined.guards.extend(value.guards.iter().cloned());
                 } else {
                     result.values.insert(position.clone(), value.clone());
                 }
@@ -554,6 +708,15 @@ impl Frame {
         }
         for held in result.values.keys() {
             for exercised in result.values.keys() {
+                if paths.iter().enumerate().all(|(index, path)| {
+                    absent(index, held)
+                        || absent(index, exercised)
+                        || (path.values.contains_key(held)
+                            && path.values.contains_key(exercised)
+                            && path.storage_permitted(held, exercised))
+                }) {
+                    result.storage.insert((held.clone(), exercised.clone()));
+                }
                 if held == exercised {
                     continue;
                 }
@@ -810,6 +973,11 @@ impl super::FunctionChecker<'_> {
                 position.clone(),
                 Value {
                     loans: roots.iter().copied().collect(),
+                    guards: self
+                        .loans
+                        .places(self.loans.storage_guards(roots.iter().copied()))
+                        .into_iter()
+                        .collect(),
                     supply: Supply::real(),
                     access: Access::Shared,
                     places: self.loans.places(roots).into_iter().collect(),
@@ -819,6 +987,17 @@ impl super::FunctionChecker<'_> {
             borrowing.locate(&path, [position]);
         }
     }
+    pub(super) fn descriptor_guard_conflict(
+        &self,
+        accessed: &BTreeSet<Position>,
+        held: &BTreeSet<Position>,
+    ) -> bool {
+        accessed.iter().any(|target| {
+            held.iter()
+                .any(|holder| !self.capabilities.storage_permitted(holder, target))
+        })
+    }
+
     pub(super) fn held_positions(&self) -> BTreeSet<Position> {
         let mut retained = self.retained_positions(
             self.active_values.iter().cloned().chain(
@@ -904,12 +1083,78 @@ mod tests {
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
             loans: Default::default(),
+            guards: Default::default(),
             supply: Supply::real(),
             access: Access::Exclusive,
             places,
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn storage_availability_preserves_worlds_without_granting_access() {
+        let holder = local(0);
+        let target = local(1);
+        let mut left = Frame::default();
+        left.seed(holder.clone(), value([place(10)].into()));
+        left.seed(target.clone(), value([place(20)].into()));
+        let mut right = left.clone();
+        right.add_guard(&holder, &[place(20)].into());
+
+        let joined = Frame::join(&[left.clone(), right.clone()], |index, position| {
+            index == 1 && *position == target
+        });
+        assert!(joined.storage_permitted(&holder, &target));
+        let copied = local(2);
+        let target_copy = local(3);
+        let mut copied_frame = joined.clone();
+        copied_frame.copy(copied.clone(), &[holder.clone()].into());
+        copied_frame.copy(target_copy.clone(), &[target.clone()].into());
+        assert!(copied_frame.storage_permitted(&copied, &target_copy));
+        copied_frame.add_guard(&copied, &[place(20)].into());
+        assert!(!copied_frame.storage_permitted(&copied, &target_copy));
+        assert!(copied_frame.storage_permitted(&holder, &target_copy));
+
+        let coexistent = Frame::join(&[left, right], |_, _| false);
+        assert_eq!(coexistent.permission(&holder, &target), Proof::yes());
+        assert!(!coexistent.storage_permitted(&holder, &target));
+
+        // Missing DATA is not absence and must not shed a storage guard.
+        let mut missing = value([place(10)].into());
+        missing.supply = Supply::lifetime();
+        missing.guards.insert(place(20));
+        let mut frame = Frame::default();
+        frame.seed(holder.clone(), missing);
+        frame.seed(target.clone(), value([place(20)].into()));
+        frame.copy(copied.clone(), &[holder.clone()].into());
+        assert!(!frame.storage_permitted(&copied, &target));
+        let frame = Frame::join(&[frame.clone(), frame], |_, _| false);
+        assert!(!frame.storage_permitted(&copied, &target));
+
+        // Reused destinations cannot contribute the old diagonal.
+        let mut frame = Frame::default();
+        let mut guarded = value([place(10)].into());
+        guarded.guards.insert(place(20));
+        frame.seed(holder.clone(), guarded);
+        frame.seed(target.clone(), value([place(20)].into()));
+        frame.seed(copied.clone(), value([place(10)].into()));
+        frame.copy(copied.clone(), &[holder.clone(), target].into());
+        assert!(!frame.storage_permitted(&copied, &copied));
+
+        // Even one descriptor can have different guards and targets by world.
+        let mut first = Frame::default();
+        first.seed(holder.clone(), value([place(20)].into()));
+        let mut second = Frame::default();
+        let mut guarded = value([place(10)].into());
+        guarded.guards.insert(place(20));
+        second.seed(holder.clone(), guarded);
+        let mut joined = Frame::join(&[first, second], |_, _| false);
+        assert!(joined.storage_permitted(&holder, &holder));
+        joined.copy(copied.clone(), &[holder].into());
+        assert!(joined.storage_permitted(&copied, &copied));
+        joined.add_guard(&copied, &[place(20)].into());
+        assert!(!joined.storage_permitted(&copied, &copied));
+    }
+
     #[test]
     fn selected_address_holders_expire_on_source_writes_or_transaction_end() {
         let span = Span {
@@ -982,6 +1227,7 @@ mod tests {
             let child = local(2);
             joined.borrow(
                 child.clone(),
+                BTreeSet::new(),
                 BTreeSet::new(),
                 Access::Exclusive,
                 BTreeSet::from([place(100)]),
@@ -1109,6 +1355,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
+            BTreeSet::new(),
             Access::Exclusive,
             BTreeSet::from([place(100)]),
             &BTreeSet::from([parent.clone()]),
@@ -1196,10 +1443,6 @@ mod tests {
         let result = Port::Result(vec![]);
         let mut published = [Capabilities::default()];
         published[0].derived.extend([slot.clone(), result.clone()]);
-        published[0].permissions.extend([
-            (slot.clone(), result.clone()),
-            (result.clone(), slot.clone()),
-        ]);
         frame.invoke(
             0,
             vec![
@@ -1219,7 +1462,8 @@ mod tests {
         );
         frame.copy(old_result.clone(), &BTreeSet::from([call.clone()]));
         assert!(frame.permission(&p, &old_result).evaluate(&published));
-        assert!(frame.permission(&old_result, &p).evaluate(&published));
+        // A usable result does not promise the unknown slot remains usable.
+        assert!(!frame.permission(&old_result, &p).evaluate(&published));
         frame.forget_expression(Span {
             source: 0,
             start: 40,
@@ -1229,6 +1473,7 @@ mod tests {
         left.fields.push(Component::Field(0));
         frame.borrow(
             rep.clone(),
+            BTreeSet::new(),
             BTreeSet::new(),
             Access::Exclusive,
             BTreeSet::from([left.clone()]),
@@ -1256,8 +1501,8 @@ mod tests {
             !frame.permission(&p, &old_result).evaluate(&published),
             "new p is a child of old result, not its TT peer"
         );
-        assert!(frame.permission(&old_result, &p).evaluate(&published));
+        assert!(!frame.permission(&old_result, &p).evaluate(&published));
         assert!(frame.permission(&p, &call).evaluate(&published));
-        assert!(frame.permission(&call, &p).evaluate(&published));
+        assert!(!frame.permission(&call, &p).evaluate(&published));
     }
 }

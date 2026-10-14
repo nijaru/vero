@@ -117,6 +117,7 @@ impl FunctionChecker<'_> {
                 position.clone(),
                 super::capabilities::Value {
                     loans: [root].into(),
+                    guards: BTreeSet::new(),
                     supply: super::capabilities::Supply::real(),
                     access: leaf.borrow().expect("stored descriptor").1,
                     places: self.loans.places([root]).into_iter().collect(),
@@ -170,6 +171,7 @@ impl FunctionChecker<'_> {
             let inactive = !contents.presence.may_contain(&path);
             let value = super::capabilities::Value {
                 loans: [root].into(),
+                guards: BTreeSet::new(),
                 supply: if !inactive {
                     super::capabilities::Supply::lifetime()
                 } else {

@@ -265,9 +265,19 @@ Local transport of a suspended descriptor may remain safe, but ordinary value
 calls do not gain a private transport-only exception, including generic identity.
 This is a chosen abstraction restriction, not a claim such transport is unsound.
 
+Ordinary results promise jointly usable capabilities when returned, including
+against continuing caller storage that the function could change. A function may
+return a child while its stored parent is suspended; it cannot return the suspended
+parent while leaving its child in caller storage. Check this promise on every exit,
+not by granting callers a particular body's stronger permission matrix. Local
+relocation and trusted initialized exchange retain their specified transport rules.
+This result promise makes ordinary lending usable through the declared interface
+without a separate transport-only or result-authority annotation.
+
 Results retain every compatible incoming dependency permitted by their declared
-types/origins; they never borrow a dead callee-owned slot. Distinct simultaneously
-usable exclusive outputs need the disjoint minimum proved by every implementation.
+types/origins; they never borrow a dead callee-owned slot. Their jointly usable
+exclusive components supply the disjoint minimum required of every implementation.
+This does not make continuing caller slots usable while results remain held.
 Unknown mutable calls invalidate refinements of tags, contents, and source choices
 that their declared access could change, including through caller-reachable slots.
 Preserve external lifetime requirements and real loans; invalidating knowledge

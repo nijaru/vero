@@ -327,6 +327,11 @@ impl FunctionChecker<'_> {
                     port,
                     value: Value {
                         loans: [root].into(),
+                        guards: self
+                            .loans
+                            .places(self.loans.storage_guards([root]))
+                            .into_iter()
+                            .collect(),
                         supply,
                         access: store.access,
                         places,
@@ -374,6 +379,11 @@ impl FunctionChecker<'_> {
                 port: Some(port),
                 value: Value {
                     loans: [root].into(),
+                    guards: self
+                        .loans
+                        .places(self.loans.storage_guards([root]))
+                        .into_iter()
+                        .collect(),
                     supply,
                     access,
                     places: candidates.places,

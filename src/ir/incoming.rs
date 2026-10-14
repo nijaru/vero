@@ -22,6 +22,27 @@ impl Incoming {
         }
     }
 
+    // One schema occurrence has one current tag, including tags enclosing a
+    // reference whose referent is opened later. Element routes summarize many
+    // instances and cannot provide that exclusion after the element boundary.
+    pub fn incompatible(&self, other: &Self) -> bool {
+        if self.parameter != other.parameter {
+            return false;
+        }
+        for (left, right) in self.route.iter().zip(&other.route) {
+            if left == right {
+                if *left == Step::Component(Component::Element) {
+                    return false;
+                }
+                continue;
+            }
+            return matches!((left, right),
+                (Step::Component(Component::Variant(a)), Step::Component(Component::Variant(b)))
+                if a != b);
+        }
+        false
+    }
+
     // The original descriptor supplying the last referent address and the
     // component stored there. No dereference means an implicit parameter slot.
     pub fn storage(&self) -> Option<(Self, Vec<Component>)> {

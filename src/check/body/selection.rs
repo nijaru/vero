@@ -166,6 +166,7 @@ mod tests {
             position.clone(),
             super::super::capabilities::Value {
                 loans: Default::default(),
+                guards: Default::default(),
                 supply: super::super::capabilities::Supply::real(),
                 access: Access::Exclusive,
                 places: targets.clone(),

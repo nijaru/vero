@@ -37,7 +37,7 @@ impl FunctionChecker<'_> {
             if boundary == 0 {
                 // Leaving the function itself: publish only after all ordinary
                 // cleanup effects on the original caller destinations.
-                self.observe_outgoing(Some(&retained), span);
+                self.observe_outgoing(Some(&retained), span)?;
             }
             Ok((self.snapshot(), retained))
         })();

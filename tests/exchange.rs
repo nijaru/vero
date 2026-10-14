@@ -10,8 +10,9 @@ struct Holder['a] { p:&'a mut I64 }
 struct Row['a] { piece:ByteView['a] }
 fn choose['r,'a](x:&'r mut Row['a],y:&'r mut Row['a])->&'r mut Row['a] { move x }
 fn stop()->Never { loop{} }
-fn refs['a](a:&mut &'a mut I64,b:&mut &'a mut I64)->Unit { swap[&'a mut I64](a,b) }
-fn take_old['a](a:&mut &'a mut I64,b:&'a mut I64)->&'a mut I64 { replace(a,move b) }
+struct Refs['a]{a:&'a mut I64,b:&'a mut I64}
+fn refs['a](var a:&'a mut I64,var b:&'a mut I64)->Refs['a]{swap(&mut a,&mut b);Refs{a:a,b:b}}
+fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(&mut a,b);Refs{a:a,b:previous}}
 "#;
     for body in [
         "var x=1;var y=2;swap(&mut x,&mut y);let old=replace[U8](&mut x,255);I64.from(old)+I64.from(x)",
@@ -20,8 +21,8 @@ fn take_old['a](a:&mut &'a mut I64,b:&'a mut I64)->&'a mut I64 { replace(a,move 
         "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,&mut y);*old=3;*r=4;x+y",
         "var x=1;var y=2;var z=3;var r=&mut x;let child=&mut *r;let old=replace(&mut r,&mut y);*child=4;*old=5;*r=6;x+y+z",
         "var x=1;var r=&mut x;let child=&mut *r;let old=replace(&mut r,move child);*r=2;*old=3;x",
-        "var x=1;var y=2;var a=&mut x;var b=&mut y;refs(&mut a,&mut b);*a=3;*b=4;x+y",
-        "var x=1;var y=2;var a=&mut x;let old=take_old(&mut a,&mut y);*old=3;*a=4;x+y",
+        "var x=1;var y=2;var a=&mut x;var b=&mut y;let Refs{a:a,b:b}=refs(a,b);*a=3;*b=4;x+y",
+        "var x=1;var y=2;var a=&mut x;let Refs{a:a,b:old}=take_old(a,&mut y);*old=3;*a=4;x+y",
         "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(&mut h.p,&mut y);*old=3;*h.p=4;x+y",
         "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](&mut r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(&mut x,3);let _=old};x",
@@ -150,8 +151,9 @@ pub type Buffer=Bytes
 type Hidden=Bytes
 pub fn new()->Cell{var a=bytes();a.push(65);var b=bytes();b.push(66);Cell{value:Optional.Some(move a),other:move b}}
 pub fn extract(c:&mut Cell)->Bytes{match move replace(&mut c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
-pub fn references['a](a:&mut &'a mut I64,b:&mut &'a mut I64)->Unit{swap(a,b)}
-pub fn take_old['a](a:&mut &'a mut I64,b:&'a mut I64)->&'a mut I64{replace[&'a mut I64](a,move b)}
+pub struct Refs['a]{pub a:&'a mut I64,pub b:&'a mut I64}
+pub fn references['a](var a:&'a mut I64,var b:&'a mut I64)->Refs['a]{swap(&mut a,&mut b);Refs{a:a,b:b}}
+pub fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace[&'a mut I64](&mut a,b);Refs{a:a,b:previous}}
 pub fn destination['a](c:&'a mut Cell)->&'a mut Cell{let _=print_view(b"L");move c}
 pub fn fresh()->Bytes{let _=print_view(b"R");var b=bytes();b.push(67);move b}
 pub fn fail()->Result[Bytes,IoError]{let _=print_view(b"F");Err(IoError.Read)}
@@ -169,11 +171,11 @@ fn main()->Result[I64,IoError]{
     print_view(cell.other.view())?
     print_view(old.view())?
     var left=1;var right=2;var r=&mut left;var s=&mut right
-    c.references(&mut r,&mut s)
+    let c.Refs{a:r,b:s}=c.references(r,s)
     *r=7;*s=8
     print_i64(*r+*s)?
     var third=3
-    let previous=c.take_old(&mut r,&mut third)
+    let c.Refs{a:r,b:previous}=c.take_old(r,&mut third)
     *previous=9;*r=10
     print_i64(right)?
     print_i64(third)?

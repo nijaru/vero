@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) enum Requirement {
     Authority,
+    Result,
     Data,
     Family,
 }
@@ -157,22 +158,6 @@ impl Draft {
                 facts.derived.insert(port.clone());
             }
         }
-        let pairs = self
-            .proofs
-            .outgoing
-            .iter()
-            .flat_map(|frame| frame.permissions.keys().cloned())
-            .collect::<BTreeSet<_>>();
-        for pair in pairs {
-            if self.proofs.outgoing.iter().all(|frame| {
-                frame
-                    .permissions
-                    .get(&pair)
-                    .is_some_and(|proof| proof.evaluate(published))
-            }) {
-                facts.permissions.insert(pair);
-            }
-        }
         facts
     }
 }
@@ -194,19 +179,16 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
             let before = current.families.len()
                 + current.data.len()
                 + current.data_when_present.len()
-                + current.derived.len()
-                + current.permissions.len();
+                + current.derived.len();
             current.families.extend(facts.families);
             current.data.extend(facts.data);
             current.data_when_present.extend(facts.data_when_present);
             current.derived.extend(facts.derived);
-            current.permissions.extend(facts.permissions);
             changed |= before
                 != current.families.len()
                     + current.data.len()
                     + current.data_when_present.len()
-                    + current.derived.len()
-                    + current.permissions.len();
+                    + current.derived.len();
         }
         if !changed {
             break;
@@ -228,6 +210,9 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
                         }
                         Requirement::Authority => {
                             "live loan prevents conflicting storage access; outgoing authority is unverified"
+                        }
+                        Requirement::Result => {
+                            "returned capabilities must be jointly usable alongside continuing caller storage"
                         }
                         Requirement::Data => {
                             "exclusive descriptor DATA is not established on every alternative"
@@ -303,8 +288,7 @@ mod tests {
         assert!(
             result
                 .iter()
-                .all(|function| function.capabilities.derived.is_empty()
-                    && function.capabilities.permissions.is_empty()),
+                .all(|function| function.capabilities.derived.is_empty()),
             "whole graph identity is not independent peer authority"
         );
         let readonly = (port.clone(), source.clone(), Exposure::Readonly);
@@ -412,10 +396,6 @@ fn main()->I64{0}
                 facts.derived.is_empty(),
                 "Shared validity grants no exclusive lineage"
             );
-            assert!(
-                facts.permissions.is_empty(),
-                "validity grants no distinct-instance entitlement"
-            );
         }
         for (name, port) in [
             (
@@ -519,12 +499,6 @@ fn main()->I64{0}
                     "every member is B, so a returned copied member has a present B descriptor"
                 );
                 assert!(!facts.data.contains(&Port::Result(vec![Variant(1)])));
-            }
-            if repeated {
-                assert!(
-                    facts.permissions.is_empty(),
-                    "all-member absence grants no distinct-instance permission"
-                );
             }
         }
     }
@@ -813,7 +787,6 @@ fn main()->I64{0}
             assert!(facts(name).data_when_present.contains(&some), "{name}");
             assert!(!facts(name).data.contains(&some), "{name}");
             assert!(facts(name).derived.is_empty(), "{name}");
-            assert!(facts(name).permissions.is_empty(), "{name}");
         }
         assert!(facts("selected").data.contains(&Port::Result(vec![])));
         let nested = Port::Result(vec![
@@ -873,7 +846,7 @@ fn main()->I64{0}
     }
 
     #[test]
-    fn outgoing_permissions_include_error_returns_and_unit_fallthrough() {
+    fn outgoing_lineage_includes_error_returns_and_unit_fallthrough() {
         let program = crate::check_source(
             r#"
 fn step(first:Bool)->Result[I64,IoError]{
@@ -904,7 +877,6 @@ fn main()->I64{0}
 "#,
         )
         .unwrap();
-        let saved = Port::Slot(Incoming::new(0, vec![]).contents(&[]));
         let parent = Port::Slot(Incoming::new(1, vec![]).contents(&[]));
         for name in ["propagated", "returned", "cleared", "fallthrough"] {
             let id = program
@@ -914,12 +886,6 @@ fn main()->I64{0}
                 .expect("fixture function");
             let facts = &program.functions[id].capabilities;
             assert!(facts.derived.contains(&parent));
-            assert!(facts.permissions.contains(&(parent.clone(), saved.clone())));
-            assert_eq!(
-                facts.permissions.contains(&(saved.clone(), parent.clone())),
-                name == "cleared",
-                "{name}"
-            );
         }
     }
 }

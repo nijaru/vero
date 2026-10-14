@@ -1484,15 +1484,18 @@ fn main()->Result[I64,IoError]{
         ),
         (
             "replacement",
+            // Both handles must be owned results: references to their caller slots
+            // would not establish independence of the slots' mutable contents.
             r#"
 struct Handle['a] { p: &'a mut I64 }
 fn rebind_field['outer,'a](h:&'outer mut Handle['a], n:&'a mut I64)->&'outer mut I64 {
  h.p = move n
  &mut *h.p
 }
-fn rebind['outer,'a](var h:&'outer mut Handle['a], n:&'outer mut Handle['a])->&'outer mut I64 {
- h = move n
- &mut *h.p
+struct Rebound['a] { original:Handle['a], current:Handle['a] }
+fn rebind['a](var h:Handle['a], n:Handle['a])->Rebound['a] {
+ let original=replace(&mut h,n)
+ Rebound{original:original,current:h}
 }
 fn main()->Result[I64,IoError] {
  var a=10
@@ -1510,12 +1513,13 @@ fn main()->Result[I64,IoError] {
  *h.p=32
  print_i64(*h.p)?
  var other=Handle {p:&mut d}
- let rebound=rebind(&mut h,&mut other)
+ let Rebound{original:original,current:other}=rebind(h,other)
+ let rebound=&mut *other.p
  *rebound=41
  print_i64(*rebound)?
  *other.p=42
  print_i64(*other.p)?
- print_i64(*h.p)?
+ print_i64(*original.p)?
  Ok(0)
 }
 "#,
@@ -2503,29 +2507,33 @@ Ok(0)
 #[test]
 fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
     let directory = Directory::new();
+    // The executable API instead lends a child of a caller-local parent, so the
+    // parent resumes only after that child ends; both original uses still run.
     let source = directory.write(
         "exclusive-slots.vro",
         r#"
 struct Row['data]{piece:ByteView['data],payload:Bytes}
-fn old_row['slot,'data](parent:&mut &'slot mut Row['data],next:&'slot mut Row['data])->&'slot ByteView['data]{
-let previous=replace(parent,move next)
-&previous.piece
+struct Rows['slot,'data]{current:&'slot mut Row['data],previous:&'slot ByteView['data]}
+fn old_row['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
+let previous=replace(&mut parent,move next)
+Rows{current:parent,previous:&previous.piece}
 }
-fn old_pointer['slot,'data](parent:&mut &'slot mut &'data I64,next:&'slot mut &'data I64)->&'slot &'data I64{
-let previous=replace(parent,move next)
-&*previous
+struct Pointers['slot,'data]{current:&'slot mut &'data I64,previous:&'slot &'data I64}
+fn old_pointer['slot,'data](var parent:&'slot mut &'data I64,next:&'slot mut &'data I64)->Pointers['slot,'data]{
+let previous=replace(&mut parent,move next)
+Pointers{current:parent,previous:&*previous}
 }
 fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{
 *parent=move replacement
 &mut **parent
 }
-fn old['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{
-let previous=replace(parent,move replacement)
-&mut *previous
+struct Peers['a]{current:&'a mut I64,previous:&'a mut I64}
+fn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{
+let previous=replace(&mut parent,move replacement)
+Peers{current:parent,previous:&mut *previous}
 }
-fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{
-*slot=&mut *parent
-move parent
+fn ancestor['a](parent:&'a mut I64)->&'a mut I64{
+&mut *parent
 }
 fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->Unit{
 *slot=move parent
@@ -2566,7 +2574,7 @@ print_i64(*parent)?
 var c=3
 var d=4
 var peer=&mut c
-let previous=old(&mut peer,&mut d)
+let Peers{current:peer,previous:previous}=old(peer,&mut d)
 *previous=20
 *peer=30
 print_i64(*previous+*peer)?
@@ -2575,7 +2583,8 @@ print_i64(*previous+*peer)?
 var e=5
 var f=6
 var slot=&mut e
-let whole=ancestor(&mut slot,&mut f)
+let whole=&mut f
+slot=ancestor(&mut *whole)
 *slot=40
 print_i64(*slot)?
 *whole=41
@@ -2600,7 +2609,7 @@ var left=Row{piece:data_a.view(),payload:bytes()}
 var right=Row{piece:data_b.view(),payload:bytes()}
 right.payload.push(88)
 var current=&mut left
-let previous=old_row(&mut current,&mut right)
+let Rows{current:current,previous:previous}=old_row(current,&mut right)
 *current=Row{piece:data_b.view(),payload:bytes()}
 print_view(*previous)?
 print_view(current.piece)?
@@ -2614,7 +2623,7 @@ let replacement=9
 var first=&n
 var second=&m
 var outer=&mut first
-let old_inner=old_pointer(&mut outer,&mut second)
+let Pointers{current:outer,previous:old_inner}=old_pointer(outer,&mut second)
 *outer=&replacement
 print_i64(* *old_inner)?
 print_i64(* *outer)?

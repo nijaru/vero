@@ -213,13 +213,30 @@ impl FunctionChecker<'_> {
                 (input, access)
             })
             .collect::<Vec<_>>();
+        // Guards protect storage independently of Q, including between fields
+        // of an acquired owner whose original local holders have ended.
+        for (input, access) in &leaves {
+            let conflict = leaves.iter().any(|(holder, _)| {
+                !input.source.incompatible(&holder.source)
+                    && self.descriptor_guard_conflict(&input.positions, &holder.positions)
+            });
+            if *access == Access::Exclusive && conflict {
+                return Err(Diagnostic::new(
+                    value.span,
+                    "B002",
+                    "live child protects borrowed descriptor storage",
+                ));
+            }
+        }
         // These descriptors coexist even when acquiring the aggregate has
         // already marked its source moved. Relocation does not unsuspend it.
         let group = leaves
             .iter()
             .map(|(input, access)| (*access, input.positions.clone()))
             .collect::<Vec<_>>();
-        let permission = self.capabilities.simultaneous(&group);
+        let permission = self.capabilities.simultaneous_when(&group, |left, right| {
+            !leaves[left].0.source.incompatible(&leaves[right].0.source)
+        });
         if permission == crate::check::authority::proof::Proof::no() {
             return Err(Diagnostic::new(
                 value.span,
@@ -507,6 +524,10 @@ impl FunctionChecker<'_> {
                 self.capabilities.borrow(
                     position.clone(),
                     [loan].into(),
+                    self.loans
+                        .places(self.loans.storage_guards([loan]))
+                        .into_iter()
+                        .collect(),
                     Access::Shared,
                     physical,
                     &parents,
