@@ -76,8 +76,10 @@ producer-checked joint-usability minimum against continuing caller slots; privat
 Q matrices no longer grant caller privileges. Result-qualified observations preserve
 selected branch relationships and survive unrelated sibling writes without granting
 underlying-slot authority. Conditional guard availability remains separate from Q.
-This does not complete modular DATA/opaque-family checking, repeated/recursive
-referent schemas, unknown destruction, or matching migration.
+Ordinary preparation checks every known actual capability even through opaque
+formal parameters; generic identity no longer hides suspended inputs. This does not
+complete modular DATA/opaque-family effects, repeated/recursive referent schemas,
+unknown destruction, or matching migration.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning

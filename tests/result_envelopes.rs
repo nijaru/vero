@@ -44,7 +44,7 @@ fn main()->I64{
 }
 
 #[test]
-fn shared_graphs_do_not_expand_paths_or_require_exclusive_result_authority() {
+fn shared_graphs_do_not_expand_preparation_or_result_authority_paths() {
     let mut source = String::from("struct Base{value:I64}\n");
     for depth in 1..=24 {
         let previous = if depth == 1 {
@@ -57,7 +57,7 @@ fn shared_graphs_do_not_expand_paths_or_require_exclusive_result_authority() {
         ));
     }
     source.push_str(
-        "fn graph['a,'s](p:&'s Node24['a])->&'s Node24['a] where 'a:'s{p}\nfn main()->I64{0}",
+        "fn id[T](value:T)->T{value}\nfn graph['a,'s](p:&'s Node24['a])->&'s Node24['a] where 'a:'s{id(p)}\nfn main()->I64{0}",
     );
     check_source(&source).unwrap();
     for (source, message) in [

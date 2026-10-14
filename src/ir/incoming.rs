@@ -95,6 +95,7 @@ pub(crate) struct InputDescriptor {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Schema {
     Input,
+    Preparation,
     Writable,
     Result,
 }
@@ -102,7 +103,7 @@ enum Schema {
 impl CheckedProgram {
     // No authority check is needed below a graph containing only Shared
     // descriptors. Visit types once, not every path through a shared DAG.
-    fn may_contain_exclusive(&self, root: &Ty) -> bool {
+    pub(crate) fn may_contain_exclusive(&self, root: &Ty) -> bool {
         let mut pending = vec![root.clone()];
         let mut visited = std::collections::BTreeSet::new();
         while let Some(ty) = pending.pop() {
@@ -126,6 +127,11 @@ impl CheckedProgram {
             }
         }
         false
+    }
+
+    pub(crate) fn preparation_schema(&self, passing: Passing, ty: &Ty) -> Vec<InputDescriptor> {
+        self.input_schema_for(0, passing, ty, Schema::Preparation)
+            .expect("preparation schema")
     }
 
     pub(crate) fn result_schema(&self, ty: &Ty) -> Option<Vec<InputDescriptor>> {
@@ -168,11 +174,14 @@ impl CheckedProgram {
             if query == Schema::Writable && !entitled && !writable {
                 continue;
             }
-            if query == Schema::Result && parent.is_some() {
+            if matches!(query, Schema::Preparation | Schema::Result) && parent.is_some() {
+                // Pure Shared descendants add no exclusive entitlement. Their
+                // real transitive loans still participate in retention/access;
+                // expanding every typed path would turn a DAG into a tree.
                 if !self.may_contain_exclusive(&ty) {
                     continue;
                 }
-                if !ancestors.insert(ty.clone()) {
+                if query == Schema::Result && !ancestors.insert(ty.clone()) {
                     return None;
                 }
             }

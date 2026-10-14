@@ -40,7 +40,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
 }
 
 #[test]
-fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it() {
+fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls() {
     with_checker(|checker, span| {
         let owner = Place {
             root: PlaceRoot::Local(0),
@@ -83,9 +83,14 @@ fn whole_family_call_preserves_hidden_parent_child_graph_without_exercising_it()
             span,
         };
         let site = crate::ir::capabilities::CallSite::Source(span);
-        checker
-            .prepare_owned_operand(operand, &formal, &site)
-            .unwrap();
+        assert_eq!(
+            checker
+                .prepare_owned_operand(operand, &formal, &site)
+                .unwrap_err()
+                .code,
+            "B002",
+            "a generic parameter cannot hide the actual owning envelope"
+        );
         checker.active_arguments.clear();
         let incoming = checker.input_descriptors(0, Passing::Take, &formal, operand);
         let revision = checker.loans.revision();

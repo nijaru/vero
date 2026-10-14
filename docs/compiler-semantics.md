@@ -164,8 +164,21 @@ once, including unused source; declaration IDs are restored before global
 publication. Specialization does not revisit syntax, infer stronger bounds, or
 reclassify patterns, adjustments, acquisition, or structural reachability.
 
-Borrow schemas stop at opaque T leaves rather than inventing representative
-references, presence, or invocation DATA. A call transports the actual family
+Ordinary preparation decodes the inference-resolved actual type, even when the
+formal declaration has an opaque T leaf. Known embedded descriptors must provide
+their full coexistent envelope; a generic identity has no transport-only exemption.
+Shared exposure remains shared. Preparation skips purely Shared referent type
+paths, checks their concrete Shared descendants within the current operand, and
+retains them through prepared roots during later operands. Frontier occurrence
+identity and verified absence across fields preserve coexistence. The frame keeps
+those exclusions independently of Q and carries them through descriptor transport;
+replacement retires the destination's old exclusions. Nested storage guards remain
+independent of Q. A shared type DAG need not become an expanded authority tree. This does not
+prune declaration DATA suppliers or mutable effect schemas. Initialized exchange
+retains its root-storage entitlement rather than exercising embedded descriptors.
+
+Declaration effect schemas still stop at opaque T leaves rather than inventing
+representative references, presence, or invocation DATA. A call transports the actual family
 graph, preserving external/caller-slot anchors, suspension, and relationships.
 Readonly exposure clamps usable authority without changing descriptor identity.
 An all-exit route proposal chooses a fixed source and port, including distinct

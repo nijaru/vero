@@ -157,7 +157,15 @@ impl FunctionChecker<'_> {
         }
         // Check every declared occurrence before removing inactive or
         // physically empty roles from storage access and reservations.
-        let mut inputs = self.input_descriptors(0, passing, formal, value);
+        // Type abstraction cannot hide the capabilities of a known actual.
+        // Keep declared coordinates for storage-only exchange; ordinary calls
+        // must supply the full envelope, including behind a generic parameter.
+        let actual = self.inference.ty(value.ty);
+        let exposed = match entitlement {
+            super::preparation::CallEntitlement::ReferentContents => &actual,
+            super::preparation::CallEntitlement::InitializedStorage => formal,
+        };
+        let mut inputs = self.preparation_descriptors(passing, exposed, value);
         if matches!(
             entitlement,
             super::preparation::CallEntitlement::InitializedStorage
@@ -213,47 +221,7 @@ impl FunctionChecker<'_> {
                 (input, access)
             })
             .collect::<Vec<_>>();
-        // Guards protect storage independently of Q, including between fields
-        // of an acquired owner whose original local holders have ended.
-        for (input, access) in &leaves {
-            let conflict = leaves.iter().any(|(holder, _)| {
-                !input.source.incompatible(&holder.source)
-                    && self.descriptor_guard_conflict(&input.positions, &holder.positions)
-            });
-            if *access == Access::Exclusive && conflict {
-                return Err(Diagnostic::new(
-                    value.span,
-                    "B002",
-                    "live child protects borrowed descriptor storage",
-                ));
-            }
-        }
-        // These descriptors coexist even when acquiring the aggregate has
-        // already marked its source moved. Relocation does not unsuspend it.
-        let group = leaves
-            .iter()
-            .map(|(input, access)| (*access, input.positions.clone()))
-            .collect::<Vec<_>>();
-        let permission = self.capabilities.simultaneous_when(&group, |left, right| {
-            !leaves[left].0.source.incompatible(&leaves[right].0.source)
-        });
-        if permission == crate::check::authority::proof::Proof::no() {
-            return Err(Diagnostic::new(
-                value.span,
-                "B002",
-                "borrowed components lack simultaneous call entitlement",
-            ));
-        }
-        if permission != crate::check::authority::proof::Proof::yes() {
-            self.proofs.accesses.push(crate::check::authority::Access {
-                kind: crate::check::authority::Requirement::Authority,
-                permission,
-                span: value.span,
-            });
-        }
-        for (input, access) in &leaves {
-            self.exercise_input(input, *access, value.span)?;
-        }
+        self.require_call_envelope(&leaves, entitlement, value.span)?;
         let mut positions = std::collections::BTreeSet::new();
         for (input, access) in &leaves {
             let position = crate::ir::capabilities::Position::Prepared(

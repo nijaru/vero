@@ -66,8 +66,8 @@ fn declarations_freeze_access_and_check_unused_bodies() {
 }
 
 #[test]
-fn whole_transport_retains_suspension_and_cleanup_dependencies() {
-    check_source("fn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let parent=&mut n;let child=&*parent;let relocated=id(move parent);let _=print_i64(*child);*relocated=9;n}").unwrap();
+fn ordinary_calls_require_usable_inputs_but_local_transport_preserves_suspension() {
+    check_source("fn main()->I64{var n=1;let parent=&mut n;let child=&*parent;let relocated=move parent;let _=print_i64(*child);*relocated=9;n}").unwrap();
     for (code, source) in [
         (
             "B002",
@@ -106,6 +106,106 @@ fn whole_transport_retains_suspension_and_cleanup_dependencies() {
 }
 
 #[test]
+fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
+    let declarations = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
+    for call in ["id(graph)", "id[Graph['_]](graph)", "relay(graph)"] {
+        let source = format!(
+            "{declarations}fn main()->I64{{var n=7;let parent=&mut n;let child=&*parent;let graph=Graph{{parent:parent,child:child}};let _={call};0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "B002");
+        assert_eq!(&source[error.span.start..error.span.end], "graph");
+        assert!(error.message.contains("simultaneous call entitlement"));
+    }
+    for body in [
+        "var n=1;let m=2;let result=relay(Graph{parent:&mut n,child:&m});*result.parent=3;*result.parent+*result.child",
+        "var n=1;let parent=&mut n;let child=&*parent;let graph=Graph{parent:parent,child:child};let result=id(&graph);*result.parent+*result.child",
+    ] {
+        check_source(&format!("{declarations}fn main()->I64{{{body}}}")).unwrap();
+    }
+}
+
+#[test]
+fn current_operand_checks_pruned_shared_descendants_before_transfer() {
+    let graph = "struct Graph['a]{parent:&'a mut I64,child:&'a &'a I64}\nfn id[T](value:T)->T{value}\nfn consume['a](g:Graph['a])->I64{*g.parent=9;**g.child}\n";
+    for call in ["id(graph)", "consume(graph)"] {
+        let source = format!(
+            "{graph}fn main()->I64{{var n=1;let parent=&mut n;let child=&*parent;let graph=Graph{{parent:parent,child:&child}};let _={call};0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("the nested child suspends the owning operand's parent");
+        assert_eq!(error.code, "B002");
+        assert_eq!(&source[error.span.start..error.span.end], "graph");
+        assert!(error.message.contains("simultaneous call entitlement"));
+    }
+    let guarded = "struct Graph['s,'d]{slot:&'s mut &'d mut I64,child:&'s &'s I64}\nfn id[T](value:T)->T{value}\nfn main()->I64{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let graph=Graph{slot:parent,child:&child};let _=id(graph);0}";
+    let error = check_source(guarded)
+        .err()
+        .expect("nested child retains borrowed descriptor storage");
+    assert_eq!(error.code, "B002");
+    assert_eq!(&guarded[error.span.start..error.span.end], "graph");
+    assert!(
+        error
+            .message
+            .contains("protects borrowed descriptor storage")
+    );
+    check_source("enum Either['a]{Parent(&'a mut I64),Read(&'a &'a I64)}\nfn id[T](value:T)->T{value}\nfn test(first:Bool)->Unit{var n=1;let parent=&mut n;let child=&*parent;let value=if first{Either.Parent(parent)}else{Either.Read(&child)};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").unwrap();
+    for header in [
+        "fn id[T](value:T)->T{value}",
+        "fn id['a](value:Graph['a])->Unit{}",
+    ] {
+        let source = format!(
+            "enum Parent['a]{{Empty,Full(&'a mut I64)}}\nenum Child['a]{{Empty,Full(&'a &'a I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->Unit{{var n=1;let parent=&mut n;let child=&*parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(&child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
+        );
+        check_source(&source).expect("cross-field branches preserve frontier correlation");
+        let overwritten = source
+            .replace("let value=if", "var value=if")
+            .replace(
+                "fn test(",
+                "fn fill['a](c:&mut Child['a],v:&'a &'a I64)->Unit{*c=Child.Full(v)}\nfn test(",
+            )
+            .replace(
+                "let _=id(value)",
+                "fill(&mut value.child,&child);let _=id(value)",
+            );
+        let error = check_source(&overwritten)
+            .err()
+            .expect("call writes retire old frontier exclusions");
+        assert_eq!(error.code, "B002");
+        assert_eq!(&overwritten[error.span.start..error.span.end], "value");
+        assert!(error.message.contains("simultaneous call entitlement"));
+    }
+    check_source("enum Child['s]{Empty,Full(&'s &'s I64)}\nenum Parent['s,'d]{Empty,Full(&'s mut &'d mut I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->Unit{}\nfn test(first:Bool)->Unit{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(&child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
+}
+
+#[test]
+fn shared_descendants_remain_held_through_prepared_roots() {
+    let prefix = "struct View['a]{bytes:ByteView['a]}\nstruct Node['a]{next:&'a View['a]}\n";
+    for header in [
+        "fn keep[T](value:T,n:I64)->T{value}",
+        "fn keep['a](value:&'a Node['a],n:I64)->&'a Node['a]{value}",
+    ] {
+        let source = format!(
+            "{prefix}{header}\nfn main()->I64{{var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:&view}};let output=keep(&node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("prepared Shared descendants prohibit mutation");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert!(source[error.span.start..error.span.end].contains("bytes"));
+    }
+    let directory = Directory::new();
+    let source = format!(
+        "{prefix}fn keep[T](value:T,n:I64)->T{{value}}\nfn main()->I64{{var unrelated=bytes();var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:&view}};let output=keep(&node,{{unrelated.push(65);0}});let _=print_i64(I64.from(output.next.bytes.at(0)));0}}"
+    );
+    let binary = directory.build(&source, "prepared-shared-descendants");
+    expect(&Command::new(binary).output().unwrap(), 0, b"64\n", b"");
+}
+
+#[test]
 fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
     let pack = "struct Pair[T]{left:T,right:T}\nfn relay[T](a:T,b:T)->Pair[T]{pack(a,b)}\nfn pack[T](a:T,b:T)->Pair[T]{Pair[T]{left:a,right:b}}";
     for (body, code) in [
@@ -117,7 +217,7 @@ fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
     ] {
         // Main and relay precede the callee: routing cannot depend on source order.
         let source = format!(
-            "fn main()->I64{{var x=1;var y=2;let parent=&mut x;let child=&*parent;let pair=relay(move parent,&mut y);{body}}}\n{pack}"
+            "fn main()->I64{{var x=1;var y=2;let pair=relay(&mut x,&mut y);let child=&*pair.left;{body}}}\n{pack}"
         );
         let result = check_source(&source);
         if let Some(code) = code {
@@ -139,7 +239,7 @@ fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
         ("*old=7;*child", Some("B002")),
     ] {
         let source = format!(
-            "fn main()->I64{{var x=1;var y=2;var parent=&mut x;let child=&*parent;let old=exchange(&mut parent,&mut y);{body}}}\n{exchange}"
+            "fn main()->I64{{var x=1;var y=2;var parent=&mut x;let old=exchange(&mut parent,&mut y);let child=&*old;{body}}}\n{exchange}"
         );
         let result = check_source(&source);
         if let Some(code) = code {
@@ -188,8 +288,8 @@ fn main()->I64 {
     var right=4
     var pointer=&mut left
     let child=&*pointer
-    let old=exchange(&mut pointer,&mut right)
     let _=print_i64(*child)
+    let old=exchange(&mut pointer,&mut right)
     let pair=relay(old,move pointer)
     let _=print_i64(*pair.left)
     *pair.right=11

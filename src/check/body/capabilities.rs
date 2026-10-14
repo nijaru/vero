@@ -36,6 +36,8 @@ pub(super) struct Frame {
     readonly: BTreeSet<Position>,
     // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
+    // Verified alternatives, not permission or an inference from missing DATA.
+    exclusions: BTreeSet<(Position, Position)>,
     // Conditional absence of a guard conflict, independent of access Q.
     storage: BTreeSet<(Position, Position)>,
     // Current-address views retain only reflexive holder identity. Replacing a
@@ -73,6 +75,8 @@ impl Frame {
             .retain(|position, _| !removed.contains(position));
         self.storage
             .retain(|(held, target)| !removed.contains(held) && !removed.contains(target));
+        self.exclusions
+            .retain(|(left, right)| !removed.contains(left) && !removed.contains(right));
         self.permissions
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
         self.selected_roles.retain(|view, source| {
@@ -145,6 +149,53 @@ impl Frame {
             })
     }
 
+    pub fn coexist(&self, left: &BTreeSet<Position>, right: &BTreeSet<Position>) -> bool {
+        left.is_empty()
+            || right.is_empty()
+            || left.iter().any(|a| {
+                right
+                    .iter()
+                    .any(|b| !self.exclusions.contains(&(a.clone(), b.clone())))
+            })
+    }
+
+    fn copied_exclusions(
+        &self,
+        destination: &Position,
+        sources: &BTreeSet<Position>,
+    ) -> BTreeSet<Position> {
+        let mut excluded = self
+            .values
+            .keys()
+            .filter(|other| {
+                *other != destination
+                    && !sources.is_empty()
+                    && sources.iter().all(|source| {
+                        self.exclusions
+                            .contains(&((*other).clone(), source.clone()))
+                    })
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        // A reused destination is a new value, not its own historical peer.
+        // Its diagonal can be absent only when every source is verified absent.
+        if !sources.is_empty()
+            && sources
+                .iter()
+                .all(|source| self.exclusions.contains(&(source.clone(), source.clone())))
+        {
+            excluded.insert(destination.clone());
+        }
+        excluded
+    }
+
+    fn exclude(&mut self, position: &Position, others: &BTreeSet<Position>) {
+        for other in others {
+            self.exclusions.insert((position.clone(), other.clone()));
+            self.exclusions.insert((other.clone(), position.clone()));
+        }
+    }
+
     pub fn add_guard(&mut self, position: &Position, guards: &BTreeSet<Place>) {
         // A newly loaded borrowed slot contributes an unconditional guard,
         // even if a previous value at this site had a conditional one.
@@ -188,6 +239,8 @@ impl Frame {
         value.derived = value.derived.and(value.supply.when_present());
         self.permissions
             .retain(|(held, exercised), _| *held != position && *exercised != position);
+        self.exclusions
+            .retain(|(left, right)| *left != position && *right != position);
         for (other, (forward, reverse)) in permissions {
             if other != position {
                 self.permissions
@@ -235,6 +288,7 @@ impl Frame {
         );
         value.derived = Proof::yes();
         self.seed(position.clone(), value);
+        self.exclude(&position, &self.values.keys().cloned().collect());
         for other in self.values.keys() {
             if *other != position {
                 self.permissions
@@ -302,6 +356,7 @@ impl Frame {
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         assert!(!sources.is_empty(), "relocated descriptor sources");
         let referent = self.copy_referent(sources);
+        let excluded = self.copied_exclusions(&position, sources);
         let access = self
             .value(sources.first().expect("descriptor source"))
             .access;
@@ -364,6 +419,7 @@ impl Frame {
         });
         let readonly = sources.iter().any(|source| self.is_readonly(source));
         self.replace(position.clone(), value, permissions);
+        self.exclude(&position, &excluded);
         self.storage.extend(storage);
         if self_storage {
             self.storage.insert((position.clone(), position.clone()));
@@ -421,6 +477,7 @@ impl Frame {
         places: BTreeSet<Place>,
         parents: &BTreeSet<Position>,
     ) {
+        let excluded = self.copied_exclusions(&position, parents);
         let mut derived = if access == Access::Exclusive && !parents.is_empty() {
             Proof::yes()
         } else {
@@ -527,6 +584,7 @@ impl Frame {
                 .iter()
                 .any(|guard| value.places.iter().any(|target| guard.overlaps(target)));
         self.replace(position.clone(), value, permissions);
+        self.exclude(&position, &excluded);
         self.storage.extend(storage);
         if self_storage {
             self.storage.insert((position.clone(), position));
@@ -665,6 +723,8 @@ impl Frame {
         }
         self.permissions
             .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
+        self.exclusions
+            .retain(|(left, right)| !fresh.contains(left) && !fresh.contains(right));
         self.permissions.extend(pairs);
         for output in outgoing {
             self.readonly.remove(&output.position);
@@ -731,6 +791,13 @@ impl Frame {
         }
         for held in result.values.keys() {
             for exercised in result.values.keys() {
+                if paths.iter().enumerate().all(|(index, path)| {
+                    absent(index, held)
+                        || absent(index, exercised)
+                        || path.exclusions.contains(&(held.clone(), exercised.clone()))
+                }) {
+                    result.exclusions.insert((held.clone(), exercised.clone()));
+                }
                 if paths.iter().enumerate().all(|(index, path)| {
                     absent(index, held)
                         || absent(index, exercised)
@@ -1030,6 +1097,14 @@ impl super::FunctionChecker<'_> {
                     .cloned(),
             ),
         );
+        // Pure Shared schema paths need not be expanded. Their concrete
+        // descendants remain held through prepared roots; filter out underlying
+        // Ex roles, whose usable exposure is established by explicit schemas.
+        retained.extend(
+            self.retained_positions(self.actual_arguments().cloned())
+                .into_iter()
+                .filter(|position| self.capabilities.value(position).access == Access::Shared),
+        );
         for (&local, state) in &self.states {
             if state.moved || !state.alive {
                 continue;
@@ -1114,6 +1189,40 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn frontier_exclusions_survive_transport_without_granting_authority() {
+        let parent = local(0);
+        let frontier = local(1);
+        let descendant = local(2);
+        let mut frame = Frame::default();
+        frame.seed(parent.clone(), value([place(10)].into()));
+        let mut shared = value([place(20)].into());
+        shared.access = Access::Shared;
+        frame.seed(frontier.clone(), shared.clone());
+        shared.places = [place(10)].into();
+        frame.seed(descendant.clone(), shared);
+        let mut joined = Frame::join(&[frame.clone(), frame], |index, position| {
+            (index == 0 && *position == frontier) || (index == 1 && *position == parent)
+        });
+        assert!(!joined.coexist(&[parent.clone()].into(), &[frontier.clone()].into()));
+        assert_eq!(joined.permission(&descendant, &parent), Proof::no());
+        let frozen = local(3);
+        joined.copy(frozen.clone(), &[frontier.clone()].into());
+        assert!(!joined.coexist(&[parent.clone()].into(), &[frozen.clone()].into()));
+        let reused = local(5);
+        joined.copy(reused.clone(), &[parent.clone()].into());
+        joined.copy(reused.clone(), &[frozen.clone()].into());
+        assert!(joined.coexist(&[reused.clone()].into(), &[reused].into()));
+        joined.seed(frontier.clone(), value([place(20)].into()));
+        assert!(joined.coexist(&[parent.clone()].into(), &[frontier].into()));
+        assert!(!joined.coexist(&[parent.clone()].into(), &[frozen].into()));
+        let ghost = local(4);
+        let mut lifetime = value([place(10)].into());
+        lifetime.supply = Supply::lifetime();
+        joined.seed(ghost.clone(), lifetime);
+        assert!(joined.coexist(&[parent].into(), &[ghost].into()));
+    }
+
     #[test]
     fn storage_availability_preserves_worlds_without_granting_access() {
         let holder = local(0);

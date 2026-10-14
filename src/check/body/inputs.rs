@@ -113,6 +113,15 @@ impl FunctionChecker<'_> {
         self.descriptor_inputs(value, self.program.input_schema(parameter, passing, formal))
     }
 
+    pub(super) fn preparation_descriptors(
+        &mut self,
+        passing: Passing,
+        ty: &Ty,
+        value: Operand<'_>,
+    ) -> Vec<Input> {
+        self.descriptor_inputs(value, self.program.preparation_schema(passing, ty))
+    }
+
     pub(super) fn result_descriptors(&mut self, value: Operand<'_>) -> Option<Vec<Input>> {
         let schema = self.program.result_schema(value.ty)?;
         Some(self.descriptor_inputs(value, schema))

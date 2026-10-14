@@ -565,6 +565,26 @@ impl FunctionChecker<'_> {
         self.conflict(&place, access == Access::Exclusive, span)
     }
 
+    pub(super) fn exercise_shared_position(
+        &mut self,
+        position: &crate::ir::capabilities::Position,
+        span: Span,
+    ) -> Result<()> {
+        let value = self.capabilities.value(position);
+        let place = Place {
+            root: PlaceRoot::Through {
+                storage: vec![],
+                loans: value.loans.iter().copied().collect(),
+                positions: vec![position.clone()],
+                access: Access::Shared,
+                holder: None,
+            },
+            fields: vec![],
+        };
+        self.available(&place, span)?;
+        self.conflict(&place, false, span)
+    }
+
     pub(super) fn descriptor_storage(&mut self, slot: &Place, span: Span) -> Option<LoanId> {
         let PlaceRoot::Through { loans, storage, .. } = &slot.root else {
             return None;

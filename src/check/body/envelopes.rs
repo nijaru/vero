@@ -1,7 +1,8 @@
 use super::{
     FunctionChecker,
     capabilities::{Referent, Value},
-    inputs::Operand,
+    inputs::{Input, Operand},
+    preparation::CallEntitlement,
 };
 use crate::{
     check::authority::{Access as Obligation, Requirement, proof::Proof},
@@ -17,6 +18,85 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 impl FunctionChecker<'_> {
+    pub(super) fn require_call_envelope(
+        &mut self,
+        leaves: &[(Input, Access)],
+        entitlement: CallEntitlement,
+        span: Span,
+    ) -> Result<()> {
+        // At each pruned Shared frontier, actual memory supplies its concrete
+        // descendants. Include them before acquisition's dying source holders
+        // disappear from entitlement checks; retain the frontier's occurrence
+        // so alternative variants are not mistaken for coexistent capabilities.
+        let mut reads = Vec::new();
+        if matches!(entitlement, CallEntitlement::ReferentContents) {
+            for (owner, (input, _)) in leaves.iter().enumerate() {
+                if let Ty::Reference { referent, .. } = &input.ty
+                    && self.program.contains_borrow(referent)
+                    && !self.program.may_contain_exclusive(referent)
+                {
+                    for position in self.retained_positions(input.positions.iter().cloned()) {
+                        if !input.positions.contains(&position)
+                            && self.capabilities.value(&position).access == Access::Shared
+                        {
+                            reads.push((owner, position));
+                        }
+                    }
+                }
+            }
+        }
+        let mut group = leaves
+            .iter()
+            .map(|(input, access)| (*access, input.positions.clone()))
+            .collect::<Vec<_>>();
+        let mut owners = (0..leaves.len()).collect::<Vec<_>>();
+        for (owner, position) in &reads {
+            group.push((Access::Shared, [position.clone()].into()));
+            owners.push(*owner);
+        }
+        let coexist = |left: usize, right: usize| {
+            let a = &leaves[owners[left]].0;
+            let b = &leaves[owners[right]].0;
+            !a.source.incompatible(&b.source)
+                && self.capabilities.coexist(&a.positions, &b.positions)
+        };
+        // Guards are independent of Q, including within a moved aggregate.
+        for (target, (access, positions)) in group.iter().enumerate() {
+            let conflict = group.iter().enumerate().any(|(held, (_, holders))| {
+                coexist(target, held) && self.descriptor_guard_conflict(positions, holders)
+            });
+            if *access == Access::Exclusive && conflict {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "live child protects borrowed descriptor storage",
+                ));
+            }
+        }
+        let permission = self.capabilities.simultaneous_when(&group, coexist);
+        if permission == Proof::no() {
+            return Err(Diagnostic::new(
+                span,
+                "B002",
+                "borrowed components lack simultaneous call entitlement",
+            ));
+        }
+        if permission != Proof::yes() {
+            self.proofs.accesses.push(Obligation {
+                kind: Requirement::Authority,
+                permission,
+                span,
+            });
+        }
+        for (input, access) in leaves {
+            self.exercise_input(input, *access, span)?;
+        }
+        for (_, position) in &reads {
+            self.exercise_shared_position(position, span)?;
+        }
+        Ok(())
+    }
+
     // Freeze finite typed observations while source selection and current slot
     // contents still belong to the same continuing world. No borrow is minted.
     pub(super) fn capture_referents(

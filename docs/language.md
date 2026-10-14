@@ -108,9 +108,13 @@ checking. A generic body's transfer remains a transfer when T later becomes Copy
 an owned opaque T specialized to an exclusive reference does not gain a reborrow.
 Specialization does not recheck source or rescue an invalid body/partial match.
 
-Whole-value transport preserves actual embedded loans, readonly exposure, suspension,
-caller slots, and fixed field/output routes, including distinct occurrences of the
-same T. **Dropping or overwriting unknown non-Copy T is not implemented.** Variant/
+Local whole-value transport and initialized exchange preserve actual embedded loans,
+readonly exposure, suspension, and caller-slot dependencies. Ordinary generic calls
+instead require the full usable envelope of every known actual type, just like
+nongeneric calls: an opaque parameter cannot hide a suspended embedded descriptor.
+Shared inputs require only shared exposure. Call outputs still use fixed field/source
+routes, including distinct occurrences of the same T.
+**Dropping or overwriting unknown non-Copy T is not implemented.** Variant/
 element family output routes and changing-source alternatives also reject T010.
 These are migration limitations, not a reason to require Copy/static/borrow-free
 inputs in the redesigned library. Generic whole replacement can use the checked
