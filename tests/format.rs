@@ -58,6 +58,25 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
 }
 
 #[test]
+fn compact_references_format_idempotently_without_changing_logical_and() {
+    let source = concat!(
+        "type Nested['a]=&&'a mut Item\n",
+        "fn f(x:&&Item)->Unit{let Wrap[&&Item]{value: binding}=x;",
+        "&&value;&&mut *slot;&&&value;",
+        "a&&&&value||b;match x{Wrap[&&Item].Some(value)=>{value}}}\n",
+    );
+    let formatted = vero::format_source(source).unwrap();
+    assert!(formatted.contains("type Nested['a] = &&'a mut Item"));
+    assert!(formatted.contains("x: &&Item"));
+    assert!(formatted.contains("&&value;"));
+    assert!(formatted.contains("&&mut *slot;"));
+    assert!(formatted.contains("&& &value;"));
+    assert!(formatted.contains("a && &&value || b"));
+    assert!(formatted.contains("Wrap[&&Item]"));
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
 fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_inputs() {
     let directory = Directory::new();
     let path = directory.write(

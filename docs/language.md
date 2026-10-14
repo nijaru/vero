@@ -338,8 +338,12 @@ Loans and initialization join only continuing control paths. Loop fixed points i
 entry/backedges; reused sites do not equate old/new descriptor identities. Finite
 chosen exclusive roots can direct assignment/calls to one of several destinations
 without retargeting earlier results; more general correlations remain conservative.
-Compact `&&T`/`&&place` nested references are not parsed: currently write `& &T`/
-`& &place`. This lexer/parser limitation is scheduled for removal.
+Compact `&&T` and prefix `&&place` parse as nested shared references and borrows;
+infix `a && b` remains short-circuit logical-and. Each `&` has its own origin/access
+contract, so `&&mut T` is a shared reference to an exclusive descriptor. This syntax
+does not extend temporary lifetimes: retain a nested reference by borrowing an
+existing named descriptor (`let p = &value; let nested: &&I64 = &p`), not by storing
+`&&value`, whose inner descriptor is temporary.
 
 ## Expressions, control flow, and errors
 

@@ -37,6 +37,28 @@ impl<'a> Parser<'a> {
         self.at(kind).then(|| self.bump().span)
     }
 
+    fn reference_prefix(&mut self) -> Option<Span> {
+        if self.at(&Kind::And) {
+            // In a type or prefix-expression position, consume only the first
+            // byte of &&. Leave the second & for ordinary recursive parsing;
+            // infix parsing keeps the maximal-munch logical-and token intact.
+            let token = self
+                .tokens
+                .as_mut_slice()
+                .first_mut()
+                .expect("peeked token");
+            let first = Span {
+                end: token.span.start + 1,
+                ..token.span
+            };
+            token.kind = Kind::Amp;
+            token.span.start += 1;
+            Some(first)
+        } else {
+            self.eat(&Kind::Amp)
+        }
+    }
+
     fn error(&self, message: impl Into<String>) -> Diagnostic {
         let message = if matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
             format!(
@@ -620,7 +642,7 @@ impl<'a> Parser<'a> {
         if multiline {
             self.newlines();
         }
-        if let Some(start) = self.eat(&Kind::Amp) {
+        if let Some(start) = self.reference_prefix() {
             if multiline {
                 self.newlines();
             }
@@ -1048,20 +1070,30 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
-            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Amp | Kind::Star => {
+            Kind::Amp | Kind::And => {
+                let start = self.reference_prefix().expect("reference prefix");
+                if multiline {
+                    self.newlines();
+                }
+                let exclusive = self.eat(&Kind::Mut).is_some();
+                let place = self.expr(19, records, multiline)?;
+                return Ok(Expr {
+                    span: start.join(place.span),
+                    kind: ExprKind::Borrow {
+                        exclusive,
+                        place: Box::new(place),
+                    },
+                });
+            }
+            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Star => {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
                 }
-                let exclusive = token.kind == Kind::Amp && self.eat(&Kind::Mut).is_some();
                 let value = self.expr(19, records, multiline)?;
                 let span = start.join(value.span);
                 let kind = match token.kind {
                     Kind::Move => ExprKind::Move(Box::new(value)),
-                    Kind::Amp => ExprKind::Borrow {
-                        exclusive,
-                        place: Box::new(value),
-                    },
                     Kind::Star => ExprKind::Deref(Box::new(value)),
                     Kind::Minus => ExprKind::Unary(Unary::Neg, Box::new(value)),
                     Kind::Bang => ExprKind::Unary(Unary::Not, Box::new(value)),
@@ -2233,6 +2265,123 @@ pub fn handle(var
     }
 
     #[test]
+    fn compact_reference_types_preserve_each_ampersand_span() {
+        for ty in [
+            "&&Item",
+            "&&&Item",
+            "&&&&Item",
+            "&&'a mut Item",
+            "&'a mut &&Item",
+        ] {
+            let source = format!("type Nested['a] = {ty}");
+            let module = parse(&source, 7).unwrap();
+            let Decl::Alias {
+                ty: mut referent, ..
+            } = module.declarations.into_iter().next().unwrap()
+            else {
+                panic!("alias")
+            };
+            for (start, _) in source.match_indices('&') {
+                assert_eq!(
+                    referent.span,
+                    Span {
+                        source: 7,
+                        start,
+                        end: source.len()
+                    }
+                );
+                let TypeExprKind::Reference {
+                    origin,
+                    exclusive,
+                    referent: inner,
+                } = referent.kind
+                else {
+                    panic!("reference")
+                };
+                let suffix = &source[start + 1..];
+                assert_eq!(
+                    exclusive,
+                    suffix.starts_with("mut") || suffix.starts_with("'a mut")
+                );
+                assert_eq!(
+                    origin.map(|origin| origin.name),
+                    suffix.starts_with("'a").then(|| "a".into())
+                );
+                referent = *inner;
+            }
+            assert_eq!(&source[referent.span.start..referent.span.end], "Item");
+        }
+        // Constructor patterns use the same application/type grammar, not a
+        // separate reference-pattern syntax.
+        assert!(parse("fn f(x: &&Item)->&&Item{let Wrap[&&Item]{value: binding}=x;match x{Wrap[&&Item].Some(value)=>{value}}}", 0).is_ok());
+    }
+
+    #[test]
+    fn compact_borrow_prefixes_preserve_spans_postfix_and_logical_precedence() {
+        for expression in [
+            "&&value",
+            "&&&value",
+            "&&&&value",
+            "&&mut *slot",
+            "&&get().field",
+            "&mut &&value",
+        ] {
+            let source = format!("fn f()->Unit{{{expression}}}");
+            let module = parse(&source, 7).unwrap();
+            let Decl::Function(function) = &module.declarations[0] else {
+                panic!("function")
+            };
+            let mut value = function.body.tail.as_ref().unwrap().as_ref();
+            for (start, _) in source.match_indices('&') {
+                assert_eq!(
+                    value.span,
+                    Span {
+                        source: 7,
+                        start,
+                        end: source.len() - 1
+                    }
+                );
+                let ExprKind::Borrow { exclusive, place } = &value.kind else {
+                    panic!("borrow")
+                };
+                assert_eq!(*exclusive, source[start + 1..].starts_with("mut"));
+                value = place;
+            }
+            if expression.ends_with(".field") {
+                assert!(matches!(value.kind, ExprKind::Field(_, _)));
+            }
+        }
+        let block = body("a && &&value || b");
+        let (left, _) = bin(block.tail.as_ref().unwrap(), Binary::Or);
+        let (_, right) = bin(left, Binary::And);
+        let ExprKind::Borrow { place, .. } = &right.kind else {
+            panic!("borrow")
+        };
+        assert!(matches!(
+            place.kind,
+            ExprKind::Borrow {
+                exclusive: false,
+                ..
+            }
+        ));
+        assert!(matches!(
+            bin(body("a&&&value").tail.as_ref().unwrap(), Binary::And)
+                .1
+                .kind,
+            ExprKind::Borrow { .. }
+        ));
+        for expression in ["&&", "&&mut", "a &&", "a && || b", "&&\nvalue"] {
+            assert!(
+                parse(&format!("fn f()->Unit{{{expression}}}"), 0).is_err(),
+                "{expression}"
+            );
+        }
+        for ty in ["&&", "&&mut", "&&'a", "&&mut 'a Item"] {
+            assert!(parse(&format!("type Bad = {ty}"), 0).is_err(), "{ty}");
+        }
+    }
+
+    #[test]
     fn reference_prefixes_do_not_change_expression_newline_or_semicolon_rules() {
         let block = body("&value\n*reference\n");
         assert_eq!(block.statements.len(), 1);
@@ -2258,13 +2407,22 @@ pub fn handle(var
             bin(block.tail.as_ref().unwrap(), Binary::And).1.kind,
             ExprKind::Borrow { .. }
         ));
-        for expression in [
-            "&\nvalue",
-            "&mut\nvalue",
-            "*\nreference",
-            "&&value",
-            "a\n&& b",
-        ] {
+        let block = body("a\n&& b");
+        assert_eq!(block.statements.len(), 1);
+        assert!(matches!(
+            block.statements[0].kind,
+            StmtKind::Expr(Expr {
+                kind: ExprKind::Name(_),
+                ..
+            })
+        ));
+        assert!(matches!(block.tail.unwrap().kind, ExprKind::Borrow { .. }));
+        assert!(body("&&value;\n").tail.is_none());
+        assert!(matches!(
+            body("(&&\nvalue)").tail.unwrap().kind,
+            ExprKind::Borrow { .. }
+        ));
+        for expression in ["&\nvalue", "&mut\nvalue", "*\nreference"] {
             assert!(
                 parse(&format!("fn f() -> Unit {{ {expression} }}"), 0).is_err(),
                 "{expression}"
@@ -2361,7 +2519,7 @@ pub fn handle(var
             "fn f() -> Unit where 'a {}",
             "fn f() -> Unit where 'a: {}",
             "fn f() -> Unit where 'a:'b 'c:'d {}",
-            "fn f(x: &&Item) -> Unit {}",
+            "fn f(x: &&) -> Unit {}",
             "fn f(x: &mut 'a Item) -> Unit {}",
             "fn f(x: ByteView[]) -> Unit {}",
             "fn f() -> Unit { g['a][ 'b ]() }",

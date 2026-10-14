@@ -9,6 +9,12 @@ execution. This document describes the current implementation;
 `check`, `build`, and `run` share loading, parsing, resolution, and checking.
 Only `build` and `run` invoke the native toolchain.
 
+The lexer keeps maximal-munch `&&` tokens. In type and prefix-expression positions,
+the parser consumes each byte as a separate `&`, preserving both nested AST spans;
+infix `&&` retains logical-and precedence. Type applications in constructor patterns
+use the same type parser. The resulting ordinary reference/borrow nodes use unchanged
+checking and lowering rules, including temporary lifetime and shared-access limits.
+
 `fmt` uses the same lexer and parser on one file, without loading or checking its
 imports. Optional lexer trivia capture retains comment spans without changing
 compiler tokens or allocating a comment list during ordinary compilation. The
