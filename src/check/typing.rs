@@ -152,13 +152,6 @@ impl Typing {
         Ok((elaborator.facts, elaborator.numbers))
     }
 
-    pub fn function_calls(&self) -> impl Iterator<Item = usize> + '_ {
-        self.calls.values().filter_map(|call| match call {
-            Call::Function { function, .. } => Some(*function),
-            _ => None,
-        })
-    }
-
     pub fn uninhabited_sites(&self, program: &CheckedProgram) -> std::collections::BTreeSet<Span> {
         self.types
             .iter()

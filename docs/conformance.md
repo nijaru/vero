@@ -114,6 +114,7 @@ Historical platform checkpoints below are unchanged.
 | Methods/origins/applications | tests/methods.rs, tests/origin_methods.rs, tests/checking.rs | Module ownership, member collisions/privacy, separate binders, elision, current invariance, phantom bounds, all suppliers/original slots |
 | Generic aliases/data | tests/generic_aliases.rs, tests/generic_data.rs | Mixed binders, positive conditional Copy/phantoms, impossible marker and bound rejection, Copy/outlives, erased obligations, inference, properties, layouts, recursion rejection, expansion preflight/DAG scaling |
 | Generic functions/instances | tests/generic_functions.rs; src/check/headers, src/check/body/effects, src/ir/instances | Unused bodies, frozen acquisition/receiver adjustment, bounds, known-actual owning envelopes through generic calls, shared exposure versus suspended aggregates, Shared frontiers within moved operands and during later operands, nested guards and alternative coexistence, local transport, same-T routes/slots, current unknown-cleanup rejection, finite supported instances |
+| Finite whole-family contracts | tests/family_contracts.rs; src/check/families.rs; src/check/authority.rs | Changing-supplier branches and generic relay peers, fresh parent/slot suspension, header-equivalent retention and escaping guards, distinct T/U with equal closed types, readonly Copy paths, qualified nested lending; no unknown destruction or full hidden descriptor-write qualification |
 | Hidden family shape effects | src/check/body/effects/shapes.rs; src/check/body/effects/families_tests.rs; tests/family_effects.rs | Operational tag invalidation through owning and nested hidden Ex pointers, Shared clamp, native generic owning/exclusive/readonly routes; not hidden descriptor reconstruction or complete family suppliers |
 | Patterns/branching | tests/patterns.rs, tests/branching.rs | Nested patterns, duplicates/privacy, immediate wildcard/remainder disposal, named-result and later-Drop conflicts, temporary-view boundaries, custom-Drop restrictions, catchalls, impossible arms, exit order |
 | Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/checking.rs, tests/native.rs | Retention versus actual data/permission, grounded suppliers, origin/access separation, joins and repeated-call/loop independence |
@@ -143,11 +144,12 @@ in [compiler architecture](compiler-semantics.md).
 
 ### Material gaps
 
-- Generic templates/instances are qualified only within [current limits](language.md#generic-functions): unknown non-Copy cleanup, variant/element families, and changing-source alternatives are unsupported. The larger redesign is not implemented.
+- Generic templates/instances are qualified only within [current limits](language.md#generic-functions). Finite changing-supplier results have source/native coverage; unknown non-Copy cleanup and variant/element families remain unsupported. The larger redesign is not implemented.
 - Finite descriptor-slot lending now checks outer-region limits and protected storage
   independently of referent access. Finite known result routes below references,
   qualified projections, and conditional guard coexistence have current source/native
-  coverage. Interface-only DATA/families, opaque/repeated/recursive result envelopes
+  coverage. Finite whole-family promises rely on the bounded affine transport closure;
+  full hidden descriptor effects, interface-only DATA, repeated/recursive envelopes
   and guards, and the full modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
   displaced descriptors rather than exporting longer-lived children from continuing
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain

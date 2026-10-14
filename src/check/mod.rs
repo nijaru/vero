@@ -7,6 +7,7 @@ mod call_header;
 mod classify;
 mod drop;
 mod entry;
+mod families;
 mod flow;
 mod headers;
 mod inference;

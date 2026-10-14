@@ -39,19 +39,19 @@ pub(crate) enum Exposure {
     Readonly,
 }
 
-// These finite gates certify exact graph substitution, not fresh peer authority.
+// Invocation dependencies certify a public port/exposure promise. Source
+// occurrence provenance lives in Alternative, not in this guarantee.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Transport {
+pub(crate) struct FamilyContract {
     pub function: usize,
     pub port: Port,
-    pub source: Incoming,
     pub exposure: Exposure,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Alternative {
     pub source: Incoming,
-    pub calls: BTreeSet<Transport>,
+    pub calls: BTreeSet<FamilyContract>,
 }
 
 // Each map entry is ONE whole occurrence. Its path and Borrowing::presence guard
@@ -91,7 +91,7 @@ impl Family {
         self.exposure = self.exposure.max(other.exposure);
     }
 
-    pub fn called(&mut self, transport: Transport) {
+    pub fn called(&mut self, transport: FamilyContract) {
         self.alternatives = self
             .alternatives
             .iter()
@@ -207,7 +207,7 @@ impl Borrowing {
             .positions = positions.into_iter().collect();
     }
 
-    pub fn called(&mut self, transport: Transport) {
+    pub fn called(&mut self, transport: FamilyContract) {
         for family in self.families.values_mut() {
             family.called(transport.clone());
         }
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn families_transport_whole_occurrences_without_conflating_equal_shapes() {
-        use super::{Exposure, Family, Transport};
+        use super::{Exposure, Family, FamilyContract};
         use crate::ir::{
             capabilities::Port, incoming::Incoming, origins::Owner, parameters::TypeParameter,
         };
@@ -461,10 +461,9 @@ mod tests {
         let mut moved = value.project(Component::Field(0));
         moved.readonly_families();
         moved.locate_family(&[], [Position::Local(7, vec![])]);
-        let gate = Transport {
+        let gate = FamilyContract {
             function: 2,
             port: Port::Result(vec![]),
-            source: Incoming::new(0, vec![]),
             exposure: Exposure::Full,
         };
         moved.called(gate.clone());

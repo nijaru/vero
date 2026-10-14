@@ -69,15 +69,10 @@ impl Prepared {
             numbers,
         })
     }
-
-    pub fn dependencies(&self) -> impl Iterator<Item = usize> + '_ {
-        self.typing.function_calls()
-    }
 }
 
 pub(super) struct FunctionChecker<'a> {
     program: &'a CheckedProgram,
-    family_routes: &'a BTreeMap<usize, authority::FamilyRoutes>,
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
@@ -100,12 +95,7 @@ pub(super) struct FunctionChecker<'a> {
 }
 
 impl<'a> FunctionChecker<'a> {
-    pub(super) fn new(
-        program: &'a CheckedProgram,
-        family_routes: &'a BTreeMap<usize, authority::FamilyRoutes>,
-        function: usize,
-        prepared: Prepared,
-    ) -> Self {
+    pub(super) fn new(program: &'a CheckedProgram, function: usize, prepared: Prepared) -> Self {
         let Prepared {
             flow,
             typing,
@@ -138,7 +128,6 @@ impl<'a> FunctionChecker<'a> {
             .collect();
         let mut checker = Self {
             program,
-            family_routes,
             function,
             locals,
             depth: 0,

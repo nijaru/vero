@@ -363,10 +363,7 @@ impl Frame {
         proof
     }
 
-    pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
-        assert!(!sources.is_empty(), "relocated descriptor sources");
-        let referent = self.copy_referent(sources);
-        let excluded = self.copied_exclusions(&position, sources);
+    pub(super) fn supplied_value(&self, sources: &BTreeSet<Position>) -> Value {
         let access = self
             .value(sources.first().expect("descriptor source"))
             .access;
@@ -391,6 +388,14 @@ impl Frame {
         }
         value.supply =
             Supply::alternatives(sources.iter().map(|source| &self.value(source).supply));
+        value
+    }
+
+    pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
+        assert!(!sources.is_empty(), "relocated descriptor sources");
+        let referent = self.copy_referent(sources);
+        let excluded = self.copied_exclusions(&position, sources);
+        let value = self.supplied_value(sources);
         let permissions = self
             .values
             .keys()

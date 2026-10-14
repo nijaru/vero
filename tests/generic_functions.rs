@@ -206,7 +206,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
 }
 
 #[test]
-fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
+fn declaration_suppliers_preserve_occurrences_and_original_slots() {
     let pack = "struct Pair[T]{left:T,right:T}\nfn relay[T](a:T,b:T)->Pair[T]{pack(a,b)}\nfn pack[T](a:T,b:T)->Pair[T]{Pair[T]{left:a,right:b}}";
     for (body, code) in [
         (
@@ -215,7 +215,7 @@ fn declaration_routes_preserve_same_type_occurrences_and_original_slots() {
         ),
         ("*pair.left=7;*child", Some("B002")),
     ] {
-        // Main and relay precede the callee: routing cannot depend on source order.
+        // Main and relay precede the callee: suppliers cannot depend on source order.
         let source = format!(
             "fn main()->I64{{var x=1;var y=2;let pair=relay(&mut x,&mut y);let child=&*pair.left;{body}}}\n{pack}"
         );
@@ -289,7 +289,9 @@ fn main()->I64 {
     var pointer=&mut left
     let child=&*pointer
     let _=print_i64(*child)
-    let old=exchange(&mut pointer,&mut right)
+    # The ordinary wrapper does not promise inverse Result-to-Slot authority.
+    # The explicitly specified initialized primitive transports exact owners.
+    let old=replace(&mut pointer,&mut right)
     let pair=relay(old,move pointer)
     let _=print_i64(*pair.left)
     *pair.right=11

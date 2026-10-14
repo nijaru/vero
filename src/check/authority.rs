@@ -20,16 +20,11 @@ pub(super) struct Access {
     pub span: Span,
 }
 
-pub(super) type FamilyRoute = (
-    Port,
-    crate::ir::incoming::Incoming,
-    crate::ir::borrowing::Exposure,
-);
-pub(super) type FamilyRoutes = BTreeSet<FamilyRoute>;
+pub(super) type FamilyPort = (Port, crate::ir::borrowing::Exposure);
 
 #[derive(Default)]
 pub(super) struct Outcome {
-    pub families: BTreeMap<FamilyRoute, proof::Proof>,
+    pub families: BTreeMap<FamilyPort, proof::Proof>,
     pub data: BTreeMap<Port, proof::Proof>,
     pub data_when_present: BTreeMap<Port, proof::Proof>,
     pub derived: BTreeMap<Port, proof::Proof>,
@@ -50,36 +45,6 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    // A routing proposal selects an already checked graph, not a guarantee.
-    // Callers still require its Family fact; publication validates every proof
-    // dependency before any checked program can reach lowering.
-    pub fn family_routes(&self) -> FamilyRoutes {
-        let candidates = self
-            .proofs
-            .outgoing
-            .iter()
-            .flat_map(|frame| frame.families.keys().cloned())
-            .flat_map(|(port, source, exposure)| {
-                [
-                    (port.clone(), source.clone(), exposure),
-                    (port, source, crate::ir::borrowing::Exposure::Readonly),
-                ]
-            });
-        candidates
-            .filter(|family| {
-                self.proofs.outgoing.iter().all(|frame| {
-                    frame.families.contains_key(family)
-                        || (family.2 == crate::ir::borrowing::Exposure::Readonly
-                            && frame.families.contains_key(&(
-                                family.0.clone(),
-                                family.1.clone(),
-                                crate::ir::borrowing::Exposure::Full,
-                            )))
-                })
-            })
-            .collect()
-    }
-
     fn accesses_valid(&self, published: &[Capabilities]) -> bool {
         self.proofs
             .accesses
@@ -95,19 +60,29 @@ impl Draft {
             .flat_map(|frame| frame.derived.keys().cloned())
             .collect::<BTreeSet<_>>();
         let mut facts = Capabilities::default();
-        for family in self.family_routes() {
+        let families = self
+            .proofs
+            .outgoing
+            .iter()
+            .flat_map(|frame| frame.families.keys().cloned())
+            .flat_map(|(port, exposure)| {
+                [
+                    (port.clone(), exposure),
+                    (port, crate::ir::borrowing::Exposure::Readonly),
+                ]
+            })
+            .collect::<BTreeSet<_>>();
+        for family in families {
             if self.proofs.outgoing.iter().all(|frame| {
                 frame
                     .families
                     .get(&family)
                     .or_else(|| {
-                        (family.2 == crate::ir::borrowing::Exposure::Readonly)
+                        (family.1 == crate::ir::borrowing::Exposure::Readonly)
                             .then(|| {
-                                frame.families.get(&(
-                                    family.0.clone(),
-                                    family.1.clone(),
-                                    crate::ir::borrowing::Exposure::Full,
-                                ))
+                                frame
+                                    .families
+                                    .get(&(family.0.clone(), crate::ir::borrowing::Exposure::Full))
                             })
                             .flatten()
                     })
@@ -234,20 +209,18 @@ mod tests {
     use crate::ir::incoming::Incoming;
 
     #[test]
-    fn family_transport_publication_requires_exact_all_exit_graphs() {
-        use crate::ir::borrowing::{Exposure, Transport};
+    fn family_publication_requires_grounded_all_exit_port_promises() {
+        use crate::ir::borrowing::{Exposure, FamilyContract};
         use proof::{Fact, Proof};
         let port = Port::Result(vec![]);
-        let source = Incoming::new(0, vec![]);
-        let key = (port.clone(), source.clone(), Exposure::Full);
+        let key = (port.clone(), Exposure::Full);
         let base = || Outcome {
             families: BTreeMap::from([(key.clone(), Proof::yes())]),
             ..Outcome::default()
         };
-        let gate = Transport {
+        let gate = FamilyContract {
             function: 1,
             port: port.clone(),
-            source: source.clone(),
             exposure: Exposure::Full,
         };
         let required = Proof::fact(Fact::Family(gate));
@@ -289,12 +262,15 @@ mod tests {
             result
                 .iter()
                 .all(|function| function.capabilities.derived.is_empty()),
-            "whole graph identity is not independent peer authority"
+            "family promises do not invent descriptor DATA/Derived facts"
         );
-        let readonly = (port.clone(), source.clone(), Exposure::Readonly);
+        let readonly = (port.clone(), Exposure::Readonly);
         for other in [
             readonly.clone(),
-            (port, Incoming::new(1, vec![]), Exposure::Full),
+            (
+                Port::Result(vec![crate::ir::borrowing::Component::Field(1)]),
+                Exposure::Full,
+            ),
         ] {
             let mut function = crate::check_source("fn main()->I64{0}").unwrap().functions;
             let draft = Draft {
@@ -313,19 +289,18 @@ mod tests {
             let facts = draft.guarantees(&[]);
             assert!(
                 !facts.families.contains(&key),
-                "disagreeing exits cannot promise Full identity"
+                "every exit must establish the same Full port promise"
             );
             assert_eq!(
                 facts.families.contains(&readonly),
                 draft.proofs.outgoing[1].families.contains_key(&readonly),
-                "only matching graph identities may meet at Readonly"
+                "only the same port may meet at Readonly"
             );
         }
         let transport = |exposure| {
-            Proof::fact(Fact::Family(Transport {
+            Proof::fact(Fact::Family(FamilyContract {
                 function: 0,
                 port: readonly.0.clone(),
-                source: readonly.1.clone(),
                 exposure,
             }))
         };

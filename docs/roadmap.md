@@ -79,9 +79,11 @@ underlying-slot authority. Conditional guard availability remains separate from 
 Ordinary preparation checks every known actual capability even through opaque
 formal parameters; generic identity no longer hides suspended inputs. Mutable shape
 invalidation also follows actual hidden exclusive paths, with Shared clamps and
-before-call targets. Hidden descriptor-content suppliers remain unfinished. This does
-not complete modular DATA/opaque-family effects, repeated/recursive referent schemas,
-unknown destruction, or matching migration.
+before-call targets. Finite whole-family results now use declaration-compatible
+supplier sets and producer-checked public minima; changing-source branches do not
+need a fixed private identity route. Hidden descriptor-content effects remain
+unfinished. This does not complete modular DATA/opaque-family effects,
+repeated/recursive referent schemas, unknown destruction, or matching migration.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
 and native entries to values and explicit borrowed types. Remove the nonowning
@@ -97,8 +99,9 @@ Preserve this preparation boundary while completing callable and modular invocat
 frozen addresses, whole-boundary activation, no first-class reservation value,
 correct cancellation before crossed cleanup, and genuine retained-loan negatives.
 
-Complete interface-only DATA/family contracts and extend result envelopes to their
-opaque/repeated/recursive routes, then generic discard, chooser, replacement, and container error recovery
+Complete hidden descriptor effects and interface-only DATA contracts, then extend
+family/result envelopes beyond their finite whole-value closure. Qualify generic
+discard, chooser, replacement, and container error recovery
 with unknown non-Copy T. Use interface permissions and conservative invalidation, not
 stronger private-body transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.

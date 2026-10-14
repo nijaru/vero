@@ -213,8 +213,8 @@ mod tests {
 
 #[derive(Default)]
 pub struct Capabilities {
-    // Exact whole-graph identity, separate from descriptor DATA and peer authority.
-    pub families: BTreeSet<(Port, Incoming, super::borrowing::Exposure)>,
+    // Checked whole-family provenance; Result ports additionally promise readiness.
+    pub families: BTreeSet<(Port, super::borrowing::Exposure)>,
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
     // DATA whenever each port instance exists; Shared Element roles quantify
@@ -261,12 +261,8 @@ impl Capabilities {
         assert!(
             self.families
                 .iter()
-                .all(|(port, source, _)| family_ports.contains(port)
-                    && matches!(
-                        program.incoming_type(function, source),
-                        super::Ty::Parameter(_)
-                    )),
-            "whole-family interface graph routes"
+                .all(|(port, _)| family_ports.contains(port)),
+            "whole-family interface ports"
         );
         assert!(
             self.data_when_present

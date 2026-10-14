@@ -115,6 +115,7 @@ impl FunctionChecker<'_> {
             origin: Origin,
             candidates: super::inputs::Candidates,
         }
+        let mut family_outgoing = vec![];
         let mut family_writes = vec![];
         let mut family_result = Borrowing::default();
         for input in &inputs {
@@ -148,6 +149,7 @@ impl FunctionChecker<'_> {
                     id,
                     Port::Slot(input.source.clone()),
                     span,
+                    &mut family_outgoing,
                 )?;
                 family_writes.push((
                     storage.destination.clone(),
@@ -192,6 +194,7 @@ impl FunctionChecker<'_> {
                     id,
                     Port::Result(path.clone()),
                     span,
+                    &mut family_outgoing,
                 )?;
                 family_result.replace(&path, &graph);
                 continue;
@@ -249,7 +252,7 @@ impl FunctionChecker<'_> {
         // All before-call candidates and relationships are computed before any
         // current slot changes. Fresh sibling permissions never attach to an
         // older value merely because its issuance site is reused.
-        let mut outgoing = vec![];
+        let mut outgoing = family_outgoing;
         let mut writes = vec![];
         for store in stored {
             let constant = store.access == Access::Shared && store.origin == Origin::Static;
@@ -430,99 +433,106 @@ impl FunctionChecker<'_> {
         function: usize,
         port: crate::ir::capabilities::Port,
         span: crate::source::Span,
+        outgoing: &mut Vec<super::capabilities::Outgoing>,
     ) -> Result<Borrowing> {
         use crate::check::authority::{
-            Access as Requirement,
+            Access as Obligation, Requirement,
             proof::{Fact, Proof},
         };
-        use crate::ir::borrowing::{Exposure, Transport};
-        let proposed = self.family_routes.get(&function).and_then(|routes| {
-            let sources = routes
-                .iter()
-                .filter(|(outgoing, _, _)| *outgoing == port)
-                .fold(
-                    std::collections::BTreeMap::new(),
-                    |mut sources, (_, source, exposure)| {
-                        sources
-                            .entry(source.clone())
-                            .and_modify(|previous: &mut Exposure| {
-                                *previous = (*previous).min(*exposure)
-                            })
-                            .or_insert(*exposure);
-                        sources
-                    },
-                );
-            (sources.len() == 1).then(|| sources.into_iter().next().expect("one checked source"))
-        });
-        if self.family_routes.contains_key(&function) && proposed.is_none() {
+        use crate::ir::{
+            borrowing::{Exposure, FamilyContract},
+            capabilities::Position,
+        };
+        let suppliers = crate::check::families::suppliers(self.program, function, ty);
+        let candidates = inputs
+            .iter()
+            .filter(|input| {
+                input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
+            })
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "whole-family output has no single declaration-checked route",
+                "whole-family output has no declaration-compatible supplier",
             ));
         }
-        // Within an unresolved recursive component, only an unambiguous route
-        // can be proposed. The Family proof gate still prevents cycle bootstrap.
-        let mut candidates = inputs.iter().filter(|input| {
-            input.ty == *ty
-                && input.family_graph.is_some()
-                && proposed
-                    .as_ref()
-                    .is_none_or(|(source, _)| input.source == *source)
-        });
-        let input = candidates.next().ok_or_else(|| {
-            Diagnostic::new(
-                span,
-                "T010",
-                "whole-family output needs an exact incoming graph source",
-            )
-        })?;
-        if candidates.next().is_some()
-            || !port.finite()
+        if !port.finite()
             || matches!(&port, crate::ir::capabilities::Port::Result(path) if path.iter().any(|part| matches!(part, crate::ir::borrowing::Component::Variant(_))))
-            || input.source.route.iter().any(|step| {
-                matches!(
-                    step,
-                    crate::ir::incoming::Step::Component(
-                        crate::ir::borrowing::Component::Element
-                            | crate::ir::borrowing::Component::Variant(_)
+            || candidates.iter().any(|input| {
+                input.source.route.iter().any(|step| {
+                    matches!(
+                        step,
+                        crate::ir::incoming::Step::Component(
+                            crate::ir::borrowing::Component::Element
+                                | crate::ir::borrowing::Component::Variant(_)
+                        )
                     )
-                )
+                })
             })
         {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "alternative or repeated family call lineage is not yet supported",
+                "variant or repeated family call lineage is not yet supported",
             ));
         }
-        let transport = Transport {
+        // Capture every declaration-compatible graph before any output or slot
+        // changes. Provenance validates the producer, never selects a supplier.
+        let contract = FamilyContract {
             function,
-            port,
-            source: input.source.clone(),
-            exposure: proposed.map_or_else(
-                || {
-                    if input.passing == Passing::Shared {
-                        Exposure::Readonly
-                    } else {
-                        Exposure::Full
-                    }
-                },
-                |(_, exposure)| exposure,
-            ),
+            port: port.clone(),
+            exposure: Exposure::Full,
         };
-        self.proofs.accesses.push(Requirement {
-            kind: crate::check::authority::Requirement::Family,
-            permission: Proof::fact(Fact::Family(transport.clone())),
+        self.proofs.accesses.push(Obligation {
+            kind: Requirement::Family,
+            permission: Proof::fact(Fact::Family(contract.clone())),
             span,
         });
-        // Substitute the captured graph, not a fresh output capability. This
-        // retains concrete parent/child loans, suspension and external edges.
-        let mut graph = input.family_graph.as_ref().expect("family input").clone();
-        graph.called(transport.clone());
-        if transport.exposure == Exposure::Readonly {
-            graph = self.readonly_graph(&graph, span, &input.source);
+        let mut captured: Option<Borrowing> = None;
+        for input in candidates {
+            let mut graph = input
+                .family_graph
+                .as_ref()
+                .expect("family supplier")
+                .clone();
+            graph.called(contract.clone());
+            if let Some(current) = &mut captured {
+                current.merge(&graph);
+            } else {
+                captured = Some(graph);
+            }
         }
-        Ok(self.freeze_family_output(&graph, span, &transport.port))
+        let mut graph = captured.expect("nonempty suppliers");
+        for path in graph
+            .families()
+            .map(|(path, _)| path.to_vec())
+            .collect::<Vec<_>>()
+        {
+            graph.locate_family(
+                &path,
+                [Position::FamilyOutput(span, port.clone(), path.clone())],
+            );
+        }
+        for path in graph
+            .components()
+            .map(|(path, _)| path.to_vec())
+            .collect::<Vec<_>>()
+        {
+            let sources = graph.positions_at(&path).cloned().collect();
+            let position = Position::FamilyOutput(span, port.clone(), path.clone());
+            // DATA/guards/retention conjoin suppliers. Ready result peers come
+            // from the public invocation minimum, not copied private source Q.
+            outgoing.push(super::capabilities::Outgoing {
+                position: position.clone(),
+                port: Some(port.clone()),
+                value: self.capabilities.supplied_value(&sources),
+                preserved: sources.clone(),
+                sources,
+                transport: Proof::yes(),
+            });
+            graph.locate(&path, [position]);
+        }
+        Ok(graph)
     }
 }

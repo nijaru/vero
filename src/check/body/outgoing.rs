@@ -168,12 +168,21 @@ impl FunctionChecker<'_> {
             };
             let mut valid = Proof::no();
             if let Some(family) = family {
-                let sources = family
-                    .alternatives
-                    .iter()
-                    .map(|alternative| &alternative.source)
-                    .collect::<std::collections::BTreeSet<_>>();
-                if sources.len() == 1 {
+                let ty = crate::ir::Ty::Parameter(family.parameter);
+                let suppliers = crate::check::families::suppliers(self.program, self.function, &ty);
+                let copy = self.program.signatures[self.function]
+                    .type_requirements
+                    .contains(&crate::ir::parameters::TypeRequirement::Copy(ty));
+                // In the bounded whole-value subset, ready input graphs remain
+                // ready under affine relocation/exchange. Unknown projection,
+                // destruction and callable operations are not admitted here.
+                if !family.alternatives.is_empty()
+                    && (family.exposure == crate::ir::borrowing::Exposure::Full || copy)
+                    && family
+                        .alternatives
+                        .iter()
+                        .all(|alternative| suppliers.contains(&alternative.source))
+                {
                     valid = family
                         .alternatives
                         .iter()
@@ -182,14 +191,9 @@ impl FunctionChecker<'_> {
                                 proof.and(&Proof::fact(Fact::Family(call.clone())))
                             })
                         });
-                    outcome.families.insert(
-                        (
-                            port,
-                            (*sources.first().expect("one source")).clone(),
-                            family.exposure,
-                        ),
-                        valid.clone(),
-                    );
+                    outcome
+                        .families
+                        .insert((port, crate::ir::borrowing::Exposure::Full), valid.clone());
                 }
             }
             self.proofs.accesses.push(Access {

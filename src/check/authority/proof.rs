@@ -8,7 +8,7 @@ pub(in crate::check) enum Fact {
     Data(usize, Port),
     DataWhenPresent(usize, Port),
     Derived(usize, Port),
-    Family(crate::ir::borrowing::Transport),
+    Family(crate::ir::borrowing::FamilyContract),
 }
 
 // Every retained supplier/path must satisfy its obligations. None is false;
@@ -55,16 +55,13 @@ impl Proof {
                 Fact::Derived(function, port) => published[*function].derived.contains(port),
                 Fact::Family(transport) => {
                     use crate::ir::borrowing::Exposure;
-                    published[transport.function].families.contains(&(
-                        transport.port.clone(),
-                        transport.source.clone(),
-                        transport.exposure,
-                    )) || (transport.exposure == Exposure::Readonly
-                        && published[transport.function].families.contains(&(
-                            transport.port.clone(),
-                            transport.source.clone(),
-                            Exposure::Full,
-                        )))
+                    published[transport.function]
+                        .families
+                        .contains(&(transport.port.clone(), transport.exposure))
+                        || (transport.exposure == Exposure::Readonly
+                            && published[transport.function]
+                                .families
+                                .contains(&(transport.port.clone(), Exposure::Full)))
                 }
             })
         })

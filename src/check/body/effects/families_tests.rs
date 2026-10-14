@@ -3,7 +3,7 @@ use crate::{
     check::{Names, aliases::Aliases},
     ir::{
         borrowing::Component,
-        capabilities::{Port, Position},
+        capabilities::Position,
         incoming::Incoming,
         origins::Owner,
         parameters::{Argument, TypeParameter},
@@ -32,8 +32,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
         unreachable!()
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, main).unwrap();
-    let routes = Default::default();
-    let mut checker = FunctionChecker::new(&program, &routes, 0, prepared);
+    let mut checker = FunctionChecker::new(&program, 0, prepared);
     checker.depth = 1;
     checker.bind(0, Borrowing::default());
     test(&mut checker, main.span);
@@ -94,9 +93,7 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
         checker.active_arguments.clear();
         let incoming = checker.input_descriptors(0, Passing::Take, &formal, operand);
         let revision = checker.loans.revision();
-        let output = checker
-            .family_transport(&incoming, &formal, 1, Port::Result(vec![]), span)
-            .unwrap();
+        let output = checker.freeze_value(&graph, span);
         assert_eq!(checker.loans.revision(), revision, "no fresh output loans");
         assert_eq!(
             output.loans().collect::<Vec<_>>(),
@@ -116,27 +113,6 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
                 .prepare_owned_operand(operand, &actual, &site)
                 .is_err(),
             "explicit descriptor schemas still require exercise of the known roots"
-        );
-
-        // An output port must not overwrite another whole graph's frozen roles.
-        let second = checker
-            .family_transport(
-                &incoming,
-                &formal,
-                1,
-                Port::Result(vec![Component::Field(1)]),
-                span,
-            )
-            .unwrap();
-        assert_ne!(
-            output.positions().collect::<Vec<_>>(),
-            second.positions().collect::<Vec<_>>()
-        );
-        assert_eq!(
-            checker
-                .capabilities
-                .permission(outgoing_child, outgoing_parent),
-            crate::check::authority::proof::Proof::no()
         );
 
         let readonly = checker.readonly_graph(&output, span, &Incoming::new(0, vec![]));

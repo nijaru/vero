@@ -115,10 +115,15 @@ nongeneric calls: an opaque parameter cannot hide a suspended embedded descripto
 Shared inputs require only shared exposure. Mutable calls also invalidate known tags
 reachable through exclusive references hidden inside an actual T, including nested
 references. Shared paths do not supply that mutation authority. Hidden descriptor
-contents and their supplier contracts remain unfinished. Call outputs still use fixed
-field/source routes, including distinct occurrences of the same T.
+contents and their mutation contracts remain unfinished. Finite whole-family outputs
+retain every declaration-compatible occurrence of the same formal type parameter.
+Changing-source branches are supported; T and U remain distinct even when their
+closed types coincide. Producer-checked result promises supply ready result peers
+and Slot-to-Result access, not inverse access to continuing slots. A private field
+layout does not narrow retention; discarding one result may leave the other dependent
+on either original supplier. Readonly Copy inputs retain their access clamp.
 **Dropping or overwriting unknown non-Copy T is not implemented.** Variant/
-element family output routes and changing-source alternatives also reject T010.
+element family output routes still reject T010.
 These are migration limitations, not a reason to require Copy/static/borrow-free
 inputs in the redesigned library. Generic whole replacement can use the checked
 replace/swap primitives within the supported family transport rules.

@@ -185,14 +185,26 @@ edges; Shared paths clamp traversal. Calls widen tags in those regions, invalida
 changed observations, and retire current shape/holder exclusions without retargeting
 older loans. This includes nested hidden references and borrow-free sum targets.
 Hidden descriptor-content reconstruction is still unfinished; these shape effects
-do not establish a complete family DATA or mutable-slot contract. A call transports the actual family
-graph, preserving external/caller-slot anchors, suspension, and relationships.
-Readonly exposure clamps usable authority without changing descriptor identity.
-An all-exit route proposal chooses a fixed source and port, including distinct
-same-T occurrences; it still depends on grounded `Fact::Family` publication.
-Neither scheduling nor recursive proposals can establish their own authority.
+do not establish a complete family DATA or mutable-slot contract.
+
+Finite whole-family suppliers come from the declaration, not an all-exit private
+identity route. All compatible occurrences of the same formal parameter contribute;
+T and U never collapse because their closed types happen to match. Shared occurrences
+supply owning results only under a declared Copy requirement, retaining readonly
+exposure. Each cleaned exit checks every provenance alternative and its callee
+dependencies against those suppliers. The bounded readiness argument relies on
+ready ordinary inputs and whole affine transport/exchange: unknown T projection,
+destruction, traits and callable operations remain outside this closure.
+
+Callers freeze supplier graphs before stores, conjoin DATA and retain all guards,
+then construct output roles through ordinary invocation. Result peers and
+Slot-to-Result minima come from the checked public promise; raw supplier Q copying
+cannot establish them. Continuing slots do not gain inverse permission or an
+independent readiness promise. `Fact::Family` now certifies a port/exposure contract,
+not one selected incoming identity. Publication grounds its dependencies across
+every exit; source order and recursive cycles cannot bootstrap a promise.
 Weak stores preserve family subtree evidence along with concrete descriptors.
-Variant/Element output lineage and changing-source alternatives remain unsupported.
+Variant/Element family output lineage remains unsupported.
 Unknown non-Copy destruction also rejects: cleanup can write caller-reachable
 slots, so a uses-only summary or an unchanged-permission assumption would be
 unsound. Whole transfer does not invoke that cleanup.
