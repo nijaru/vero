@@ -51,6 +51,10 @@ Usize belongs to the pending redesign. print_u64/print_i64 print decimal plus LF
 flush on success; errors can follow partial output. [The example guide](examples/README.md)
 owns the format, query behavior, and statuses.
 
+The [ownership walkthrough](docs/learn.md) explains values, borrowing, and cleanup
+with a small runnable program. [Documentation](docs/README.md) separates learning,
+current reference rules, accepted design, and implementation details.
+
 ## CLI
 
 - check SOURCE checks the source graph without native tools.

@@ -42,6 +42,23 @@ Argument, file, and output failures propagate IoError; entry reporting names its
 variant on stderr and exits 1. Output success includes flushing, not atomicity;
 retrying a failed print from the beginning may duplicate previously emitted bytes.
 
+## Follow the ownership through the program
+
+1. `read_file` returns owned Bytes; `rows.parse` receives that owner.
+2. A successful Index retains the input and offsets. Inspectors borrow it rather
+   than duplicate the file buffer.
+3. `entry` and `find` return descriptors into retained input. The query's search
+   key is an input to comparison, not an owner retained by the result.
+4. `into_bytes` transfers the retained input back out. Views must stop being used
+   before recovery, editing, and re-parsing can occur.
+5. Typed parse failures and IoError propagate or report as described above; success
+   output is not a guarantee that an error path emitted nothing.
+
+For the basic acquisition rules, start with the [ownership walkthrough](../docs/learn.md)
+and [current reference](../docs/language.md#types-and-access). The runnable examples
+and their tests retain the exact output/error contract; this walkthrough adds no
+new API or capability claim.
+
 ## Index access and ownership
 
 Index keeps private input/offset storage. count returns the record count; entry(row)

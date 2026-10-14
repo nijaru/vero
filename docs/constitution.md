@@ -55,6 +55,9 @@ happy path with routine scaffolding. Agents' ability to generate boilerplate is 
 an excuse for source that humans struggle to review. Investigate repeated authoring
 friction early; correct the API/checker or revise a contradicted contract before
 stabilizing it. Necessary advanced relationships remain explicit, not silently erased.
+Judge shorthand by where it applies, what behavior it can change, and how much context
+is needed to understand it. Explicitness is not an end in itself: infer routine,
+locally determined details while keeping consequential ownership and cost predictable.
 
 Infer locally determined types and origins, including information supplied by
 later uses and expected anonymous-function contracts. A binding has one type;
@@ -149,6 +152,10 @@ needs a concrete safety, cost, or readability argument; old tests and existing
 code are not that argument.
 
 Accepted decisions are the baseline for implementation, not immune to evidence.
+Failure to meet ordinary composition or usability goals is evidence of a design
+problem even without a memory-safety counterexample. Evaluate better syntax and
+contracts when that evidence appears; implementation dependencies determine delivery
+and qualification order, not permission to adopt a well-supported design correction.
 Correct a contradicted contract at its owner and migrate affected callers and
 qualification together. Do not reopen settled choices from preference alone or
 freeze unsupported relationships by calling them permanent language laws.

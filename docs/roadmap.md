@@ -94,47 +94,19 @@ redesigned matching, unknown destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
-The checked-IR preparation foundation is implemented: calls and abandoned prefixes
-carry owned operands or captured reference recipes, and argument copies are explicit checked
-operations. Native preparation consumes that plan; specialization preserves it
-without choosing copies from pass modes. Source headers and native entries now own
-values; `var` changes only local binding writability. Drop receives an owned exclusive
-descriptor to exact dying storage, including immutable owners. Finite descriptor-slot
-lending now separates storage-validity guards from referent access: children retain
-the outer slot region, while shared copies and whole displacement keep their
-independent data validity. Source-function direct exclusive arguments and adjusted
-dot receivers now use pending address guards, whole-boundary activation, and selective
-cancellation before cleanup. Intrinsic receivers share that lifecycle and their inputs
-own values or explicit reference descriptors. Initialized exchange now owns explicit
-exclusive inputs under storage-only transport entitlement and shares address
-reservation, activation, and cancellation.
-Finite known result capability routes, including through references, now have a
-producer-checked joint-usability minimum against continuing caller slots; private body
-Q matrices no longer grant caller privileges. Result-qualified observations preserve
-selected branch relationships and survive unrelated sibling writes without granting
-underlying-slot authority. Conditional guard availability remains separate from Q.
-Ordinary preparation checks every known actual capability even through opaque
-formal parameters; generic identity no longer hides suspended inputs. Mutable shape
-invalidation also follows actual hidden exclusive paths, with Shared clamps and
-before-call targets. Finite whole-family results now use declaration-compatible
-supplier sets and producer-checked public minima; changing-source branches do not
-need a fixed private identity route. Hidden descriptor-content effects remain
-unfinished. This does not complete modular DATA/opaque-family effects,
-repeated/recursive referent schemas, unknown destruction, or matching migration.
+The [current acquisition/call rules](language.md#types-and-access) and
+[finite borrowing boundary](language.md#references-and-function-origins) are the
+migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
+owns their qualified source/native cases; that evidence does not complete interface-only DATA,
+hidden descriptor-content effects, unknown destruction, or redesigned matching.
 
-Migrate parameter headers, expressions, patterns, method receivers, checked calls,
-and native entries to values and explicit borrowed types. Remove the nonowning
-read preparation/ABI proposal rather than adding a second mode family alongside it.
-Owned values may use an efficient by-value or by-address machine convention without
-changing source ownership. Do not rerun generic source checking during specialization.
-
-Ordinary arguments now require explicit & / &mut / dereferencing / reborrowing,
-including qualified receivers and intrinsic inputs. Dot receiver elaboration is
-separate. Source parameter mode aliases reject; standard APIs and records callers
-use owned values or explicit reference types. Callable receivers remain unfinished.
-Preserve this preparation boundary while completing callable and modular invocation:
-frozen addresses, whole-boundary activation, no first-class reservation value,
-correct cancellation before crossed cleanup, and genuine retained-loan negatives.
+Preserve owning headers, explicit ordinary references, and checked acquisition plans
+while completing callable and modular invocation. Keep frozen addresses, whole-boundary
+activation, no first-class reservation value, cancellation before crossed cleanup,
+and genuine retained-loan negatives. Guards remain independent of access authority;
+result-qualified readiness grants no underlying-slot or inverse Result-to-Slot
+privilege. Machine by-address passing does not change source ownership. Do not
+restore nonowning parameter modes or recheck generic source during specialization.
 
 Complete hidden descriptor effects and interface-only DATA contracts, then extend
 family/result envelopes beyond their finite whole-value closure. Qualify generic
@@ -154,22 +126,16 @@ specification input or semantic checker merely to support interface review.
 Qualify helper extraction, generic wrapping, and callback substitution against the
 same public contract as facilities arrive. For field-disjoint helpers, use narrow
 references and named view records first; a broad &mut Self signature cannot recover
-private-body privileges. If representative APIs still require repeated scaffolding,
-review explicit public access views before stabilizing those APIs. Do not qualify
-composition by adding Copy/static bounds, hidden clones, boxing, or unsafe escapes.
+private-body privileges. Evaluate explicit public access views and
+mutability-parametric accessors against representative multi-field/private-field
+APIs now, rather than waiting for full migration. Compare declaration contracts, referent/cleanup independence, source
+ceremony, representation, and checker cost with narrow references and named views.
+Adopt a correction when those comparisons justify it; unrelated implementation
+backlog is not a veto. Syntax remains undecided until its complete contract is clear.
+Do not qualify composition by adding Copy/static bounds, hidden clones, boxing, or
+unsafe escapes.
 The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
 own the accept/reject relationships; general view-type syntax remains unadopted.
-
-Immediate wildcard disposal is implemented for plain let, owned record/payload
-patterns, and consuming catchalls. Discarded components clean up before continuation
-in declaration order; named _guard retains lexical lifetime, and borrowed wildcards
-never destroy referents. This does not qualify unknown generic destruction, partial
-initialized records or redesigned value/reference matching.
-
-MustUse is now independent of affinity: unmarked expression statements acquire and
-clean up their values, while marked owned aggregates (including List elements) still
-require acknowledgement. Abstract T has no visible marker; unknown owned destruction
-remains unsupported. Positive nominal Copy and owning source headers are implemented.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
@@ -281,12 +247,14 @@ a specification does not establish that the specification matches the user's int
 or verify the compiler that lowers it. No proof DSL, plugin framework, or new modeling
 language is required by this core.
 
-Scoped computed access/writeback is a later comparison, not an adopted projection
-feature. If a real accessor needs it, compare an ordinary owned result, callback, and
-explicit guard against a yield-once projection. Account for post-access effects,
+Compare scoped computed access/writeback semantics now using a transformed-value
+accessor, not only stored-field borrowing. Compare an owned result, callback, and
+explicit guard against a yield-once projection, including post-access effects,
 abandoned control flow, cleanup, and failure; writeback is not resource completion.
-Measure checking and native frame/allocation costs before importing another
-language's access conventions.
+No projection feature is adopted by that comparison. A concrete workload benefit
+and a coherent contract can justify adoption before implementation; native delivery
+must represent those effects and qualify checking/frame/allocation costs rather
+than import another language's access conventions piecemeal.
 
 ## Decisions deliberately outside the next core
 

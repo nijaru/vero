@@ -131,7 +131,7 @@ Historical platform checkpoints below are unchanged.
 
 | Contract or risk | Current evidence owner | Distinct protection |
 |---|---|---|
-| Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs | Fail-closed positive Copy/must-use attributes in checking/formatting, spans, precedence, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
+| Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs, tests/compact_references.rs | Fail-closed positive Copy/must-use attributes in checking/formatting, per-ampersand compact reference spans versus logical-and precedence, unchanged temporary/access restrictions, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
 | Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships only; no production source or native qualification |
 | Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow, must-use independent of affinity and propagated through owned aggregates |
 | Function/intrinsic preparation | tests/reservations.rs; tests/checking.rs; tests/records.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup, builtin mutable receivers, same-List Copy reads; initialized exchange uses the same lifecycle |

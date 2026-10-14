@@ -1,0 +1,107 @@
+# Learn the current language
+
+This short walkthrough uses the **current compiler**, not every facility in the
+[accepted design](core-design.md). The [language reference](language.md) owns exact
+rules and limits. Start with [build and run](../README.md#build-and-run); source
+checking alone does not require the native toolchain.
+
+## Own a value or borrow access
+
+A parameter `data: Bytes` owns a value. Passing an existing Bytes transfers it;
+the caller cannot keep using that owner. A parameter `data: &Bytes` receives a
+shared reference: the caller lends access and retains ownership. Ordinary calls
+spell that choice explicitly.
+
+Save this as `ownership.vro`:
+
+```vero
+fn measure(data: &Bytes) -> U64 {
+    data.len()
+}
+
+fn finish(var data: Bytes) -> Bytes {
+    data.push(66)
+    data
+}
+
+fn main() -> Result[I64, IoError] {
+    var data = bytes()
+    data.push(65)
+    let length = measure(&data)
+    let result = finish(data)
+    print_u64(length)?
+    print_u64(result.len())?
+    Ok(0)
+}
+```
+
+```sh
+cargo run --locked -- check ownership.vro
+cargo run --locked -- run ownership.vro
+```
+
+The program prints `1` and `2`, each followed by LF. `measure` borrows without
+copying the bytes. `finish` takes their owner, appends one byte, and returns that
+owner. Its `var` permits modification of its own parameter storage; it does not
+turn the input into a borrowed argument. The returned value becomes `result`.
+Trying to use `data` after its transfer rejects.
+
+The `?` propagates a printing failure rather than ignoring it. `Ok(0)` means
+successful process completion. See [errors and control flow](language.md#expressions-control-flow-and-errors).
+
+## Copying is a type promise
+
+A value position copies when the type is Copy and otherwise transfers. Integers
+are Copy; Bytes is not. A shared descriptor copies the descriptor, not the object
+it refers to. Nominal records/enums are affine unless marked with the checked
+`#[copy]` promise; custom Drop prevents that promise. Copy does not run a user-defined
+cloning hook. See [values and acquisition](language.md#types-and-access).
+
+## Binding writability and reference access are different
+
+`let` prevents replacing its binding; `var` permits it. `&T` grants shared access;
+`&mut T` grants exclusive access to a referent. An immutable binding can hold an
+exclusive descriptor and use its referent without rebinding the descriptor.
+
+Only dot receivers adjust automatically: `data.len()` can borrow its receiver.
+A free or qualified call still supplies the declared argument type explicitly.
+See [methods](language.md#inherent-methods).
+
+## A retained view keeps its storage protected
+
+If a view is used after an attempted mutation or move of its owner, that later use
+keeps the loan relevant. Moving the owner, growing its buffer, or dropping it cannot
+invalidate a view that remains usable. A copied view retains that dependency.
+
+For example, inserting `let view = data.view()` before `finish(data)` and using
+`view` afterward makes the earlier transfer invalid. Ending the view's use before
+the transfer is different from deleting the requested later use. Borrowing errors
+should be understood from the original loan and the use that keeps it alive, not
+repaired reflexively with cloning or a static bound.
+
+See [references and origins](language.md#references-and-function-origins). Most local
+origins infer; explicit origins describe validity relationships, not addresses or
+proof that referents are disjoint.
+
+## Know when ownership ends
+
+Owned locals and parameters have deterministic cleanup on normal exits. Returning
+or transferring an owner moves that responsibility. Last-use loan termination does
+not itself destroy a named owner or guard. `let _ = value` explicitly disposes of its
+acquired value immediately; a named `_guard` stays lexical. Traps have a separate
+no-unwind policy. Dropping a reference never destroys its referent.
+
+See [cleanup](language.md#cleanup-and-execution-limits). Current unknown non-Copy
+T destruction is unfinished; the generic resource model in core-design is not yet
+fully executable.
+
+## Continue with a real program
+
+The [records walkthrough](../examples/README.md#index-access-and-ownership) retains
+owned file input, lends key/value views, queries without retaining the search key,
+and recovers the input after views end. It extends these same rules rather than
+introducing a separate ownership convention.
+
+Use the [documentation index](README.md) to find current rules, intended semantics,
+design rationale, and qualification evidence. A successful compiler check rules out
+certain mistakes; it does not establish that the program implements your intent.

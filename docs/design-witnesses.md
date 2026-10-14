@@ -342,6 +342,14 @@ in reverse order, or cloning messages is not the same task. Review multi-field v
 construction and native passing costs before deciding whether explicit access views
 justify new syntax. Distinct field sets alone do not prove independent referents.
 
+For computed-access alternatives, compare editing an angle in degrees with storing
+radians, and contrast it with a validated update whose commit can fail. Account for
+partial modification followed by an early error: a three-statement read/edit/write
+sequence may skip writeback, while an ordinary mutable referent retains prior writes.
+State whether a scoped accessor writes back on that edge; do not hide a fallible
+commit in a destructor or infer rollback. Compare source ceremony and representation
+with an owned result, callback, and explicit guard before adopting projection syntax.
+
 For human/agent authoring, check whether the reader can predict acquisition, remaining
 usable storage, cleanup timing, and the cause of a rejected borrow from source and
 public contracts. Separate necessary ownership constraints from inference/diagnostic

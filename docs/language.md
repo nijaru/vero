@@ -7,6 +7,22 @@ not establish compiler support.
 [Roadmap](roadmap.md) owns replacement order; [conformance](conformance.md) owns exact
 qualified source/platform checkpoints. Both the language and its APIs are unstable.
 
+## Topics
+
+- [Source and declarations](#source-and-declarations)
+- [Generic declarations and applications](#generic-declarations-and-applications)
+- [Types, acquisition, and calls](#types-and-access)
+- [Patterns and partial ownership](#patterns-and-partial-ownership)
+- [References and function origins](#references-and-function-origins)
+- [Expressions, control flow, and errors](#expressions-control-flow-and-errors)
+- [Numbers and conversions](#numbers-and-conversions)
+- [Bytes and builtins](#bytes-and-builtins)
+- [Cleanup and execution limits](#cleanup-and-execution-limits)
+- [Accepted core work not yet implemented](#accepted-core-work-not-yet-implemented)
+
+For a first program, use the [ownership walkthrough](learn.md). This reference
+specifies current behavior; it is not the future design or a compiler-internals guide.
+
 ## Source and declarations
 
 Source is UTF-8; identifiers use ASCII letters/digits/underscores with no leading

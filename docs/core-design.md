@@ -9,6 +9,21 @@ Examples below use the accepted language and are design examples until the
 language reference explicitly declares their support. Acceptance of this design
 is not a soundness proof or a stability milestone.
 
+## Contents
+
+1. [Scope and source conventions](#1-scope-and-source-conventions)
+2. [Values, storage, and copyability](#2-values-storage-and-copyability)
+3. [Borrow types, origins, and loans](#3-borrow-types-origins-and-loans)
+4. [Nominal data and ordinary containers](#4-nominal-data-and-ordinary-containers)
+5. [Matching, destructuring, and control flow](#5-matching-destructuring-and-control-flow)
+6. [Generics, methods, and requirements](#6-generics-methods-and-requirements)
+7. [Callables and closure environments](#7-callables-and-closure-environments)
+8. [Cleanup and fallible completion](#8-cleanup-and-fallible-completion)
+9. [Numbers and bit operations](#9-numbers-and-bit-operations)
+10. [Bytes and validated text](#10-bytes-and-validated-text)
+11. [Errors, hosted entry, and I/O](#11-errors-hosted-entry-and-io)
+12. [Checked representation and validation](#12-checked-representation-and-validation)
+
 ## 1. Scope and source conventions
 
 The practical CPU core covers owned values, explicit references, nominal and
@@ -72,7 +87,11 @@ current declaration context, otherwise transfer ownership. This one rule applies
 to bindings, parameters, constructor fields, returns, block/break results,
 consuming patterns, and explicit owning captures. No later use changes a transfer
 into borrowing. A generic caller without Copy evidence keeps its transfer plan
-under specialization, even if an eventual concrete type is Copy.
+under specialization, even if an eventual concrete type is Copy. One acquisition
+rule applies to bindings, arguments, fields, and results, rather than making direct
+and abstract calls use different read/transport contracts. Inspection pays explicit
+borrow spelling; bounded receiver elaboration and borrowed descriptors by value
+reduce routine ceremony without changing ownership.
 
 | Parameter | Contract |
 |---|---|
@@ -966,6 +985,10 @@ families, general return opacity, Usize sizes, and ordinary library composition 
 accepted decisions. Algorithm selection and their qualification are remaining work,
 not unresolved votes between old and new semantics. A concrete counterexample can
 reopen a contract; change this owner explicitly before implementing another meaning.
+Ordinary-authoring failures and material cost can contradict the goals without
+exhibiting unsafety. Compare whole-model alternatives early; do not postpone an
+otherwise justified syntax/contract correction merely because its implementation
+has dependencies. Adopted meaning and qualified compiler support remain distinct.
 
 [Design witnesses](design-witnesses.md) owns complete core examples and distinct
 accept/reject obligations. The migration must demonstrate generic choose/discard,

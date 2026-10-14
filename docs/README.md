@@ -4,22 +4,47 @@ The accepted language has been redesigned; the current compiler has not yet comp
 that migration. Choose the owner for the question rather than treating every example
 as currently executable. Research and old commits do not override these owners.
 
+## Start with the reader's task
+
+- **Run and learn:** [build and run](../README.md#build-and-run), then the
+  [ownership walkthrough](learn.md) and [records program](../examples/README.md).
+- **Look up a current rule:** [language reference](language.md). Use its topic links
+  rather than assuming an accepted-design snippet is supported.
+- **Choose an argument contract:** [types and acquisition](language.md#types-and-access)
+  and [receiver adjustment](language.md#inherent-methods).
+- **Return or retain a view:** [references and origins](language.md#references-and-function-origins).
+  Check the difference between descriptor-slot children and whole displacement.
+- **Extract a helper or debug borrowing:** [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
+  describe required behavior; the language reference describes today's limits.
+- **Understand cleanup and failures:** [current cleanup](language.md#cleanup-and-execution-limits)
+  and the [accepted completion contract](core-design.md#8-cleanup-and-fallible-completion).
+- **Review or implement the design:** read the constitution, affected core-design
+  clauses and their rationale, then the roadmap. Compiler architecture is not a
+  user tutorial or a reason to preserve an accidental restriction.
+
+The walkthrough teaches supported behavior, the reference owns its exact rules,
+and the design owns intended meaning. None is a second capability inventory.
+
+## Maintained owners
+
 | Question | Owner | Status |
 |---|---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) | Accepted priorities and constraints |
 | What does the intended language mean? | [Core design](core-design.md) | Accepted breaking value/reference contract |
 | Which interactions must that design support? | [Design witnesses](design-witnesses.md) | Expected behavior, not execution evidence |
-| What works in the compiler today? | [Language reference](language.md) | Implemented pre-migration subset and gaps |
+| What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
 | What should be implemented next? | [Roadmap](roadmap.md) | Semantic dependencies and migration sequence |
 | How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
 | How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |
 | How do I run the CPU workload? | [Records example](../examples/README.md) | Current runnable source, output/error behavior |
 
-The old default-read/mut/take source modes and implementation-specific authority
-machinery are still described where they exist in code. They are not accepted future
-contracts or compatibility obligations. Core-design examples use the new language;
-README/records and implemented-reference examples use the current compiler.
+Owning source headers and explicit ordinary reference arguments are implemented;
+retired default-read/mut/take parameter modes reject. Remaining matching, generic
+cleanup, and abstraction gaps are described in the language reference. Internal
+checker authority machinery is not another source-level protocol or a compatibility
+commitment. Core-design examples may use still-unimplemented facilities;
+README/records and walkthrough examples target the current compiler.
 
 A migration slice updates source checking, complete native lowering, diagnostics,
 callers, and the implemented reference together. Passing an earlier subset or reading
