@@ -297,7 +297,10 @@ parent while leaving its child in caller storage. Check this promise on every ex
 not by granting callers a particular body's stronger permission matrix. Local
 relocation and trusted initialized exchange retain their specified transport rules.
 This result promise makes ordinary lending usable through the declared interface
-without a separate transport-only or result-authority annotation.
+without a separate transport-only or result-authority annotation. Conditional validity
+and entitled lineage are contract obligations, not a private body's extra precision.
+A recursive call may preserve actual supplied entitlement under that contract; its
+return type alone cannot introduce a supplier or prove physical presence.
 
 Results retain every compatible incoming dependency permitted by their declared
 types/origins; they never borrow a dead callee-owned slot. Their jointly usable

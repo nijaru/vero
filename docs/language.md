@@ -337,10 +337,13 @@ projection guarantees belong to that returned view, not to every underlying slot
 Writes invalidate affected projections; unchanged sibling fields keep theirs. A
 later reborrow still creates its real storage guard and suspension.
 
-These finite checks do not complete the modular interface policy. DATA and qualified
-transport still use grounded all-exit publication; opaque families, repeated
-collection elements, and recursive borrowed schemas remain staged. Origins alone supply
-neither actual data nor usable authority. Unknown mutable calls invalidate affected
+Finite exclusive results and writable descriptor slots now have a checked interface
+minimum for validity and entitled lineage whenever present. Recursive reference
+relays can preserve their ready incoming data; an input-free recursive declaration
+cannot invent exclusive DATA. Producers must establish the minimum on every cleaned
+exit. This does not complete the modular interface policy: Shared/repeated DATA and
+whole-family promises still use grounded publication, and recursive borrowed schemas
+remain staged. Origins alone supply neither actual data nor usable authority. Unknown mutable calls invalidate affected
 refinements, not actual loans.
 
 Finite owned exclusive fields/variant payloads, including through references, are

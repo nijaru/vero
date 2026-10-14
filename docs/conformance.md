@@ -143,7 +143,7 @@ Historical platform checkpoints below are unchanged.
 | Hidden family shape effects | src/check/body/effects/shapes.rs; src/check/body/effects/families_tests.rs; tests/family_effects.rs | Operational tag invalidation through owning and nested hidden Ex pointers, Shared clamp, native generic owning/exclusive/readonly routes; shape evidence alone does not reconstruct descriptor contents |
 | Finite hidden descriptor reconstruction | src/check/body/effects/reachable.rs; src/check/body/effects/families_tests.rs; tests/hidden_descriptors.rs | Frozen compatible suppliers through owning/exclusive actual families, current-slot versus historical-copy targets, typed-absence versus retained-site history and missing DATA, conditional validity without absence, loaded-ancestor requirements, Shared no-write control, owning/borrowed late-supplier negatives; no-op native outputs exercise entry routes, not arbitrary hidden writers or unknown destruction |
 | Patterns/branching | tests/patterns.rs, tests/branching.rs | Nested patterns, duplicates/privacy, immediate wildcard/remainder disposal, named-result and later-Drop conflicts, temporary-view boundaries, custom-Drop restrictions, catchalls, impossible arms, exit order |
-| Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/checking.rs, tests/native.rs | Retention versus actual data/permission, grounded suppliers, origin/access separation, joins and repeated-call/loop independence |
+| Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/modular_calls.rs, tests/checking.rs, tests/native.rs | Retention versus actual data/permission, producer-checked finite exclusive DATA/lineage minima, native mutual-recursive relay, rejection of input-free cycles, origin/access separation, joins and repeated-call/loop independence |
 | Finite exclusive payloads/slots | tests/storage_validity.rs, tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Slot-limited children and protected borrowed storage, shared copies preserving inherited guards, whole displaced descriptors, conditional presence, ancestor validity, readonly paths, finite choices, post-hook mutation; source-call activation is qualified separately |
 | Typed finite result envelopes | tests/result_envelopes.rs; src/check/body/capabilities/referents.rs | Definition-level nested suspension, shared exposure, post-call mutation and fresh guards, helper/loop forwarding, sibling-store preservation, old-result snapshot fidelity, public projection versus slot authority, shared type-DAG validation and generic preparation |
 | Finite modular result boundary | tests/modular_calls.rs; src/check/body/capabilities.rs | Header-equivalent Unit helpers, definition-level ready-result obligations, result peers versus suspended parents, independent guards, mutually exclusive payloads and cross-slot branch outcomes, fresh guard/identity retirement, native result-slot replacement and cleanup |
@@ -175,8 +175,9 @@ in [compiler architecture](compiler-semantics.md).
   independently of referent access. Finite known result routes below references,
   qualified projections, and conditional guard coexistence have current source/native
   coverage. Finite whole-family promises rely on the bounded affine transport closure;
-  full hidden descriptor effects, interface-only DATA, repeated/recursive envelopes
-  and guards, and the full modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
+  finite exclusive DATA/lineage minima now have source/native coverage, but full hidden
+  descriptor effects, wider interface-only DATA, repeated/recursive envelopes and guards,
+  and the full modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
   displaced descriptors rather than exporting longer-lived children from continuing
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
   conservative compatible dependencies; a particular body's final owner/slot identity

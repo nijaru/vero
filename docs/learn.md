@@ -49,6 +49,17 @@ Trying to use `data` after its transfer rejects.
 The `?` propagates a printing failure rather than ignoring it. `Ok(0)` means
 successful process completion. See [errors and control flow](language.md#expressions-control-flow-and-errors).
 
+## Read bracketed parameters
+
+`Result[I64, IoError]` supplies two compile-time type arguments: a success value
+and an error value. `List[U8]` similarly chooses a list's element type. A generic
+function declares a parameter with `fn id[T](value: T) -> T`; a call can supply it
+as `id[I64](7)`, though routine arguments usually infer.
+
+Names prefixed with `'`, such as `'data`, are reference-validity parameters rather
+than types. Most local origins infer too; see [references and origins](language.md#references-and-function-origins)
+when an interface needs explicit relationships.
+
 ## Copying is a type promise
 
 A value position copies when the type is Copy and otherwise transfers. Integers

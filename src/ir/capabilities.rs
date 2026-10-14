@@ -44,6 +44,10 @@ impl Port {
         }
     }
 
+    pub(crate) fn exclusive_minimum(&self, access: Access) -> bool {
+        access == Access::Exclusive && self.finite()
+    }
+
     pub fn finite(&self) -> bool {
         match self {
             Self::Result(path) => !path.contains(&Component::Element),

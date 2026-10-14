@@ -1381,10 +1381,28 @@ mod tests {
         let mut ghost = value(BTreeSet::new());
         ghost.supply = Supply::lifetime();
         lifetime.seed(parent.clone(), ghost);
-        for alternative in [lifetime, Frame::default()] {
-            let mut joined = Frame::join(&[real.clone(), alternative], |_, _| false);
+        let mut unverified = Frame::default();
+        let port = Port::Result(vec![]);
+        let mut pending = value(BTreeSet::from([place(100)]));
+        pending.supply = Supply::real().called(
+            &Proof::fact(Fact::Data(0, port.clone())),
+            &Proof::fact(Fact::DataWhenPresent(0, port.clone())),
+            &Proof::yes(),
+        );
+        pending.derived = Proof::fact(Fact::Derived(0, port));
+        unverified.seed(parent.clone(), pending);
+        for paths in [
+            vec![real.clone(), lifetime.clone()],
+            vec![lifetime.clone(), real.clone()],
+            vec![real.clone(), Frame::default()],
+            vec![lifetime, unverified, real.clone()],
+        ] {
+            let mut joined = Frame::join(&paths, |_, _| false);
             assert!(joined.value(&parent).supply.possible);
             assert_eq!(joined.value(&parent).supply.guarantee(), &Proof::no());
+            assert_eq!(joined.value(&parent).supply.when_present(), &Proof::no());
+            assert_eq!(joined.value(&parent).derived, Proof::no());
+            assert!(joined.value(&parent).places.contains(&place(100)));
             let moved = local(1);
             joined.copy(moved.clone(), &BTreeSet::from([parent.clone()]));
             assert_eq!(joined.value(&moved).supply.guarantee(), &Proof::no());

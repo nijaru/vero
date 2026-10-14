@@ -257,10 +257,26 @@ impl FunctionChecker<'_> {
         let mut outgoing = family_outgoing;
         let mut writes = vec![];
         for store in stored {
+            let port = Port::Slot(store.source.clone());
+            let minimum = port.exclusive_minimum(store.access);
+            let conditional = if minimum {
+                store
+                    .candidates
+                    .supply
+                    .as_ref()
+                    .map_or_else(Proof::no, |supply| supply.when_present().clone())
+            } else {
+                Proof::fact(Fact::DataWhenPresent(id, port.clone()))
+            };
+            let transport = if minimum {
+                Proof::yes()
+            } else {
+                Proof::fact(Fact::Derived(id, port.clone()))
+            };
             let constant = store.access == Access::Shared && store.origin == Origin::Static;
             let written_data = store.candidates.data(constant).called(
-                &Proof::fact(Fact::Data(id, Port::Slot(store.source.clone()))),
-                &Proof::fact(Fact::DataWhenPresent(id, Port::Slot(store.source.clone()))),
+                &Proof::fact(Fact::Data(id, port.clone())),
+                &conditional,
                 &store.candidates.when_present(),
             );
             let candidate_derivation = store.candidates.derived();
@@ -274,7 +290,6 @@ impl FunctionChecker<'_> {
                 } else {
                     Target::Lifetime(store.origin)
                 });
-            let port = Port::Slot(store.source.clone());
             let root = self.loans.issue_output(
                 Site::Stored(site.clone(), store.source.clone()),
                 store.access,
@@ -297,7 +312,6 @@ impl FunctionChecker<'_> {
                         .chain(&store.path)
                         .all(|part| !matches!(part, crate::ir::borrowing::Component::Element))
                 });
-            let transport = Proof::fact(Fact::Derived(id, port.clone()));
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
@@ -330,9 +344,7 @@ impl FunctionChecker<'_> {
                 }
                 let mut derived = port
                     .as_ref()
-                    .map_or_else(Proof::no, |port| {
-                        Proof::fact(Fact::Derived(id, port.clone()))
-                    })
+                    .map_or_else(Proof::no, |_| transport.clone())
                     .and(&candidate_derivation);
                 if !inactive && let Some(previous) = self.capabilities.values.get(&position) {
                     derived = derived.and(&previous.derived);
@@ -370,10 +382,24 @@ impl FunctionChecker<'_> {
         let mut result = family_result;
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
+            let minimum = port.exclusive_minimum(access);
+            let conditional = if minimum {
+                candidates
+                    .supply
+                    .as_ref()
+                    .map_or_else(Proof::no, |supply| supply.when_present().clone())
+            } else {
+                Proof::fact(Fact::DataWhenPresent(id, port.clone()))
+            };
+            let transport = if minimum {
+                Proof::yes()
+            } else {
+                Proof::fact(Fact::Derived(id, port.clone()))
+            };
             let constant = access == Access::Shared && origin == Origin::Static;
             let supply = candidates.data(constant).called(
-                &Proof::fact(Fact::Data(id, Port::Result(path.clone()))),
-                &Proof::fact(Fact::DataWhenPresent(id, Port::Result(path.clone()))),
+                &Proof::fact(Fact::Data(id, port.clone())),
+                &conditional,
                 &candidates.when_present(),
             );
             let candidate_derivation = candidates.derived();
@@ -390,10 +416,10 @@ impl FunctionChecker<'_> {
                 (id, port.clone()),
             );
             let position = Position::Expression(span, path.clone());
-            let derived = Proof::fact(Fact::Derived(id, port.clone())).and(&candidate_derivation);
+            let derived = transport.and(&candidate_derivation);
             outgoing.push(Outgoing {
                 position: position.clone(),
-                transport: Proof::fact(Fact::Derived(id, port.clone())),
+                transport,
                 preserved: BTreeSet::new(),
                 role: Some(port.into()),
                 value: Value {

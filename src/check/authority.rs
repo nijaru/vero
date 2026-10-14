@@ -11,6 +11,7 @@ pub(super) enum Requirement {
     Authority,
     Result,
     Data,
+    Derived,
     Family,
 }
 
@@ -191,6 +192,9 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
                         }
                         Requirement::Data => {
                             "exclusive descriptor DATA is not established on every alternative"
+                        }
+                        Requirement::Derived => {
+                            "exclusive descriptor lineage is not established on every alternative"
                         }
                     },
                 ));
@@ -630,12 +634,14 @@ fn main()->I64{0}
                 .unwrap();
             &program.functions[id].capabilities.data
         };
-        for name in ["same", "forwarded", "choose", "frozen"] {
+        // A rooted recursive contract preserves validity if it returns; this
+        // does not prove termination or introduce a new physical supplier.
+        for name in ["same", "forwarded", "choose", "frozen", "cycle"] {
             assert!(data(name).contains(&Port::Result(vec![])), "{name}");
         }
         let payload = Port::Result(vec![crate::ir::borrowing::Component::Variant(0)]);
         assert!(data("certain").contains(&payload));
-        for name in ["optional", "early", "propagated", "opaque", "cycle"] {
+        for name in ["optional", "early", "propagated", "opaque"] {
             assert!(data(name).is_empty(), "{name}");
         }
         assert!(data("frozen").contains(&Port::Slot(Incoming::new(0, vec![]).contents(&[]))));
@@ -789,34 +795,6 @@ fn main()->I64{0}
             "loop_forward",
         ] {
             assert!(facts(name).data_when_present.is_empty(), "{name}");
-        }
-    }
-
-    #[test]
-    fn lifetime_first_join_does_not_erase_later_unverified_authority() {
-        let program = crate::check_source(
-            r#"
-enum Side{Missing,Bad,Good}
-fn ghost()->&'static mut I64{ghost()}
-fn cyclic['a](p:&'a mut I64)->&'a mut I64{cyclic(move p)}
-fn mixed(p:&'static mut I64,flag:Bool)->&'static mut I64{if flag{ghost()}else{move p}}
-fn combine(p:&'static mut I64,side:Side)->&'static mut I64{
-    match side{Side.Missing=>{ghost()},Side.Bad=>{cyclic(move p)},Side.Good=>{move p}}
-}
-fn main()->I64{0}
-"#,
-        )
-        .unwrap();
-        for name in ["mixed", "combine"] {
-            let id = program
-                .signatures
-                .iter()
-                .position(|s| s.name == name)
-                .unwrap();
-            let facts = &program.functions[id].capabilities;
-            assert!(facts.derived.is_empty(), "{name}");
-            assert!(facts.data_when_present.is_empty(), "{name}");
-            assert!(facts.data.is_empty(), "{name}");
         }
     }
 

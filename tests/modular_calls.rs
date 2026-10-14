@@ -105,6 +105,43 @@ fn main()->I64{exercise(true);exercise(false);0}
 }
 
 #[test]
+fn recursive_exclusive_results_have_the_same_data_contract_as_direct_results() {
+    let directory = Directory::new();
+    let source = r#"
+fn relay['a](value:&'a mut I64,count:I64)->&'a mut I64{
+    if count==0{value}else{other(value,count-1)}
+}
+fn other['a](value:&'a mut I64,count:I64)->&'a mut I64{relay(value,count)}
+fn direct['a](value:&'a mut I64,count:I64)->&'a mut I64{value}
+fn show(value:I64)->Unit{let _=print_i64(value);}
+fn main()->I64{
+    var a=1;var b=2;
+    let first=direct(&mut a,3);*first=7;show(*first);
+    let second=relay(&mut b,3);*second=9;show(*second);
+    0
+}
+"#;
+    check_source(source).unwrap();
+    let binary = directory.build(source, "recursive-data");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n9\n", b"");
+}
+
+#[test]
+fn required_exclusive_data_never_comes_from_a_rootless_cycle() {
+    for result in ["&'static mut I64", "Handle['static]"] {
+        let source = format!(
+            "struct Handle['a]{{value:&'a mut I64}}\n\
+             fn ghost()->{result}{{ghost()}}\nfn main()->I64{{0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("an uncalled definition must establish its present result DATA");
+        assert_eq!(error.code, "B002", "{}", error.message);
+        assert!(error.span.start < source.find("fn main").unwrap());
+    }
+}
+
+#[test]
 fn ordinary_results_are_ready_through_the_declared_interface() {
     let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=next;&mut **slot}\n";
     check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);*child=3;let n=*child;*slot=4;n+*slot}}")).unwrap();

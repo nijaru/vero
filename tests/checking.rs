@@ -1450,26 +1450,26 @@ let next=roundtrip(&mut *parent_b)
         check_source(&source)
             .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
     }
+    // Checked interface minima preserve the ready incoming source across
+    // recursive edges; these nonreturning cases are checked, not executed.
     for declarations in [
         "fn circular(value:&mut I64)->&mut I64{circular(move value)}",
-        // A direct return cannot certify a different ungrounded returning edge.
+        // Every returning edge is rooted in the supplied value.
         "fn circular(value:&mut I64)->&mut I64{if true{return move value}\ncircular(move value)}",
         "fn circular(value:&mut I64)->&mut I64{other(move value)}\nfn other(value:&mut I64)->&mut I64{circular(move value)}",
     ] {
-        rejects(
-            &format!(
-                r#"{declarations}
+        check_source(&format!(
+            r#"{declarations}
 fn main()->I64{{var value=1
 let parent=&mut value
 let child=&mut *parent
 let result=circular(move child)
 *result=7
 *parent}}"#
-            ),
-            "B002",
-        );
+        ))
+        .unwrap();
     }
-    // Recursion without an outgoing-authority obligation remains supported.
+    // Ordinary scalar recursion shares the same checked-program route.
     check_source("fn count(n:I64)->I64{if n==0{0}else{count(n-1)}}\nfn main()->I64{count(3)}")
         .unwrap();
 }

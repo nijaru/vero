@@ -552,15 +552,19 @@ Implicit argument-slot loans are call-local and cannot escape. Prepared argument
 retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Grounded body publication still separates DATA from qualified transport: DERIVED
-means transport from entitled explicit inputs whenever a role physically exists.
-Neither establishes presence or selects an owner. Directed Q remains local checker
+Finite exclusive descriptor ports have an interface minimum for conditional DATA
+and qualified transport. DERIVED means lineage from entitled explicit suppliers
+whenever a role physically exists, not identity with a selected owner. Calls conjoin
+before-call supplier evidence; no eligible supplier means no DATA, not a vacuous
+contract success. Producers validate both minima on every cleaned exit. Rooted
+recursive relays can therefore preserve their incoming entitlement without waiting
+for a private-body least fixed point. Neither minimum establishes physical presence. Directed Q remains local checker
 state, not an exported body permission matrix. Producers must prove finite known
 result capability routes usable together and against continuing caller slots on every
 cleaned exit, including routes below reference shells. Invocation grants the declared
 Slot→Result and Result→Result minimum to result-qualified views, never the inverse
-Result→Slot promise or a private Slot→Slot privilege. Modular DATA, opaque families,
-repeated elements, recursive borrowed schemas, and unknown destruction remain staged.
+Result→Slot promise or a private Slot→Slot privilege. Shared/repeated DATA, opaque
+family promises, recursive borrowed schemas, and unknown destruction remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit
@@ -668,16 +672,21 @@ singleton matching tags at each payload step, or an initialized root. A selected
 root can therefore discharge its earlier payload guard. Element facts prove neither
 physical presence nor distinct-instance authority: exclusive derivation and the
 declared result permission minimum remain finite-port-only. Original caller slots
-remain distinct from rebound pointers. Published DATA/DERIVED/family facts use
-grounded positive validation; cycles cannot bootstrap them. Directed permissions
-are not published facts. No DATA fact creates provenance, derivation, or permission.
+remain distinct from rebound pointers. The finite exclusive conditional DATA and
+DERIVED minima are required interface contracts, checked on every producer exit
+against actual supplier evidence. Other DATA and whole-family facts still use
+grounded positive publication; their cycles cannot bootstrap a promise. Directed
+permissions are not published facts. No DATA fact creates provenance, derivation,
+or permission.
 
 Call substitution includes every eligible supplier occurrence, even absent payloads
 and nested routes behind absent references. Eligibility follows the signature's
 origin, access, passing, and lending rules before filtering actual roots. Universal
-supply still requires every supplier. Conditional DATA instead combines the checked
-callee's when-present guarantee with every eligible input's when-present guarantee:
-well-formed actual inputs justify any output the callee produces. Verified absence
+supply still requires every supplier. Conditional DATA combines every eligible
+input's when-present guarantee with the checked boundary contract. For finite
+exclusive ports that contract is the required minimum; an empty eligible pool cannot
+supply it. Shared/repeated ports still depend on the callee's grounded guarantee.
+Well-formed actual inputs justify an output only within those contracts. Verified absence
 discharges only that conditional obligation; unknown/lifetime-only evidence remains
 unproved. Descendants require the conditional validity of every reference ancestor.
 The empty conditional conjunction proves no output absence or physical candidate.

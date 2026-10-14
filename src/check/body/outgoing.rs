@@ -149,6 +149,28 @@ impl FunctionChecker<'_> {
             frame.insert(Port::Slot(source), positions);
         }
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
+        // Finite exclusive ports promise conditional DATA and qualified
+        // lineage through the interface, even across recursive calls. Check
+        // every cleaned exit; the call's frozen suppliers still have to
+        // establish actual DATA, rather than a signature inventing a source.
+        for (port, derived) in &outcome.derived {
+            for (kind, permission) in [
+                (
+                    crate::check::authority::Requirement::Data,
+                    outcome.data_when_present[port].clone(),
+                ),
+                (
+                    crate::check::authority::Requirement::Derived,
+                    derived.clone(),
+                ),
+            ] {
+                self.proofs.accesses.push(crate::check::authority::Access {
+                    kind,
+                    permission,
+                    span,
+                });
+            }
+        }
         // A returned owner promises usable finite descriptors, including against
         // caller slots left live by this exit. Check that promise rather than
         // publishing a private, possibly weaker permission matrix to callers.
