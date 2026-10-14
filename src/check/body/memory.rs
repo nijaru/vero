@@ -469,37 +469,52 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
-        let mut unknown = Borrowing::default();
-        unknown.presence.complete(self.program, ty);
+    pub(super) fn presence_writes(&self, destination: &Place, ty: &Ty) -> BTreeSet<(Place, Ty)> {
         let exact = self.loans.exact_address(destination);
-        for mut target in self.loans.resolve(destination) {
-            let replacement = if exact {
-                &unknown.presence
-            } else {
-                // Coarse lending names retention storage, not a typed subobject
-                // address. Invalidate its whole owner without inventing a tag
-                // from the smaller referent type.
-                target.fields.clear();
-                let owner_ty = match &target.root {
-                    PlaceRoot::Local(local) => self.locals[*local].ty.clone(),
-                    PlaceRoot::Incoming(incoming) => {
-                        let Ty::Reference { referent, .. } =
-                            self.program.incoming_type(self.function, incoming)
-                        else {
-                            unreachable!("referent storage")
-                        };
-                        *referent
+        self.physical(destination)
+            .into_iter()
+            .map(|mut target| {
+                let ty = if exact {
+                    ty.clone()
+                } else {
+                    // Coarse lending names retention storage, not a typed subobject
+                    // address. Invalidate its whole owner without inventing a tag
+                    // from the smaller referent type.
+                    target.fields.clear();
+                    match &target.root {
+                        PlaceRoot::Local(local) => self.locals[*local].ty.clone(),
+                        PlaceRoot::Incoming(incoming) => {
+                            let Ty::Reference { referent, .. } =
+                                self.program.incoming_type(self.function, incoming)
+                            else {
+                                unreachable!("referent storage")
+                            };
+                            *referent
+                        }
+                        PlaceRoot::Temporary(span) => self.temporary_contents[span].ty.clone(),
+                        PlaceRoot::Through { .. } => unreachable!("canonical storage"),
                     }
-                    PlaceRoot::Temporary(span) => self.temporary_contents[span].ty.clone(),
-                    PlaceRoot::Through { .. } => unreachable!("canonical storage"),
                 };
-                unknown.presence = Default::default();
-                unknown.presence.complete(self.program, &owner_ty);
-                &unknown.presence
-            };
+                (target, ty)
+            })
+            .collect()
+    }
+
+    pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
+        let writes = self.presence_writes(destination, ty);
+        self.capabilities
+            .invalidate_referents(&writes.iter().map(|(place, _)| place.clone()).collect());
+        for (target, ty) in writes {
+            let mut unknown = Borrowing::default();
+            unknown.presence.complete(self.program, &ty);
             let stored = self.storage_mut(&target.root);
-            stored.presence.replace(&target.fields, replacement);
+            let roles = stored
+                .subtree(&target.fields)
+                .positions()
+                .cloned()
+                .collect();
+            stored.presence.replace(&target.fields, &unknown.presence);
+            self.capabilities.invalidate_storage_refinements(&roles);
         }
     }
 

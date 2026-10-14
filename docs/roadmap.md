@@ -77,8 +77,10 @@ Q matrices no longer grant caller privileges. Result-qualified observations pres
 selected branch relationships and survive unrelated sibling writes without granting
 underlying-slot authority. Conditional guard availability remains separate from Q.
 Ordinary preparation checks every known actual capability even through opaque
-formal parameters; generic identity no longer hides suspended inputs. This does not
-complete modular DATA/opaque-family effects, repeated/recursive referent schemas,
+formal parameters; generic identity no longer hides suspended inputs. Mutable shape
+invalidation also follows actual hidden exclusive paths, with Shared clamps and
+before-call targets. Hidden descriptor-content suppliers remain unfinished. This does
+not complete modular DATA/opaque-family effects, repeated/recursive referent schemas,
 unknown destruction, or matching migration.
 
 Migrate parameter headers, expressions, patterns, method receivers, checked calls,
@@ -185,6 +187,7 @@ Improve diagnostics alongside these changes. Primary and related spans, inferred
 versus expected types, acquisition choices, keeping-alive uses (including Drop),
 and structured machine output belong in the core compiler. Neither an editor
 parser nor a language server can become an alternate semantic authority.
+
 
 Measure optimized direct/indirect calls, small/large values, borrowed descriptors,
 container growth, generic cleanup, code size, and checker scaling. Vary program

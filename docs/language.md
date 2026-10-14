@@ -112,8 +112,11 @@ Local whole-value transport and initialized exchange preserve actual embedded lo
 readonly exposure, suspension, and caller-slot dependencies. Ordinary generic calls
 instead require the full usable envelope of every known actual type, just like
 nongeneric calls: an opaque parameter cannot hide a suspended embedded descriptor.
-Shared inputs require only shared exposure. Call outputs still use fixed field/source
-routes, including distinct occurrences of the same T.
+Shared inputs require only shared exposure. Mutable calls also invalidate known tags
+reachable through exclusive references hidden inside an actual T, including nested
+references. Shared paths do not supply that mutation authority. Hidden descriptor
+contents and their supplier contracts remain unfinished. Call outputs still use fixed
+field/source routes, including distinct occurrences of the same T.
 **Dropping or overwriting unknown non-Copy T is not implemented.** Variant/
 element family output routes and changing-source alternatives also reject T010.
 These are migration limitations, not a reason to require Copy/static/borrow-free

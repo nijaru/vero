@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod families_tests;
 
+mod shapes;
+
 use super::FunctionChecker;
 use crate::{
     check::call_header::CallHeader,
@@ -99,6 +101,8 @@ impl FunctionChecker<'_> {
                 *value,
             ));
         }
+
+        let shape_writes = self.mutation_shapes(&inputs, span);
 
         use super::capabilities::{Outgoing, Value};
         use crate::check::authority::proof::{Fact, Proof};
@@ -404,37 +408,17 @@ impl FunctionChecker<'_> {
             result.insert(path.clone(), [root]);
             result.locate(&path, [position]);
         }
-        // A mutable interface may replace any reachable owned sum, including
-        // borrow-free nodes with no descriptor-slot write. Keep before-call
-        // candidates frozen, then invalidate the entire destination shape.
-        for input in &inputs {
-            if input.passing != Passing::Shared
-                && let Ty::Reference {
-                    access: Access::Exclusive,
-                    referent,
-                    ..
-                } = &input.ty
-                && !input.roots.is_empty()
-            {
-                let place = crate::ir::Place {
-                    root: crate::ir::PlaceRoot::Through {
-                        storage: vec![],
-                        loans: input.roots.clone(),
-                        positions: input.positions.iter().cloned().collect(),
-                        access: Access::Exclusive,
-                        holder: None,
-                    },
-                    fields: vec![],
-                };
-                self.unknown_presence(&place, referent);
-            }
-        }
         self.capabilities.invoke(outgoing);
         for (target, path, graph) in family_writes {
             self.store_contents(&target, &path, &graph, false, span)?;
         }
         for (target, path, borrowing, weak) in writes {
             self.store_contents(&target, &path, &borrowing, weak, span)?;
+        }
+        // Freeze addresses before stores; widen shape afterwards so transported
+        // family contents cannot reinstall a pre-call tag refinement.
+        for (destination, ty) in shape_writes {
+            self.unknown_presence(&destination, &ty);
         }
         Ok(result)
     }

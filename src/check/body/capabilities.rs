@@ -149,6 +149,16 @@ impl Frame {
             })
     }
 
+    pub(super) fn invalidate_storage_refinements(&mut self, changed: &BTreeSet<Position>) {
+        self.exclusions
+            .retain(|(left, right)| !changed.contains(left) && !changed.contains(right));
+        self.selected_roles.retain(|view, source| {
+            !changed.contains(view)
+                && !changed.contains(source)
+                && !changed.contains(source.storage_role())
+        });
+    }
+
     pub fn coexist(&self, left: &BTreeSet<Position>, right: &BTreeSet<Position>) -> bool {
         left.is_empty()
             || right.is_empty()
@@ -640,11 +650,7 @@ impl Frame {
             .iter()
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
-        self.selected_roles.retain(|view, source| {
-            !fresh.contains(view)
-                && !fresh.contains(source)
-                && !fresh.contains(source.storage_role())
-        });
+        self.invalidate_storage_refinements(&fresh);
         let mut pairs = BTreeMap::new();
         for output in &outgoing {
             for (old, value) in &self.values {
@@ -723,8 +729,6 @@ impl Frame {
         }
         self.permissions
             .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
-        self.exclusions
-            .retain(|(left, right)| !fresh.contains(left) && !fresh.contains(right));
         self.permissions.extend(pairs);
         for output in outgoing {
             self.readonly.remove(&output.position);

@@ -177,8 +177,15 @@ independent of Q. A shared type DAG need not become an expanded authority tree. 
 prune declaration DATA suppliers or mutable effect schemas. Initialized exchange
 retains its root-storage entitlement rather than exercising embedded descriptors.
 
-Declaration effect schemas still stop at opaque T leaves rather than inventing
-representative references, presence, or invocation DATA. A call transports the actual family
+Declaration supplier schemas still stop at opaque T leaves rather than inventing
+representative references, presence, or invocation DATA. Shape invalidation separately
+interprets each captured actual family under its declared exposure. Before any slot
+changes, it freezes writable regions through owned fields and exclusive reference
+edges; Shared paths clamp traversal. Calls widen tags in those regions, invalidate
+changed observations, and retire current shape/holder exclusions without retargeting
+older loans. This includes nested hidden references and borrow-free sum targets.
+Hidden descriptor-content reconstruction is still unfinished; these shape effects
+do not establish a complete family DATA or mutable-slot contract. A call transports the actual family
 graph, preserving external/caller-slot anchors, suspension, and relationships.
 Readonly exposure clamps usable authority without changing descriptor identity.
 An all-exit route proposal chooses a fixed source and port, including distinct

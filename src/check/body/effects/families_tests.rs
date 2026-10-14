@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -175,6 +175,99 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
         );
         assert_eq!(incoming[0].family_graph.as_ref().unwrap(), &graph);
     });
+}
+
+#[test]
+fn family_mutation_widens_hidden_tags_but_shared_exposure_does_not() {
+    for (nested, borrowed) in [(false, false), (true, false), (false, true), (true, true)] {
+        with_checker(|checker, span| {
+            let enum_ty = Ty::Enum(0, vec![]);
+            checker.locals[0].ty = enum_ty.clone();
+            checker
+                .states
+                .get_mut(&0)
+                .unwrap()
+                .borrowing
+                .presence
+                .select(&[], 0);
+            let full = [Component::Variant(1)];
+            assert!(!checker.states[&0].borrowing.presence.may_contain(&full));
+            let pointer = checker.borrow_site(
+                &Place {
+                    root: PlaceRoot::Local(0),
+                    fields: vec![],
+                },
+                Access::Exclusive,
+                Site::Borrow(span),
+                Position::Local(10, vec![]),
+            );
+            let (pointer, referent) = if nested {
+                let ty = Ty::Record(1, vec![Argument::Origin(Origin::inferred(0, span, 0))]);
+                checker.locals.push(crate::ir::Local {
+                    name: "handle".into(),
+                    ty: ty.clone(),
+                    mutable: true,
+                    parameter: false,
+                    depth: 1,
+                });
+                let mut contents = Borrowing::default();
+                contents.embed(Component::Field(0), &pointer);
+                checker.bind(1, contents);
+                let outer = checker.borrow_site(
+                    &Place {
+                        root: PlaceRoot::Local(1),
+                        fields: vec![],
+                    },
+                    Access::Exclusive,
+                    Site::Adjustment(span),
+                    Position::Local(11, vec![]),
+                );
+                (outer, ty)
+            } else {
+                (pointer, enum_ty)
+            };
+            let actual = Ty::Reference {
+                origin: Origin::inferred(0, span, 0),
+                access: Access::Exclusive,
+                referent: Box::new(referent),
+            };
+            let formal = Ty::Parameter(TypeParameter {
+                owner: Owner::Function(2),
+                index: 0,
+            });
+            let operand = super::super::inputs::Operand {
+                ty: &actual,
+                borrowing: &pointer,
+                place: None,
+                span,
+            };
+            let readonly = checker.input_descriptors(0, Passing::Shared, &formal, operand);
+            assert!(checker.mutation_shapes(&readonly, span).is_empty());
+            assert!(!checker.states[&0].borrowing.presence.may_contain(&full));
+
+            let header = if borrowed {
+                let Ty::Reference { referent, .. } = &actual else {
+                    unreachable!()
+                };
+                CallHeader::new(
+                    checker.program,
+                    3,
+                    vec![(**referent).clone()],
+                    vec![Origin::inferred(0, span, 0)],
+                )
+            } else {
+                CallHeader::new(checker.program, 2, vec![actual.clone()], vec![])
+            };
+            let site = crate::ir::capabilities::CallSite::Source(span);
+            checker
+                .function_effects(&header, &[operand], &site)
+                .unwrap();
+            assert!(
+                checker.states[&0].borrowing.presence.may_contain(&full),
+                "a generic owning call can write the enum through its hidden Ex pointer"
+            );
+        });
+    }
 }
 
 #[test]

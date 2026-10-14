@@ -91,6 +91,8 @@ impl InputStorage {
 pub(super) struct Input {
     pub source: Incoming,
     pub ty: Ty,
+    // Interpretation of the captured occurrence, separate from formal suppliers.
+    pub actual: Ty,
     pub family_graph: Option<crate::ir::borrowing::Borrowing>,
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
@@ -166,6 +168,9 @@ impl FunctionChecker<'_> {
                     .expect("checked referent contents")
             });
             let borrowing = &state.borrowing;
+            let actual = self
+                .inference
+                .ty(&self.program.component_type(&state.actual, &path));
             if matches!(leaf, Ty::Parameter(_)) {
                 let mut graph = borrowing.subtree(&path);
                 if passing == Passing::Shared {
@@ -187,6 +192,7 @@ impl FunctionChecker<'_> {
                 inputs.push(Input {
                     source,
                     ty: leaf,
+                    actual,
                     roots,
                     positions,
                     passing,
@@ -275,6 +281,7 @@ impl FunctionChecker<'_> {
             inputs.push(Input {
                 source,
                 ty: leaf,
+                actual,
                 family_graph: None,
                 roots,
                 positions,
