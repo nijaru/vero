@@ -188,6 +188,9 @@ versus expected types, acquisition choices, keeping-alive uses (including Drop),
 and structured machine output belong in the core compiler. Neither an editor
 parser nor a language server can become an alternate semantic authority.
 
+Refine formatter layout once syntax stabilizes, using edited examples to guide
+vertical spacing rather than applying a blanket rule after closing braces.
+
 
 Measure optimized direct/indirect calls, small/large values, borrowed descriptors,
 container growth, generic cleanup, code size, and checker scaling. Vary program
