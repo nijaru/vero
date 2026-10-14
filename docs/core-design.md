@@ -182,6 +182,12 @@ There is no separate nonowning read convention. A value argument copies or moves
 a reference argument is an explicitly prepared descriptor. Physical by-address
 passing of an owned value does not turn it into a shared source borrow. Read-heavy
 APIs should use shared references or borrowed descriptors by value as appropriate.
+An existing shared reference can be passed directly to a shared-reference parameter;
+borrowing its binding instead adds a descriptor-storage layer. Ordinary inspectors
+should not require that layer without a reason: Copy views travel by value, while
+&mut &T expressly permits replacing a caller's reference, not modifying T. Keep
+reference types compositional; no distinct Ref constructor or automatic flattening
+is needed to erase this real storage distinction.
 
 Ordinary arguments do not implicitly borrow, dereference through arbitrary shells,
 or reborrow an existing exclusive descriptor. `f(parent)` transfers that descriptor;
@@ -582,6 +588,12 @@ nonoverlapping retained items through owned remainder state and checked splittin
 Filtering lenders require location-sensitive loans: a rejected candidate and its
 destruction end before the next call, while an accepted return preserves its loan.
 This is part of delivery, not optional precision after declaring lending supported.
+A generic nonconsuming predicate may accept &Item; Item = &T then legitimately gives
+&&T. Do not silently specialize that contract to pass &T, or require Copy merely
+to remove nesting. Ordinary borrowed-item APIs may instead expose a narrow referent
+inspector or an explicit adapter. Qualify both ownership kinds and callback/helper
+composition before freezing such APIs, rather than making incidental nesting the
+only user-facing path.
 
 ### Specialization, operators, and interface identity
 

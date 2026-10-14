@@ -198,6 +198,15 @@ manufacture mutable access or prolong a temporary owner.
 
 ## Continuing slots and origin adaptation
 
+An inspector taking &T accepts an existing shared descriptor directly; asking the
+caller to borrow that descriptor instead yields &&T and is a different contract.
+Contrast inspecting T with inspecting its descriptor slot, and redirecting a
+caller-owned reference through &mut &T. Copy view inputs need no enclosing borrow
+merely to avoid duplicating their referents. A generic nonconsuming predicate taking
+&Item must still work for both owned non-Copy Item and Item = &T; test explicit
+referent adapters without silently flattening the generic contract or adding Copy.
+These are authoring obligations, not evidence of implemented iterator/callback APIs.
+
 An exclusive child derived from `&'slot mut &'data mut T` must not outlive the
 outer slot loan. A shared descriptor copied from a slot may retain its own data
 origin. Replacing the stored exclusive descriptor with an initialized replacement

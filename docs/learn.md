@@ -67,6 +67,19 @@ Only dot receivers adjust automatically: `data.len()` can borrow its receiver.
 A free or qualified call still supplies the declared argument type explicitly.
 See [methods](language.md#inherent-methods).
 
+Pass an existing shared reference directly when that is what the function needs:
+
+```vero
+let borrowed = &data
+let length = measure(borrowed)
+```
+
+`measure(&borrowed)` would borrow the reference's binding and produce `&&Bytes`,
+not the `&Bytes` that measure expects. Nested references are useful when an API
+really needs descriptor storage: `&mut &T` can replace which T a caller's reference
+identifies; it does not permit modifying T. A Copy view such as ByteView can also
+travel by value without copying its bytes.
+
 ## A retained view keeps its storage protected
 
 If a view is used after an attempted mutation or move of its owner, that later use
