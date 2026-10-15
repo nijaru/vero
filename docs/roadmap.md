@@ -124,19 +124,28 @@ diagnoses. Make checked public contracts and derived type properties inspectable
 apart from bodies, using the same checked program; do not introduce a separate
 specification input or semantic checker merely to support interface review.
 
-Qualify helper extraction, generic wrapping, and callback substitution against the
-same public contract as facilities arrive. For field-disjoint helpers, use narrow
-references and named view records first; a broad &mut Self signature cannot recover
-private-body privileges. Evaluate explicit public access views and
-mutability-parametric accessors against representative multi-field/private-field
-APIs now, rather than waiting for full migration. Compare declaration contracts, referent/cleanup independence, source
-ceremony, representation, and checker cost with narrow references and named views.
-Adopt a correction when those comparisons justify it; unrelated implementation
-backlog is not a veto. Syntax remains undecided until its complete contract is clear.
-Do not qualify composition by adding Copy/static bounds, hidden clones, boxing, or
-unsafe escapes.
-The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
-own the accept/reject relationships; general view-type syntax remains unadopted.
+Deliver the accepted [named access views](core-design.md#named-access-views) and
+checked narrow hook access before stabilizing affected owner APIs. Keep them on the
+same acquisition/call/cleanup path: view-specific validity and suppliers, captured
+addresses, actual referent dependencies, public containment/disjointness facts, and
+recursive field cleanup. Qualify a private-field processor and a counter-only Drop
+hook without forcing callers to construct reference records or restructure ownership
+merely to avoid irrelevant cleanup dependencies. Narrow references and ordinary
+borrowed records remain useful, not mandatory workarounds for these tasks.
+
+Deliver finite trait view requirements with traits in section 3; a concrete-only
+prototype does not qualify generic helper/callback composition. Select declaration
+and borrow spelling against the [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks),
+then migrate checking, checked IR, native descriptors, diagnostics, and the current
+reference together. Until then neither accepted contracts nor illustrative names
+establish compiler support. Measure declaration ceremony, descriptor passing, and
+checker scaling; do not obtain acceptance by adding Copy/static bounds, hidden
+clones, boxing, unsafe escapes, or private-body privileges.
+
+Mutability-parametric accessors remain an investigation, not part of this adoption.
+Require real shared/exclusive accessor duplication before adding another parameter
+dimension. Scoped computed writeback remains a separate question in section 5;
+projections do not themselves fix a broad whole-owner access contract.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.

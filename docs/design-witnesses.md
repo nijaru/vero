@@ -343,13 +343,46 @@ referents or cleanup effects: different field addresses alone cannot qualify it.
 Repeated awkward decomposition is evidence for reviewing the public API, not for
 silently adding private-body permissions.
 
-Use a message processor retaining access to pending input while helpers update
-statistics and consult configuration. Compare narrow inputs with a named borrowed
-view, including an API over private owner fields. When draining iteration is available,
-preserve message order, buffer reuse, and cleanup; swapping in a new buffer, popping
-in reverse order, or cloning messages is not the same task. Review multi-field view
-construction and native passing costs before deciding whether explicit access views
-justify new syntax. Distinct field sets alone do not prove independent referents.
+Use a message processor with private pending-input, statistics, and configuration
+storage. Publish named access views and their checked independence, not the private
+field paths. Retaining a message from the pending-input view while a helper updates
+the accounting view and reads the configuration view must work without reconstructing
+a reference record at each call. Repeat through a generic trait helper and a callback
+using those same declared views. A broader whole-owner callback is not substitutable;
+a harmless known body must not repair its incompatible contract.
+
+Include a view spanning multiple stored fields and a contained view selecting a
+nested record subtree. Reborrowing a declared contained view preserves its backing
+owner and dependencies; widening to an ungranted field rejects. Public clients must
+not gain independence from different view names alone. An implementation violating
+promised containment or disjointness rejects even if no client currently exercises
+it. Selecting a scalar-only view must not require an excluded borrowed field to
+outlive that view, or retype invariant owner arguments to manufacture validity.
+An empty view cannot be formed from a moved-out owner or bypass invalid loaded
+pointer ancestors merely because its selected field set has no obligations.
+
+When draining iteration is available, preserve message order, buffer reuse, and
+cleanup; swapping in a new buffer, popping in reverse order, or cloning messages is
+not the same task. Distinct selected storage alone does not prove independent
+referents. Retain a contrasting rejection where an embedded reference, callback, or
+cleanup effect reaches the supposedly independent data. Qualify one-pointer passing,
+no hidden allocation/clone/dispatch, and checker scaling rather than assume them
+from the surface notation.
+
+For cleanup precision, keep one guard with a counter reference and an unrelated
+ByteView. Declare its hook access through a counter-only view and increment the
+counter in the hook. After the ByteView's last explicit use, modifying or disposing of
+its byte owner before guard cleanup must accept: plain ByteView destruction does
+not inspect bytes. The counter remains unavailable for conflicting access until
+the hook runs at lexical cleanup, not earlier. The same hook with the default
+whole-value contract still retains both dependencies, regardless of its body.
+
+Replace the excluded ByteView with an observing guard, or a captured resource whose
+cleanup can observe those bytes: that later field cleanup must still prevent the
+conflicting mutation/disposal. Unknown non-Copy field cleanup retains its universal
+obligations. Neither a narrow outer hook nor storage-disjoint view names waive those
+uses. Ordinary owning calls still require usable whole inputs; this facility does
+not turn them into transport-only operations.
 
 For computed-access alternatives, compare editing an angle in degrees with storing
 radians, and contrast it with a validated update whose commit can fail. Account for

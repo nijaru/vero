@@ -603,6 +603,8 @@ Origin-only Drop must cover all nominal origins under exactly its nominal bounds
 with an independent elided receiver origin;
 conditional/specialized and type-parameterized Drop implementations are unsupported.
 
+Named access views and explicitly narrowed Drop hooks are accepted in the
+[core design](core-design.md#named-access-views), but neither is implemented. Current
 Drop conservatively uses the entire typed value, including borrowed referents, even
 with an empty body. Those dependencies remain live until actual cleanup. A local
 moved on only some continuing paths cannot be read, but any remaining initialized

@@ -248,6 +248,64 @@ Compatible parent access resumes when children cease to be live. Descriptor
 relocation preserves lineage, rather than retargeting children or creating rights.
 The whole owner cannot move while a loan into its storage remains live.
 
+### Named access views
+
+Named access views are an accepted addition to the reference model. They let an
+interface borrow a defined part of one nominal owner without exposing private
+field names or requiring a record of separate references at every call. They are
+borrow-only access restrictions, not owned partial values or general effect rows.
+Declaration and borrow spelling remain to be selected against the authoring
+witnesses; this section fixes their meaning, not executable syntax.
+
+The defining module maps each view to a finite set of stored record/tuple-field
+subtrees. Paths cannot traverse a reference, collection element, variant selection,
+or unknown representation. Overlapping groups are allowed. Public declarations
+expose view identities and promised containment/disjointness relationships; the
+compiler verifies those promises against the mappings: containment requires subtree
+coverage, and disjointness requires nonoverlapping selected storage. Clients of
+opaque views cannot infer extra independence from an unpublished mapping. The
+defining module can still use its visible field paths. Views grant access, not field visibility.
+
+A shared or exclusive view descriptor has an ordinary origin and owns no part of
+the referent. Shared descriptors are Copy; exclusive descriptors are affine.
+Access is restricted to the selected subtrees. Shared access still cannot exercise
+embedded exclusive descriptors. A view cannot recover whole Self, acquire/copy the
+whole owner, replace it, or call a method requiring broader access. It may reborrow
+an equal or provably contained view. Explicit borrow/reborrow formation and bounded
+receiver adjustment can select a view from context; ordinary arguments still do
+not implicitly borrow, and no operation silently widens a view.
+
+Formation requires a definitely present backing owner, initialized selected subtrees,
+and their published validity requirements, not usable contents of excluded fields.
+An empty selection does not establish an absent owner's existence. Loaded descriptor
+ancestors and inherited storage guards remain required; selection cannot make an
+invalid pointer to the owner usable. The descriptor retains the backing storage
+and every selected referent dependency; excluded fields do not acquire an implied
+outlives requirement merely from the owner type appearing in the descriptor. Selection does not retype the owner or relax invariant type
+arguments. Nominal declaration bounds still apply. Per-view origin/type
+dependencies and compatibility promises are checked interface properties, including
+when derived from private fields. Changing them can break clients despite unchanged
+method spelling. Neither an origin name nor an opaque view name proves disjointness.
+
+Disjoint views separate selected storage, not arbitrary referents, callbacks, or
+cleanup effects reachable through it. Those dependencies keep their ordinary loans
+and guards. A loan prevents movement/replacement of its backing owner, not unrelated
+access to an excluded sibling field. A function body is checked once with only its
+declared access; returning or storing a view retains its real storage dependency.
+Result suppliers and mutable-call invalidation are limited to the declared access,
+including its reachable dependencies, never recovered from a particular body.
+
+[Trait requirements](#traits-and-associated-families) carry the same contracts across
+unknown Self. Mixed shared/exclusive field modes use separate view arguments or an
+ordinary borrowed record; arbitrary view-set variables, public field-set expressions,
+and automatic whole-Self recovery are not adopted.
+
+The representation is one base pointer with compile-time selection information;
+forming/passing a view must not allocate, clone, or add dynamic dispatch. Native
+lowering must not exercise excluded fields or attach whole-owner access assumptions.
+This is a representation requirement to qualify, not a measured zero-cost claim.
+[Cleanup](#8-cleanup-and-fallible-completion) reuses these restrictions for hook access.
+
 ### Origin syntax and inference
 
 `'a: 'b` means a outlives b; `T: 'a` means T's embedded borrowing is valid throughout
@@ -326,7 +384,9 @@ writable facts. It requires validity through the actual destruction point, not
 Copy/static/borrow-free bounds. Calls and cleanup must be compatible with held
 results. The universal owning contract rules out inputs whose suspended resources
 would require hidden special treatment. Plain descriptor cleanup does not
-implicitly dereference; a custom Drop conservatively uses its whole typed value.
+implicitly dereference. A custom Drop without an explicit access view uses its
+whole typed value; a narrowed hook still includes all automatic field cleanup
+under the [cleanup contract](#8-cleanup-and-fallible-completion).
 
 ### Storage and variance
 
@@ -553,6 +613,15 @@ cannot depend on private field names. Declared supertrait requirements are ordin
 bound implications; cycles that cannot be grounded diagnose. Default method bodies
 are checked once under the trait's assumptions, not by examining later implementations.
 
+Traits may declare finite named access-view members and containment/disjointness
+requirements. Implementations map them to checked views of their nominal Self and
+must satisfy every promised relationship and validity contract. Qualified member
+identity resolves same-named views from different traits; this is not arbitrary
+associated set computation. Generic bodies use only declared relationships and
+per-view validity requirements, not full Self validity or an implementation's field
+layout. A callback requiring whole Self cannot be substituted for one promised only
+a view. No specialization may recover broader access.
+
 Each trait implementation selects its ordinary associated types. Associated families
 may bind origins with an explicit admissible domain. Type-parameterized associated
 families and unrestricted higher-kinded types are outside the initial family subset.
@@ -632,16 +701,18 @@ of structural equality/order, unchecked algebraic laws, or allocation-freedom fo
 from implementing one of these ordinary methods.
 
 Checked interface identity includes types, origin/domain bounds, associated members,
-public conditional Copy/variance, must-use, callable contracts, and any promised
-layout/effect properties. Changes to private fields may change a published derived
-type property; tools must expose that change. Body-only optimization facts cannot
+public conditional Copy/variance, named access-view identities and dependency/
+compatibility contracts, cleanup access, must-use, callable contracts, and any
+promised layout/effect properties. Changes to private fields may change a published
+derived type property; tools must expose that change. Body-only optimization facts cannot
 silently strengthen an ordinary callable interface.
 
 ## 7. Callables and closure environments
 
 ### Receiver adjustment and function values
 
-A named method declares its self parameter: owned `Self`, `&Self`, or `&mut Self`.
+A named method declares its self parameter: owned `Self`, `&Self`, `&mut Self`,
+or a shared/exclusive named access view of Self.
 Dot invocation acquires an owning receiver, creates/copies an appropriate shared
 receiver descriptor, or explicitly elaborates an exclusive reborrow. It does not
 invent a writable descriptor slot or take an affine value out of borrowed storage.
@@ -764,22 +835,38 @@ host panic, and process termination do not unwind or promise cleanup. Hosted def
 traps report best-effort source locations and status 70; that status is not a language
 requirement on future embedding/freestanding hosts.
 
-Drop is a reserved checked trait with `fn drop(self: &mut Self) -> Unit`, one defining
-implementation covering every nominal instantiation under exactly its bounds.
-No specialization or stronger Copy requirement is allowed. The hook runs before
-field cleanup and cannot consume self, leave uninitialized fields, or return an
-error. It may replace initialized fields. Cleanup receives temporary writable
-permission even for an immutable owner; this does not authorize ordinary mutation
-through shared access. Hooks are not directly callable. Ordinary `drop[T](value:T)`
-consumes a value, distinct from exposing the hook; on Copy inputs it drops the
-acquired copy, not the original binding.
+Drop is a reserved checked trait, with one defining implementation covering every
+nominal instantiation under exactly its bounds. The default hook contract is
+`fn drop(self: &mut Self) -> Unit`. An implementation may instead explicitly restrict
+its receiver to one named exclusive access view of Self. Its body, including indirect
+calls and callbacks, is checked against that view; harmlessness is not inferred
+from the body or asserted by an unchecked annotation. No specialization or stronger
+Copy requirement is allowed.
 
-A custom destructor conservatively may use all capabilities in its typed value,
-including callbacks and trait methods. Generic destruction obeys the same rule,
-with writable refinements invalidated as for ordinary calls. Generated field cleanup
-does not dereference plain descriptors. Borrowed validity lasts through actual
-cleanup uses, not merely the final explicit read. An unavailable/suspended capability
-cannot be made usable by running Drop or by erasing T.
+The hook runs before field cleanup and cannot consume self, leave uninitialized
+fields, or return an error. It may replace initialized fields within its access.
+Narrowing does not relax the custom-Drop ancestor restriction on owned field
+extraction. Cleanup receives temporary writable permission even for an immutable
+owner; this does not authorize ordinary mutation through shared access. Hooks are
+not directly callable. Ordinary `drop[T](value:T)` consumes a value, distinct from
+exposing the hook; on Copy inputs it drops the acquired copy, not the original.
+
+Effective cleanup access is the declared hook access followed by recursive cleanup
+of every initialized field, using post-hook contents and the ordinary field order.
+A whole-value hook may use all typed capabilities, including callbacks and trait
+methods. A narrowed hook does not retain an excluded plain descriptor's referent
+merely to destroy that descriptor. An excluded guard, closure, collection element,
+or unknown T still contributes its actual or conservatively permitted cleanup uses.
+Narrowing cannot erase those obligations or waive an initialized field's destruction.
+
+Unknown owned T retains the conservative cleanup contract of its declared bounds;
+a particular instantiation's narrower hook cannot weaken the generic body's
+obligations. Writable refinements invalidate as for ordinary calls. Generated field
+cleanup does not dereference plain descriptors. Borrowed validity lasts through
+actual cleanup uses, not merely the final explicit
+read. An unavailable/suspended required capability cannot be made usable by running
+Drop or erasing T. A narrower cleanup contract does not relax ordinary owning-input
+readiness: passing the whole owner remains a different operation.
 
 Flush, finish, close, and commit are explicit fallible operations. Their failure
 contracts identify any live returned state; ownership alone does not prove retryability.
@@ -996,8 +1083,9 @@ foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their u
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
 value/reference matching, bounded field transfer, direct-call reservations, associated
-families, general return opacity, Usize sizes, and ordinary library composition are
-accepted decisions. Algorithm selection and their qualification are remaining work,
+families, named access views with checked hook access, general return opacity,
+Usize sizes, and ordinary library composition are accepted decisions. Algorithm
+selection and their qualification are remaining work,
 not unresolved votes between old and new semantics. A concrete counterexample can
 reopen a contract; change this owner explicitly before implementing another meaning.
 Ordinary-authoring failures and material cost can contradict the goals without
