@@ -1,22 +1,10 @@
 # Borrowed-buffer pipeline stress test
 
-**Design-only source, not runnable or compiler-qualified.** This tests the proposed
-uniform-acquisition revision against complete library code. It is not a showcase,
-a new accepted specification, or evidence that a compiler recognizes the syntax.
-No `vero check/run` command is currently expected to succeed on these files.
-
-The [core contract](../../core-design.md) at `1470e83` still chooses permissive local
-transport, explicit restoration and universally releasing destruction. This candidate
-instead requires type-promised usability at all owning acquisitions and ordinary
-borrows/exchanges, permits ordinary RAII transfer of ready borrowing values, omits
-routine `restores` clauses, and infers shared read captures even for Copy values.
-Explicit ownership/exclusivity spellings are unchanged: `[move x]`, `[move var x]`,
-`[&x]` and `[&mut x]`. The old bare `[x]` read-capture shorthand becomes redundant;
-this candidate omits it rather than giving it another meaning. The core owner must
-be reconciled before adopting these choices; this specimen must not silently override it.
-Readiness is access-relative: a shared borrow requires shared usability, not the
-exclusive rights of the owned value. A caller can remain suspended while an actual
-returned loan is live; ending a call alone does not release retained loans.
+**Design-only source, not runnable or compiler-qualified.** This stresses the
+[chosen core](../../core-design.md) with complete libraries and failure paths, not
+a feature showcase or a second specification. No `vero check/run` command is currently
+expected to succeed. Composition failures may reopen the core; expected outcomes must
+not be weakened merely to fit the compiler.
 
 ## Read the program
 
@@ -99,19 +87,19 @@ release contract and evidence; replacing Memory with a file is not automatic qua
 
 ## Standard-library boundary
 
-The source relies on ordinary proposed standard operations rather than implementing
+The source relies on ordinary accepted standard operations rather than implementing
 allocation or raw slice formation here:
 
 - Array/list/slice indexing, view/view_mut, len, slice, empty construction and fallible
   list insertion follow [the container contract](../../core-design.md#4-nominal-data-and-ordinary-containers).
 - `replace` moves the initialized old owner; it does not destroy it or permit acquiring
-  an otherwise suspended value under this candidate. Direct-call reservations retain
+  an otherwise suspended value. Direct-call reservations retain
   the core's capture/activation/cancellation distinction.
 - Option.as_ref/as_mut borrow a present payload through the receiver. Consuming
   Option.unwrap returns that actual payload or traps on None. They are ordinary
   library methods with those required contracts, not delivered APIs or extra
-  privileged ownership mechanisms. The accepted core does not yet spell these
-  Option methods; their library surface needs reconciliation too.
+  privileged ownership mechanisms. The core owns their required surface; the current
+  compiler has not delivered it.
 - Result.map_err consumes the result and prepared callable, invoking it only for Err;
   constructors select explicit error variants. Numeric conversion is explicit.
 
@@ -127,31 +115,28 @@ resource reuse and failure ownership for claimed behavior-preserving refactors.
 Do not repair a rejection by adding Copy/static bounds, hidden cloning/boxing,
 replacing the reusable buffer, or inferring permissions from the selected body.
 
-The principal unresolved model obligation is **abstract rejected-item recovery**:
-`next_selected` must typecheck for the declared Source/Message interfaces, not only
-Framed. Uniform acquisition, the outer descriptor-slot lease bound, and retained
-loans in continuing storage must justify that reuse without a hidden restoration
-promise. A narrower implementation or success of a concrete Frame translation is
-not enough. Returning the accepted family item also needs branch-sensitive loan
-ending; a count-only filter does not cover it.
+The principal Vero qualification gap is **abstract rejected-item recovery**:
+`next_selected` must check once under Source/Message, not specialize Framed or assume
+that destroying a wrapper releases all its loans. The core's [acquisition/retention
+argument](../../core-design.md#acquisition-retention-and-recovery) distinguishes
+borrowed-current-storage children from long children of detached owners. Its
+implementation must preserve those dependencies through unknown calls and complete
+cleanup, then justify the retry edge. Returning the accepted opaque Item['s] is a
+distinct obligation; a count-only loop cannot cover it.
 
-The candidate argument has two routes to check. A child derived through borrowed
-source storage remains bounded by that storage lease and cannot enter a longer
-fixed-origin slot. A displaced owned descriptor may retain its original data origin,
-but its now-suspended parent cannot be acquired back into the source. Moving a ready
-independent descriptor, as Lease does, remains allowed. Every implementation of the
-family must work over its whole declared domain: an implementation cannot exploit
-one call's coincident origins or add an inverse outlives bound. This is the reasoning
-to validate operationally, not a replacement for checking the abstract program.
+The shorthand F/A bounds introduce independent invocation origins. For covariant
+Record with Bool output, and borrow-free Stats/Config with Unit output, public
+origin-shortening adaptation must work through generic wrappers as through direct
+function values. Apparent signature similarity or an explicit adapter's success
+alone is insufficient. Opaque invariant family arguments keep their explicit indices.
 
-The source also makes an existing syntax cost visible: Lease.get/get_mut name their
-receiver origin explicitly because both the receiver and pool origin occur in the
-input. The core's output-elision rule gives self no priority. The specimen follows
-that rule instead of inferring a relationship from the method body.
+Lease.get/get_mut and Frame.decode use sole-outer-reference output elision. Extracted
+free helpers get the same relationship. An independently valid shared-data result
+instead needs its explicit data origin; the default never consults the body.
 
-Additional boundary risks are callback-domain compatibility and cleanup that transfers
-ready borrowed resources versus cleanup that tries to reinstall a suspended parent.
-The mutations distinguish them. Rejecting the latter does not establish that all
-physically safe transport is supported; that loss is a deliberate candidate trade-off.
+Additional risks are fixed-origin callback substitution and cleanup that tries to
+reinstall a suspended parent. Returning a ready borrowed descriptor to a pool is
+legal and retains its backing loan. Physically safe suspended relocation still
+rejects, deliberately. The mutations distinguish these cases.
 
 No benchmark, broad learnability claim or soundness proof follows from this source.

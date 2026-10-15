@@ -13,8 +13,8 @@ syntax/meaning, combined contracts, and explicit exclusions. Compiler support an
 empirical qualification are not prerequisites for those decisions. Do not carry
 competing source spellings or conditional feature proposals into implementation.
 
-The next work is the runnable compiler migration below, including bounded restoration,
-complete destruction release, and relational whole-descriptor transport. Keep the
+The next work is the runnable compiler migration below: uniform ready acquisition,
+ordinary borrowing-resource destruction, and relational whole-descriptor transport. Keep the
 [design witnesses](design-witnesses.md) as predetermined outcomes, not observations
 retrofitted to compiler behavior. The language reference stays on actual support.
 Concrete contradictions, material authoring friction, or unacceptable costs can revise
@@ -82,15 +82,16 @@ and general return-position opacity have chosen syntax and contracts.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 now exercises initialized owned fields, descriptor lineage, call reservations,
-conservative destruction, and held results. It does not yet model the new restoration
-and complete-destruction release contracts. Bounded slot scenarios distinguish
+conservative destruction, and held results. Its local/initialized-exchange transport
+still reflects the earlier baseline, not uniform acquisition or ordinary borrowed
+resource publication from Drop. Bounded slot scenarios distinguish
 lending, shared descriptor copies, and initialized exchange, including inherited
 storage dependencies and shared-access clamps. It is not wired into source checking
 or native lowering.
 
 Before replacing access checking, complete its executable model for initialized
-places, loan liveness, call reservation/activation, entry-anchored restoration,
-complete destruction release, unknown destruction, and returned dependencies. A small model should reject an escaping reservation, conflicting
+places, access-relative readiness at every acquisition, loan liveness, reservation/
+activation, unknown destruction, borrowed-resource transfer, and returned dependencies. A small model should reject an escaping reservation, conflicting
 activation, and cleanup that invalidates a held result. Counterexamples can revise
 the core contract; passing a finite model is not a soundness proof or a native route.
 Do not make the model a second production evaluator.
@@ -128,8 +129,8 @@ Complete interface-only DATA and hidden effects beyond the bounded finite caller
 reconstruction, then extend
 family/result envelopes beyond their finite whole-value closure. Qualify generic
 discard, chooser, replacement, and container error recovery
-with unknown non-Copy T. Carry restoration/release obligations through frozen values,
-affine permutations, replacement, joins, indirect calls, and complete field cleanup.
+with unknown non-Copy T. Carry readiness, real dependencies, and correlated affine
+permutations through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.
@@ -147,35 +148,35 @@ migration. Preserve the new disposal timing and explicit Copy promises in caller
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 
-### Restoration and ordinary borrowed-part delivery
+### Uniform acquisition and ordinary borrowed-part delivery
 
 Public named access views, narrowed hooks, mutability-parametric accessors, and
 computed/yielding projections are excluded from the chosen baseline. Implement
 ordinary split-part factories and composed guards, not a speculative field-set system.
 The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
-include the complete private-field processor through generic facets and callbacks.
+and [pipeline specimen](specimens/streaming-pipeline/README.md) exercise these APIs.
 
-1. Implement the selected `restores(...)` clause in the one checked call contract,
-   including entry identities, returned-loan conditions, callable compatibility,
-   and all normal exits. Parsing without checking its promise is not support.
-2. Complete type-derived whole transport, including same-typed affine permutations.
-   Keep genuine displacement/optional extraction and fresh lenders conservative;
-   neither blanket continuing-slot readiness nor a harmless body repairs them.
-3. Enforce complete destruction's release contract through hooks and all fields.
-   Reject poisoning a detached source or publishing a responsible loan into new
-   surviving storage. Preserve existing independent descendants, held values,
-   conditional initialization, actual cleanup access, and lexical timing. A final
-   ready hook representation alone is not sufficient.
-4. Qualify abstract mutable facets, restoring callbacks, and rejected non-Copy lending
-   items with section 3. Generic families require their full declaration-compatible
-   source closure; finite current cases are not proof of the open boundary.
+1. Apply one readiness predicate to owning Copy/Move acquisition in locals,
+   aggregates, patterns, captures, calls, and returns. Check ordinary reference
+   creation for its promised access; check deferred references at activation.
+   Remove suspended local transport and storage-only swap/replace entitlements.
+2. Preserve whole-descriptor identities and same-typed affine permutations.
+   Distinguish borrowed-slot lending from detached ready owners. An independent
+   long child can survive, but its suspended parent cannot be reacquired.
+3. Check Drop and all post-hook fields as ordinary ordered effects. Permit ready
+   borrowed-resource return to a surviving pool; preserve the backing loan there.
+   Carrier destruction must not erase surviving descendants or storage leases.
+   Retain held values, conditional initialization, and actual cleanup access.
+4. Qualify the abstract returning filter, not just concrete Frame or count-only
+   controls. Accepted opaque family items retain their index; rejected complete
+   cleanup must leave no receiver-dependent retainer before retry. Preserve the
+   full family domain, without a restoration clause or inverse-origin shortcut.
 
-Each delivered slice includes source checking, native lowering, related-span
-diagnostics, the current-reference update, affected CLI paths, and required gates.
-Do not claim support from draft IR, replace restoration with returned-context
-boilerplate, or add Copy/static/boxing/unsafe workarounds to the accepted witnesses.
-The [core contract](core-design.md#restoration-contracts) owns meaning; this sequence
-chooses implementation order, not another design qualification gate.
+Each delivered slice includes checking, native lowering, causal diagnostics,
+the current-reference update, affected CLI paths, and required gates. Do not claim
+support from draft IR or add Copy/static/boxing/unsafe workarounds, context threading,
+or unconditional ready-on-return resets. The [core contract](core-design.md#acquisition-retention-and-recovery)
+owns meaning; this sequence chooses implementation order, not another specification.
 
 ### Source migration is semantic, not textual
 
@@ -191,6 +192,11 @@ chooses implementation order, not another design qualification gate.
 | U64 resident length/index/capacity | Usize; preserve fixed widths for file/wire/domain quantities |
 | Private direct-call authority facts | Ordinary interface guarantees; do not leak target-specific permissions |
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
+| Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
+| Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
+| Copy-else-shared inferred capture | Always shared; `[x]`/`[var x]` explicitly acquire owned storage |
+| Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `move fn` means consuming invocation only |
+| Body-inferred closure invocation | `fn` shared, `mut fn` exclusive, `move fn` consuming, or explicit Env receiver |
 
 Migrate the standard library, examples, diagnostics, and tests with each change.
 Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old
@@ -216,9 +222,9 @@ not merely because a construct is unimplemented.
 
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, declaration-fixed read captures, explicit
-`[&x]`/owning/exclusive captures, first-order origin binders, restoring callable
-contracts, and no hidden heap promotion. Receiver lending uses actual environment storage. General
+public dependency/variance properties, always-shared inferred captures, explicit
+owned/writable/shared/exclusive entries, visible invocation access, first-order
+origin binders, full-domain interface adaptation, and no hidden heap promotion. Receiver lending uses actual environment storage. General
 opaque returns and associated type equalities must support ordinary library adapters,
 not just closures with fixed scalar signatures.
 
@@ -302,8 +308,8 @@ projections, general authority/effect-row language, transport-only callable cont
 allocation-reusing lifetime reset, exposure-specific invariant retyping, pinning,
 deep higher-rank polymorphism, type-parameterized associated families, or implicit
 dynamic objects are adopted. These are explicit scope decisions with reconsideration
-conditions above, not forgotten design questions. Bounded explicit `restores` and
-the reserved destruction release contract are included, not a general effects DSL.
+conditions above, not forgotten design questions. Neither routine restoration
+clauses nor a universal releasing-Drop restriction is part of this baseline.
 Algorithm/ABI details and future platform contracts remain evidence gates, not
 blanket permission to improvise.
 

@@ -22,7 +22,7 @@ pub struct Report { pub accepted: Usize, pub sum: U64, pub checksum: U64 }
 
 pub fn next_selected['s, S: stream.Source, F](source: &'s mut S, select: &F)
     -> Result[Option[S.Item['s]], Error]
-where F: for['a] fn(record: &'a stream.Record['a]) -> Bool {
+where F: fn(record: &stream.Record) -> Bool {
     loop {
         match source.next().map_err(Error.Read)? {
             Some(item) => {
@@ -43,8 +43,8 @@ pub fn process[S: stream.Source, B: store.Store[store.Row], W: io.Writer, F, A](
     target: &mut B,
     output: &mut io.Buffered[W],
 ) -> Result[Report, Error]
-where F: for['a] fn(record: &'a stream.Record['a]) -> Bool,
-      A: for['a] mut fn(stats: &'a mut Stats, config: &'a Config, phase: Phase, value: U8) -> Unit {
+where F: fn(record: &stream.Record) -> Bool,
+      A: mut fn(stats: &mut Stats, config: &Config, phase: Phase, value: U8) -> Unit {
     var checksum: U64 = 0
     loop {
         match next_selected(&mut *source, &select)? {
@@ -103,14 +103,14 @@ impl[S: stream.Source] Processor[S] {
     ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
         let work = self.parts()
         io.with_buffer(io.Buffered[W].new(sink),
-            move fn [move work, move target](output: &mut io.Buffered[W])
+            move fn [work, target](output: &mut io.Buffered[W])
                 -> Result[Report, Error] {
                 let Work { source, stats, audit, config } = work
                 let minimum = config.minimum
                 let select = fn(record: &stream.Record) -> Bool {
                     record.kind == 1 && record.value >= minimum
                 }
-                let account = mut fn [move audit](
+                let account = mut fn [audit](
                     stats: &mut Stats, config: &Config, phase: Phase, value: U8,
                 ) -> Unit {
                     audit.calls = audit.calls + 1

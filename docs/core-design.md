@@ -138,7 +138,7 @@ denotes the concrete environment inside an anonymous function or callable contra
 it is reserved in that role, so a callback `fn(&Self)` inside a trait still means
 the trait's Self, not the callback's environment. Bounds combine with `+`; independent
 `where` predicates are comma-separated. `where` follows the alias target, declaration
-head, or function result and optional restoration clause.
+head, or function result.
 
 All ordinary value types are sized. There are no tuple/unit structs, associated
 constants, associated-type defaults, parameter-value defaults, variadics, function
@@ -149,8 +149,8 @@ local helpers. Blocks contain initialized `let pattern [: Type] = expression` or
 expressions/control flow. No uninitialized-local spelling or record-update spread
 is included. Record construction supplies each field exactly once; `Record { field }`
 is shorthand for `Record { field: field }`, with ordinary acquisition. Literal
-aggregate construction is local transport; calling a constructor function value
-crosses the ordinary usable-input/ready-result boundary, just like a user wrapper.
+aggregate construction and constructor function values use the same ready-input
+acquisition rule as user wrappers; braces do not grant transport-only permission.
 
 For `value.name(args)`, a named inherent method wins, then a field called as a value,
 then an in-scope trait method. Plain `value.name` projects a field, not a bound method;
@@ -177,6 +177,17 @@ and abstract calls use different read/transport contracts. Inspection pays expli
 borrow spelling; bounded receiver elaboration and borrowed descriptors by value
 reduce routine ceremony without changing ownership.
 
+Every acquisition requires the usable capabilities its type promises, including
+embedded owners and references. This applies equally to a local binding, literal
+aggregate, capture, consuming pattern, call, and result. A suspended exclusive
+descriptor cannot be parked, regrouped, or moved through an identity helper until
+its required access resumes. Copy checks shared usability; it copies no referent.
+Physically safe relocation can therefore reject. This deliberate restriction buys
+one compositional rule rather than local transport exceptions and recovery clauses.
+Completed aggregates and closure environments must also be jointly usable: later
+component evaluation cannot invalidate an earlier prepared component and bypass the
+check merely because the result is immediately projected instead of bound whole.
+
 | Parameter | Contract |
 |---|---|
 | `x: T` | Own T, in an immutable local binding |
@@ -189,8 +200,9 @@ An immutable binding containing `&mut T` may modify T through that descriptor;
 replacing the descriptor itself requires a writable slot. `let` is not deep
 immutability. Unmarked T parameters do not read-borrow. The old `mut x: T`,
 `move x: T`, and `move mut x: T` conventions are removed from the intended language.
-There is no general expression `move` needed to select value acquisition;
-`move` remains meaningful in explicit capture construction.
+There is no general expression or capture `move` needed to select acquisition.
+The `move fn` prefix means consuming invocation of an environment, not construction
+of that environment.
 
 ```vero
 fn identity[T](value: T) -> T { value }
@@ -258,8 +270,12 @@ invocation may extract genuinely owned captures.
 `replace[T](target: &mut T, value: T) -> T` replaces initialized storage and returns
 its old owner without destroying it. `swap[T](left: &mut T, right: &mut T) -> Unit`
 exchanges nonoverlapping initialized places. They allocate/clone nothing and
-preserve embedded obligations. A Drop wrapper may replace an optional field with
-None before consuming the old resource; neither operation permits borrowed holes.
+preserve embedded obligations. Both displaced and incoming values must satisfy
+ordinary readiness; there is no storage-only exchange entitlement. Embedded origins
+remain invariant through continuing mutable slots. A Drop wrapper may replace an
+optional field with None before consuming the ready old resource; neither operation
+permits borrowed holes. Direct overwrite is different: it destroys the old value,
+rather than acquiring it, under that value's actual cleanup requirements.
 
 ### Read preparation
 
@@ -296,7 +312,9 @@ writes, moves, replacement, destruction, active exclusives, and other overlappin
 reservations are not. Existing shared loans may persist only if they end before
 activation. Disjoint field reservations can coexist.
 
-After every argument completes, activate all reservations together. Every retained
+After every argument completes, check the complete promised access of every
+reserved reference, then activate all reservations together. Address formation does
+not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
 loan. Only then are exclusive descriptors delivered and invocation performed.
 Nested calls returning references, conditional reference expressions, and
@@ -326,8 +344,13 @@ References refer to initialized, aligned, valid storage under their permission
 contract. An empty slice supplies no element, addressable element permission,
 or proof that T is inhabited. Dropping a descriptor does not destroy its referent.
 
-`&place` and `&mut place` create loans; `*reference` denotes a place. A shared
-access path cannot exercise an embedded exclusive descriptor. Exclusive children
+`&place` and `&mut place` create loans; `*reference` denotes a place. First-class
+reference creation checks all access promised by its target type, not just pointer
+storage initialization. Only immediate-call reservations defer that check to activation.
+A narrow place need not acquire its suspended whole ancestor. A shared
+access path clamps every nested capability to read-only access; it cannot exercise
+an embedded exclusive descriptor exclusively, but promised readable data must still
+be available. A live exclusive child can prevent that shared readability. Exclusive children
 suspend conflicting parent access; shared children suspend writes/exclusive use.
 Compatible parent access resumes when children cease to be live. Descriptor
 relocation preserves lineage, rather than retargeting children or creating rights.
@@ -348,7 +371,7 @@ struct Work['a] {
     pub accounting: &'a mut Accounting,
     pub config: &'a Configuration,
 }
-fn parts['a](owner: &'a mut Processor) -> Work['a] restores(owner) {
+fn parts['a](owner: &'a mut Processor) -> Work['a] {
     Work {
         pending: &mut owner.pending,
         accounting: &mut owner.accounting,
@@ -366,7 +389,8 @@ parts before retaining a borrow that would prevent the factory's whole-owner inp
 Late acquisition is not granted private-body permission.
 
 [Associated families](#traits-and-associated-families) express the same split through
-abstract Self; [restoration](#restoration-contracts) expresses reusable mutable state.
+abstract Self; [acquisition and retention](#acquisition-retention-and-recovery)
+explain reusable mutable state without a separate recovery annotation.
 Parts may carry several descriptors, rather than a promised one-pointer restricted
 owner. That representation cost and occasional owner regrouping are chosen over
 public view identities, containment/disjointness declarations, and special hook
@@ -384,9 +408,20 @@ phantom, and alias-carried requirements even if they have no physical representa
 Input well-formedness supplies its implied bounds. Outputs must follow from those
 bounds and declared assumptions; they do not add caller requirements inferred from
 a body. Nominal definitions explicitly bind field origins. Locals may use `'_`.
-Each elided input origin is distinct. Elide an output only when the expanded explicit
-input types contain exactly one distinct candidate origin. The receiver has no
-priority and hidden captures are not candidates. Multiple relationships need names.
+Each elided input origin is distinct. For elided outputs, first collect distinct
+outer origins of explicit parameters whose types are references after transparent
+alias expansion. If there is exactly one, use it. Otherwise use the sole distinct
+origin in the expanded explicit input types; ambiguity or no candidate needs names.
+An outer origin is not a reference discovered inside a field, Box, or opaque family.
+The rule treats receivers and free parameters alike; hidden captures and synthetic
+environment receivers are not candidates. A written explicit origin overrides elision.
+
+Thus both a Lease getter and an extracted `fn item(lease: &Lease['pool,T]) -> &T`
+borrow the descriptor's storage. Returning its independently valid shared data needs
+an explicit data origin. Likewise `fn prefix(data: ByteView['d], limits: &Limits)`
+needs an explicit `ByteView['d]` result: the shorthand would choose limits' outer
+borrow, not discover provenance from the body. This shape-based default reduces
+routine getter ceremony but can publish a shorter relationship than intended.
 
 ```vero
 fn prefix(data: ByteView, end: Usize) -> ByteView { data.slice(0, end) }
@@ -411,16 +446,17 @@ Owning inputs must supply the usable capabilities their types promise, including
 possible use/destruction of embedded owners. Shared inputs supply only shared access;
 exclusive inputs supply nonconflicting exclusive access. Type abstraction cannot
 launder a suspended exclusive descriptor into a callable allowed to exercise it.
-Local transport of a suspended descriptor may remain safe, but ordinary value
-calls do not gain a private transport-only exception, including generic identity.
-This is a chosen abstraction restriction, not a claim such transport is unsound.
+No local transport or private transport-only call exception bypasses acquisition,
+including generic identity. A narrower operation on a disjoint usable field remains
+possible; resolving that place is not acquisition of its suspended whole ancestor.
 
 Ordinary results promise jointly usable capabilities when returned, including
 against continuing caller storage that the function could change. A function may
 return a child while its stored parent is suspended; it cannot return the suspended
 parent while leaving its child in caller storage. Check this promise on every exit,
-not by granting callers a particular body's stronger permission matrix. Local
-relocation and trusted initialized exchange retain their specified transport rules.
+not by granting callers a particular body's stronger permission matrix. Locals,
+aggregate literals, constructors, and initialized exchange obey that same acquisition
+requirement; none can smuggle the unusable parent into another carrier.
 This result promise makes ordinary lending usable through the declared interface
 without a separate transport-only or result-authority annotation. Conditional validity
 and entitled lineage are contract obligations, not a private body's extra precision.
@@ -466,59 +502,54 @@ factories, and abstract families must be considered. It is not just a count of f
 This guarantee is type/interface-derived, never a promise inferred from a harmless
 body. Incomplete permutation precision is a compiler limitation.
 
-### Restoration contracts
+### Acquisition, retention, and recovery
 
-A mutable interface can legitimately leave continuing storage suspended. Generic
-lending and repeated updates of abstract state therefore need a checked reusable-state
-promise, not an unconditional ready-slot assumption. The chosen bounded clause is:
+Recovery follows capability acquisition and actual loan retention, not a `restores`
+clause or a universal release promise. An ordinary call may leave a receiver suspended
+while a child survives in a result or any continuing storage whose type permits it.
+Returning Unit, ending the call, or destroying one carrier does not end that loan.
+No unchanged-data, original-supplier, resource-availability, or external-completion
+promise follows from readiness.
 
-```vero
-fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
-fn update(state: &mut State) -> Unit restores(state) {}
-```
+For a fresh exclusive invocation on fixed S, newly obstructed capabilities of the
+**current** S must remain justified by actual receiver-dependent loans/derivatives.
+Once those dependencies truly end, the current typed capabilities are usable again.
+This is a consequence to derive from the following operations, not a postcondition
+that resets unknown storage to ready:
 
-In full headers, `restores(x, y)` follows the result and precedes `where`. Targets
-are distinct parameter names, resolved to positions, not public argument labels or
-private field paths.
-There is no empty clause, arbitrary predicate, expression target, or inferred named-
-function postcondition. Targets denote the typed authority supplied through those
-entry values, not whatever descriptors later occupy their local bindings. For an
-exclusive reference this includes its original referent; for an owned value it
-includes its retained borrowing, not a requirement to preserve destroyed local storage.
-A callable's `self` target denotes its actual environment under the selected receiver.
+1. A child lent through borrowed current storage retains its outer storage/receiver
+   lease as well as referent ancestry. Copying, returning, wrapping, or publishing
+   it preserves those dependencies. Carrier destruction cannot erase descendants.
+2. Detaching a ready descriptor through initialized exchange can preserve its long
+   data origin. A child of that now-owned descriptor may be independently retained.
+   The parent is then suspended and cannot be acquired back into S, another local,
+   aggregate, or capture. Plain implicit parent cleanup need not read its referent.
+3. Every newly installed value is acquired ready. Direct overwrite destroys the old
+   value under its actual cleanup requirements and never retargets surviving children
+   or erases their inherited leases. It cannot be used as suspended-value transport.
+4. Shared descriptor copies preserve their real data loans without manufacturing
+   exclusive authority. Read-only exposure remains read-only through all shells.
 
-After every normal exit, including Err and intervening local cleanup, targeted
-continuing storage is jointly usable except for suspensions justified by actual loans
-retained in returned values and their derivatives. Obligations follow affine identity,
-ancestry, replacement, and transport. Detaching a reference or changing its slot does
-not discharge them. Data, tags, and suppliers may change; destroyed storage need not
-remain usable. No DATA, physical presence, or lineage is manufactured by the clause.
-Independent stored suspension that cannot end with the returned dependencies rejects.
+This distinguishes a current receiver from storage formerly reached through it.
+Replacing a descriptor with a ready spare, publishing a long child of the displaced
+parent, and destroying that plain parent can leave the old backing borrowed while
+current S is ready. That is legal; reinstalling the suspended parent is not.
 
-When those dependencies end, usability is restored only while the obligation has
-been preserved. An intervening unmarked mutable operation may invalidate the fact;
-ending its descriptor later does not undo that operation. Shared inspection cannot
-exercise exclusive captured access. Complete destruction has the mandatory release
-contract in section 8: it cannot hide a new suspension or export the loan whose end
-was needed for restoration. Independently retained copies/children remain live and
-continue to block access until their own uses end.
+A generic lending method has the full domain `Self: 'call`, not the inverse relation
+between call and retained data origins. Borrowed-current-storage children cannot be
+placed into fixed longer slots just because origins happen to coincide at one call.
+An interface explicitly relating a continuing slot to the invocation can allow such
+retention; its actual surviving loan still blocks reuse. A generic rejected-item
+retry must instead establish that no receiver-dependent holder survives complete
+cleanup. Accepted return preserves the actual `Item['s]` and its dependencies;
+shortening then widening an opaque invariant family is not an admissible repair.
 
-Implementations check the declared clause once on all exits. A restoring callable may
-be used through a weaker interface; the reverse requires a declared guarantee, not
-body inspection. Anonymous contextual contracts may supply the clause before their
-one body check. The same syntax works on a callable bound, including an owned receiver:
-
-```vero
-F: for['a] mut fn(account: &'a mut A) -> Unit restores(self, account)
-C: move fn() -> Unit restores(self)
-```
-
-The first restores both the environment and account, not merely the explicit argument.
-The second promises that consuming the environment does not leave hidden borrowing
-obligations behind. No environment `self` exists on an environment-free function
-pointer. This small explicit contract is chosen over mandatory ready-source return
-threading or a general authority/effect-row language. Ordinary unmarked functions
-retain their conservative boundary and may intentionally publish/suspend storage.
+Abstract call/cleanup transitions must preserve these acquisition restrictions,
+correlated affine alternatives, storage ancestry, and actual retained derivatives.
+They invalidate mutable refinements, not real dependencies. Neither arbitrary
+independent slot havoc nor unconditional readiness on return/Drop is correct.
+These rules require location-sensitive checking at the retry edge and remain an
+implementation/semantic qualification obligation, not a whole-language proof.
 
 ### Storage and variance
 
@@ -788,7 +819,7 @@ families and unrestricted higher-kinded types are outside the initial family sub
 ```vero
 trait Iterator {
     type Item
-    fn next(self: &mut Self) -> Option[Self.Item] restores(self)
+    fn next(self: &mut Self) -> Option[Self.Item]
 }
 trait IntoIterator {
     type Item
@@ -797,11 +828,11 @@ trait IntoIterator {
 }
 trait Lender {
     type Item['a] where Self: 'a
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]]
 }
 impl['d] Lender for Lines['d] {
     type Item['a] = ByteView['a] where Self: 'a
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self) {
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] {
         self.next_line()
     }
 }
@@ -816,7 +847,7 @@ use `type Item: Bound`; definitions use `type Item = Concrete`. Associated famil
 assignments repeat the declared binders/domain modulo renaming and substitution.
 Required methods need implementations unless the trait supplies a default body.
 An implementation cannot demand stronger inputs, narrow a family domain, change
-published labels, omit restoration promises, or weaken outputs. Body-local binding
+published labels, or weaken outputs. Body-local binding
 names/writability are irrelevant to compatibility.
 
 Associated equalities are named entries after positional trait arguments:
@@ -834,14 +865,13 @@ trait Processor {
     type Accounting['a]: Accounting where Self: 'a
     type Config['a]: Configuration where Self: 'a
     fn parts['a](self: &'a mut Self)
-        -> Parts[Self.Pending['a], Self.Accounting['a], Self.Config['a]] restores(self)
+        -> Parts[Self.Pending['a], Self.Accounting['a], Self.Config['a]]
 }
 ```
 
 Here Parts is an ordinary public-field generic record. Facet traits expose narrow
-operations; reusable exclusive methods declare `restores(self)`. Generic callbacks
-publish the same target restoration promises they need. Neither family names nor
-private layout grant extra separation; the factory's ready-result obligation does.
+operations under ordinary acquisition and retained-loan rules. Neither family names
+nor private layout grant extra separation; the factory's ready-result obligation does.
 
 A family projection is well formed only in its declared domain. Higher-ranked
 requirements quantify over every fresh origin satisfying that domain, not over
@@ -856,13 +886,16 @@ An ordinary Iterator's Item is independent of the current self borrow; it may
 contain references into independently retained storage. Lender.Item['a] may borrow
 its reusable storage for this invocation. Ordinary mutable iterators establish
 nonoverlapping retained items through owned remainder state and checked splitting.
-Filtering lenders require the declared restoration promise and location-sensitive
-loans: a rejected candidate and its complete destruction end before the next call,
-while an accepted return preserves its loan. The predicate's shared item/environment
-access cannot mutate the lender; other captured capabilities remain subject to real
-conflict checks. An item method with unmarked mutable access may invalidate restoration.
-Loan liveness alone does not prove that an unknown method or destructor restored
-state. This is part of delivery, not optional precision after declaring lending supported.
+Filtering lenders require location-sensitive loans and the acquisition/retention
+argument in section 3. A rejected candidate undergoes complete cleanup and leaves no
+receiver-dependent retainer before the next call; an accepted return preserves the
+actual invariant family item and its loan. Shared paths do not exercise exclusive
+captured authority; all other captured capabilities retain real conflict checks.
+Shared does not mean globally pure: later interior-mutation facilities need their
+own access boundary. An unknown item method/Drop follows ordinary rules, not a hidden
+restoration clause. Neither dead wrapper storage nor type-origin expiry alone proves
+its loans ended. This is required delivery, not optional precision after claiming
+lending support.
 A generic nonconsuming predicate may accept &Item; Item = &T then legitimately gives
 &&T. Do not silently specialize that contract to pass &T, or require Copy merely
 to remove nesting. Ordinary borrowed-item APIs may instead expose a narrow referent
@@ -904,7 +937,7 @@ of structural equality/order, unchecked algebraic laws, or allocation-freedom fo
 from implementing one of these ordinary methods.
 
 Checked interface identity includes types, origin/domain bounds, associated members,
-public conditional Copy/variance, dependency and restoration contracts, complete
+public conditional Copy/variance, dependency and readiness contracts, complete
 cleanup obligations, must-use, callable contracts, and any
 promised layout/effect properties. Changes to private fields may change a published
 derived type property; tools must expose that change. Body-only optimization facts cannot
@@ -930,7 +963,7 @@ Function types may omit parameter names for positional-only use; a written publi
 label is necessary for named invocation through that interface. Target-local
 parameter names do not change a function value's published labels. A
 function-pointer type can prefix its invocation contract with `for['a, ...]`; its
-result, restoration clause, and parenthesized domain use the same callable rules.
+result and parenthesized domain use the same callable rules.
 A standalone `fn(I64) -> Bool` type is an environment-free Copy function pointer;
 in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standalone
 `mut fn`/`move fn` erased value types do not exist; use a generic bound or an opaque
@@ -948,21 +981,21 @@ allocation or receiver lifetime extension is introduced.
 
 A nominal type exposes one callable contract through a public inherent `call`
 method. The declared receiver selects shared, exclusive, or consuming invocation;
-its parameters, origins, labels, restoration, and results are the complete contract.
+its parameters, origins, labels, and results are the complete contract.
 `counter(2)` elaborates to that method's bounded receiver call. Private helpers or
 same-named trait methods do not create another callable overload. For example:
 
 ```vero
 struct Counter { value: I64 }
 impl Counter {
-    pub fn call(self: &mut Self, step: I64) -> I64 restores(self) {
+    pub fn call(self: &mut Self, step: I64) -> I64 {
         self.value = self.value + step
         self.value
     }
 }
 ```
 
-This supplies `mut fn(step: I64) -> I64 restores(self)` without a separate callable
+This supplies `mut fn(step: I64) -> I64` without a separate callable
 implementation syntax or body-based invocation choice. Function pointers and anonymous
 environments have their intrinsic checked contracts. A closure's synthetic capture
 slots retain their declared writability even under exclusive environment access.
@@ -983,64 +1016,79 @@ A closure is a concrete anonymous environment plus an ordinary call contract.
 Capture slots are lexical bindings, not publicly projectable/destructurable record
 fields, including through an explicit environment receiver.
 Write `fn`, `mut fn`, or `move fn`, an optional origin binder list, an optional
-capture list, parameters, optional result/restoration/domain annotations, then its
-body: `fn['call] [move value](item: &'call T) -> R { ... }` illustrates the order.
-An explicit origin binder list is nonempty and contains only origins; it precedes the optional capture list. An empty
-`[]` is an exhaustive empty capture list. There are no type/const-generic closure
-literals or capture expressions/renamings. Parameter/result annotations may be omitted
-only when local contextual inference resolves them. Origin binders scope over the
-call contract/body; enclosing captured origins remain distinct.
-An omitted capture list infers read captures: Copy when proved at the closure
-declaration, shared borrowing otherwise, in first lexical-use order. Capture the
-whole free lexical binding, not inferred field paths; the closure's own parameters,
-constants, and function items are not free runtime captures. A borrowed capture exposes
-a read-only place, not ownership of its referent. Inference never moves or exclusively
-captures because the body needs mutation, consumption, or escape.
+capture list, parameters, optional result/domain annotations, then its body:
+`fn['call] [value](item: &'call T) -> R { ... }` illustrates the order.
+An explicit origin binder list is nonempty and contains only origins; it precedes
+the optional capture list. An empty `[]` is an exhaustive empty capture list.
+There are no type/const-generic literals or capture expressions/renamings.
+Parameter/result annotations may be omitted when contextual inference resolves them.
+Origin binders scope over the call contract/body; captured origins remain fixed.
 
-An explicit list is exhaustive and constructed left-to-right. `[x]` requests the
-same read capture; `[&x]` always shared-borrows x's place, even for Copy x;
-`[move x]` acquires x into immutable environment storage; `[move var x]` acquires
-it into writable storage; `[&mut x]` exclusively borrows its place. Owning capture
-uses ordinary Copy-or-Move, not forced transfer of Copy data. Writable owned capture
-does not require a writable source binding; exclusive borrowed capture does. Capturing
-cannot exceed actual source access. Captures from an owned function parameter may
-escape only when actually owned/copied or externally borrowed, not by borrowing its
-dead slot.
+An omitted capture list always shared-borrows free runtime bindings, even for Copy
+values, in first lexical-use order. Capture the whole lexical binding, not inferred
+field paths; parameters, constants, and function items are not free runtime captures.
+Read inference never selects ownership, snapshots, exclusivity, or writability
+because of the body, specialization, or escape requirements.
 
-Callable shorthand describes receiver access, not another argument-mode system:
-`fn(args)->R` uses a shared environment, `mut fn(args)->R` an exclusive environment,
-and `move fn(args)->R` an owned environment. They elaborate to &Env, &mut Env,
-and Env receivers respectively. An anonymous `fn` expression without an explicit
-receiver infers the least invocation requirement from its once-checked body; `mut fn`,
-`move fn`, and explicit receivers constrain it. In callable bounds these modes are
-requirements, not body-selected captures. Shared invocation can adapt to exclusive
-and either can adapt to consuming invocation only when the entire domain, result,
-restoration, and cleanup contracts permit it. In particular a lender cannot adapt
-by returning a borrow into an environment the consuming call destroys. Never upgrade
-captures to satisfy an expected type.
-A consuming invocation cannot run repeatedly on one affine owner. A Copy environment
-may be copied for owning invocation, so consume-callability is not a linear-use promise.
+An explicit list names distinct runtime lexical bindings, is exhaustive, and is
+constructed left-to-right:
 
-A lending callable writes an explicit reference receiver, with the same origins
-as a named method. Callers still write `callback(args)`. Borrow the actual environment,
-not a Copy snapshot; keep its loan live in a result that depends on it. A consuming
-receiver cannot lend storage it destroys but may return external descriptors or
-owned captures. Receiver access cannot override an immutable owned capture's binding
-permission or a shared capture's readonly exposure. Expected contracts may supply
-receiver and parameter/result types without inventing an unwritten self binding.
+| Entry | Environment storage |
+|---|---|
+| `[x]` | Acquire x into an immutable owned slot |
+| `[var x]` | Acquire x into a writable owned slot |
+| `[&x]` | Shared-borrow x's place |
+| `[&mut x]` | Exclusively borrow x's place |
 
-Explicit receiver forms such as `impl fn(self: &Env) -> &I64` and
-`impl mut fn(self: &mut Env) -> Unit` must agree with their stated mode. Receiver
-origins participate in ordinary output elision; pointer types have no such environment.
+Owned entries use ordinary ready Copy-or-Move acquisition, not forced transfer of
+Copy data. A writable owned slot needs no writable source binding; an exclusive
+borrowed entry does. A borrowed capture exposes a place, not ownership, and a shared
+entry clamps nested access read-only. Explicit `[x]` is construction, not documentation
+of omitted-list inference. A scalar factory returning a snapshot therefore writes
+`fn [limit](value: I64) -> Bool { value > limit }`; omitting the list borrows the dead
+parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
 
-Higher-ranked contracts use `for['a] fn(...) -> ...`. When an explicit domain is
-needed, parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.
+Invocation and construction are independent. Without an explicit receiver, `fn`
+uses `&Env`, `mut fn` uses `&mut Env`, and `move fn` owns Env, in both literals and
+bounds. The body does not infer a stronger invocation mode. Consuming a captured
+owner requires `move fn`; mutating captured state requires `mut fn` and appropriate
+slot/referent access. An expected contract can type parameters/results, not silently
+upgrade the receiver or captures. An explicit receiver instead declares access and
+must agree with any written nonshared mode. `Self` remains the lexical implementing
+type; only Env names this environment.
+
+Shared invocation can adapt to exclusive and either to consuming invocation when
+the complete domain, results, and cleanup permit it. In particular, consuming
+adaptation cannot return a borrow into the environment it destroys. A Copy environment
+may be copied for owning invocation; consume-callability is not a linear-use promise.
+Receiver access does not override an immutable owned slot or a shared capture.
+
+A lending callable writes an explicit reference receiver, for example
+`impl fn(self: &Env) -> &I64` or `impl mut fn(self: &mut Env) -> Unit`.
+Callers still write `callback(args)`. Borrow the actual environment, not a Copy
+snapshot; keep any retained result loan. A consuming receiver may return external
+descriptors/owned captures, not storage it destroys. Explicit receiver origins
+participate in output elision; an implicit synthetic receiver does not.
+
+Higher-ranked contracts use `for['a] fn(...) -> ...`. For an explicit domain,
+parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.
 The bound's where-clause belongs inside those parentheses, not to the enclosing
-function. Input-implied and explicit bounds define admissible invocations.
-Fixed captured origins are not fresh binders.
-Do not promote a fixed-origin function instance to a universal callback. Deeper
-higher-rank nesting beyond this first-order callable/family use is outside the initial
-subset, not silently approximated.
+function. Each omitted input origin in a pointer or callable contract is a distinct
+fresh invocation binder, including origins in borrowed nominal input types.
+An implicit shared/exclusive environment receiver has its own independent fresh
+origin; a pointer/owned receiver has none. Fixed written or captured origins are
+not freshened. Elided outputs use ordinary input-selection rules, not new binders.
+Input well-formedness and explicit bounds delimit every binder's admissible domain;
+there is no unconditional static invocation or deeper higher-rank nesting.
+
+For example `fn(record: &Record) -> Bool` quantifies independently over its outer
+borrow and Record data origin, subject to data outliving that borrow. It is not
+literally `for['a] fn(record: &'a Record['a]) -> Bool`. Compatibility must be proved
+from the public interface: known covariance and an origin-shortening forwarding
+call can permit adaptation; opaque/invariant family arguments need not permit it.
+The same interface-adaptation proof applies to generic forwarding and concrete
+function values, not nominal trait-implementation matching or private body inspection.
+Keep explicit correlations where necessary; matching apparent arity is insufficient.
 
 ### Concrete opaque returns
 
@@ -1122,32 +1170,20 @@ typed capabilities, including callbacks and trait methods. Generated destruction
 a plain descriptor does not read its referent; a guard, closure, collection element,
 or unknown T contributes its actual or conservatively permitted cleanup uses.
 
-Complete destruction has a mandatory restoration-and-release contract: on normal
-completion it discharges the destroyed value's contribution to borrowing suspension.
-It cannot leave a new independent suspension in continuing storage or prolong its
-incoming borrowing by exporting the responsible loan into a new surviving holder.
-Obligations follow actual affine identity and ancestry through moved/replaced fields
-and indirect calls, not only the hook's final reachable representation. Existing
-independently held copies/children keep their ordinary loans; their lifetime is not
-shortened. Ordinary descriptor destruction can end a parent descriptor while such
-a child remains live; it neither publishes a new retainer nor restores that parent
-prematurely.
+Destruction follows ordinary borrowing-resource semantics. A hook may transfer a
+ready borrowed resource into continuing storage—for example returning a checked-out
+buffer descriptor to its pool. Destroying the lease does not end the buffer's loan:
+the pool now retains it. There is no universal release/restoration marker, implicit
+`restores` promise, or requirement that all borrowing end with its first carrier.
+Owned allocations containing borrowed fields retain those fields' obligations too.
 
-Check the hook and recursive fields as one destruction operation. The hook must
-leave fields initialized and any remaining obligation dischargeable by the ensuing
-field cleanup. It need not make every ancestor usable before its child field is
-destroyed. Merely emptying a source-reference field after poisoning its old referent
-does not discharge that obligation. A callback's signature must provide the needed
-restoration, or the hook must explicitly repair its effects. Generic destruction
-relies on this reserved public guarantee, not a private hook-body summary.
-
-This deliberately excludes borrow-publication-on-Drop protocols, including returning
-a borrowed lease to surviving storage when that extends its suspension. Use an
-explicit publish/finish operation or a scoped library helper for that transfer.
-Moving an owned resource without prolonging borrowing is not prohibited. Counter
-updates, best-effort native release, temporary suspension repaired before completion,
-and actual cleanup effects remain allowed. This is a composition restriction, not
-a claim that every excluded publication would be unsafe.
+Check the hook and recursive fields as one ordered operation. Fields remain
+initialized and their post-hook values receive actual cleanup. A ready final Self,
+empty field, or ended hook does not prove an earlier referent ready: account for
+transfers, indirect calls, retained descendants, and every field's cleanup. Unknown
+Drop cannot erase loans or bypass acquisition. Temporary suspension can end with
+child cleanup; publishing a ready independent resource can legitimately retain its
+backing. Starting an observing hook on a suspended required capability still rejects.
 
 For counter-plus-ByteView precision, put Drop on a CounterCleanup component beside
 the plain ByteView in a hook-free outer record. The byte loan can end after actual
@@ -1160,10 +1196,9 @@ obligations. Writable refinements invalidate as for ordinary calls. Generated fi
 cleanup does not dereference plain descriptors. Borrowed validity lasts through
 actual cleanup uses, not merely the final explicit
 read. An unavailable/suspended required capability cannot be made usable by running
-Drop or erasing T. Restoration does not relax ordinary owning-input readiness:
-passing the whole owner remains a different operation. Ordinary `drop[T](value:T)`
-has `restores(value)` on normal completion; the reserved full destruction operation,
-not the standalone hook's final Self contents, establishes this promise.
+Drop or erasing T. Ordinary `drop[T](value:T)` first acquires its ready input;
+implicit cleanup of an old plain descriptor can end that descriptor without reading
+its referent. Neither path releases a loan retained by another actual holder.
 
 Flush, finish, close, and commit are explicit fallible operations. Their failure
 contracts identify any live returned state; ownership alone does not prove retryability.
@@ -1279,6 +1314,12 @@ boxed error, or unwinding exception policy is introduced. Propagation targets th
 enclosing function/closure, not a loop or arbitrary block. There is no Option `?`
 or try-block syntax; use ordinary matching.
 
+Option.as_ref/as_mut return Option[&T]/Option[&mut T] borrowed through their shared/
+exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None.
+These are ordinary methods, not descriptor-extraction privileges. A present borrowed
+payload retains its slot lease; copying shared contents follows the usual data-origin
+rule. Result.map_err below is likewise an ordinary consuming operation.
+
 Constructor function values use declaration-owned generic binders and ordinary
 owning inputs. A record type path names its constructor, with field parameters in
 declaration order; named arguments map without changing evaluation order. A variant
@@ -1354,7 +1395,7 @@ enum OutputError[E] {
 fn with_output[U, E, F](var output: BufferedOutput, body: F)
     -> Result[U, OutputError[E]]
 where F: for['w] move fn(writer: &'w mut BufferedOutput)
-    -> Result[U, E] restores(writer)
+    -> Result[U, E]
 ```
 
 U/E are fixed outside w and cannot retain that writer loan. Error packaging uses
@@ -1397,11 +1438,11 @@ and borrowed results obey ordinary full-expression and acquisition rules.
 One checked semantic authority retains declaration identities, symbolic types and
 bounds, public type properties, explicit acquisitions/borrows, reserved versus active
 call operands, place and initialization state, actual loans, origin/domain proofs,
-entry-anchored restoration/release obligations, control edges, captures, cleanup
+access-relative readiness proofs and retained derivatives, control edges, captures, cleanup
 operations, and resolved numeric/library operations.
 The same checked access contract drives call dependencies, retained cleanup loans,
 implicit hook checking, and lowering. These consumers must not independently infer
-different permissions from a callee's body or erase a declared restoration obligation.
+different permissions from a callee's body or erase a retained loan at return/Drop.
 Lowering may introduce further IRs, not a second semantic interpretation. Origins
 erase after checking; runtime pointer bits do not prove permission. Optimization,
 debug-information, and cache settings must not change source acceptance, arithmetic
@@ -1428,8 +1469,8 @@ foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their u
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
 value/reference matching, bounded field transfer, direct-call reservations, associated
-families, general return opacity, Usize sizes, and ordinary library composition
-and bounded restoration are chosen decisions. Public named access views and narrow
+families, general return opacity, Usize sizes, uniform ready acquisition, ordinary
+borrowing-resource destruction, and ordinary library composition are chosen decisions. Public named access views and narrow
 hooks are excluded. The included syntax and semantic alternatives are settled here;
 algorithm selection and qualification remain implementation work. A concrete
 counterexample can reopen a contract; change this owner explicitly before implementing

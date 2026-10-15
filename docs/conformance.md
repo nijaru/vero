@@ -112,13 +112,15 @@ lent child's retained storage dependency, a copied shared descriptor's existing 
 dependencies, and initialized exchange returning the displaced descriptor. They also
 exercise nested lending/copying, shared-access clamps, disjoint data borrows through
 one frozen slot, and prospective nested-capability checks before call activation.
-Exchange uses the specified trusted transport contract; ordinary calls cannot use
-it as permission to exercise a suspended nested descriptor.
+Exchange still uses the earlier trusted transport contract; ordinary calls cannot
+use it to exercise a suspended nested descriptor. This is transitional evidence,
+not a model of the chosen uniform-acquisition contract.
 
 The model enumerates the bounded orderings of a shared read and activation, not
 arbitrary programs or a general loop fixed point. This evidence excludes
-source/type/origin/liveness inference,
-refinement invalidation by arbitrary mutable bodies, collections/variants, and the
+source/type/origin/liveness inference, uniform ready acquisition, complete shared
+data readability, borrowing-resource publication, refinement invalidation by arbitrary
+mutable bodies, collections/variants, and the
 operational raw-memory/ABI model. Cleanup models the declared capability boundary and
 ordering, not execution of arbitrary hooks. Fixtures cannot establish a new source
 capability, qualify a design witness's native route, or prove language soundness.

@@ -11,7 +11,7 @@ pub struct Record['a] {
 }
 
 pub trait Message {
-    fn decode['a](self: &'a Self) -> Result[Record['a], ParseError]
+    fn decode(self: &Self) -> Result[Record, ParseError]
 }
 
 pub trait Source {
@@ -25,7 +25,7 @@ pub struct Frame['call, 'data] where 'data: 'call {
 }
 
 impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
-    fn decode['a](self: &'a Self) -> Result[Record['a], ParseError] {
+    fn decode(self: &Self) -> Result[Record, ParseError] {
         let bytes = self.lease.get().view().slice(0, self.length)
         if bytes.len() != 2 { return Err(ParseError.WrongLength) }
         Ok(Record { kind: bytes[0], value: bytes[1], payload: bytes })

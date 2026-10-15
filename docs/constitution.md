@@ -31,9 +31,10 @@ imply a destructor, compulsory completion, or a must-use obligation.
 Ordinary function acceptance depends on the declared interface and the caller's
 local state, not stronger permission inferred from a private body. Type-derived
 public properties such as variance and conditional Copy are part of the checked
-interface. Explicit bounded restoration contracts publish reusable-state guarantees;
-ordinary unmarked mutation does not imply them. Optimization may exploit implementation
-knowledge without changing which source programs satisfy that interface.
+interface. Acquisition requires the access a value promises, whether in local code
+or an abstraction. Reusability follows actual retained loans and checked transfers,
+not a private harmless-body summary or routine recovery annotation. Optimization may
+exploit implementation knowledge without changing source acceptance.
 
 The former default-read/mut/take parameter modes, caller-dependent nonowning
 read protocol, private-body call privileges, default-read match, negative
@@ -89,11 +90,11 @@ proof of disjointness. Mutable referent types protect continuing storage.
 Normal exits run deterministic cleanup of initialized owners exactly once.
 Returning or transferring ownership precedes cleanup. Destruction is a possible
 use, including through unknown generic code. Borrow last use is not destruction.
-Complete destruction releases the borrowing suspension it is responsible for; it
-cannot hide a retained loan by moving it to new surviving storage. Intentional borrow
-publication uses explicit operations or scoped library policy, not implicit Drop.
-Existing independently retained children still keep their loans. Traps and process
-termination have a separate no-unwind contract. A safe API
+Destruction may transfer a ready borrowed resource to a surviving owner, as a lease
+returns a buffer to its pool. The loan follows that transfer; ending a carrier is not
+ending its borrowing. Independent children likewise keep their loans. Cleanup cannot
+reinstall a suspended value or erase its dependencies. Traps and process termination
+have a separate no-unwind contract. A safe API
 must not pretend that a fallible destructor or a callback it cannot control
 establishes an external completion guarantee.
 

@@ -10,14 +10,14 @@ Each witness protects a meaningful interaction. Implementations may consolidate
 existing tests that cover it; this is neither a test-count target nor permission
 to change expectations to whatever the compiler currently does.
 
-## Candidate-model integrated stress test
+## Integrated stress test
 
 The [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md) supplies complete
-library and driver source plus composition mutations. It tests uniform acquisition,
-ordinary borrowing-resource RAII, and shared inferred captures as a **candidate revision**
-to the current restoration/release baseline. Its expected observations are not execution
-evidence or accepted-core obligations. Reconcile the core owner before adopting those
-changes; do not specialize the generic lender to make the specimen pass.
+library and driver source plus composition mutations for this core. Its expected
+observations are obligations, not Vero execution evidence. Do not specialize the
+generic lender, assume a globally releasing Drop, or add recovery clauses to make it
+pass. The source and mutations expose the costs of the chosen model as well as its
+required successes.
 
 ## Value and reference acquisition
 
@@ -43,8 +43,9 @@ An ordinary `identity(parent)` where parent is an exclusive descriptor transfers
 it. `identity(&mut *parent)` transfers a fresh child and preserves the parent slot.
 A later parent use is allowed only after that child ends. Known identity does not
 receive private permission to accept a suspended parent that the ordinary owning
-interface cannot accept. Local descriptor relocation must not itself retarget
-children or create authority.
+interface cannot accept. Locals, literal aggregates, captures, patterns, and
+initialized exchange also reject acquiring that suspended parent. Moving a ready
+descriptor preserves lineage rather than retargeting children.
 
 ## Generic destruction is ordinary
 
@@ -231,7 +232,7 @@ A higher-ranked source callback relying on `'short: 'call` implied by its input
 must not adapt to a destination that admits calls with only `'long: 'call`.
 Endpoint well-formedness and ordinary variance polarity alone are insufficient.
 
-## Restoration and complete destruction
+## Uniform acquisition and retained borrowing
 
 ```vero
 struct Pair['a] { left: &'a mut I64, right: &'a mut I64 }
@@ -241,27 +242,19 @@ fn update['a](pair: &mut Pair['a]) -> Unit {
 }
 ```
 
-Repeated calls with independently borrowed fields accept. A swap-only implementation
-also accepts. Same-typed supplier alternatives are correlated affine permutations,
-not independent choices that duplicate one exclusive source. Current checker
-imprecision must not become a language prohibition. Genuine displacement, optional
-extraction, and fresh replacement lenders retain their distinct suspension risks.
+Repeated calls with independently borrowed fields accept, including a swap-only
+implementation. Same-typed suppliers remain correlated affine permutations, not
+independent choices that duplicate one input. Replacement and optional extraction
+are ordinary operations, but none permits reacquiring a suspended descriptor.
 
-A restoring method must account for its entry referent even if its parameter or a
-contained descriptor is replaced. Check a next implementation that stores an unrelated
-child in its receiver and returns None: it rejects under `restores(self)`, while an
-ordinary unmarked suspending helper remains legal. Returned references do not grant
-inverse access to their underlying caller slots while their loans remain live.
-
-The following hook must reject for complete-destruction restoration, not because an
-empty final Item is uninitialized:
+This function rejects at the assignment acquiring parent, not at a later destructor
+or an uninitialized empty field:
 
 ```vero
 struct Node { value: I64 }
 struct State['a] {
     parent: &'a mut Node,
     child: Option[&'a mut I64],
-    replacement: Option[&'a mut Node],
 }
 fn suspend['a](state: &mut State['a], replacement: &'a mut Node) -> Unit {
     let parent = replace(&mut state.parent, replacement)
@@ -269,34 +262,34 @@ fn suspend['a](state: &mut State['a], replacement: &'a mut Node) -> Unit {
     state.parent = parent
     state.child = Some(child)
 }
-struct Item['call, 'data] where 'data: 'call {
-    source: Option[&'call mut State['data]],
-}
-impl['call, 'data] Drop for Item['call, 'data] where 'data: 'call {
-    fn drop(self: &mut Self) -> Unit {
-        match replace(&mut self.source, None) {
-            Some(source) => {
-                match replace(&mut source.replacement, None) {
-                    Some(replacement) => { suspend(&mut *source, replacement) },
-                    Option.None => {}
-                }
-            },
-            Option.None => {}
-        }
-    }
-}
 ```
 
-The source reference has been detached and its local descriptor ends, but the old
-State still contains a suspended parent and child. A hook-exit check of only Item's
-current fields would miss this. Obligations follow the entry loan through replace,
-helper calls, and total field cleanup. A hook that temporarily suspends and then
-releases the child accepts. Leaving a child field for automatic cleanup accepts
-when that actual order discharges the obligation without conflicting cleanup uses.
-Publishing that loan into new surviving storage during destruction rejects; an
-explicit ordinary publish/finish operation may perform the intentionally different
-transfer. Plain parent-descriptor destruction with an independently retained child
-remains legal and does not prematurely resume that parent.
+Parking parent in a local, aggregate, closure, consuming pattern, or storage-only
+swap must not bypass that rejection. Calling it from Drop gives no exception.
+Removing the parent assignment instead permits publication: current State contains
+the ready replacement and a ready child of displaced storage. The old backing stays
+borrowed; it was not promised to be independently usable. Plain implicit parent
+cleanup reads no referent.
+
+A child derived directly through borrowed current storage retains the receiver/
+slot lease. It cannot enter a fixed longer slot without the declared origin relation.
+If an explicitly related continuing slot does retain it, Unit return and destruction
+of its first wrapper must not permit source reuse. Retain descendants through copied
+carriers, overwrite, nested reborrows, and complete field cleanup. Ending all actual
+retainers permits reuse; changing a tag or ending one carrier does not.
+
+The complete [Pool/Lease implementation](specimens/streaming-pipeline/pool.vro) must
+return a ready borrowed T to the surviving pool from Drop, then check it out again
+with mutations preserved. Neither T:Copy/static nor a global release marker is
+permitted. The backing remains borrowed while the pool retains it. Replacing the
+buffer with an owned allocation changes the test, and a detached lease need not
+leave the pool nonempty.
+
+A shared borrow of a container holding an exclusive descriptor requires readable
+nested data, not that descriptor's exclusive authority. A shared child allows the
+read; an exclusive child prevents it. Merely knowing descriptor bytes are initialized
+is insufficient. Deferred exclusive references check this full promise at activation,
+not reservation formation.
 
 ## Ordinary iteration versus lending
 
@@ -314,10 +307,10 @@ trait Piece {
 }
 trait PieceSource {
     type Item['a]: Piece where Self: 'a
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]]
 }
 fn nonempty['s, S: PieceSource](source: &'s mut S)
-    -> Option[S.Item['s]] restores(source) {
+    -> Option[S.Item['s]] {
     loop {
         match source.next() {
             Some(item) => {
@@ -330,53 +323,71 @@ fn nonempty['s, S: PieceSource](source: &'s mut S)
 ```
 
 A concrete implementation borrowing nonstatic external storage must satisfy this
-interface without being forced to static. Rejected item destruction ends before
-the next source borrow under the complete-destruction release contract; the returned
-item preserves its source loan. Neither loan liveness alone nor final hook-field
-readiness substitutes for that contract. Mutably operating on a returned Item may
-invalidate restoration; this filter only uses shared inspection. Calling next
-while a retained result still borrows the reusable buffer rejects. Family checking
-must preserve the Self:'a domain and avoid treating projections as covariant by
-examining one favored implementation.
+interface without being forced to static. Rejected complete cleanup leaves no
+receiver-dependent retainer before retry; any legitimate independent data publication
+keeps its actual loan. The accepted branch transfers the actual opaque Item['s],
+after inspection loans end, without shorten/widen covariance. A count-only loop or
+concrete Frame cannot establish this generic contract. Calling next while a retained
+result still borrows reusable storage rejects. Preserve the full Self:'a domain;
+coincident call origins do not establish an inverse bound or family covariance.
 
 ## Closures and opaque adapters
 
 ```vero
 fn above(limit: I64) -> impl fn(value: I64) -> Bool {
-    fn(value) { value > limit }
+    fn [limit](value) { value > limit }
 }
 fn once[T](value: T) -> impl[T] move fn() -> T {
-    move fn [move value]() -> T { value }
+    move fn [value]() -> T { value }
 }
 fn viewer(data: Bytes) -> impl fn(self: &Env) -> ByteView {
-    fn [move data](self: &Env) -> ByteView { data.view() }
+    fn [data](self: &Env) -> ByteView { data.view() }
+}
+fn counter(start: Usize) -> impl mut fn() -> Usize {
+    mut fn [var start]() -> Usize {
+        start = start + 1
+        start
+    }
 }
 ```
 
-Expected: Copy scalar capture, explicit owned unknown-T capture, and actual-environment
-lending all work without heap promotion. Dropping an uncalled once environment runs
-T's real cleanup. A consuming environment cannot lend its destroyed owned buffer.
-An inferred shared capture cannot become a move because a factory needs to escape.
+Expected: explicit scalar snapshot, owned unknown-T capture, actual-environment
+lending, and repeated writable capture all work without heap promotion. Dropping an
+uncalled once environment runs T's real cleanup. Consuming invocation cannot lend
+its destroyed buffer. Ownership construction and invocation access are independent:
+the body cannot infer a stronger receiver or upgrade a borrowed capture.
 
-A scalar predicate captures a snapshot by default: changing the source threshold
-from 10 to 20 after closure construction does not change its captured 10. With
-`fn [&threshold](value: I64) { value > threshold }`, conflicting source mutation
-while the callback remains needed rejects instead. Forced shared capture must not
-silently copy a large Copy record or extend a dead local slot. `[move var x]` permits
-writable environment storage even when the acquired source binding was immutable.
-An explicit empty list rejects any free runtime capture.
+Omitting above's capture list rejects a borrow of its dead parameter slot even though
+I64 is Copy. A local omitted-list predicate likewise blocks changing a still-needed
+threshold; explicit [threshold] instead snapshots it. [var x] permits writable owned
+storage even from an immutable source binding, but still requires mut fn to modify it.
+Conversely mut fn alone cannot reassign immutable [x]. An explicit empty list rejects
+any free runtime capture.
 
-A Copy environment that lends `&n` through an explicit shared self receiver must
-lend its actual capture slot, never a temporary copy. Consuming adaptation cannot
-return a borrow into the destroyed environment. A named origin-generic borrowing
-function can supply a compatible `for[...] fn` pointer/callback; a function instance
-whose origin was fixed by explicit arguments cannot become universal afterward.
+A Copy environment lending through explicit self borrows its actual slot, never a
+temporary snapshot. A named origin-generic function can supply a compatible pointer/
+callback; an explicitly fixed-origin instance cannot become universal afterward.
+Omitted callable input origins are independent invocation binders, not captured
+origins or an implicit correlation. Keep published labels when abbreviating bounds.
 
-General opaque return tests must also cover a noncallable iterator/adapter and an
-opaque leaf nested in Result. Each position keeps one concrete hidden type; two
-closure literals do not unify by signature. Public capture permission, actual
-validity, Copy exposure, and variance are distinct. Fixed captured origins cannot
-turn into fresh universal invocation binders.
+For a known covariant borrowed Record and a Bool result, compare tied and independent
+record-slot/data signatures in both directions. Do the same for &mut Stats and
+&Config with Unit output and no borrowing fields. A public signature-adaptation
+proof must work through generic forwarding as through function values; an explicit
+forwarding lambda's success alone is not that evidence. Do not generalize this result
+to &mut referent types containing invariant origins or an opaque Item family.
+
+Elision must give a Lease getter and its equivalent free helper the same outer
+storage origin. A borrowed shared view may explicitly return its independent data
+origin; omitting it chooses the shorter storage relationship. With two distinct outer
+reference origins, name the chosen result relation rather than privileging self.
+With a by-value data view and an unrelated referenced limit, explicitly preserve the
+data origin instead of relying on the shape-based default.
+
+General opaque return tests also cover a noncallable adapter and an opaque leaf in
+Result. Each position keeps one concrete hidden type; two closure literals do not
+unify by signature. Dependency permission, validity, Copy exposure, and variance are
+distinct. Fixed captured origins cannot turn into fresh invocation binders.
 
 ## Fallible collection ownership
 
@@ -443,10 +454,10 @@ trait Message {
 }
 trait PendingSource {
     type Item['a]: Message where Self: 'a
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]]
 }
 trait AccountingAccess {
-    fn record(self: &mut Self, amount: Usize) -> Unit restores(self)
+    fn record(self: &mut Self, amount: Usize) -> Unit
 }
 trait ConfigurationAccess {
     fn enabled(self: &Self) -> Bool
@@ -461,15 +472,15 @@ trait Processor {
     type Accounting['a]: AccountingAccess where Self: 'a
     type Config['a]: ConfigurationAccess where Self: 'a
     fn parts['a](self: &'a mut Self)
-        -> Parts[Self.Pending['a], Self.Accounting['a], Self.Config['a]] restores(self)
+        -> Parts[Self.Pending['a], Self.Accounting['a], Self.Config['a]]
 }
 fn process_one['s, P: Processor, F](owner: &'s mut P, var account: F)
-    -> Unit restores(owner)
+    -> Unit
 where F: for['call] mut fn(
     target: &'call mut P.Accounting['s],
     config: &'call P.Config['s],
     amount: Usize,
-) -> Unit restores(self, target) {
+) -> Unit {
     var work = owner.parts()
     match work.pending.next() {
         Some(item) => {
@@ -487,9 +498,9 @@ Expected: accept with nonstatic owner dependencies and non-Copy message/parts/ca
 values. No Copy/static workaround, returned-context threading, per-call parts
 reconstruction, hidden clone/allocation, or dispatch is permitted. The concrete
 factory checks real separation, not associated-family names. A whole-Processor
-callback is incompatible. After item, parts, and callback cleanup end, the owner's
-restoration promise permits its next operation. A callback that mutates accounting
-or its environment without the required restoration guarantee cannot substitute.
+callback is incompatible. After all actual item/parts/callback dependencies end,
+the owner can be used again. Repeated narrow calls rely on ordinary acquisition
+and retention, not a callback-specific recovery clause or a private harmless body.
 
 The concrete flat-field and grouped-accounting factories are both valid controls;
 regrouping is not required merely to satisfy this interface. Late whole-owner

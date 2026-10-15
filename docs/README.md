@@ -18,9 +18,9 @@ as currently executable. Research and old commits do not override these owners.
   describe required behavior; the language reference describes today's limits.
 - **Understand cleanup and failures:** [current cleanup](language.md#cleanup-and-execution-limits)
   and the [accepted completion contract](core-design.md#8-cleanup-and-fallible-completion).
-- **Stress the proposed borrowing revision:** [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md)
+- **Stress the chosen borrowing model:** [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md)
   contains design-only library/driver source and refactoring/failure mutations, not
-  compiler support or an adopted replacement contract.
+  compiler support or execution evidence.
 - **Review or implement the design:** read the constitution, affected core-design
   clauses and their rationale, then the roadmap. Compiler architecture is not a
   user tutorial or a reason to preserve an accidental restriction.

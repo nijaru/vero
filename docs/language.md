@@ -306,7 +306,9 @@ Origins express validity, not addresses or disjointness. `'a:'b` means outlives;
 output requirements must follow from them, not strengthen callers by body inference.
 Nominal definitions declare field origins; locals can infer using `'_`. Elided inputs
 are distinct; output elision requires exactly one explicit incoming origin (including
-expanded embedded descriptors). Implicit parameter-storage loans are call-local and
+expanded embedded descriptors). The accepted core's sole-outer-reference priority
+is not implemented; current getters may still need explicit receiver origins.
+Implicit parameter-storage loans are call-local and
 cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Temporary owners cannot be retained implicitly by a view binding.
 
@@ -611,9 +613,11 @@ conditional/specialized and type-parameterized Drop implementations are unsuppor
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
-source features. The baseline's explicit `restores(...)` and complete-destruction
-release contract are not implemented; current cleanup must not be credited with
-those additional guarantees. Current Drop conservatively uses the entire typed value, including borrowed
+source features. Uniform ready acquisition and ordinary borrowing-resource transfer
+are the chosen migration contract, not a new compiler capability: current local
+and initialized-exchange transport still differ. Neither restoration clauses nor
+universally releasing destruction are features to implement. Current Drop
+conservatively uses the entire typed value, including borrowed
 referents, even with an empty body. Those dependencies remain live until actual cleanup. A local
 moved on only some continuing paths cannot be read, but any remaining initialized
 value still retains its cleanup dependencies and is destroyed on those paths.
@@ -650,12 +654,12 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body call privileges; explicit restoration and complete-destruction release; callable receiver contracts |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery and ordinary borrowed-resource transfer |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
-| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures including forced shared capture, function values, general opaque returns |
+| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
+| Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, declared invocation access, full-domain function values and general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Library-root checking without main, redesigned structured diagnostics and authoring/native qualification |

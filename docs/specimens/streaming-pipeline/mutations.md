@@ -1,7 +1,7 @@
 # Composition mutations
 
 Apply these to [the complete specimen](README.md). Accept/reject below describes
-the **candidate model**, not compiler results or existing test-suite coverage.
+the **chosen core**, not compiler results or existing test-suite coverage.
 Keep each mutation's intended reason distinct from missing implementation support.
 
 ## Refactors that must preserve behavior
@@ -26,14 +26,21 @@ A scalar threshold factory is an ordinary explicit owning capture:
 
 ```vero
 fn at_least(minimum: U8) -> impl fn(value: U8) -> Bool {
-    fn [move minimum](value: U8) -> Bool { value >= minimum }
+    fn [minimum](value: U8) -> Bool { value >= minimum }
 }
 ```
 
 Use that returned callable from a Record adapter. The environment owns its snapshot;
-`move` here uses ordinary acquisition, so Copy data need not lose its source binding.
+the entry uses ordinary acquisition, so Copy data need not lose its source binding.
 The factory itself need not allocate. Omitting the owning capture must reject a
 borrow of its dead parameter slot, not silently switch capture behavior for U8.
+
+Compare the shorthand F/A bounds with explicitly tied origins for the known
+covariant Record and borrow-free Stats/Config. Preserve compatibility through generic
+forwarding and a nominal callable, not just a direct call or a successful explicit
+lambda adapter. These signatures are not textually identical; their public
+origin-adaptation proof must cover every admitted invocation. Repeating this change
+for opaque invariant family arguments is not generally valid.
 
 ## Mutations that must reject
 
@@ -50,7 +57,7 @@ before borrowing again to recover the original streaming behavior.
 Decode a Frame, move that Frame into another binding or closure, then inspect the old
 Record.payload. Uniform acquisition rejects the moved suspended owner. A direct
 inline use and an identity/helper call must not get different transport privileges.
-Some physical relocations would be safe; their rejection is a deliberate candidate
+Some physical relocations would be safe; their rejection is a deliberate core
 restriction, not an assertion of physical memory unsafety.
 
 ### Use initialized exchange as a transport escape
@@ -92,9 +99,17 @@ fn borrowed_threshold() -> Bool {
 ```
 
 The assignment conflicts with the still-needed shared capture, even though U8 is
-Copy. Explicit `[move minimum]` instead creates a snapshot and accepts with true;
+Copy. Explicit `[minimum]` instead creates a snapshot and accepts with true;
 explicit `[&minimum]` has the same borrowing behavior as inference. Body use or a
 specialized Copy type must not choose a different capture policy.
+
+### Infer stronger invocation or writable capture storage
+
+An unprefixed fn cannot consume a captured non-Copy owner merely because its body
+needs to; write move fn explicitly. Likewise fn [var count] cannot mutate count
+through shared invocation, and mut fn [count] cannot reassign an immutable slot.
+The repeated counter requires both mut fn and [var count]. An expected callback
+type cannot upgrade those decisions or turn a shared capture into ownership.
 
 ### Substitute a narrower callback domain
 
