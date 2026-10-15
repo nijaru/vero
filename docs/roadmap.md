@@ -2,8 +2,23 @@
 
 The [core design](core-design.md) is the accepted value/reference redesign.
 The [language reference](language.md) describes the partially migrated compiler.
-This roadmap orders replacement of that implementation; it does not preserve
-superseded semantics, declare draft features delivered, or assign release dates.
+This roadmap separates completion of the chosen language from replacement of that
+implementation. It does not preserve superseded semantics, declare draft features
+delivered, or assign release dates.
+
+## Chosen design before compiler delivery
+
+[Core design](core-design.md) now chooses the complete bounded CPU baseline: included
+syntax/meaning, combined contracts, and explicit exclusions. Compiler support and
+empirical qualification are not prerequisites for those decisions. Do not carry
+competing source spellings or conditional feature proposals into implementation.
+
+The next work is the runnable compiler migration below, including bounded restoration,
+complete destruction release, and relational whole-descriptor transport. Keep the
+[design witnesses](design-witnesses.md) as predetermined outcomes, not observations
+retrofitted to compiler behavior. The language reference stays on actual support.
+Concrete contradictions, material authoring friction, or unacceptable costs can revise
+the baseline explicitly; completion claims neither optimality nor a soundness proof.
 
 ## First qualification workload: a file parser/indexer
 
@@ -62,19 +77,20 @@ Accepted choices are no longer open votes: owning T parameters, explicit referen
 arguments, bounded receiver borrowing, positive nominal Copy, value/reference
 matching, modular invocation/destruction, target-sized resident counts, and complete
 generic ownership. Associated types, origin-indexed families, ordinary closures,
-and general return-position opacity are the practical abstraction direction.
+and general return-position opacity have chosen syntax and contracts.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 now exercises initialized owned fields, descriptor lineage, call reservations,
-conservative destruction, and held results. Bounded slot scenarios distinguish
+conservative destruction, and held results. It does not yet model the new restoration
+and complete-destruction release contracts. Bounded slot scenarios distinguish
 lending, shared descriptor copies, and initialized exchange, including inherited
 storage dependencies and shared-access clamps. It is not wired into source checking
 or native lowering.
 
 Before replacing access checking, complete its executable model for initialized
-places, loan liveness, call reservation/activation, unknown destruction, and returned
-dependencies. A small model should reject an escaping reservation, conflicting
+places, loan liveness, call reservation/activation, entry-anchored restoration,
+complete destruction release, unknown destruction, and returned dependencies. A small model should reject an escaping reservation, conflicting
 activation, and cleanup that invalidates a held result. Counterexamples can revise
 the core contract; passing a finite model is not a soundness proof or a native route.
 Do not make the model a second production evaluator.
@@ -112,8 +128,10 @@ Complete interface-only DATA and hidden effects beyond the bounded finite caller
 reconstruction, then extend
 family/result envelopes beyond their finite whole-value closure. Qualify generic
 discard, chooser, replacement, and container error recovery
-with unknown non-Copy T. Use interface permissions and conservative invalidation, not
-stronger private-body transport routes or a Copy-only cleanup workaround. Remove
+with unknown non-Copy T. Carry restoration/release obligations through frozen values,
+affine permutations, replacement, joins, indirect calls, and complete field cleanup.
+Use interface permissions and conservative invalidation, not stronger private-body
+transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
@@ -129,61 +147,35 @@ migration. Preserve the new disposal timing and explicit Copy promises in caller
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 
-### Access-view qualification and delivery
+### Restoration and ordinary borrowed-part delivery
 
-[Named access views](core-design.md#named-access-views) and checked narrow hooks are
-a direction to qualify, not a feature obligation regardless of cost. Resolve the
-[authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) before
-stabilizing affected owner APIs. Compare complete library APIs: narrow arguments,
-a factory returning split borrowed views once for the operation, composed resource
-guards, and named access views. Do not compare only against repeated manual reference
-record construction. Include private fields, generic helpers, and callbacks so an
-apparently simpler concrete example does not hide the abstraction cost elsewhere.
+Public named access views, narrowed hooks, mutability-parametric accessors, and
+computed/yielding projections are excluded from the chosen baseline. Implement
+ordinary split-part factories and composed guards, not a speculative field-set system.
+The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
+include the complete private-field processor through generic facets and callbacks.
 
-**Earn-its-place gate:** retain the mechanism only for a meaningful improvement in
-whole-task composition and reviewability after counting declarations, caller setup,
-diagnostics, representation, and checking cost. Token counts or an isolated attractive
-signature are insufficient. If simpler library composition is comparable, simplify
-or replace the mechanism rather than finish it because a prototype already exists.
-Use bounded prototypes only to resolve concrete uncertainties; they are not evidence
-of complete support. Assess helper access and cleanup precision separately: a need
-for narrower cleanup does not alone justify first-class public views or trait view
-members. Compare a smaller checked cleanup-only contract as well as guard composition.
+1. Implement the selected `restores(...)` clause in the one checked call contract,
+   including entry identities, returned-loan conditions, callable compatibility,
+   and all normal exits. Parsing without checking its promise is not support.
+2. Complete type-derived whole transport, including same-typed affine permutations.
+   Keep genuine displacement/optional extraction and fresh lenders conservative;
+   neither blanket continuing-slot readiness nor a harmless body repairs them.
+3. Enforce complete destruction's release contract through hooks and all fields.
+   Reject poisoning a detached source or publishing a responsible loan into new
+   surviving storage. Preserve existing independent descendants, held values,
+   conditional initialization, actual cleanup access, and lexical timing. A final
+   ready hook representation alone is not sufficient.
+4. Qualify abstract mutable facets, restoring callbacks, and rejected non-Copy lending
+   items with section 3. Generic families require their full declaration-compatible
+   source closure; finite current cases are not proof of the open boundary.
 
-If named access views pass that gate, implement them in runnable slices:
-
-1. **Checked contract and surface.** Select one declaration/borrow spelling against
-   the complete examples. Validate membership, containment/disjointness, and per-view
-   validity once at declarations. Retain one checked contract for call dependencies,
-   retained loans, implicit hooks, and native lowering; retire whole-owner-only
-   assumptions at those consumers rather than add independent permission heuristics.
-2. **Nominal source/native slice.** Carry views through explicit borrowing, bounded
-   receiver adjustment, reservations, frozen suppliers, results, and caller-slot
-   effects. Qualify the private-field processor, including parameterized owners,
-   one-pointer passing, and real overlap/ancestor negatives. Start when the public
-   DATA/hidden-effect obligations needed by this slice are closed; unrelated future
-   facilities are not prerequisites. Do not bypass an unmet obligation with private
-   body knowledge or whole-owner fallback.
-3. **Narrow hooks on that contract.** Reuse the same access restriction for Drop;
-   preserve conditional initialization, held results/RHS values, lexical timing,
-   and all post-hook field cleanup. Qualify the counter-plus-ByteView positive and
-   observing-field negatives. Unknown non-Copy field destruction remains unsupported
-   until its checked effects are delivered, never silently harmless.
-4. **Generic composition with section 3.** Deliver finite trait view members and
-   promised relationships, then the same helper through callbacks and abstract Self.
-   A concrete-only slice must be documented as such, not completion of access views.
-
-Each slice includes diagnostics explaining the declared access and later conflicting
-use/cleanup, updates to the current reference, affected real CLI paths, and the
-required debug/release gates. Measure against the same library controls, including
-checker scaling; do not obtain acceptance with Copy/static bounds, hidden clones,
-boxing, unsafe escapes, or altered application behavior. Syntax recognition alone
-never advances the support claim.
-
-Mutability-parametric accessors remain an investigation, not part of this direction.
-Require real shared/exclusive accessor duplication before adding another parameter
-dimension. Scoped computed writeback remains a separate question in section 5;
-projections do not themselves fix a broad whole-owner access contract.
+Each delivered slice includes source checking, native lowering, related-span
+diagnostics, the current-reference update, affected CLI paths, and required gates.
+Do not claim support from draft IR, replace restoration with returned-context
+boilerplate, or add Copy/static/boxing/unsafe workarounds to the accepted witnesses.
+The [core contract](core-design.md#restoration-contracts) owns meaning; this sequence
+chooses implementation order, not another design qualification gate.
 
 ### Source migration is semantic, not textual
 
@@ -224,8 +216,9 @@ not merely because a construct is unimplemented.
 
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, explicit owned/exclusive captures, and no
-hidden heap promotion. Receiver lending uses actual environment storage. General
+public dependency/variance properties, declaration-fixed read captures, explicit
+`[&x]`/owning/exclusive captures, first-order origin binders, restoring callable
+contracts, and no hidden heap promotion. Receiver lending uses actual environment storage. General
 opaque returns and associated type equalities must support ordinary library adapters,
 not just closures with fixed scalar signatures.
 
@@ -267,9 +260,12 @@ A design witness is a future behavioral obligation, not an executed test or a qu
 for permanent suite growth. Reuse existing distinct protection; add tests for real
 uncovered risks.
 
-## 5. Probe later constraints before stabilizing their interfaces
+## 5. Reconsider excluded extensions only at their boundaries
 
-| Boundary | Chosen direction / required bounded probe | Not a prerequisite now |
+These extensions are outside the chosen CPU baseline. The directions/probes below
+constrain a future adoption decision; they are not unresolved core source forms.
+
+| Boundary | Direction / probe before inclusion | Not a prerequisite now |
 |---|---|---|
 | Custom allocation | Owner-carried matching policy, hosted default, generic allocator/storage parameter; exercise one custom allocator before freezing its API | Allocator parameter in every function |
 | Foreign embedding | Small explicit C import/export, layout, lifetime, allocator pairing, callbacks, no-unwind and FP environment policy | Native-language package imports or stable Vero ABI |
@@ -290,8 +286,8 @@ a specification does not establish that the specification matches the user's int
 or verify the compiler that lowers it. No proof DSL, plugin framework, or new modeling
 language is required by this core.
 
-Compare scoped computed access/writeback semantics now using a transformed-value
-accessor, not only stored-field borrowing. Compare an owned result, callback, and
+Computed access/writeback and projections are excluded. If reconsidered, use a
+transformed-value accessor, not only stored-field borrowing. Compare an owned result, callback, and
 explicit guard against a yield-once projection, including post-access effects,
 abandoned control flow, cleanup, and failure; writeback is not resource completion.
 No projection feature is adopted by that comparison. A concrete workload benefit
@@ -301,12 +297,15 @@ than import another language's access conventions piecemeal.
 
 ## Decisions deliberately outside the next core
 
-No general authority/effect-row language, transport-only callable contracts,
+No public access views, narrowed hooks, mutability-parametric accessors, computed
+projections, general authority/effect-row language, transport-only callable contracts,
 allocation-reusing lifetime reset, exposure-specific invariant retyping, pinning,
 deep higher-rank polymorphism, type-parameterized associated families, or implicit
 dynamic objects are adopted. These are explicit scope decisions with reconsideration
-conditions above, not forgotten design questions. Algorithm/ABI details and future
-platform contracts remain evidence gates, not blanket permission to improvise.
+conditions above, not forgotten design questions. Bounded explicit `restores` and
+the reserved destruction release contract are included, not a general effects DSL.
+Algorithm/ABI details and future platform contracts remain evidence gates, not
+blanket permission to improvise.
 
 Changes require a concrete counterexample, material cost, or authoring need and
 reconciliation at the core-design owner. Preserve the goal, not a past mechanism.

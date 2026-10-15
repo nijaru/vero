@@ -5,7 +5,7 @@
 - Work on main; preserve concurrent work and retire temporary worker worktrees.
 - Use [docs/README.md](docs/README.md) to select references. For semantic work, read
   the constitution and affected core-design contracts; read the roadmap for sequencing.
-- The 2026-10-12 value/reference redesign is the accepted baseline. The compiler is
+- The chosen CPU-core language contract is the accepted baseline. The compiler is
   partially migrated. [docs/language.md](docs/language.md) describes actual support;
   core-design owns intended meaning. Compiler architecture/backend describe existing
   implementation, not constraints to preserve. Do not implement retired read/mut/take,

@@ -31,8 +31,9 @@ imply a destructor, compulsory completion, or a must-use obligation.
 Ordinary function acceptance depends on the declared interface and the caller's
 local state, not stronger permission inferred from a private body. Type-derived
 public properties such as variance and conditional Copy are part of the checked
-interface. Optimization may exploit implementation knowledge without changing
-which source programs satisfy that interface.
+interface. Explicit bounded restoration contracts publish reusable-state guarantees;
+ordinary unmarked mutation does not imply them. Optimization may exploit implementation
+knowledge without changing which source programs satisfy that interface.
 
 The former default-read/mut/take parameter modes, caller-dependent nonowning
 read protocol, private-body call privileges, default-read match, negative
@@ -88,7 +89,11 @@ proof of disjointness. Mutable referent types protect continuing storage.
 Normal exits run deterministic cleanup of initialized owners exactly once.
 Returning or transferring ownership precedes cleanup. Destruction is a possible
 use, including through unknown generic code. Borrow last use is not destruction.
-Traps and process termination have a separate no-unwind contract. A safe API
+Complete destruction releases the borrowing suspension it is responsible for; it
+cannot hide a retained loan by moving it to new surviving storage. Intentional borrow
+publication uses explicit operations or scoped library policy, not implicit Drop.
+Existing independently retained children still keep their loans. Traps and process
+termination have a separate no-unwind contract. A safe API
 must not pretend that a fallible destructor or a callback it cannot control
 establishes an external completion guarantee.
 
@@ -128,6 +133,13 @@ readonly, or arithmetic assumptions merely from source spelling. The checked
 contract, target representation, and trusted runtime must justify them together.
 
 ## Delivery and evidence
+
+Choose a complete, bounded language baseline before feature-by-feature compiler
+delivery. Every included construct needs one syntax and semantic contract, resolved
+interactions, and specified observable outcomes; exclusions must be explicit. Do not
+wait for compiler support or empirical qualification to make those design decisions.
+Implementation limits belong in the current reference, not implicitly in the language.
+Later counterexamples or unacceptable costs can revise the baseline.
 
 Retain one authoritative checked program and the Rust frontend with MLIR/LLVM
 native lowering unless concrete evidence supports replacement. Multiple internal

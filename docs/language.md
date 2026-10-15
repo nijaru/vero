@@ -609,9 +609,11 @@ Origin-only Drop must cover all nominal origins under exactly its nominal bounds
 with an independent elided receiver origin;
 conditional/specialized and type-parameterized Drop implementations are unsupported.
 
-Named access views and explicitly narrowed Drop hooks are under
-[design qualification](core-design.md#named-access-views) and are not implemented.
-Current Drop conservatively uses the entire typed value, including borrowed
+Public access views and narrowed Drop hooks are excluded from the
+[chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
+source features. The baseline's explicit `restores(...)` and complete-destruction
+release contract are not implemented; current cleanup must not be credited with
+those additional guarantees. Current Drop conservatively uses the entire typed value, including borrowed
 referents, even with an empty body. Those dependencies remain live until actual cleanup. A local
 moved on only some continuing paths cannot be read, but any remaining initialized
 value still retains its cleanup dependencies and is destroyed on those paths.
@@ -648,15 +650,15 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body call privileges; callable receiver contracts |
+| Interfaces | Complete modular invocation/destruction without private-body call privileges; explicit restoration and complete-destruction release; callable receiver contracts |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns and default consuming matching |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures, function values, general opaque returns |
+| Abstraction | Parameterized impls, coherent traits/associated types/origin families, closures including forced shared capture, function values, general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
-| Tooling | Redesigned structured diagnostics and authoring/native qualification |
+| Tooling | Library-root checking without main, redesigned structured diagnostics and authoring/native qualification |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
 and U64-for-all-native-sizes are superseded plans. They are not features to implement

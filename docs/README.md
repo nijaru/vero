@@ -30,10 +30,10 @@ and the design owns intended meaning. None is a second capability inventory.
 | Question | Owner | Status |
 |---|---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) | Accepted priorities and constraints |
-| What does the intended language mean? | [Core design](core-design.md) | Accepted breaking value/reference contract |
+| What does the intended language mean? | [Core design](core-design.md) | Chosen scoped CPU language, including breaking contracts |
 | Which interactions must that design support? | [Design witnesses](design-witnesses.md) | Expected behavior, not execution evidence |
 | What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
-| What should be implemented next? | [Roadmap](roadmap.md) | Semantic dependencies and migration sequence |
+| What should be implemented next? | [Roadmap](roadmap.md) | Delivery of the chosen baseline, with semantic dependencies |
 | How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
 | How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |

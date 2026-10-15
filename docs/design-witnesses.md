@@ -222,6 +222,73 @@ A higher-ranked source callback relying on `'short: 'call` implied by its input
 must not adapt to a destination that admits calls with only `'long: 'call`.
 Endpoint well-formedness and ordinary variance polarity alone are insufficient.
 
+## Restoration and complete destruction
+
+```vero
+struct Pair['a] { left: &'a mut I64, right: &'a mut I64 }
+fn update['a](pair: &mut Pair['a]) -> Unit {
+    *pair.left = *pair.left + 1
+    *pair.right = *pair.right + 1
+}
+```
+
+Repeated calls with independently borrowed fields accept. A swap-only implementation
+also accepts. Same-typed supplier alternatives are correlated affine permutations,
+not independent choices that duplicate one exclusive source. Current checker
+imprecision must not become a language prohibition. Genuine displacement, optional
+extraction, and fresh replacement lenders retain their distinct suspension risks.
+
+A restoring method must account for its entry referent even if its parameter or a
+contained descriptor is replaced. Check a next implementation that stores an unrelated
+child in its receiver and returns None: it rejects under `restores(self)`, while an
+ordinary unmarked suspending helper remains legal. Returned references do not grant
+inverse access to their underlying caller slots while their loans remain live.
+
+The following hook must reject for complete-destruction restoration, not because an
+empty final Item is uninitialized:
+
+```vero
+struct Node { value: I64 }
+struct State['a] {
+    parent: &'a mut Node,
+    child: Option[&'a mut I64],
+    replacement: Option[&'a mut Node],
+}
+fn suspend['a](state: &mut State['a], replacement: &'a mut Node) -> Unit {
+    let parent = replace(&mut state.parent, replacement)
+    let child = &mut parent.value
+    state.parent = parent
+    state.child = Some(child)
+}
+struct Item['call, 'data] where 'data: 'call {
+    source: Option[&'call mut State['data]],
+}
+impl['call, 'data] Drop for Item['call, 'data] where 'data: 'call {
+    fn drop(self: &mut Self) -> Unit {
+        match replace(&mut self.source, None) {
+            Some(source) => {
+                match replace(&mut source.replacement, None) {
+                    Some(replacement) => { suspend(&mut *source, replacement) },
+                    Option.None => {}
+                }
+            },
+            Option.None => {}
+        }
+    }
+}
+```
+
+The source reference has been detached and its local descriptor ends, but the old
+State still contains a suspended parent and child. A hook-exit check of only Item's
+current fields would miss this. Obligations follow the entry loan through replace,
+helper calls, and total field cleanup. A hook that temporarily suspends and then
+releases the child accepts. Leaving a child field for automatic cleanup accepts
+when that actual order discharges the obligation without conflicting cleanup uses.
+Publishing that loan into new surviving storage during destruction rejects; an
+explicit ordinary publish/finish operation may perform the intentionally different
+transfer. Plain parent-descriptor destruction with an independently retained child
+remains legal and does not prematurely resume that parent.
+
 ## Ordinary iteration versus lending
 
 An ordinary mutable iterator must support retaining two successive disjoint items.
@@ -238,15 +305,16 @@ trait Piece {
 }
 trait PieceSource {
     type Item['a]: Piece where Self: 'a
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]]
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
 }
-fn nonempty['s, S: PieceSource](source: &'s mut S) -> Option[S.Item['s]] {
+fn nonempty['s, S: PieceSource](source: &'s mut S)
+    -> Option[S.Item['s]] restores(source) {
     loop {
         match source.next() {
             Some(item) => {
                 if !item.is_empty() { return Some(item) }
             },
-            None => { return None }
+            Option.None => { return None }
         }
     }
 }
@@ -254,7 +322,10 @@ fn nonempty['s, S: PieceSource](source: &'s mut S) -> Option[S.Item['s]] {
 
 A concrete implementation borrowing nonstatic external storage must satisfy this
 interface without being forced to static. Rejected item destruction ends before
-the next source borrow; the returned item preserves its source loan. Calling next
+the next source borrow under the complete-destruction release contract; the returned
+item preserves its source loan. Neither loan liveness alone nor final hook-field
+readiness substitutes for that contract. Mutably operating on a returned Item may
+invalidate restoration; this filter only uses shared inspection. Calling next
 while a retained result still borrows the reusable buffer rejects. Family checking
 must preserve the Self:'a domain and avoid treating projections as covariant by
 examining one favored implementation.
@@ -268,8 +339,8 @@ fn above(limit: I64) -> impl fn(value: I64) -> Bool {
 fn once[T](value: T) -> impl[T] move fn() -> T {
     move fn [move value]() -> T { value }
 }
-fn viewer(data: Bytes) -> impl fn(self: &Self) -> ByteView {
-    fn [move data](self: &Self) -> ByteView { data.view() }
+fn viewer(data: Bytes) -> impl fn(self: &Env) -> ByteView {
+    fn [move data](self: &Env) -> ByteView { data.view() }
 }
 ```
 
@@ -277,6 +348,20 @@ Expected: Copy scalar capture, explicit owned unknown-T capture, and actual-envi
 lending all work without heap promotion. Dropping an uncalled once environment runs
 T's real cleanup. A consuming environment cannot lend its destroyed owned buffer.
 An inferred shared capture cannot become a move because a factory needs to escape.
+
+A scalar predicate captures a snapshot by default: changing the source threshold
+from 10 to 20 after closure construction does not change its captured 10. With
+`fn [&threshold](value: I64) { value > threshold }`, conflicting source mutation
+while the callback remains needed rejects instead. Forced shared capture must not
+silently copy a large Copy record or extend a dead local slot. `[move var x]` permits
+writable environment storage even when the acquired source binding was immutable.
+An explicit empty list rejects any free runtime capture.
+
+A Copy environment that lends `&n` through an explicit shared self receiver must
+lend its actual capture slot, never a temporary copy. Consuming adaptation cannot
+return a borrow into the destroyed environment. A named origin-generic borrowing
+function can supply a compatible `for[...] fn` pointer/callback; a function instance
+whose origin was fixed by explicit arguments cannot become universal afterward.
 
 General opaque return tests must also cover a noncallable iterator/adapter and an
 opaque leaf nested in Result. Each position keeps one concrete hidden type; two
@@ -336,63 +421,85 @@ explicit reference or view; adding a clone, box, unsafe escape, or deleted behav
 is not an unacknowledged successful repair.
 
 Extract a field-disjoint operation while retaining a genuinely independent sibling
-borrow. The narrow-reference or named-view helper must preserve the inline program's
-behavior and acceptance; a broader whole-owner receiver is not an equivalent
-contract. Include the contrasting case where sibling fields retain overlapping
-referents or cleanup effects: different field addresses alone cannot qualify it.
-Repeated awkward decomposition is evidence for reviewing the public API, not for
-silently adding private-body permissions.
+borrow. A narrow-reference helper preserves the inline operation; a broader whole-
+owner receiver is not equivalent. Different field addresses do not make overlapping
+referents or cleanup independent. No private-body permission repairs that mismatch.
 
-Use a message processor with private pending-input, statistics, and configuration
-storage. Publish named access views and their checked independence, not the private
-field paths. Retaining a message from the pending-input view while a helper updates
-the accounting view and reads the configuration view must work without reconstructing
-a reference record at each call. Repeat through a generic trait helper and a callback
-using those same declared views. A broader whole-owner callback is not substitutable;
-a harmless known body must not repair its incompatible contract.
+The processor with private pending input, accounting, and configuration uses one
+factory returning split borrowed parts. The chosen generic/callback contract is:
 
-Compare this complete API with a library factory returning split borrowed views
-once before processing, not only with manual reference-record construction at every
-call. Include the resulting trait/family and callback signatures, setup and repeated
-uses, and the analogous guard-composition alternative below. If existing mechanisms
-provide comparable composition and costs with simpler contracts, the new access-view
-mechanism has not earned its place merely by shortening an individual call.
+```vero
+trait Message {
+    fn len(self: &Self) -> Usize
+}
+trait PendingSource {
+    type Item['a]: Message where Self: 'a
+    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] restores(self)
+}
+trait AccountingAccess {
+    fn record(self: &mut Self, amount: Usize) -> Unit restores(self)
+}
+trait ConfigurationAccess {
+    fn enabled(self: &Self) -> Bool
+}
+struct Parts[P, A, C] {
+    pub pending: P,
+    pub accounting: A,
+    pub config: C,
+}
+trait Processor {
+    type Pending['a]: PendingSource where Self: 'a
+    type Accounting['a]: AccountingAccess where Self: 'a
+    type Config['a]: ConfigurationAccess where Self: 'a
+    fn parts['a](self: &'a mut Self)
+        -> Parts[Self.Pending['a], Self.Accounting['a], Self.Config['a]] restores(self)
+}
+fn process_one['s, P: Processor, F](owner: &'s mut P, var account: F)
+    -> Unit restores(owner)
+where F: for['call] mut fn(
+    target: &'call mut P.Accounting['s],
+    config: &'call P.Config['s],
+    amount: Usize,
+) -> Unit restores(self, target) {
+    var work = owner.parts()
+    match work.pending.next() {
+        Some(item) => {
+            let amount = item.len()
+            account(&mut work.accounting, &work.config, amount)
+            account(&mut work.accounting, &work.config, amount)
+            let _ = item.len()
+        },
+        Option.None => {}
+    }
+}
+```
 
-Include a view spanning multiple stored fields and a contained view selecting a
-nested record subtree. Reborrowing a declared contained view preserves its backing
-owner and dependencies; widening to an ungranted field rejects. Public clients must
-not gain independence from different view names alone. An implementation violating
-promised containment or disjointness rejects even if no client currently exercises
-it. Selecting a scalar-only view must not require an excluded borrowed field to
-outlive that view, or retype invariant owner arguments to manufacture validity.
-An empty view cannot be formed from a moved-out owner or bypass invalid loaded
-pointer ancestors merely because its selected field set has no obligations.
+Expected: accept with nonstatic owner dependencies and non-Copy message/parts/callback
+values. No Copy/static workaround, returned-context threading, per-call parts
+reconstruction, hidden clone/allocation, or dispatch is permitted. The concrete
+factory checks real separation, not associated-family names. A whole-Processor
+callback is incompatible. After item, parts, and callback cleanup end, the owner's
+restoration promise permits its next operation. A callback that mutates accounting
+or its environment without the required restoration guarantee cannot substitute.
 
-When draining iteration is available, preserve message order, buffer reuse, and
-cleanup; swapping in a new buffer, popping in reverse order, or cloning messages is
-not the same task. Distinct selected storage alone does not prove independent
-referents. Retain a contrasting rejection where an embedded reference, callback, or
-cleanup effect reaches the supposedly independent data. Qualify one-pointer passing,
-no hidden allocation/clone/dispatch, and checker scaling rather than assume them
-from the surface notation.
+The concrete flat-field and grouped-accounting factories are both valid controls;
+regrouping is not required merely to satisfy this interface. Late whole-owner
+splitting after an existing pending borrow still conflicts; callers acquire parts
+upfront or explicitly retain a remainder handle. Public named access views and their
+one-pointer representation are not baseline requirements. Measure the actual ordinary
+parts representation and checking cost. When draining iteration is available, retain
+message order, reuse the same buffer, and preserve cleanup; replacing the buffer,
+popping in reverse order, or cloning messages changes the task.
 
-For cleanup precision, keep one guard with a counter reference and an unrelated
-ByteView. Declare its hook access through a counter-only view and increment the
-counter in the hook. After the ByteView's last explicit use, modifying or disposing of
-its byte owner before guard cleanup must accept: plain ByteView destruction does
-not inspect bytes. The counter remains unavailable for conflicting access until
-the hook runs at lexical cleanup, not earlier. The same hook with the default
-whole-value contract still retains both dependencies, regardless of its body.
-Compare with a composed counter-cleanup guard stored beside the ByteView, with no
-outer hook; count the library definitions and ownership setup as well as caller
-syntax. Do not assume this composition is worse merely because it uses another type.
-
-Replace the excluded ByteView with an observing guard, or a captured resource whose
-cleanup can observe those bytes: that later field cleanup must still prevent the
-conflicting mutation/disposal. Unknown non-Copy field cleanup retains its universal
-obligations. Neither a narrow outer hook nor storage-disjoint view names waive those
-uses. Ordinary owning calls still require usable whole inputs; this facility does
-not turn them into transport-only operations.
+For cleanup precision, compose CounterCleanup, whose only field is an exclusive
+counter reference and whose Drop increments it, beside an unrelated ByteView in a
+hook-free outer record. After actual byte-view uses end, mutating/disposing the byte
+owner before outer cleanup accepts. The counter remains retained through lexical
+CounterCleanup destruction. An outer whole-value hook retains both dependencies,
+regardless of an empty or counter-only private body. Replacing the ByteView with an
+observing guard or captured resource retains its later byte access. Unknown non-Copy
+field destruction keeps its universal obligations. This is ordinary composition,
+not a narrowed-hook mechanism or transport-only whole-value call.
 
 For computed-access alternatives, compare editing an angle in degrees with storing
 radians, and contrast it with a validated update whose commit can fail. Account for
