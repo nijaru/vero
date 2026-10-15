@@ -1,4 +1,5 @@
 # Design-only source; see README.md. Not currently runnable.
+
 import "pool.vro"
 import "stream.vro"
 import "store.vro"
@@ -13,29 +14,38 @@ fn success() -> Bool {
     let source = stream.Framed.new(input.view(), &mut buffers)
     var processor = pipeline.Processor.new(source,
         pipeline.Config { minimum: 10, enabled: true })
+
     var rows = store.Bounded[store.Row].new(8)
     var bytes: Array[U8, 8] = [0; 8]
     let sink = io.Memory.new(bytes.view_mut(), None, 0)
+
     let completed = match processor.run(&mut rows, sink) {
         Ok(value) => { value },
         Err(_) => { return false }
     }
+
     let io.Completed { value: report, sink } = completed
     let written = sink.written()
     let flushes = sink.flush_calls()
     let _ = sink
+
     let valid = (report.accepted == 2 && report.sum == 30 && report.checksum == 32
         && written == 2 && flushes == 1 && bytes[0] == 10 && bytes[1] == 20
         && rows.items().len() == 2 && rows.items().get(1).unwrap().payload[1] == 20
         && processor.source().frames() == 3 && processor.audit_calls() == 4)
+
     let _ = processor
+
     var first = buffers.checkout().unwrap()
     (*first.get_mut())[3] = 99
     let _ = first
+
     let second = buffers.checkout().unwrap()
     let reused = second.get().view()[3] == 99
     let _ = second
+
     let _ = buffers
+
     valid && reused && scratch[3] == 99
 }
 
@@ -46,9 +56,11 @@ fn refused_item() -> Bool {
     let source = stream.Framed.new(input.view(), &mut buffers)
     var processor = pipeline.Processor.new(source,
         pipeline.Config { minimum: 10, enabled: true })
+
     var rows = store.Bounded[store.Row].new(1)
     var bytes: Array[U8, 8] = [0; 8]
     let sink = io.Memory.new(bytes.view_mut(), None, 0)
+
     let recovered = match processor.run(&mut rows, sink) {
         Err(io.OutputError.Body(pipeline.Error.Refused(error))) => {
             let store.Refused { item, cause } = error
@@ -60,12 +72,15 @@ fn refused_item() -> Bool {
         },
         _ => { false }
     }
+
     # Byte 10 was accepted into the outer buffer, not emitted. Body error discards it.
     let valid = (recovered && rows.items().len() == 1 && bytes[0] == 0
         && processor.stats().accepted == 1 && processor.audit_calls() == 3)
+
     let _ = processor
     let lease = buffers.checkout().unwrap()
     let _ = lease
+
     valid
 }
 
@@ -73,17 +88,21 @@ fn borrowed_refusal() -> Bool {
     var scratch: Array[U8, 4] = [0; 4]
     var buffers = pool.Pool.new(scratch.view_mut())
     let lease = buffers.checkout().unwrap()
+
     var target = store.Bounded.new(0)
     var lease = match target.insert(lease) {
         Err(error) => { error.item },
         Ok(_) => { return false }
     }
+
     (*lease.get_mut())[0] = 7
     let _ = lease
     let _ = target
+
     let again = buffers.checkout().unwrap()
     let reused = again.get().view()[0] == 7
     let _ = again
+
     reused
 }
 
@@ -94,17 +113,22 @@ fn parse_error_returns_buffer() -> Bool {
     let source = stream.Framed.new(input.view(), &mut buffers)
     var processor = pipeline.Processor.new(source,
         pipeline.Config { minimum: 0, enabled: true })
+
     var rows = store.Bounded[store.Row].new(8)
     var bytes: Array[U8, 8] = [0; 8]
     let sink = io.Memory.new(bytes.view_mut(), None, 0)
+
     let rejected = match processor.run(&mut rows, sink) {
         Err(io.OutputError.Body(pipeline.Error.Parse(stream.ParseError.WrongLength))) => { true },
         _ => { false }
     }
+
     let valid = rejected && rows.items().len() == 0 && bytes[0] == 0
+
     let _ = processor
     let lease = buffers.checkout().unwrap()
     let _ = lease
+
     valid
 }
 
@@ -113,21 +137,25 @@ fn partial_write_retry() -> Bool {
     let sink = io.Memory.new(bytes.view_mut(), Some(1), 0)
     var output = io.Buffered.new(sink)
     let input: Array[U8, 2] = [10, 20]
+
     match io.write_all(&mut output, input.view()) {
         Ok(_) => {},
         Err(_) => { return false }
     }
+
     let failure = match output.into_flushed() {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let valid_suffix = failure.output.pending() == 1 && failure.output.sink().written() == 1
+
     let sink = match failure.output.into_flushed() {
         Ok(value) => { value },
         Err(_) => { return false }
     }
     let written = sink.written()
     let _ = sink
+
     valid_suffix && written == 2 && bytes[0] == 10 && bytes[1] == 20
 }
 
@@ -136,21 +164,25 @@ fn error_with_prefix_retry() -> Bool {
     let sink = faults.PrefixError.new(io.Memory.new(bytes.view_mut(), None, 0))
     var output = io.Buffered.new(sink)
     let input: Array[U8, 2] = [10, 20]
+
     match io.write_all(&mut output, input.view()) {
         Ok(_) => {},
         Err(_) => { return false }
     }
+
     let failure = match output.into_flushed() {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let valid_suffix = failure.output.pending() == 1 && failure.output.sink().sink().written() == 1
+
     let sink = match failure.output.into_flushed() {
         Ok(value) => { value },
         Err(_) => { return false }
     }
     let written = sink.sink().written()
     let _ = sink
+
     valid_suffix && written == 2 && bytes[0] == 10 && bytes[1] == 20
 }
 
@@ -159,25 +191,30 @@ fn empty_buffer_retries_flush() -> Bool {
     let sink = io.Memory.new(bytes.view_mut(), None, 1)
     var output = io.Buffered.new(sink)
     let input: Array[U8, 2] = [10, 20]
+
     match io.write_all(&mut output, input.view()) {
         Ok(_) => {},
         Err(_) => { return false }
     }
+
     let failure = match output.into_flushed() {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let drained = failure.output.pending() == 0 && failure.output.sink().written() == 2
+
     let sink = match failure.output.into_flushed() {
         Ok(value) => { value },
         Err(_) => { return false }
     }
     let valid = sink.written() == 2 && sink.flush_calls() == 2
     let _ = sink
+
     drained && valid && bytes[0] == 10 && bytes[1] == 20
 }
 
 struct CompletionGuard['a] { count: &'a mut Usize }
+
 impl['a] Drop for CompletionGuard['a] {
     fn drop(self: &mut Self) -> Unit { *self.count = *self.count + 1 }
 }
@@ -185,8 +222,10 @@ impl['a] Drop for CompletionGuard['a] {
 fn completion_failure_destroys_success() -> Bool {
     var destroyed: Usize = 0
     let guard = CompletionGuard { count: &mut destroyed }
+
     var bytes: Array[U8, 8] = [0; 8]
     let sink = io.Memory.new(bytes.view_mut(), None, 1)
+
     let failed = match io.with_buffer(io.Buffered.new(sink),
         move fn [guard](writer) {
             let one: Array[U8, 1] = [9]
@@ -197,6 +236,7 @@ fn completion_failure_destroys_success() -> Bool {
         Err(io.OutputError.Completion(_)) => { true },
         _ => { false }
     }
+
     failed && destroyed == 1 && bytes[0] == 9
 }
 

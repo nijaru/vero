@@ -1,4 +1,5 @@
 # Design-only source; see README.md. Not currently runnable.
+
 import "io.vro"
 
 # Accept one byte and report an error in that same write call, once.
@@ -6,6 +7,7 @@ pub struct PrefixError[W: io.Writer] { sink: W, armed: Bool }
 
 impl[W: io.Writer] PrefixError[W] {
     pub fn new(sink: W) -> Self { Self { sink, armed: true } }
+
     pub fn sink(self: &Self) -> &W { &self.sink }
 }
 
@@ -19,5 +21,6 @@ impl[W: io.Writer] io.Writer for PrefixError[W] {
             self.sink.write(input)
         }
     }
+
     fn flush(self: &mut Self) -> Result[Unit, io.FlushError] { self.sink.flush() }
 }

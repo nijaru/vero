@@ -1,7 +1,9 @@
 # Design-only source; see README.md. Not currently runnable.
+
 import "pool.vro" as buffers
 
 pub enum ReadError { NoBuffer, TooLong, Truncated }
+
 pub enum ParseError { WrongLength }
 
 pub struct Record['a] {
@@ -16,6 +18,7 @@ pub trait Message {
 
 pub trait Source {
     type Item['a]: Message where Self: 'a
+
     fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError]
 }
 
@@ -28,6 +31,7 @@ impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
     fn decode(self: &Self) -> Result[Record, ParseError] {
         let bytes = self.lease.get().view().slice(0, self.length)
         if bytes.len() != 2 { return Err(ParseError.WrongLength) }
+
         Ok(Record { kind: bytes[0], value: bytes[1], payload: bytes })
     }
 }
@@ -44,6 +48,7 @@ impl['input, 'pool, 'data] Framed['input, 'pool, 'data] where 'data: 'pool {
         -> Self {
         Self { input, cursor: 0, pool, frames: 0 }
     }
+
     pub fn frames(self: &Self) -> Usize { self.frames }
 }
 
@@ -53,8 +58,10 @@ where 'data: 'pool {
 
     fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError] {
         if self.cursor == self.input.len() { return Ok(None) }
+
         let length = Usize.from(self.input[self.cursor])
         self.cursor = self.cursor + 1
+
         var lease = match self.pool.checkout() {
             Some(value) => { value },
             Option.None => { return Err(ReadError.NoBuffer) }
@@ -62,13 +69,16 @@ where 'data: 'pool {
         let target = lease.get_mut()
         if length > target.len() { return Err(ReadError.TooLong) }
         if length > self.input.len() - self.cursor { return Err(ReadError.Truncated) }
+
         var index: Usize = 0
         while index < length {
             (*target)[index] = self.input[self.cursor + index]
             index = index + 1
         }
+
         self.cursor = self.cursor + length
         self.frames = self.frames + 1
+
         Ok(Some(Frame { lease, length }))
     }
 }

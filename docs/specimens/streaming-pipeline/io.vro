@@ -1,17 +1,21 @@
 # Design-only source; see README.md. Not currently runnable.
 
 pub enum WriteKind { Refused, NoSpace, NoProgress }
+
 pub struct WriteError { pub accepted: Usize, pub kind: WriteKind }
+
 pub enum FlushError { Drain(WriteError), Downstream }
 
 pub trait Writer {
     fn write(self: &mut Self, input: ByteView) -> Result[Usize, WriteError]
+
     fn flush(self: &mut Self) -> Result[Unit, FlushError]
 }
 
 pub fn write_all[W: Writer](writer: &mut W, input: ByteView)
     -> Result[Unit, WriteError] {
     var done: Usize = 0
+
     while done < input.len() {
         match writer.write(input.slice(done, input.len())) {
             Ok(count) => {
@@ -28,6 +32,7 @@ pub fn write_all[W: Writer](writer: &mut W, input: ByteView)
             }
         }
     }
+
     Ok(())
 }
 
@@ -44,13 +49,16 @@ impl['a] Memory['a] {
         -> Self {
         Self { output, written: 0, allowance, flush_failures, flush_calls: 0 }
     }
+
     pub fn written(self: &Self) -> Usize { self.written }
+
     pub fn flush_calls(self: &Self) -> Usize { self.flush_calls }
 }
 
 impl['a] Writer for Memory['a] {
     fn write(self: &mut Self, input: ByteView) -> Result[Usize, WriteError] {
         if input.len() == 0 { return Ok(0) }
+
         var count = input.len()
         match self.allowance {
             Some(0) => {
@@ -60,21 +68,25 @@ impl['a] Writer for Memory['a] {
             Some(remaining) => { if count > remaining { count = remaining } },
             Option.None => {}
         }
+
         let space = self.output.len() - self.written
         if count > space { count = space }
         if count == 0 {
             return Err(WriteError { accepted: 0, kind: WriteKind.NoSpace })
         }
+
         var index: Usize = 0
         while index < count {
             self.output[self.written + index] = input[index]
             index = index + 1
         }
+
         self.written = self.written + count
         match self.allowance {
             Some(remaining) => { self.allowance = Some(remaining - count) },
             Option.None => {}
         }
+
         Ok(count)
     }
 
@@ -97,7 +109,9 @@ pub struct Buffered[W: Writer] {
 
 impl[W: Writer] Buffered[W] {
     pub fn new(sink: W) -> Self { Self { sink, bytes: [0; 2], pending: 0 } }
+
     pub fn pending(self: &Self) -> Usize { self.pending }
+
     pub fn sink(self: &Self) -> &W { &self.sink }
 
     fn retain_suffix(self: &mut Self, sent: Usize) -> Unit {
@@ -106,11 +120,13 @@ impl[W: Writer] Buffered[W] {
             self.bytes[index] = self.bytes[sent + index]
             index = index + 1
         }
+
         self.pending = self.pending - sent
     }
 
     fn drain(self: &mut Self) -> Result[Unit, WriteError] {
         var sent: Usize = 0
+
         while sent < self.pending {
             match self.sink.write(self.bytes.view().slice(sent, self.pending)) {
                 Ok(count) => {
@@ -118,6 +134,7 @@ impl[W: Writer] Buffered[W] {
                         self.retain_suffix(sent)
                         return Err(WriteError { accepted: sent, kind: WriteKind.NoProgress })
                     }
+
                     sent = sent + count
                 },
                 Err(error) => {
@@ -127,6 +144,7 @@ impl[W: Writer] Buffered[W] {
                 }
             }
         }
+
         self.pending = 0
         Ok(())
     }
@@ -145,19 +163,23 @@ impl[W: Writer] Buffered[W] {
 impl[W: Writer] Writer for Buffered[W] {
     fn write(self: &mut Self, input: ByteView) -> Result[Usize, WriteError] {
         if input.len() == 0 { return Ok(0) }
+
         if self.pending == 2 {
             self.drain().map_err(fn(error: WriteError) -> WriteError {
                 WriteError { accepted: 0, kind: error.kind }
             })?
         }
+
         var count = input.len()
         let space = 2 - self.pending
         if count > space { count = space }
+
         var index: Usize = 0
         while index < count {
             self.bytes[self.pending + index] = input[index]
             index = index + 1
         }
+
         self.pending = self.pending + count
         Ok(count)
     }
@@ -172,7 +194,9 @@ pub struct FinishError[W: Writer] {
     pub output: Buffered[W],
     pub error: FlushError,
 }
+
 pub struct Completed[U, W] { pub value: U, pub sink: W }
+
 pub enum OutputError[W: Writer, E] {
     Body(E),
     Completion(FinishError[W]),

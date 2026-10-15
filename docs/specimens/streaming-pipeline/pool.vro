@@ -20,6 +20,7 @@ pub struct Lease['p, T] {
 
 impl['p, T] Lease['p, T] {
     pub fn get(self: &Self) -> &T { self.item.as_ref().unwrap() }
+
     pub fn get_mut(self: &mut Self) -> &mut T { self.item.as_mut().unwrap() }
 
     pub fn detach(var self: Self) -> T {
