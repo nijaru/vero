@@ -351,6 +351,13 @@ a reference record at each call. Repeat through a generic trait helper and a cal
 using those same declared views. A broader whole-owner callback is not substitutable;
 a harmless known body must not repair its incompatible contract.
 
+Compare this complete API with a library factory returning split borrowed views
+once before processing, not only with manual reference-record construction at every
+call. Include the resulting trait/family and callback signatures, setup and repeated
+uses, and the analogous guard-composition alternative below. If existing mechanisms
+provide comparable composition and costs with simpler contracts, the new access-view
+mechanism has not earned its place merely by shortening an individual call.
+
 Include a view spanning multiple stored fields and a contained view selecting a
 nested record subtree. Reborrowing a declared contained view preserves its backing
 owner and dependencies; widening to an ungranted field rejects. Public clients must
@@ -376,6 +383,9 @@ its byte owner before guard cleanup must accept: plain ByteView destruction does
 not inspect bytes. The counter remains unavailable for conflicting access until
 the hook runs at lexical cleanup, not earlier. The same hook with the default
 whole-value contract still retains both dependencies, regardless of its body.
+Compare with a composed counter-cleanup guard stored beside the ByteView, with no
+outer hook; count the library definitions and ownership setup as well as caller
+syntax. Do not assume this composition is worse merely because it uses another type.
 
 Replace the excluded ByteView with an observing guard, or a captured resource whose
 cleanup can observe those bytes: that later field cleanup must still prevent the

@@ -250,12 +250,19 @@ The whole owner cannot move while a loan into its storage remains live.
 
 ### Named access views
 
-Named access views are an accepted addition to the reference model. They let an
-interface borrow a defined part of one nominal owner without exposing private
-field names or requiring a record of separate references at every call. They are
-borrow-only access restrictions, not owned partial values or general effect rows.
-Declaration and borrow spelling remain to be selected against the authoring
-witnesses; this section fixes their meaning, not executable syntax.
+Named access views are an accepted direction to qualify, not a commitment to ship
+a new mechanism regardless of cost. They let an interface borrow a defined part of
+one nominal owner without exposing private field names. Retain them only if they
+improve whole-task composition and reviewability over narrow references and
+library-created split borrowed views. If those simpler alternatives provide
+comparable results with less contract machinery, simplify or replace this mechanism
+before stabilizing it.
+
+Ordinary field references remain sufficient for many helpers; access views are not
+a mandatory wrapper for every borrow. They are borrow-only access restrictions,
+not owned partial values or general effect rows. Declaration and borrow spelling
+remain to be selected against the authoring witnesses. These are semantic
+constraints for qualification, not executable syntax.
 
 The defining module maps each view to a finite set of stored record/tuple-field
 subtrees. Paths cannot traverse a reference, collection element, variant selection,
@@ -264,7 +271,8 @@ expose view identities and promised containment/disjointness relationships; the
 compiler verifies those promises against the mappings: containment requires subtree
 coverage, and disjointness requires nonoverlapping selected storage. Clients of
 opaque views cannot infer extra independence from an unpublished mapping. The
-defining module can still use its visible field paths. Views grant access, not field visibility.
+defining module can still use its visible field paths. Views grant access, not
+field visibility.
 
 A shared or exclusive view descriptor has an ordinary origin and owns no part of
 the referent. Shared descriptors are Copy; exclusive descriptors are affine.
@@ -281,9 +289,10 @@ An empty selection does not establish an absent owner's existence. Loaded descri
 ancestors and inherited storage guards remain required; selection cannot make an
 invalid pointer to the owner usable. The descriptor retains the backing storage
 and every selected referent dependency; excluded fields do not acquire an implied
-outlives requirement merely from the owner type appearing in the descriptor. Selection does not retype the owner or relax invariant type
-arguments. Nominal declaration bounds still apply. Per-view origin/type
-dependencies and compatibility promises are checked interface properties, including
+outlives requirement merely from the owner type appearing in the descriptor.
+Selection does not retype the owner or relax invariant type arguments. Nominal
+declaration bounds still apply. Per-view origin/type dependencies and compatibility
+promises are checked interface properties, including
 when derived from private fields. Changing them can break clients despite unchanged
 method spelling. Neither an origin name nor an opaque view name proves disjointness.
 
@@ -1065,6 +1074,9 @@ One checked semantic authority retains declaration identities, symbolic types an
 bounds, public type properties, explicit acquisitions/borrows, reserved versus active
 call operands, place and initialization state, actual loans, origin/domain proofs,
 control edges, captures, cleanup operations, and resolved numeric/library operations.
+The same checked access contract drives call dependencies, retained cleanup loans,
+implicit hook checking, and lowering. These consumers must not independently infer
+different permissions from a callee's body or treat a view as a whole-owner borrow.
 Lowering may introduce further IRs, not a second semantic interpretation. Origins
 erase after checking; runtime pointer bits do not prove permission. Optimization,
 debug-information, and cache settings must not change source acceptance, arithmetic
@@ -1083,11 +1095,12 @@ foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their u
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
 value/reference matching, bounded field transfer, direct-call reservations, associated
-families, named access views with checked hook access, general return opacity,
-Usize sizes, and ordinary library composition are accepted decisions. Algorithm
-selection and their qualification are remaining work,
-not unresolved votes between old and new semantics. A concrete counterexample can
-reopen a contract; change this owner explicitly before implementing another meaning.
+families, general return opacity, Usize sizes, and ordinary library composition
+are accepted decisions. Algorithm selection and their qualification are remaining
+work, not unresolved votes between old and new semantics. Named access views and
+narrow hooks follow the qualification gate above, not an unconditional commitment
+to ship that mechanism. A concrete counterexample can reopen a contract; change
+this owner explicitly before implementing another meaning.
 Ordinary-authoring failures and material cost can contradict the goals without
 exhibiting unsafety. Compare whole-model alternatives early; do not postpone an
 otherwise justified syntax/contract correction merely because its implementation

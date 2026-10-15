@@ -124,33 +124,66 @@ diagnoses. Make checked public contracts and derived type properties inspectable
 apart from bodies, using the same checked program; do not introduce a separate
 specification input or semantic checker merely to support interface review.
 
-Deliver the accepted [named access views](core-design.md#named-access-views) and
-checked narrow hook access before stabilizing affected owner APIs. Keep them on the
-same acquisition/call/cleanup path: view-specific validity and suppliers, captured
-addresses, actual referent dependencies, public containment/disjointness facts, and
-recursive field cleanup. Qualify a private-field processor and a counter-only Drop
-hook without forcing callers to construct reference records or restructure ownership
-merely to avoid irrelevant cleanup dependencies. Narrow references and ordinary
-borrowed records remain useful, not mandatory workarounds for these tasks.
-
-Deliver finite trait view requirements with traits in section 3; a concrete-only
-prototype does not qualify generic helper/callback composition. Select declaration
-and borrow spelling against the [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks),
-then migrate checking, checked IR, native descriptors, diagnostics, and the current
-reference together. Until then neither accepted contracts nor illustrative names
-establish compiler support. Measure declaration ceremony, descriptor passing, and
-checker scaling; do not obtain acceptance by adding Copy/static bounds, hidden
-clones, boxing, unsafe escapes, or private-body privileges.
-
-Mutability-parametric accessors remain an investigation, not part of this adoption.
-Require real shared/exclusive accessor duplication before adding another parameter
-dimension. Scoped computed writeback remains a separate question in section 5;
-projections do not themselves fix a broad whole-owner access contract.
-
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
+
+### Access-view qualification and delivery
+
+[Named access views](core-design.md#named-access-views) and checked narrow hooks are
+a direction to qualify, not a feature obligation regardless of cost. Resolve the
+[authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) before
+stabilizing affected owner APIs. Compare complete library APIs: narrow arguments,
+a factory returning split borrowed views once for the operation, composed resource
+guards, and named access views. Do not compare only against repeated manual reference
+record construction. Include private fields, generic helpers, and callbacks so an
+apparently simpler concrete example does not hide the abstraction cost elsewhere.
+
+**Earn-its-place gate:** retain the mechanism only for a meaningful improvement in
+whole-task composition and reviewability after counting declarations, caller setup,
+diagnostics, representation, and checking cost. Token counts or an isolated attractive
+signature are insufficient. If simpler library composition is comparable, simplify
+or replace the mechanism rather than finish it because a prototype already exists.
+Use bounded prototypes only to resolve concrete uncertainties; they are not evidence
+of complete support. Assess helper access and cleanup precision separately: a need
+for narrower cleanup does not alone justify first-class public views or trait view
+members. Compare a smaller checked cleanup-only contract as well as guard composition.
+
+If named access views pass that gate, implement them in runnable slices:
+
+1. **Checked contract and surface.** Select one declaration/borrow spelling against
+   the complete examples. Validate membership, containment/disjointness, and per-view
+   validity once at declarations. Retain one checked contract for call dependencies,
+   retained loans, implicit hooks, and native lowering; retire whole-owner-only
+   assumptions at those consumers rather than add independent permission heuristics.
+2. **Nominal source/native slice.** Carry views through explicit borrowing, bounded
+   receiver adjustment, reservations, frozen suppliers, results, and caller-slot
+   effects. Qualify the private-field processor, including parameterized owners,
+   one-pointer passing, and real overlap/ancestor negatives. Start when the public
+   DATA/hidden-effect obligations needed by this slice are closed; unrelated future
+   facilities are not prerequisites. Do not bypass an unmet obligation with private
+   body knowledge or whole-owner fallback.
+3. **Narrow hooks on that contract.** Reuse the same access restriction for Drop;
+   preserve conditional initialization, held results/RHS values, lexical timing,
+   and all post-hook field cleanup. Qualify the counter-plus-ByteView positive and
+   observing-field negatives. Unknown non-Copy field destruction remains unsupported
+   until its checked effects are delivered, never silently harmless.
+4. **Generic composition with section 3.** Deliver finite trait view members and
+   promised relationships, then the same helper through callbacks and abstract Self.
+   A concrete-only slice must be documented as such, not completion of access views.
+
+Each slice includes diagnostics explaining the declared access and later conflicting
+use/cleanup, updates to the current reference, affected real CLI paths, and the
+required debug/release gates. Measure against the same library controls, including
+checker scaling; do not obtain acceptance with Copy/static bounds, hidden clones,
+boxing, unsafe escapes, or altered application behavior. Syntax recognition alone
+never advances the support claim.
+
+Mutability-parametric accessors remain an investigation, not part of this direction.
+Require real shared/exclusive accessor duplication before adding another parameter
+dimension. Scoped computed writeback remains a separate question in section 5;
+projections do not themselves fix a broad whole-owner access contract.
 
 ### Source migration is semantic, not textual
 
