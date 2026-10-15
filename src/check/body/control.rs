@@ -163,7 +163,7 @@ impl FunctionChecker<'_> {
             .chain(
                 live.iter()
                     .filter_map(|id| self.states.get(id))
-                    .filter(|state| state.alive && !state.moved)
+                    .filter(|state| state.may_own())
                     .map(|state| &state.borrowing),
             )
             .chain(self.incoming_contents.values())

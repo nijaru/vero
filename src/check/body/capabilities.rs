@@ -783,15 +783,24 @@ impl Frame {
                     .cloned(),
             );
             for (position, value) in &path.values {
-                if let Some(joined) = result.values.get_mut(position) {
-                    assert_eq!(joined.access, value.access, "joined descriptor access");
-                    if value.supply.possible {
-                        joined.places.extend(value.places.iter().cloned());
-                    }
+                let joined = result
+                    .values
+                    .entry(position.clone())
+                    .or_insert_with(|| Value {
+                        access: value.access,
+                        supply: Supply::absent(),
+                        places: BTreeSet::new(),
+                        loans: BTreeSet::new(),
+                        guards: BTreeSet::new(),
+                        derived: Proof::yes(),
+                    });
+                assert_eq!(joined.access, value.access, "joined descriptor access");
+                // Expired/moved current storage contributes no physical contents.
+                // Frozen values use their own owner context and remain independent.
+                if !absent(index, position) {
+                    joined.places.extend(value.places.iter().cloned());
                     joined.loans.extend(&value.loans);
                     joined.guards.extend(value.guards.iter().cloned());
-                } else {
-                    result.values.insert(position.clone(), value.clone());
                 }
             }
         }
@@ -1138,7 +1147,7 @@ impl super::FunctionChecker<'_> {
                 .filter(|position| self.capabilities.value(position).access == Access::Shared),
         );
         for (&local, state) in &self.states {
-            if state.moved || !state.alive {
+            if !state.may_own() {
                 continue;
             }
             let cleanup;

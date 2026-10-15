@@ -74,7 +74,8 @@ impl FunctionChecker<'_> {
         if let Some(local) = place.local()
             && place.fields.is_empty()
         {
-            self.states.get_mut(&local).expect("binding").moved = false;
+            self.states.get_mut(&local).expect("binding").initialization =
+                super::Initialization::Initialized;
         }
         self.active_values.truncate(held);
         Ok(ir::Stmt::Assign {

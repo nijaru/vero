@@ -64,11 +64,16 @@ impl FunctionChecker<'_> {
         };
         for (id, state) in &mut self.states {
             *state = first.locals[id].clone();
+            if !state.may_own() {
+                state.borrowing = Borrowing::default();
+            }
             for path in rest {
                 let after = &path.locals[id];
                 state.alive &= after.alive;
-                state.moved |= after.moved;
-                state.borrowing.merge(&after.borrowing);
+                state.initialization = state.initialization.join(after.initialization);
+                if after.may_own() {
+                    state.borrowing.merge(&after.borrowing);
+                }
             }
         }
         self.incoming_contents.clear();
@@ -97,11 +102,15 @@ impl FunctionChecker<'_> {
                 owner = parent;
             }
             let contents = match owner {
-                Position::Local(local, path) => snapshot
-                    .locals
-                    .get(local)
-                    .filter(|state| state.alive && !state.moved)
-                    .map(|state| (&state.borrowing, path)),
+                Position::Local(local, path) => {
+                    let Some(state) = snapshot.locals.get(local) else {
+                        return false;
+                    };
+                    if !state.may_own() {
+                        return true;
+                    }
+                    Some((&state.borrowing, path))
+                }
                 Position::Incoming(incoming, path) => snapshot
                     .incoming
                     .get(incoming)

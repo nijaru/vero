@@ -150,8 +150,7 @@ impl FunctionChecker<'_> {
                 });
                 let stored = self.flow.after[&arm.body.span].iter().any(|holder| {
                     self.states.get(holder).is_some_and(|state| {
-                        state.alive
-                            && !state.moved
+                        state.may_own()
                             && self
                                 .loans
                                 .places(self.retained_loans(state.borrowing.loans()))

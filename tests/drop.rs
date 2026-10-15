@@ -266,6 +266,86 @@ fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
     assert_eq!(vero::check_source(generic).err().unwrap().code, "T010");
 }
 
+const VIEW_GUARD: &str = r#"
+struct ViewGuard['a]{view:ByteView['a]}
+impl['a] Drop for ViewGuard['a]{
+    fn drop(self:&mut ViewGuard['a])->Unit{let _=print_u64(U64.from(self.view.at(0)))}
+}
+"#;
+
+#[test]
+fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
+    for (wrapper, branch, access) in [
+        (false, "if first{let _=guard}else{}", "let _=data"),
+        (false, "if first{let _=guard}else{}", "data.push(66)"),
+        (
+            false,
+            "match (if first{Branch.First}else{Branch.Second}){Branch.First=>{let _=guard},Branch.Second=>{}}",
+            "let _=data",
+        ),
+        (false, "while first{let _=guard;break}", "let _=data"),
+        (
+            false,
+            "loop{if first{let _=guard;break}else{break}}",
+            "let _=data",
+        ),
+        (true, "if first{let _=guard}else{}", "let _=data"),
+    ] {
+        let guard = if wrapper {
+            "Outer{inner:ViewGuard{view:data.view()}}"
+        } else {
+            "ViewGuard{view:data.view()}"
+        };
+        let source = format!(
+            "{VIEW_GUARD}\nstruct Outer['a]{{inner:ViewGuard['a]}}\nenum Branch{{First,Second}}\nfn exercise(first:Bool)->Unit{{var data=bytes();data.push(65);let guard={guard};{branch};{access}}}\nfn main()->I64{{exercise(false);0}}"
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("a possibly initialized destructor still retains its borrowed data");
+        assert_eq!(error.code, "B002", "{branch}: {error:?}");
+        assert_eq!(error.span.start, source.rfind("data").unwrap(), "{error:?}");
+    }
+}
+
+#[test]
+fn conditional_moves_do_not_make_source_reads_available() {
+    let source = "fn exercise(first:Bool)->U64{var data=bytes();if first{let _=data}else{};data.len()}\nfn main()->I64{0}";
+    let error = vero::check_source(source).err().unwrap();
+    assert_eq!(error.code, "B001", "{error:?}");
+    assert_eq!(error.span.start, source.rfind("data").unwrap());
+}
+
+#[test]
+fn native_conditional_cleanup_and_replacement_destroy_only_initialized_owners() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(r#"
+{LOG}
+{VIEW_GUARD}
+fn observe(first:Bool)->Unit{{
+    var data=bytes();data.push(65)
+    let guard=ViewGuard{{view:data.view()}}
+    if first{{let _=guard}}else{{}}
+    let _=print_i64(9)
+}}
+fn replace_conditional(first:Bool)->Unit{{
+    var value=Log{{n:1}}
+    if first{{let _=value}}else{{}}
+    value=Log{{n:2}}
+    let _=print_i64(value.n)
+}}
+fn main()->I64{{observe(true);observe(false);replace_conditional(true);replace_conditional(false);0}}
+"#),
+        "conditional-initialization",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"65\n9\n9\n65\n1\n2\n2\n1\n2\n2\n",
+        b"",
+    );
+}
+
 #[test]
 fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [

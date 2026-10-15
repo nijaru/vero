@@ -360,11 +360,15 @@ impl FunctionChecker<'_> {
     pub(super) fn position_inactive(&self, position: &crate::ir::capabilities::Position) -> bool {
         use crate::ir::capabilities::Position;
         let owner = match position {
-            Position::Local(local, path) => self
-                .states
-                .get(local)
-                .filter(|state| state.alive && !state.moved)
-                .map(|state| (&state.borrowing, path)),
+            Position::Local(local, path) => {
+                let Some(state) = self.states.get(local) else {
+                    return false;
+                };
+                if !state.may_own() {
+                    return true;
+                }
+                Some((&state.borrowing, path))
+            }
             Position::Incoming(root, path) => self
                 .incoming_contents
                 .get(root)

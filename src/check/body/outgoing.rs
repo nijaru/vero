@@ -135,7 +135,10 @@ impl FunctionChecker<'_> {
                     .collect()
             } else {
                 let state = &self.states[&source.parameter];
-                assert!(state.alive && !state.moved, "continuing caller slot");
+                assert!(
+                    state.alive && state.initialization.is_initialized(),
+                    "continuing caller slot"
+                );
                 let path = source
                     .route
                     .iter()

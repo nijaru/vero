@@ -604,8 +604,11 @@ with an independent elided receiver origin;
 conditional/specialized and type-parameterized Drop implementations are unsupported.
 
 Drop conservatively uses the entire typed value, including borrowed referents, even
-with an empty body. Those dependencies remain live until actual cleanup. Generated
-field cleanup does not dereference plain descriptors. Finite shared/exclusive fields
+with an empty body. Those dependencies remain live until actual cleanup. A local
+moved on only some continuing paths cannot be read, but any remaining initialized
+value still retains its cleanup dependencies and is destroyed on those paths.
+Whole-local replacement destroys any remaining old value before installing the new
+one. Generated field cleanup does not dereference plain descriptors. Finite shared/exclusive fields
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. General exclusive element/recursive borrowed

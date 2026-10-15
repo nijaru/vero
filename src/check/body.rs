@@ -38,11 +38,42 @@ use crate::ir::{self, CheckedProgram, Expr, ExprKind, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Initialization {
+    Uninitialized,
+    Initialized,
+    Conditional,
+}
+
+impl Initialization {
+    fn is_initialized(self) -> bool {
+        self == Self::Initialized
+    }
+
+    fn may_be_initialized(self) -> bool {
+        self != Self::Uninitialized
+    }
+
+    fn join(self, other: Self) -> Self {
+        if self == other {
+            self
+        } else {
+            Self::Conditional
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct State {
     alive: bool,
-    moved: bool,
+    initialization: Initialization,
     borrowing: Borrowing,
+}
+
+impl State {
+    fn may_own(&self) -> bool {
+        self.alive && self.initialization.may_be_initialized()
+    }
 }
 
 pub(super) struct Prepared {
@@ -259,7 +290,7 @@ impl<'a> FunctionChecker<'a> {
             id,
             State {
                 alive: true,
-                moved: false,
+                initialization: Initialization::Initialized,
                 borrowing,
             },
         );
@@ -351,7 +382,7 @@ impl<'a> FunctionChecker<'a> {
         self.states
             .get_mut(&place.local().expect("whole owned place"))
             .expect("binding")
-            .moved = true;
+            .initialization = Initialization::Uninitialized;
         let mut value = self.acquisition(value, ExprKind::Move);
         self.retain_temporary(&mut value);
         Ok(value)
@@ -383,7 +414,7 @@ impl<'a> FunctionChecker<'a> {
                         "borrow would outlive its owner",
                     ));
                 }
-                if state.moved {
+                if !state.initialization.is_initialized() {
                     return Err(Diagnostic::new(
                         span,
                         "B001",

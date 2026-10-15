@@ -869,7 +869,14 @@ liveness follows the target exit; continue liveness follows its header, includin
 outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
 union their possible addresses, and intersect conditional authority across EVERY
-predecessor. Known absence discharges that predecessor's guard; unknown/missing
+predecessor. Whole-local initialization is a three-state lattice: initialized,
+uninitialized, or conditional. Reads require definite initialization; cleanup and
+retained cleanup loans require only possible initialization. Contents merge only
+from initialized alternatives. A conditional destruction checks the initialized
+alternative and joins its effects with the no-value alternative, without making
+ordinary source access legal. Replacement then installs its prepared RHS on every
+continuing path. Expired or definitely uninitialized current roles contribute no
+physical footprint; independently frozen values remain retained. Known absence discharges that predecessor's guard; unknown/missing
 roles remain obligations. A directed relation retains branch correlation even
 when merged tag maps no longer do: two roles absent on opposite branches receive
 permission whenever both exist, without predicting either tag. Contradictory tags
