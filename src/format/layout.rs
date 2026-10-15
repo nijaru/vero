@@ -111,13 +111,27 @@ impl Tokens {
     pub fn render(&self, text: &str, comments: &[Span], plan: &Plan) -> String {
         let mut writer = Writer::default();
         let mut comments = comments.iter().peekable();
+        // Layout-inserted breaks must not become blank lines on the next pass.
+        let mut source_newlines: usize = 0;
         for token in &self.tokens {
             while comments
                 .peek()
                 .is_some_and(|span| span.start < token.span.start || token.class == Class::Eof)
             {
                 let span = comments.next().expect("peeked comment");
+                if source_newlines > 1 {
+                    writer.blank_line();
+                }
+                source_newlines = 0;
                 writer.comment(&text[span.start..span.end]);
+            }
+            if token.class == Class::Newline {
+                source_newlines += 1;
+            } else if token.class != Class::Eof {
+                if source_newlines > 1 {
+                    writer.blank_line();
+                }
+                source_newlines = 0;
             }
             if plan.before.contains(&token.span.start) {
                 writer.newline();
@@ -227,6 +241,13 @@ impl Writer {
             self.output.push('\n');
         }
         self.previous = None;
+    }
+
+    fn blank_line(&mut self) {
+        self.newline();
+        if !self.output.is_empty() && !self.output.ends_with("\n\n") {
+            self.output.push('\n');
+        }
     }
 
     fn indent(&mut self) {

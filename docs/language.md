@@ -44,8 +44,9 @@ and formatting. `#[no_copy]` is unknown. Other # forms remain line comments, so
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
 The flags conflict. Formatting does not load imports, check types, or invoke native
 tools. It retains comments, literal spelling, explicit semicolons, and expression
-newline boundaries; uses four-space indentation/LF; and collapses blank lines. It
-groups bitwise/comparison mixtures without reordering expressions. Replacement follows
+newline boundaries; uses four-space indentation/LF; and preserves up to one blank
+line at each internal source gap, trimming leading/trailing blank lines. It groups
+bitwise/comparison mixtures without reordering expressions. Replacement follows
 symlinks to a regular file, preserves permissions, and detects changed contents before
 installation, but is not a concurrent-editor lock. No line-width wrapping is promised.
 

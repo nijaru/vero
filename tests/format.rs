@@ -58,6 +58,29 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
 }
 
 #[test]
+fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() {
+    let source = concat!(
+        "\n\n# setup\n\n \t\n",
+        "fn main()->I64{\n",
+        "let x=1 # inline\n\n\n",
+        "# second group\n# explanation\nlet y=2\n\n",
+        "x+y\n}\n\n\n",
+    );
+    let expected = concat!(
+        "# setup\n\n",
+        "fn main() -> I64 {\n",
+        "    let x = 1 # inline\n\n",
+        "    # second group\n    # explanation\n    let y = 2\n\n",
+        "    x + y\n}\n",
+    );
+    for source in [source.to_owned(), source.replace('\n', "\r\n")] {
+        let formatted = vero::format_source(&source).unwrap();
+        assert_eq!(formatted, expected);
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    }
+}
+
+#[test]
 fn compact_references_format_idempotently_without_changing_logical_and() {
     let source = concat!(
         "type Nested['a]=&&'a mut Item\n",
@@ -81,7 +104,7 @@ fn actual_cli_formats_one_file_checks_without_writing_and_preserves_failed_input
     let directory = Directory::new();
     let path = directory.write(
         "sub/worker-file.vro",
-        "import \"missing.vro\" as missing\nfn main()->I64{1}\n",
+        "import \"missing.vro\" as missing\n\nfn main()->I64{1}\n",
     );
     let cli = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_vero"))
@@ -165,12 +188,14 @@ fn unit()->Unit{99;}
 fn main()->Result[I64,IoError]{
 let first=Resource.new(1);let second=Resource.new(2);
 var n=0;let inner=&n;let r=&inner;print_i64(**r)?;
+
 let minimum:I8=-128;print_i64(I64.from(minimum))?;
 let f:F32=1.0000000596046448;print_i64(if f>1{1}else{0})?;
 print_view(b"é#\0")?;print_i64(*forward(&3))?;
 let bits=if marked(5)&marked(1)==1{7}else{9};print_i64(bits)?;
 let tail={40+2
 };print_i64(tail)?;unit();
+
 'outer:loop{while n<2{n=n+1;continue;};break 'outer;};
 var x=1;let old=replace(&mut x,2);swap(&mut x,&mut n);print_i64(old+x+n)?;
 let result:Result[I64,NumericError]=(8).try_add(1);
