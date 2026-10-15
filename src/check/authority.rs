@@ -11,6 +11,7 @@ pub(super) enum Requirement {
     Authority,
     Result,
     Data,
+    SharedData,
     Derived,
     Family,
 }
@@ -192,6 +193,9 @@ pub(super) fn publish(mut drafts: Vec<Draft>) -> Result<Vec<Function>> {
                         }
                         Requirement::Data => {
                             "exclusive descriptor DATA is not established on every alternative"
+                        }
+                        Requirement::SharedData => {
+                            "shared descriptor DATA is not established on every alternative"
                         }
                         Requirement::Derived => {
                             "exclusive descriptor lineage is not established on every alternative"
@@ -402,7 +406,7 @@ fn main()->I64{0}
     }
 
     #[test]
-    fn all_member_absence_qualifies_shared_data_but_not_ghost_loaded_shape() {
+    fn all_member_absence_distinguishes_weak_repeated_data_from_rooted_relays() {
         use crate::ir::borrowing::Component::{Element, Variant};
         // Ghost producers are checker-only: no nonreturning program is executed.
         let program = crate::check_source(
@@ -416,24 +420,24 @@ fn none['a](anchor:&'a I64)->List[Choice['a]]{
 fn only_b['a](anchor:&'a I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor));values
 }
-fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
+fn unknown['a](anchor:&'a I64)->List[Choice['a]]{unknown(anchor)}
 fn poison['a](anchor:&'a I64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(ghost(anchor));values
+    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(unknown(anchor).at(0));values
 }
-fn ghost_rows['a,'slot](rows:&'slot Rows['a])->&'slot Rows['a]
-where 'a:'slot{ghost_rows(rows)}
-fn read_ghost['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
+fn relay_rows['a,'slot](rows:&'slot Rows['a])->&'slot Rows['a]
+where 'a:'slot{relay_rows(rows)}
+fn read_relay['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
 where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
-    let selected=ghost_rows(&rows)
+    let selected=relay_rows(&rows)
     selected.values.at(0)
 }
 fn independent['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
 where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
-    let selected=ghost_rows(&rows)
+    let selected=relay_rows(&rows)
     let ignored=selected.values.at(0)
     rows.values.at(0)
 }
@@ -445,7 +449,7 @@ fn main()->I64{0}
             ("none", true, true),
             ("only_b", true, true),
             ("poison", true, false),
-            ("read_ghost", false, false),
+            ("read_relay", false, true),
             ("independent", false, true),
         ] {
             let id = program
@@ -489,7 +493,7 @@ fn main()->I64{0}
         let program = crate::check_source(r#"
 #[copy]
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
-fn ghost['a](anchor:&'a I64)->Choice['a]{ghost(anchor)}
+fn unknown_choice['a](anchor:&'a I64)->List[Choice['a]]{unknown_choice(anchor)}
 fn unknown['a](anchor:&'a I64)->List[&'a I64]{unknown(anchor)}
 fn never['a](anchor:&'a I64)->List[&'a I64]{loop{}}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
@@ -499,7 +503,7 @@ fn clear['a](target:&mut List[&'a I64])->Unit{*target=list()}
 fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(&mut target);target}
 fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
-    values.push(Choice.A(anchor));values.push(ghost(anchor))
+    values.push(Choice.A(anchor));values.push(unknown_choice(anchor).at(0))
     values
 }
 fn main()->I64{0}
@@ -534,10 +538,10 @@ fn main()->I64{0}
     }
 
     #[test]
-    fn retained_addresses_do_not_discharge_loaded_ancestor_data() {
+    fn rooted_shared_relays_preserve_data_without_waiving_weak_ancestors() {
         use crate::ir::borrowing::Component::{Element, Variant};
-        // Anchored ghosts are checker-only: retained address candidates are not
-        // initialized pointer evidence, and must not poison independent storage.
+        // Rooted recursive relays preserve the input contract on returning
+        // executions; source-less weak ancestors remain a separate obligation.
         let program = crate::check_source(r#"
 struct Row['a]{values:List[&'a I64]}
 #[copy]
@@ -571,7 +575,7 @@ fn main()->I64{0}
                 .position(|s| s.name == name)
                 .unwrap();
             assert!(
-                !program.functions[id]
+                program.functions[id]
                     .capabilities
                     .data_when_present
                     .contains(&Port::Result(vec![Element])),
@@ -580,8 +584,8 @@ fn main()->I64{0}
         }
         for (name, path, expected) in [
             ("independent", vec![Element], true),
-            ("copied_empty", vec![Variant(1)], false),
-            ("copy_after_match", vec![Variant(1)], false),
+            ("copied_empty", vec![Variant(1)], true),
+            ("copy_after_match", vec![Variant(1)], true),
             ("direct_empty", vec![Variant(1)], true),
         ] {
             let id = program
@@ -601,14 +605,14 @@ fn main()->I64{0}
         let error = crate::check_source(
             r#"
 struct Edit['a]{value:&'a mut I64}
-fn ghost['a,'slot](p:&'slot Edit['a])->&'slot Edit['a] where 'a:'slot{ghost(p)}
-fn read['a,'slot](p:&'slot Edit['a])->I64 where 'a:'slot{*ghost(p).value}
+fn ghost()->&'static Edit['static]{ghost()}
+fn read['a,'slot](p:&'slot Edit['a])->I64 where 'a:'slot{*ghost().value}
 fn main()->I64{0}
 "#,
         )
         .err()
         .expect("readonly loading cannot launder an exclusive field's DATA");
-        assert_eq!(error.code, "B002");
+        assert_eq!(error.code, "B002", "{}", error.message);
     }
 
     #[test]
@@ -742,8 +746,6 @@ fn propagate['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{early(v,flag)?;Ok
 fn clear['a](v:&mut Opt['a])->Unit{*v=Opt.None}
 fn rebind['r,'a](var p:&'r mut Opt['a],next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{*p=Opt.None;p=move next;result}
 fn ghost()->&'static I64{ghost()}
-fn broken(v:&mut Opt['static])->Unit{*v=Opt.Some(ghost())}
-fn invalidated()->Opt['static]{var v:Opt['static]=Opt.None;broken(&mut v);v}
 fn loop_value()->Opt['static]{loop_value()}
 fn loop_forward()->Opt['static]{loop_value()}
 fn main()->I64{0}
@@ -787,15 +789,28 @@ fn main()->I64{0}
         );
         assert!(facts("rebind").data_when_present.contains(&original));
         assert!(!facts("rebind").data.contains(&original));
-        for name in [
-            "ghost",
-            "broken",
-            "invalidated",
-            "loop_value",
-            "loop_forward",
-        ] {
+        for name in ["ghost", "loop_value", "loop_forward"] {
             assert!(facts(name).data_when_present.is_empty(), "{name}");
         }
+    }
+
+    #[test]
+    fn shared_slot_minimum_rejects_unverified_installed_data() {
+        let helper = "#[copy] enum Opt['a]{None,Some(&'a I64)}\nfn ghost()->&'static I64{ghost()}";
+        crate::check_source(&format!("{helper}\nfn main()->I64{{0}}")).unwrap();
+        let source = format!(
+            "{helper}\nfn broken(v:&mut Opt['static])->Unit{{*v=Opt.Some(ghost())}}\nfn main()->I64{{0}}"
+        );
+        let error = crate::check_source(&source)
+            .err()
+            .expect("every returning slot state must meet its declared minimum");
+        assert_eq!(error.code, "B002");
+        assert_eq!(
+            error.message,
+            "shared descriptor DATA is not established on every alternative"
+        );
+        assert!(error.span.start >= source.find("fn broken").unwrap());
+        assert!(error.span.start < source.find("fn main").unwrap());
     }
 
     #[test]

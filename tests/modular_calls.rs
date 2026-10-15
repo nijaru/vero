@@ -127,6 +127,54 @@ fn main()->I64{
 }
 
 #[test]
+fn recursive_shared_results_and_slots_preserve_supplied_data() {
+    let source = r#"
+enum Pick['data]{Empty,Full(&'data mut I64)}
+struct Observe['slot,'data]{value:&'slot Pick['data]}
+impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->Unit{}}
+fn direct['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{value}
+fn relay['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{
+    if count==0{value}else{other(value,count-1)}
+}
+fn other['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{relay(value,count)}
+fn slot['slot,'data](value:&mut &'slot Pick['data],count:I64)->Unit{
+    if count>0{slot(value,count-1)}
+}
+fn main()->I64{
+    var a=7;var b=9;
+    var left=Pick.Full(&mut a);var right=Pick.Full(&mut b);
+    let first=Observe{value:direct(&left,3)};let _=move first;let _=move left;
+    let _=print_i64(a);
+    var selected=&right;slot(&mut selected,3);
+    let second=Observe{value:relay(selected,3)};let _=move second;let _=move right;
+    let _=print_i64(b);
+    0
+}
+"#;
+    check_source(source).unwrap();
+    let directory = Directory::new();
+    let binary = directory.build(source, "recursive-shared-data");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n9\n", b"");
+}
+
+#[test]
+fn required_shared_data_does_not_repair_weak_repeated_sources() {
+    let declarations = r#"
+fn weak['slot](value:&'slot I64)->List[&'slot I64]{weak(value)}
+"#;
+    check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
+    let source = format!(
+        "{declarations}\nfn bad['slot](value:&'slot I64)->&'slot I64{{weak(value).at(0)}}\nfn main()->I64{{0}}"
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("a ready input does not repair unverified repeated output DATA");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    assert!(error.span.start >= source.find("fn bad").unwrap());
+    assert!(error.span.start < source.find("fn main").unwrap());
+}
+
+#[test]
 fn required_exclusive_data_never_comes_from_a_rootless_cycle() {
     for result in ["&'static mut I64", "Handle['static]"] {
         let source = format!(

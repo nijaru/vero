@@ -504,7 +504,7 @@ struct Clear['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
 struct Observe['slot,'data]{value:&'slot Pick['data]}
 impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->Unit{}}
-fn ghost_read['slot,'data](value:&'slot Pick['data])->&'slot Pick['data]{ghost_read(value)}
+fn ghost_read()->&'static Pick['static]{ghost_read()}
 "#;
 
 #[test]
@@ -515,10 +515,7 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
             "",
             "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);{let watch=Watch{target:&mut value}};read(move selected)",
         ),
-        (
-            "",
-            "var n=7;var value=Pick.Full(&mut n);let observer=Observe{value:ghost_read(&value)};0",
-        ),
+        ("", "let observer=Observe{value:ghost_read()};0"),
     ] {
         let error = vero::check_source(&format!(
             "{TYPES}\n{CLEANUP}\n{declaration}\nfn main()->I64{{{body}}}"

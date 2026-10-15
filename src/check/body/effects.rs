@@ -259,7 +259,8 @@ impl FunctionChecker<'_> {
         for store in stored {
             let port = Port::Slot(store.source.clone());
             let minimum = port.exclusive_minimum(store.access);
-            let conditional = if minimum {
+            let rooted = port.finite() && store.candidates.supply.is_some();
+            let conditional = if minimum || rooted {
                 store
                     .candidates
                     .supply
@@ -383,7 +384,8 @@ impl FunctionChecker<'_> {
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
             let minimum = port.exclusive_minimum(access);
-            let conditional = if minimum {
+            let rooted = port.finite() && candidates.supply.is_some();
+            let conditional = if minimum || rooted {
                 candidates
                     .supply
                     .as_ref()

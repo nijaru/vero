@@ -341,10 +341,14 @@ Finite exclusive results and writable descriptor slots now have a checked interf
 minimum for validity and entitled lineage whenever present. Recursive reference
 relays can preserve their ready incoming data; an input-free recursive declaration
 cannot invent exclusive DATA. Producers must establish the minimum on every cleaned
-exit. This does not complete the modular interface policy: Shared/repeated DATA and
-whole-family promises still use grounded publication, and recursive borrowed schemas
-remain staged. Origins alone supply neither actual data nor usable authority. Unknown mutable calls invalidate affected
-refinements, not actual loans.
+exit. Finite shared results and writable shared-descriptor slots also promise
+conditional validity when the declaration has compatible incoming suppliers. This
+allows recursive shared relays without inventing exclusive lineage or permissions.
+Calls still retain and validate every compatible actual supplier. Source-less shared
+factories, repeated DATA, and whole-family promises retain grounded publication;
+recursive borrowed schemas remain staged. The complete modular interface policy is
+not implemented. Origins alone supply neither actual data nor usable authority.
+Unknown mutable calls invalidate affected refinements, not actual loans.
 
 Finite owned exclusive fields/variant payloads, including through references, are
 supported within current checks. Inactive payloads and empty collections create no

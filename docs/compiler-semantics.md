@@ -558,13 +558,21 @@ whenever a role physically exists, not identity with a selected owner. Calls con
 before-call supplier evidence; no eligible supplier means no DATA, not a vacuous
 contract success. Producers validate both minima on every cleaned exit. Rooted
 recursive relays can therefore preserve their incoming entitlement without waiting
-for a private-body least fixed point. Neither minimum establishes physical presence. Directed Q remains local checker
-state, not an exported body permission matrix. Producers must prove finite known
+for a private-body least fixed point. Neither minimum establishes physical presence.
+Finite Shared ports with declaration-compatible inputs also require conditional
+DATA on every cleaned exit, conjoined at calls with every actual supplier. A shared
+read grants neither exclusive lineage nor new Q. Supplier eligibility uses the same
+origin/type/lending query at producer and caller; the producer's existential query
+memoizes equivalent type subgraphs instead of enumerating a Shared DAG. Source-less
+Shared factories still use grounded facts, preserving literal/static provenance
+without treating an empty source pool as a real supplier.
+Directed Q remains local checker state, not an exported body permission matrix. Producers must prove finite known
 result capability routes usable together and against continuing caller slots on every
 cleaned exit, including routes below reference shells. Invocation grants the declared
 Slot→Result and Result→Result minimum to result-qualified views, never the inverse
-Result→Slot promise or a private Slot→Slot privilege. Shared/repeated DATA, opaque
-family promises, recursive borrowed schemas, and unknown destruction remain staged.
+Result→Slot promise or a private Slot→Slot privilege. Source-less Shared/repeated
+DATA, opaque family promises, recursive borrowed schemas, and unknown destruction
+remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit
@@ -674,9 +682,10 @@ physical presence nor distinct-instance authority: exclusive derivation and the
 declared result permission minimum remain finite-port-only. Original caller slots
 remain distinct from rebound pointers. The finite exclusive conditional DATA and
 DERIVED minima are required interface contracts, checked on every producer exit
-against actual supplier evidence. Other DATA and whole-family facts still use
-grounded positive publication; their cycles cannot bootstrap a promise. Directed
-permissions are not published facts. No DATA fact creates provenance, derivation,
+against actual supplier evidence. Rooted finite Shared ports require conditional
+DATA without the Ex lineage minimum. Source-less Shared, repeated DATA, and
+whole-family facts still use grounded positive publication; their cycles cannot
+bootstrap a promise. Directed permissions are not published facts. No DATA fact creates provenance, derivation,
 or permission.
 
 Call substitution includes every eligible supplier occurrence, even absent payloads
@@ -685,7 +694,8 @@ origin, access, passing, and lending rules before filtering actual roots. Univer
 supply still requires every supplier. Conditional DATA combines every eligible
 input's when-present guarantee with the checked boundary contract. For finite
 exclusive ports that contract is the required minimum; an empty eligible pool cannot
-supply it. Shared/repeated ports still depend on the callee's grounded guarantee.
+supply it. Finite Shared ports use a required minimum only with declaration-compatible
+inputs. Source-less Shared and repeated ports retain the callee's grounded guarantee.
 Well-formed actual inputs justify an output only within those contracts. Verified absence
 discharges only that conditional obligation; unknown/lifetime-only evidence remains
 unproved. Descendants require the conditional validity of every reference ancestor.

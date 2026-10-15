@@ -50,6 +50,7 @@ impl FunctionChecker<'_> {
         let mut frame = BTreeMap::new();
         let mut families = vec![];
         let mut exclusive = std::collections::BTreeSet::new();
+        let mut shared_minima = std::collections::BTreeSet::new();
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
         if let Some(value) = value {
@@ -65,6 +66,9 @@ impl FunctionChecker<'_> {
                     continue;
                 }
                 let leaf = leaf.ty();
+                if self.requires_shared_data(&port, &leaf) {
+                    shared_minima.insert(port.clone());
+                }
                 if leaf.borrow().expect("declared result descriptor").1
                     == ir::loans::Access::Exclusive
                 {
@@ -105,6 +109,10 @@ impl FunctionChecker<'_> {
                 };
                 families.push((Port::Slot(source), family));
                 continue;
+            }
+            let port = Port::Slot(source.clone());
+            if self.requires_shared_data(&port, &leaf) {
+                shared_minima.insert(port);
             }
             if leaf.borrow().expect("declared caller descriptor").1 == ir::loans::Access::Exclusive
             {
@@ -170,6 +178,15 @@ impl FunctionChecker<'_> {
                     span,
                 });
             }
+        }
+        // Rooted finite Shared ports promise validity, not Ex lineage or Q.
+        // Source-less factories and repeated roles retain grounded publication.
+        for port in shared_minima {
+            self.proofs.accesses.push(crate::check::authority::Access {
+                kind: crate::check::authority::Requirement::SharedData,
+                permission: outcome.data_when_present[&port].clone(),
+                span,
+            });
         }
         // A returned owner promises usable finite descriptors, including against
         // caller slots left live by this exit. Check that promise rather than
