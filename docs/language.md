@@ -331,6 +331,12 @@ including against continuing caller slots. Returning a child while its stored pa
 is suspended is allowed; returning that suspended parent is rejected even in an
 uncalled definition. This grants no inverse permission to exercise caller slots while
 holding results, and no special post-slot privilege for a Unit-returning helper.
+Calls can preserve existing peer relationships when closed mandatory descriptor
+storage permits only whole transport at the declared origins. Repeated helpers on
+split borrowed parts can therefore retain those peers without returning the context.
+This is not a blanket poststate promise: possible replacements, writable variants,
+collection elements, and opaque families keep conservative lending alternatives.
+Overlapping pools of same-typed exclusive suppliers still lose permutation precision.
 Owning named records can return jointly usable peers explicitly. Returning a
 reference to a suspended descriptor is not an escape from this obligation. Result
 projection guarantees belong to that returned view, not to every underlying slot.

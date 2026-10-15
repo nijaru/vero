@@ -190,6 +190,140 @@ fn required_exclusive_data_never_comes_from_a_rootless_cycle() {
 }
 
 #[test]
+fn repeated_helpers_preserve_closed_borrowed_parts() {
+    let directory = Directory::new();
+    directory.write("parts.vro", r#"
+pub struct Statistics{messages:I64,bytes:I64}
+pub struct Config{multiplier:I64}
+pub struct Processor{pending:Bytes,statistics:Statistics,audit:I64,config:Config}
+pub struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
+pub struct Work['a]{pub pending:&'a Bytes,pub accounting:Accounting['a],pub config:&'a Config}
+pub fn make()->Processor{
+    var data=bytes();data.push(65);data.push(66);
+    Processor{pending:data,statistics:Statistics{messages:0,bytes:0},audit:0,config:Config{multiplier:2}}
+}
+pub fn work['a](p:&'a mut Processor)->Work['a]{
+    Work{pending:&p.pending,accounting:Accounting{statistics:&mut p.statistics,audit:&mut p.audit},config:&p.config}
+}
+pub fn update['a](a:&mut Accounting['a],config:&Config,message:ByteView)->Unit{
+    a.statistics.messages=a.statistics.messages+1;
+    a.statistics.bytes=a.statistics.bytes+I64.from(message.len())*config.multiplier;
+    *a.audit=*a.audit+1
+}
+pub fn report['a](a:&Accounting['a])->Unit{
+    let _=print_i64(a.statistics.messages);let _=print_i64(a.statistics.bytes);let _=print_i64(*a.audit)
+}
+"#);
+    let path = directory.write(
+        "main.vro",
+        r#"
+import "parts.vro" as parts
+fn main()->I64{
+    var processor=parts.make();var work=parts.work(&mut processor);
+    let message=work.pending.view();
+    parts.update(&mut work.accounting,work.config,message);
+    parts.update(&mut work.accounting,work.config,message);
+    parts.report(&work.accounting);let _=print_view(message);0
+}
+"#,
+    );
+    let binary = directory.build_file(&path, "repeated-parts");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n8\n2\nAB",
+        b"",
+    );
+}
+
+#[test]
+fn displacement_keeps_long_lending_and_weak_poststates_possible() {
+    let declarations = "struct Statistics{count:I64}\n";
+    let sources = [
+        (
+            r#"
+struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
+fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->Unit{
+    let parent=replace(&mut a.statistics,replacement);
+    let child:&'a mut I64=&mut parent.count;
+    let _=replace(&mut a.statistics,parent);a.audit=child
+}
+"#,
+            "&mut statistics",
+            "var replacement=Statistics{count:2};",
+            ",&mut replacement",
+        ),
+        (
+            r#"
+struct Spare{statistics:Statistics}
+struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
+fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->Unit{
+    let parent=replace(&mut a.statistics,&mut spare.statistics);
+    let child:&'a mut I64=&mut parent.count;
+    let _=replace(&mut a.statistics,parent);a.audit=child
+}
+"#,
+            "&mut statistics",
+            "var spare=Spare{statistics:Statistics{count:2}};",
+            ",&mut spare",
+        ),
+        (
+            r#"
+enum Maybe['a]{Empty,Full(&'a mut Statistics)}
+struct Accounting['a]{statistics:Maybe['a],audit:&'a mut I64}
+fn update['a](a:&mut Accounting['a])->Unit{
+    let previous=replace(&mut a.statistics,Maybe.Empty);
+    match move previous{
+        Maybe.Empty=>{()},
+        Maybe.Full(parent)=>{
+            let child:&'a mut I64=&mut parent.count;
+            a.statistics=Maybe.Full(parent);a.audit=child
+        }
+    }
+}
+"#,
+            "Maybe.Full(&mut statistics)",
+            "",
+            "",
+        ),
+        (
+            r#"
+enum Maybe['a]{Empty,Full(&'a mut Statistics)}
+struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
+fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->Unit{
+    match mut *spare{
+        Maybe.Empty=>{loop{}},
+        Maybe.Full(other)=>{swap(&mut a.statistics,other)}
+    }
+    let previous=replace(&mut *spare,Maybe.Empty);
+    match move previous{
+        Maybe.Empty=>{loop{}},
+        Maybe.Full(parent)=>{
+            let child:&'a mut I64=&mut parent.count;
+            let _=replace(&mut a.statistics,parent);a.audit=child
+        }
+    }
+}
+"#,
+            "&mut statistics",
+            "var other=Statistics{count:2};var spare=Maybe.Full(&mut other);",
+            ",&mut spare",
+        ),
+    ];
+    for (helper, initial, setup, argument) in sources {
+        check_source(&format!("{declarations}{helper}\nfn main()->I64{{0}}")).unwrap();
+        let source = format!(
+            "{declarations}{helper}\nfn main()->I64{{var statistics=Statistics{{count:1}};var audit=0;{setup}var accounting=Accounting{{statistics:{initial},audit:&mut audit}};update(&mut accounting{argument});update(&mut accounting{argument});0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("displacement can retain a suspended parent beside its child");
+        assert_eq!(error.code, "B002", "{}", error.message);
+        assert!(error.span.start >= source.rfind("update(&mut accounting").unwrap());
+    }
+}
+
+#[test]
 fn ordinary_results_are_ready_through_the_declared_interface() {
     let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=next;&mut **slot}\n";
     check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);*child=3;let n=*child;*slot=4;n+*slot}}")).unwrap();

@@ -281,6 +281,7 @@ impl FunctionChecker<'_> {
                 &store.candidates.when_present(),
             );
             let candidate_derivation = store.candidates.derived();
+            let preserved_sources = store.candidates.preserved();
             let genuine_constant = constant && store.candidates.supply.is_none();
             let target = store
                 .candidates
@@ -320,7 +321,7 @@ impl FunctionChecker<'_> {
                 let port = exact.then_some(port.clone());
                 let inactive = self.position_inactive(&position);
                 let mut sources = store.candidates.positions.clone();
-                let mut preserved = BTreeSet::new();
+                let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
                 let mut supply = written_data.clone();
                 if weak {

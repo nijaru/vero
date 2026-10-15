@@ -1,7 +1,10 @@
 use super::*;
 use crate::{
     check::{Names, aliases::Aliases, body::Prepared},
-    ir::parameters::Argument,
+    ir::{
+        origins::{Bounds, Owner},
+        parameters::Argument,
+    },
 };
 use std::collections::BTreeMap;
 

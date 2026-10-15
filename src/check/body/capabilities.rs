@@ -671,9 +671,9 @@ impl Frame {
             }
         }
         let outgoing = positions.into_values().collect::<Vec<_>>();
-        // Compute old/new relationships from before-call values. Only the
-        // owning result's declared usability supplies fresh sibling permission;
-        // a particular body's slot relationships are not caller authority.
+        // Compute relationships from before-call values. Whole transport keeps
+        // existing peer facts; only the owning result's declared usability gives
+        // fresh sibling permission. Private bodies supply no caller authority.
         let fresh = outgoing
             .iter()
             .map(|output| output.position.clone())
@@ -726,6 +726,18 @@ impl Frame {
                     || right.value.access == Access::Shared
                 {
                     Proof::yes()
+                } else if !left.sources.is_empty()
+                    && !right.sources.is_empty()
+                    && left.sources.is_subset(&left.preserved)
+                    && right.sources.is_subset(&right.preserved)
+                {
+                    left.sources
+                        .iter()
+                        .fold(left.transport.and(&right.transport), |proof, held| {
+                            right.sources.iter().fold(proof, |proof, exercised| {
+                                proof.and(&self.permission(held, exercised))
+                            })
+                        })
                 } else {
                     Proof::no()
                 };
@@ -1575,6 +1587,80 @@ mod tests {
             ]),
             Proof::yes()
         );
+    }
+
+    #[test]
+    fn whole_transport_keeps_peers_without_duplicating_or_refreshing_authority() {
+        for (fresh, duplicate, transport, merged_fresh) in [
+            (false, false, true, false),
+            (true, false, true, false),
+            (false, true, true, false),
+            (false, false, false, false),
+            (false, false, true, true),
+        ] {
+            let mut frame = Frame::default();
+            let sources = [local(0), local(1)];
+            // A checked result can establish peers even when physical source
+            // summaries enclose the same owner. The next call must use Q.
+            frame.invoke(
+                sources
+                    .iter()
+                    .enumerate()
+                    .map(|(index, position)| Outgoing {
+                        position: position.clone(),
+                        transport: Proof::yes(),
+                        preserved: BTreeSet::new(),
+                        role: Some(Port::Result(vec![Component::Field(index)]).into()),
+                        value: value(BTreeSet::from([place(100)])),
+                        sources: BTreeSet::new(),
+                    })
+                    .collect(),
+            );
+            let destinations = [local(2), local(3)];
+            let mut outputs: Vec<Outgoing> = destinations
+                .iter()
+                .enumerate()
+                .map(|(index, position)| {
+                    let source = sources[if duplicate { 0 } else { index }].clone();
+                    Outgoing {
+                        position: position.clone(),
+                        transport: if transport { Proof::yes() } else { Proof::no() },
+                        preserved: if fresh && index == 0 {
+                            BTreeSet::new()
+                        } else {
+                            BTreeSet::from([source.clone()])
+                        },
+                        role: Some(Port::Slot(Incoming::new(index, vec![])).into()),
+                        value: frame.value(&source).clone(),
+                        sources: BTreeSet::from([source]),
+                    }
+                })
+                .collect();
+            if merged_fresh {
+                outputs.push(Outgoing {
+                    position: destinations[0].clone(),
+                    transport: Proof::yes(),
+                    preserved: BTreeSet::new(),
+                    role: Some(Port::Slot(Incoming::new(0, vec![])).into()),
+                    value: frame.value(&sources[0]).clone(),
+                    sources: BTreeSet::from([sources[0].clone()]),
+                });
+            }
+            frame.invoke(outputs);
+            let expected = if !fresh && !duplicate && transport && !merged_fresh {
+                Proof::yes()
+            } else {
+                Proof::no()
+            };
+            assert_eq!(
+                frame.permission(&destinations[0], &destinations[1]),
+                expected
+            );
+            assert_eq!(
+                frame.permission(&destinations[1], &destinations[0]),
+                expected
+            );
+        }
     }
 
     #[test]

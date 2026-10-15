@@ -420,9 +420,14 @@ Cleanup and loop exits validate guarded storage as well as referent storage.
 A child cannot export the embedded descriptor's longer origin through a continuing
 shorter slot. For calls, declared input/output origins determine whether a compatible
 exclusive descriptor could supply a slot-limited child; that route retains its
-actual caller slot. A longer result excludes it, while whole displaced descriptor
-ownership remains eligible. These rules do not replace the remaining private
-invocation proof machinery or qualify general opaque/recursive storage schemas.
+actual caller slot. Whole displaced descriptor ownership remains eligible. The
+supplier query in `src/check/body/inputs/lending.rs` distinguishes that transport
+from fresh referent lending. Long fresh exclusive routes are pruned only for a
+closed mandatory inventory without a compatible owning or slot-covered replacement
+supplier. Writable variant/element paths and opaque families conservatively reopen
+displacement: enclosing replacement can extract an owner, and swaps can move another
+descriptor to that extraction site. These rules do not qualify general opaque or
+recursive storage schemas.
 
 Access checks recognize the exact current descriptor slot in local, incoming, or
 temporary storage. Only its direct holder is exempted; sibling descriptors and
@@ -588,8 +593,15 @@ issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Weak target reconstruction
 keeps unselected old owners as unchanged holders, not fresh derivation suppliers.
 Their original directed permissions survive without a peer-access requirement;
-freshly derived children still require supplier peers. Formal transport guarantees
-are separate from exact physical port identity and conjoin across merged targets.
+freshly derived children still require supplier peers. For two wholly transported
+outgoing values, the invocation preserves every directed before-call supplier-pair
+permission, conjoined with both transport proofs. This retains known peers even when
+physical address summaries enclose the same owner; it supplies no fresh Slot→Slot
+minimum. An overlapping supplier pool encounters the denied exclusive diagonal, so
+affine permutation correlations remain conservative. Fresh derivation dominates whole
+transport if either route contributes, including merged destinations. Formal transport
+guarantees remain separate from exact physical port identity and conjoin across merged
+targets.
 Prepared data and descriptor
 storage retain separate reservations through later operands. Ordinary invocation
 checks DATA and requested access for every declared borrowed occurrence, including
