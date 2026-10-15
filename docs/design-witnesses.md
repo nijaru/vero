@@ -10,6 +10,15 @@ Each witness protects a meaningful interaction. Implementations may consolidate
 existing tests that cover it; this is neither a test-count target nor permission
 to change expectations to whatever the compiler currently does.
 
+## Candidate-model integrated stress test
+
+The [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md) supplies complete
+library and driver source plus composition mutations. It tests uniform acquisition,
+ordinary borrowing-resource RAII, and shared inferred captures as a **candidate revision**
+to the current restoration/release baseline. Its expected observations are not execution
+evidence or accepted-core obligations. Reconcile the core owner before adopting those
+changes; do not specialize the generic lender to make the specimen pass.
+
 ## Value and reference acquisition
 
 ```vero

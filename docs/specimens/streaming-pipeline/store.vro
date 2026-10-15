@@ -1,0 +1,49 @@
+# Design-only source; see README.md. Not currently runnable.
+import std.alloc
+import "stream.vro"
+
+pub struct Row {
+    pub value: U8,
+    pub payload: Bytes,
+}
+
+pub fn own(record: &stream.Record) -> Result[Row, alloc.AllocationError] {
+    var payload = Bytes.new()
+    var index: Usize = 0
+    while index < record.payload.len() {
+        match payload.try_push(record.payload[index]) {
+            Ok(_) => {},
+            Err(error) => { return Err(error.error) }
+        }
+        index = index + 1
+    }
+    Ok(Row { value: record.value, payload })
+}
+
+pub enum Cause { Allocation(alloc.AllocationError), Policy }
+pub struct Refused[T] { pub item: T, pub cause: Cause }
+
+pub trait Store[T] {
+    fn insert(self: &mut Self, item: T) -> Result[Unit, Refused[T]]
+}
+
+pub struct Bounded[T] { items: List[T], limit: Usize }
+
+impl[T] Bounded[T] {
+    pub fn new(limit: Usize) -> Self { Self { items: List[T].new(), limit } }
+    pub fn items(self: &Self) -> &List[T] { &self.items }
+}
+
+impl[T] Store[T] for Bounded[T] {
+    fn insert(self: &mut Self, item: T) -> Result[Unit, Refused[T]] {
+        if self.items.len() == self.limit {
+            return Err(Refused { item, cause: Cause.Policy })
+        }
+        match self.items.try_push(item) {
+            Ok(_) => { Ok(()) },
+            Err(error) => {
+                Err(Refused { item: error.item, cause: Cause.Allocation(error.error) })
+            }
+        }
+    }
+}

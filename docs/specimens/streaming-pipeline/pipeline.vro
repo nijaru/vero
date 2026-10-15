@@ -1,0 +1,131 @@
+# Design-only source; see README.md. Not currently runnable.
+import std.alloc
+import "stream.vro"
+import "store.vro"
+import "io.vro"
+
+pub enum Error {
+    Read(stream.ReadError),
+    Parse(stream.ParseError),
+    Own(alloc.AllocationError),
+    Refused(store.Refused[store.Row]),
+    Write(io.WriteError),
+}
+
+#[copy]
+pub enum Phase { Before, Accepted }
+pub struct Stats { pub accepted: Usize, pub sum: U64 }
+pub struct Audit { pub calls: Usize }
+#[copy]
+pub struct Config { pub minimum: U8, pub enabled: Bool }
+pub struct Report { pub accepted: Usize, pub sum: U64, pub checksum: U64 }
+
+pub fn next_selected['s, S: stream.Source, F](source: &'s mut S, select: &F)
+    -> Result[Option[S.Item['s]], Error]
+where F: for['a] fn(record: &'a stream.Record['a]) -> Bool {
+    loop {
+        match source.next().map_err(Error.Read)? {
+            Some(item) => {
+                let record = item.decode().map_err(Error.Parse)?
+                if select(&record) { return Ok(Some(item)) }
+            },
+            Option.None => { return Ok(None) }
+        }
+    }
+}
+
+pub fn process[S: stream.Source, B: store.Store[store.Row], W: io.Writer, F, A](
+    source: &mut S,
+    stats: &mut Stats,
+    config: &Config,
+    var account: A,
+    select: F,
+    target: &mut B,
+    output: &mut io.Buffered[W],
+) -> Result[Report, Error]
+where F: for['a] fn(record: &'a stream.Record['a]) -> Bool,
+      A: for['a] mut fn(stats: &'a mut Stats, config: &'a Config, phase: Phase, value: U8) -> Unit {
+    var checksum: U64 = 0
+    loop {
+        match next_selected(&mut *source, &select)? {
+            Some(item) => {
+                let record = item.decode().map_err(Error.Parse)?
+                account(&mut *stats, config, Phase.Before, record.value)
+                let row = store.own(&record).map_err(Error.Own)?
+                target.insert(row).map_err(Error.Refused)?
+                let one: Array[U8, 1] = [record.value]
+                io.write_all(&mut *output, one.view()).map_err(Error.Write)?
+                account(&mut *stats, config, Phase.Accepted, record.value)
+                var index: Usize = 0
+                while index < record.payload.len() {
+                    checksum = checksum + U64.from(record.payload[index])
+                    index = index + 1
+                }
+            },
+            Option.None => {
+                return Ok(Report { accepted: stats.accepted, sum: stats.sum, checksum })
+            }
+        }
+    }
+}
+
+pub struct Processor[S: stream.Source] {
+    source: S,
+    stats: Stats,
+    audit: Audit,
+    config: Config,
+}
+
+pub struct Work['a, S: stream.Source] {
+    pub source: &'a mut S,
+    pub stats: &'a mut Stats,
+    pub audit: &'a mut Audit,
+    pub config: &'a Config,
+}
+
+impl[S: stream.Source] Processor[S] {
+    pub fn new(source: S, config: Config) -> Self {
+        Self { source, stats: Stats { accepted: 0, sum: 0 }, audit: Audit { calls: 0 }, config }
+    }
+    pub fn stats(self: &Self) -> &Stats { &self.stats }
+    pub fn audit_calls(self: &Self) -> Usize { self.audit.calls }
+    pub fn source(self: &Self) -> &S { &self.source }
+
+    fn parts['a](self: &'a mut Self) -> Work['a, S] {
+        Work { source: &mut self.source, stats: &mut self.stats,
+               audit: &mut self.audit, config: &self.config }
+    }
+
+    pub fn run[B: store.Store[store.Row], W: io.Writer](
+        self: &mut Self,
+        target: &mut B,
+        sink: W,
+    ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
+        let work = self.parts()
+        io.with_buffer(io.Buffered[W].new(sink),
+            move fn [move work, move target](output: &mut io.Buffered[W])
+                -> Result[Report, Error] {
+                let Work { source, stats, audit, config } = work
+                let minimum = config.minimum
+                let select = fn(record: &stream.Record) -> Bool {
+                    record.kind == 1 && record.value >= minimum
+                }
+                let account = mut fn [move audit](
+                    stats: &mut Stats, config: &Config, phase: Phase, value: U8,
+                ) -> Unit {
+                    audit.calls = audit.calls + 1
+                    match phase {
+                        Phase.Before => {},
+                        Phase.Accepted => {
+                            if config.enabled {
+                                stats.accepted = stats.accepted + 1
+                                stats.sum = stats.sum + U64.from(value)
+                            }
+                        }
+                    }
+                }
+                process(source, stats, config, account, select, target, output)
+            }
+        )
+    }
+}

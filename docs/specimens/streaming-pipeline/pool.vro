@@ -1,0 +1,34 @@
+# Design-only source; see README.md. Not currently runnable.
+
+pub struct Pool[T] { free: Option[T] }
+
+impl[T] Pool[T] {
+    pub fn new(item: T) -> Self { Self { free: Some(item) } }
+
+    pub fn checkout['p](self: &'p mut Self) -> Option[Lease['p, T]] {
+        match replace(&mut self.free, None) {
+            Some(item) => { Some(Lease { pool: self, item: Some(item) }) },
+            Option.None => { None }
+        }
+    }
+}
+
+pub struct Lease['p, T] {
+    pool: &'p mut Pool[T],
+    item: Option[T],
+}
+
+impl['p, T] Lease['p, T] {
+    pub fn get['a](self: &'a Self) -> &'a T { self.item.as_ref().unwrap() }
+    pub fn get_mut['a](self: &'a mut Self) -> &'a mut T { self.item.as_mut().unwrap() }
+
+    pub fn detach(var self: Self) -> T {
+        replace(&mut self.item, None).unwrap()
+    }
+}
+
+impl['p, T] Drop for Lease['p, T] {
+    fn drop(self: &mut Self) -> Unit {
+        self.pool.free = replace(&mut self.item, None)
+    }
+}

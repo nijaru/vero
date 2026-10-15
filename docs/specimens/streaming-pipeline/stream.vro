@@ -1,0 +1,74 @@
+# Design-only source; see README.md. Not currently runnable.
+import "pool.vro" as buffers
+
+pub enum ReadError { NoBuffer, TooLong, Truncated }
+pub enum ParseError { WrongLength }
+
+pub struct Record['a] {
+    pub kind: U8,
+    pub value: U8,
+    pub payload: ByteView['a],
+}
+
+pub trait Message {
+    fn decode['a](self: &'a Self) -> Result[Record['a], ParseError]
+}
+
+pub trait Source {
+    type Item['a]: Message where Self: 'a
+    fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError]
+}
+
+pub struct Frame['call, 'data] where 'data: 'call {
+    lease: buffers.Lease['call, ByteViewMut['data]],
+    length: Usize,
+}
+
+impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
+    fn decode['a](self: &'a Self) -> Result[Record['a], ParseError] {
+        let bytes = self.lease.get().view().slice(0, self.length)
+        if bytes.len() != 2 { return Err(ParseError.WrongLength) }
+        Ok(Record { kind: bytes[0], value: bytes[1], payload: bytes })
+    }
+}
+
+pub struct Framed['input, 'pool, 'data] where 'data: 'pool {
+    input: ByteView['input],
+    cursor: Usize,
+    pool: &'pool mut buffers.Pool[ByteViewMut['data]],
+    frames: Usize,
+}
+
+impl['input, 'pool, 'data] Framed['input, 'pool, 'data] where 'data: 'pool {
+    pub fn new(input: ByteView['input], pool: &'pool mut buffers.Pool[ByteViewMut['data]])
+        -> Self {
+        Self { input, cursor: 0, pool, frames: 0 }
+    }
+    pub fn frames(self: &Self) -> Usize { self.frames }
+}
+
+impl['input, 'pool, 'data] Source for Framed['input, 'pool, 'data]
+where 'data: 'pool {
+    type Item['a] = Frame['a, 'data] where Self: 'a
+
+    fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError] {
+        if self.cursor == self.input.len() { return Ok(None) }
+        let length = Usize.from(self.input[self.cursor])
+        self.cursor = self.cursor + 1
+        var lease = match self.pool.checkout() {
+            Some(value) => { value },
+            Option.None => { return Err(ReadError.NoBuffer) }
+        }
+        let target = lease.get_mut()
+        if length > target.len() { return Err(ReadError.TooLong) }
+        if length > self.input.len() - self.cursor { return Err(ReadError.Truncated) }
+        var index: Usize = 0
+        while index < length {
+            (*target)[index] = self.input[self.cursor + index]
+            index = index + 1
+        }
+        self.cursor = self.cursor + length
+        self.frames = self.frames + 1
+        Ok(Some(Frame { lease, length }))
+    }
+}

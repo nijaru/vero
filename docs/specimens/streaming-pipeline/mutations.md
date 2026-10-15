@@ -1,0 +1,135 @@
+# Composition mutations
+
+Apply these to [the complete specimen](README.md). Accept/reject below describes
+the **candidate model**, not compiler results or existing test-suite coverage.
+Keep each mutation's intended reason distinct from missing implementation support.
+
+## Refactors that must preserve behavior
+
+- Extract Frame.decode's byte parsing into a free helper taking `ByteView['a]` and
+  returning `Result[Record['a], ParseError]`. Its output retains the view's data,
+  not a helper-local descriptor slot. No private-body privilege is needed.
+- Extract the post-accounting checksum into a function taking ByteView by value.
+  Do not add a needless reference-to-descriptor layer or clone the payload.
+- Invoke process through a named generic wrapper, preserving Source/Message,
+  Store and callback bounds. Both next_selected's rejected branch and accepted
+  family-item return remain valid without inspecting Framed or Lease implementations.
+- Replace account with a named nominal callable having a public inherent
+  `call(self: &mut Self, ...)` and the same invocation domain. It must work for
+  repeated invocation while the payload is still read afterward.
+- Swap two ready exclusive statistics references inside an accounting handle,
+  then update them on the next call. Affine alternatives are correlated permutations,
+  not independent choices that duplicate one source. Do not require a restoration
+  clause simply because the handle is abstract or the fields have the same type.
+
+A scalar threshold factory is an ordinary explicit owning capture:
+
+```vero
+fn at_least(minimum: U8) -> impl fn(value: U8) -> Bool {
+    fn [move minimum](value: U8) -> Bool { value >= minimum }
+}
+```
+
+Use that returned callable from a Record adapter. The environment owns its snapshot;
+`move` here uses ordinary acquisition, so Copy data need not lose its source binding.
+The factory itself need not allocate. Omitting the owning capture must reject a
+borrow of its dead parameter slot, not silently switch capture behavior for U8.
+
+## Mutations that must reject
+
+### Retain a frame across the next reusable-buffer borrow
+
+In process, acquire another source item and then decode the first item again before
+ending it. The first lease still retains the receiver/storage loan. Runtime indexes,
+only one checkout actually succeeding, or a declared common origin cannot prove
+permission for that second whole-source borrow. Explicitly dispose the first item
+before borrowing again to recover the original streaming behavior.
+
+### Move a lease while a derived view remains needed
+
+Decode a Frame, move that Frame into another binding or closure, then inspect the old
+Record.payload. Uniform acquisition rejects the moved suspended owner. A direct
+inline use and an identity/helper call must not get different transport privileges.
+Some physical relocations would be safe; their rejection is a deliberate candidate
+restriction, not an assertion of physical memory unsafety.
+
+### Use initialized exchange as a transport escape
+
+```vero
+fn bad['a](var parent: &'a mut I64, var spare: &'a mut I64) -> Unit {
+    let child = &mut *parent
+    swap(&mut parent, &mut spare)
+    *child = 7
+}
+```
+
+The borrowed places are descriptor slots, but ordinary &mut access and exchange
+must supply the capabilities their types promise. At activation, parent is suspended
+by the still-needed child. A storage-only exception would restore the old loophole.
+Likewise `let parked = parent` or `replace(&mut parent, spare)` cannot acquire that
+suspended descriptor. Merely reserving an address does not grant readiness.
+
+In contrast, direct `parent = spare` does not acquire the old descriptor: its plain
+cleanup need not dereference it. That overwrite can accept while child continues to
+refer to the original I64. It must not retarget child to the replacement.
+
+### Export the buffer's embedded origin through a borrowed frame
+
+Change Frame.decode to return Record['data] instead of Record tied to its receiver
+borrow. Loading an exclusive buffer descriptor through a borrowed Lease does not
+supply that long authority. The short slot/storage lease remains relevant even if
+the backing array lives longer. Do not use runtime address stability as permission.
+
+### Mutate through an inferred read capture
+
+```vero
+fn borrowed_threshold() -> Bool {
+    var minimum: U8 = 10
+    let select = fn(value: U8) -> Bool { value >= minimum }
+    minimum = 20
+    select(15)
+}
+```
+
+The assignment conflicts with the still-needed shared capture, even though U8 is
+Copy. Explicit `[move minimum]` instead creates a snapshot and accepts with true;
+explicit `[&minimum]` has the same borrowing behavior as inference. Body use or a
+specialized Copy type must not choose a different capture policy.
+
+### Substitute a narrower callback domain
+
+An accounting callable whose receiver is fixed to an enclosing long origin cannot
+supply the generic fresh-receiver mut-fn contract. A Source implementation may not
+add an inverse origin bound to its Item family or next method to make a stored
+fresh child look long-lived. Validate the full invocation domain, including implied
+well-formedness constraints, not just the printed input/output shapes or one call.
+
+## Failure and cleanup pressure
+
+- Truncate input after the length prefix, or supply length 5 for the four-byte scratch
+  buffer. Early ReadError must return the checked-out buffer. Input progress already
+  made is not rolled back; these errors do not promise that retry resumes a packet.
+- Set the store limit to zero for an independently borrowed Lease, as borrowed_refusal
+  does. Recover and use the actual lease, then destroy the refusal/store before trying
+  the pool again. A nonstatic owner must not become Copy or static to cross refusal.
+- Process more selected frames than fit the output buffer, then force a body error.
+  Already emitted prefixes remain; pending bytes are discarded. No output rollback
+  or implicit flush is permitted. Statistics distinguish storage/output acceptance
+  from eventual downstream completion; they do not certify a transaction.
+- Replace Memory with another conforming Writer that returns Err after accepting a
+  prefix in that same call after an earlier successful write. drain must retain
+  exactly the suffix after both counts. A nonempty zero-count Ok becomes NoProgress
+  rather than an infinite loop. The driver covers short Ok then zero-acceptance Err,
+  and a first-call Err with a prefix; their combination and zero progress remain
+  separate mutations, not claimed execution evidence.
+- Retain a successful CompletionGuard after a successful with_buffer. Its count must
+  stay borrowed until the guard actually dies. On completion failure it dies once
+  before the failed output is returned. A body trap has the no-unwind policy instead.
+- Detach a lease explicitly. Pool checkout then yields None, but the detached T still
+  owns its actual borrowing. Pool emptiness is not permission to access the backing
+  buffer. Returning a ready borrowed descriptor on Drop is legal; manufacturing a
+  long loan or reinstalling a suspended parent is not.
+
+These are targeted counterexamples and review obligations, not a coverage quota.
+Native allocation refusal, interior-mutable implementations, platform I/O and external
+quiescence require separate evidence. Do not infer their qualification from Memory.
