@@ -27,6 +27,24 @@ retrofitted to compiler behavior. The language reference stays on actual support
 Concrete contradictions, material authoring friction, or unacceptable costs can revise
 the baseline explicitly; completion claims neither optimality nor a soundness proof.
 
+## Public development readiness
+
+Keep the repository private until a focused public-readiness pass, rather than
+waiting for a finished language design. The intended public framing is an
+experimental language project, not a stable release. Before changing visibility:
+
+- Make the README design-first, with a clear prototype-support boundary and a small
+  working entry point; keep design, current behavior, and comparisons easy to find.
+- Verify the documented setup and commands from a clean checkout.
+- Review tracked content, branches, and Git history for secrets/private material;
+  confirm third-party provenance under the existing Apache-2.0 licensing.
+- State the contribution scope: concrete design feedback is useful, but public
+  availability implies neither compatibility nor acceptance of arbitrary features.
+
+Visibility still requires explicit approval. No release, version bump, public API,
+performance, or stability promise follows. This preparation does not replace or
+block continued syntax and semantic refinement.
+
 ## First qualification workload: a file parser/indexer
 
 Keep [examples/records](../examples/README.md) as the runnable baseline: retain
