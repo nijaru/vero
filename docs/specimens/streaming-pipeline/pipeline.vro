@@ -85,13 +85,6 @@ pub struct Processor[S: stream.Source] {
     config: Config,
 }
 
-pub struct Work['a, S: stream.Source] {
-    pub source: &'a mut S,
-    pub stats: &'a mut Stats,
-    pub audit: &'a mut Audit,
-    pub config: &'a Config,
-}
-
 impl[S: stream.Source] Processor[S] {
     pub fn new(source: S, config: Config) -> Self {
         Self { source, stats: Stats { accepted: 0, sum: 0 }, audit: Audit { calls: 0 }, config }
@@ -103,28 +96,20 @@ impl[S: stream.Source] Processor[S] {
 
     pub fn source(self: &Self) -> &S { &self.source }
 
-    fn parts['a](self: &'a mut Self) -> Work['a, S] {
-        Work { source: &mut self.source, stats: &mut self.stats,
-               audit: &mut self.audit, config: &self.config }
-    }
-
     pub fn run[B: store.Store[store.Row], W: io.Writer](
         self: &mut Self,
         target: &mut B,
         sink: W,
     ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
-        let work = self.parts()
-
         io.with_buffer(io.Buffered[W].new(sink),
-            move fn [work, target](output: &mut io.Buffered[W])
+            move fn [self, target](output: &mut io.Buffered[W])
                 -> Result[Report, Error] {
-                let Work { source, stats, audit, config } = work
-
-                let minimum = config.minimum
+                let minimum = self.config.minimum
                 let select = fn(record: &stream.Record) -> Bool {
                     record.kind == 1 && record.value >= minimum
                 }
 
+                let audit = &mut self.audit
                 let account = mut fn [audit](
                     stats: &mut Stats, config: &Config, phase: Phase, value: U8,
                 ) -> Unit {
@@ -141,7 +126,15 @@ impl[S: stream.Source] Processor[S] {
                     }
                 }
 
-                process(source, stats, config, account, select, target, output)
+                process(
+                    &mut self.source,
+                    &mut self.stats,
+                    &self.config,
+                    account,
+                    select,
+                    target,
+                    output,
+                )
             }
         )
     }

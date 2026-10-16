@@ -12,7 +12,7 @@ Start with [the driver](main.vro), then follow the implementations:
 
 | Module | Responsibility |
 |---|---|
-| [pipeline](pipeline.vro) | Generic filtering/processing, one split into borrowed parts, repeated accounting callback |
+| [pipeline](pipeline.vro) | Generic filtering/processing, direct consuming capture, repeated accounting callback |
 | [stream](stream.vro) | Length-prefixed input, borrowed frame family, borrowed decoding |
 | [pool](pool.vro) | Generic checkout, automatic return, explicit detachment |
 | [store](store.vro) | Owned row construction, generic fallible insertion, actual refused owner |
@@ -27,11 +27,17 @@ Each selected value is also written as one output byte. A payload checksum is
 computed after both accounting calls, keeping the actual byte view needed across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.
 
-`Processor.parts` splits source, statistics, audit and configuration once. A mutable
-closure owns the audit descriptor and is called before and after storage/output
-acceptance while the decoded view is still needed. The filter's inferred capture
-borrows its local minimum; the enclosing consuming callback owns its prepared handles.
-Those are different capture/invocation decisions, not body-inferred permission changes.
+`Processor.run` captures its ready exclusive Self descriptor before lending any frame.
+The consuming callback then borrows the audit field and passes narrow source/statistics/
+configuration references to process. A mutable closure owns the audit descriptor and
+runs before and after storage/output acceptance while the decoded view is still needed.
+The filter's inferred capture borrows its local minimum. These are distinct capture/
+invocation decisions, not body-inferred permission changes. The descriptor is owned;
+Processor storage is not moved. No whole-Self acquisition occurs while a frame survives.
+
+This concrete path needs no Work wrapper or split factory. The separate [opaque Parts
+witness](../../design-witnesses.md#numeric-layout-and-authoring-checks) still qualifies
+public decomposition when callers cannot see an owner's fields.
 
 The Lease invariant is Some throughout observable use; only consuming detach and
 Drop empty it. Returning the descriptor makes the pool reusable, **not** its backing
