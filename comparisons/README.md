@@ -151,6 +151,18 @@ Choose new language features only for a concrete improvement across those uses.
   so this is not only indentation or token count. The [witness](../docs/design-witnesses.md#pattern-local-writability)
   separates local-slot permissions from borrowing and acquisition; no compiler
   support claim follows.
+- Repeated mutable-reference forwarding is terser in Rust, but hiding Vero's explicit
+  child borrow would need another rule for whole-descriptor transfer through concrete,
+  generic and function-value calls. Keep `f(parent)` versus `f(&mut *parent)` for now;
+  the latter also retains the direct-call reservation rule, unlike an ordinary
+  helper returning an already active reference. Four pipeline spellings alone do
+  not justify changing the acquisition model.
+- The callable review found two invocation-access declarations in Vero's explicit
+  receiver form. The chosen surface now uses prefix shorthand only without self;
+  with self, `fn(self: &Env)`, `fn(self: &mut Env)`, or `fn(self: Env)` declares access
+  once, like an ordinary method. This retains actual-environment lending, generic
+  forwarding, and independent capture permissions; it does not infer access from
+  body use or expected types. See the [callable witnesses](../docs/design-witnesses.md#closures-and-opaque-adapters).
 - Real stale-view controls keep all storage alive and show later mutation through an
   old view. This is a protocol difference, not a manufactured dangling-pointer test.
 - Nominal protocol intent matters: Go's short-success writer uses WriteSome so it

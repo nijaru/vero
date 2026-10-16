@@ -109,11 +109,17 @@ specialized Copy type must not choose a different capture policy.
 
 ### Infer stronger invocation or writable capture storage
 
-An unprefixed fn cannot consume a captured non-Copy owner merely because its body
-needs to; write move fn explicitly. Likewise fn [var count] cannot mutate count
-through shared invocation, and mut fn [count] cannot reassign an immutable slot.
-The repeated counter requires both mut fn and [var count]. An expected callback
-type cannot upgrade those decisions or turn a shared capture into ownership.
+Without an explicit self receiver, fn cannot consume a captured non-Copy owner
+merely because its body needs to; write move fn. With an explicit receiver, write
+`fn [value](self: Env)` for that owning contract. Do not combine a mut/move prefix
+with explicit self. Neither form chooses access from body use.
+
+Likewise fn [var count] cannot mutate count through shared invocation, and
+mut fn [count] cannot reassign an immutable slot. A repeated counter needs exclusive
+invocation and [var count]: use shorthand mut fn or `fn(self: &mut Env)`, not both.
+Owning invocation may also modify writable captured state before consumption; it
+is not the repeated-state protocol. No invocation access can turn a shared capture
+into ownership, and an expected callback cannot upgrade those decisions.
 
 ### Substitute a narrower callback domain
 

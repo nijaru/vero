@@ -666,7 +666,7 @@ proposal. The following are **not current compiler capabilities**:
 | Match | Value/reference patterns, default consuming matching, and pattern-local writability |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, declared invocation access, full-domain function values and general opaque returns |
+| Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Redesigned structured diagnostics and authoring/native qualification |

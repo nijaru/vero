@@ -41,8 +41,12 @@ the same signature has the same rule.
 
 An ordinary `identity(parent)` where parent is an exclusive descriptor transfers
 it. `identity(&mut *parent)` transfers a fresh child and preserves the parent slot.
-A later parent use is allowed only after that child ends. Known identity does not
-receive private permission to accept a suspended parent that the ordinary owning
+A later parent use is allowed only after all conflicting child dependencies end.
+Explicitly specializing identity to an exclusive-reference type, obtaining that
+function value, or forwarding through another generic owning parameter must not
+silently select reborrowing. A Unit result does not imply release either: a callee
+may publish its input descriptor into a continuing writable slot. Known identity
+does not receive private permission to accept a suspended parent that the ordinary owning
 interface cannot accept. Locals, literal aggregates, captures, patterns, and
 initialized exchange also reject acquiring that suspended parent. Moving a ready
 descriptor preserves lineage rather than retargeting children.
@@ -373,17 +377,50 @@ coincident call origins do not establish an inverse bound or family covariance.
 fn above(limit: I64) -> impl fn(value: I64) -> Bool {
     fn [limit](value) { value > limit }
 }
-fn once[T](value: T) -> impl[T] move fn() -> T {
-    move fn [value]() -> T { value }
+
+fn once[T](value: T) -> impl[T] fn(self: Env) -> T {
+    fn [value](self: Env) -> T { value }
 }
+
 fn viewer(data: Bytes) -> impl fn(self: &Env) -> ByteView {
     fn [data](self: &Env) -> ByteView { data.view() }
 }
+
 fn counter(start: Usize) -> impl mut fn() -> Usize {
     mut fn [var start]() -> Usize {
         start = start + 1
         start
     }
+}
+
+fn lending_counter(start: I64) -> impl fn(self: &mut Env) -> &I64 {
+    fn [var start](self: &mut Env) -> &I64 {
+        start = start + 1
+        &start
+    }
+}
+
+fn tick[F](counter: &mut F) -> &I64
+where F: fn(self: &mut Env) -> &I64 {
+    counter()
+}
+
+fn take[T, F](callback: F) -> T
+where F: fn(self: Env) -> T {
+    callback()
+}
+
+fn forward_counter[T, C, O](counter: &mut C, once: O) -> (I64, T)
+where C: fn(self: &mut Env) -> &I64,
+      O: fn(self: Env) -> T {
+    let first = *tick(&mut *counter)
+    let second = *tick(&mut *counter)
+    (first + second, take(once))
+}
+
+fn demo() -> (I64, I64) {
+    var count = lending_counter(0)
+    forward_counter(&mut count, once(42))
 }
 ```
 
@@ -393,12 +430,22 @@ uncalled once environment runs T's real cleanup. Consuming invocation cannot len
 its destroyed buffer. Ownership construction and invocation access are independent:
 the body cannot infer a stronger receiver or upgrade a borrowed capture.
 
+Expected demo result: (3, 42). Generic forwarding uses only the published contracts.
+The two tick calls explicitly reborrow the counter descriptor. Copying the first
+I64 before the second call permits reuse; keeping the first returned reference
+needed across the second exclusive call rejects. A nominal public inherent call
+method with the same receiver/result contract supplies the same bound. Prefix
+shorthand remains valid when self is omitted, but `mut fn(self: &mut Env)` and
+`move fn(self: Env)` must reject as duplicate invocation-access declarations.
+
 Omitting above's capture list rejects a borrow of its dead parameter slot even though
 I64 is Copy. A local omitted-list predicate likewise blocks changing a still-needed
 threshold; explicit [threshold] instead snapshots it. [var x] permits writable owned
-storage even from an immutable source binding, but still requires mut fn to modify it.
-Conversely mut fn alone cannot reassign immutable [x]. An explicit empty list rejects
-any free runtime capture.
+storage even from an immutable source binding, but modification also requires
+exclusive or owning invocation. Declare that access with a prefix when self is
+omitted or with the explicit receiver, not both. Exclusive/owning invocation alone
+cannot reassign immutable [x], and owning invocation cannot move out a borrowed
+capture. An explicit empty list rejects any free runtime capture.
 
 A Copy environment lending through explicit self borrows its actual slot, never a
 temporary snapshot. A named origin-generic function can supply a compatible pointer/

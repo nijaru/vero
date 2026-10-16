@@ -294,8 +294,13 @@ is needed to erase this real storage distinction.
 Ordinary arguments do not implicitly borrow, dereference through arbitrary shells,
 or reborrow an existing exclusive descriptor. `f(parent)` transfers that descriptor;
 `f(&mut *parent)` explicitly creates a child. Direct, generic, qualified, and
-function-value calls use the same rule. Method/closure receiver adjustment is
-bounded syntactic elaboration described in section 7, not general coercion.
+function-value calls use the same rule. Neither an expected &mut T parameter nor
+explicit type arguments turn an ordinary value argument into a reborrow. In
+particular, acquiring a concrete exclusive descriptor into identity[T] still
+transfers it. This keeps the ownership choice independent of inference order or
+whether a function was first materialized as a value. Method/closure receiver
+adjustment is bounded syntactic elaboration described in section 7, not general
+coercion.
 
 ### Call preparation and exclusive activation
 
@@ -984,7 +989,8 @@ result and parenthesized domain use the same callable rules.
 A standalone `fn(I64) -> Bool` type is an environment-free Copy function pointer;
 in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standalone
 `mut fn`/`move fn` erased value types do not exist; use a generic bound or an opaque
-concrete return. A named generic function resolves every type/const declaration
+concrete return. Explicit-Env receiver contracts likewise belong to callable
+literals, bounds, and opaque bounds, not standalone erased function-pointer types. A named generic function resolves every type/const declaration
 parameter before becoming a function value. Declaration-bound origin parameters may remain fresh
 invocation binders in a compatible `for[...] fn` interface; explicit fixed origin
 arguments and captured implementation origins cannot be promoted that way. Thus a
@@ -1065,14 +1071,31 @@ of omitted-list inference. A scalar factory returning a snapshot therefore write
 `fn [limit](value: I64) -> Bool { value > limit }`; omitting the list borrows the dead
 parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
 
-Invocation and construction are independent. Without an explicit receiver, `fn`
-uses `&Env`, `mut fn` uses `&mut Env`, and `move fn` owns Env, in both literals and
-bounds. The body does not infer a stronger invocation mode. Consuming a captured
-owner requires `move fn`; mutating captured state requires `mut fn` and appropriate
-slot/referent access. An expected contract can type parameters/results, not silently
-upgrade the receiver or captures. An explicit receiver instead declares access and
-must agree with any written nonshared mode. `Self` remains the lexical implementing
-type; only Env names this environment.
+Invocation and construction are independent. Declare invocation access once, using
+the same rule in literals, bounds, and opaque bounds:
+
+| Form | Invocation access |
+|---|---|
+| `fn(args)` without explicit self | Shared `&Env` |
+| `mut fn(args)` without explicit self | Exclusive `&mut Env` |
+| `move fn(args)` without explicit self | Own Env |
+| `fn(self: &Env, args)` | Shared, with an explicit receiver relationship |
+| `fn(self: &mut Env, args)` | Exclusive, with an explicit receiver relationship |
+| `fn(self: Env, args)` | Own Env |
+
+With an explicit receiver, write only `fn`; the distinguished first self parameter
+must have type Env, &Env, or &mut Env, with optional reference origins. Do not combine
+`mut fn` or `move fn` with explicit self, even when the declarations would agree.
+Without explicit self the prefixes are shorthand; they do not supply an output
+origin candidate. The body and expected contract never strengthen invocation access
+or change captures.
+
+Moving out an owned capture requires owning invocation. Mutating captured state
+requires exclusive or owning invocation plus the appropriate slot/referent access.
+An owning receiver still cannot extract ownership through a borrowed capture.
+`Self` remains the lexical implementing type. Env denotes the literal's concrete
+environment, the subject of a callable bound, or the hidden type of an opaque bound;
+it does not expose capture fields.
 
 Shared invocation can adapt to exclusive and either to consuming invocation when
 the complete domain, results, and cleanup permit it. In particular, consuming
@@ -1081,7 +1104,7 @@ may be copied for owning invocation; consume-callability is not a linear-use pro
 Receiver access does not override an immutable owned slot or a shared capture.
 
 A lending callable writes an explicit reference receiver, for example
-`impl fn(self: &Env) -> &I64` or `impl mut fn(self: &mut Env) -> Unit`.
+`impl fn(self: &Env) -> &I64` or `impl fn(self: &mut Env) -> &mut I64`.
 Callers still write `callback(args)`. Borrow the actual environment, not a Copy
 snapshot; keep any retained result loan. A consuming receiver may return external
 descriptors/owned captures, not storage it destroys. Explicit receiver origins
