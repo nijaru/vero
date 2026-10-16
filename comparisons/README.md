@@ -130,6 +130,14 @@ Choose new language features only for a concrete improvement across those uses.
 - Nominal protocol intent matters: Go's short-success writer uses WriteSome so it
   cannot accidentally satisfy the stricter standard io.Writer contract. Count plus
   error is nevertheless a useful ordinary representation of partial progress.
+- A Rust prototype replacing the low-level write Result with an `{accepted, error}`
+  record preserved the cases and simplified accumulation. It did not improve the
+  whole API enough to replace Vero's Result: direct `?` propagation was lost, and a
+  caller could read only the count without inspecting the error even with must-use.
+  The Vero and Zig buffer drains instead reuse write_all, removing duplicated
+  progress/error policy without changing representation. Neither form proves a
+  writer implementation obeys its progress contract; the Vero source remains
+  design-only.
 - Independent checks found a delimiter-first diagnostic bug in the initial Rust
   parser and SIGPIPE-policy mismatches in the Go/OCaml CLI adapters. Shared
   regressions cover them. These were implementation/policy fixes, not evidence that

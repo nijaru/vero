@@ -111,24 +111,9 @@ pub fn Buffered(comptime W: type) type {
 
         pub fn drain(self: *Self) ?WriteError {
             std.debug.assert(self.active);
-            var sent: usize = 0;
-            while (sent < self.pending) {
-                switch (self.sink.write(self.bytes[sent..self.pending])) {
-                    .ok => |count| {
-                        std.debug.assert(count <= self.pending - sent);
-                        if (count == 0) {
-                            self.retainSuffix(sent);
-                            return .{ .accepted = sent, .kind = .NoProgress };
-                        }
-                        sent += count;
-                    },
-                    .err => |failure| {
-                        std.debug.assert(failure.accepted <= self.pending - sent);
-                        const accepted = sent + failure.accepted;
-                        self.retainSuffix(accepted);
-                        return .{ .accepted = accepted, .kind = failure.kind };
-                    },
-                }
+            if (writeAll(&self.sink, self.bytes[0..self.pending])) |failure| {
+                self.retainSuffix(failure.accepted);
+                return failure;
             }
             self.pending = 0;
             return null;

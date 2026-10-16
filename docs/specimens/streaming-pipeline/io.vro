@@ -125,28 +125,16 @@ impl[W: Writer] Buffered[W] {
     }
 
     fn drain(self: &mut Self) -> Result[Unit, WriteError] {
-        var sent: Usize = 0
-
-        while sent < self.pending {
-            match self.sink.write(self.bytes.view().slice(sent, self.pending)) {
-                Ok(count) => {
-                    if count == 0 {
-                        self.retain_suffix(sent)
-                        return Err(WriteError { accepted: sent, kind: WriteKind.NoProgress })
-                    }
-
-                    sent = sent + count
-                },
-                Err(error) => {
-                    let accepted = sent + error.accepted
-                    self.retain_suffix(accepted)
-                    return Err(WriteError { accepted, kind: error.kind })
-                }
+        match write_all(&mut self.sink, self.bytes.view().slice(0, self.pending)) {
+            Ok(_) => {
+                self.pending = 0
+                Ok(())
+            },
+            Err(error) => {
+                self.retain_suffix(error.accepted)
+                Err(error)
             }
         }
-
-        self.pending = 0
-        Ok(())
     }
 
     pub fn into_flushed(var self: Self) -> Result[W, FinishError[W]] {
