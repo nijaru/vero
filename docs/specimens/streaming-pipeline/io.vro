@@ -193,19 +193,8 @@ pub enum OutputError[W: Writer, E] {
 pub fn with_buffer[W: Writer, U, E, F](var output: Buffered[W], body: F)
     -> Result[Completed[U, W], OutputError[W, E]]
 where F: for['w] move fn(writer: &'w mut Buffered[W]) -> Result[U, E] {
-    match body(&mut output) {
-        Ok(value) => {
-            match output.into_flushed() {
-                Ok(sink) => { Ok(Completed { value, sink }) },
-                Err(error) => {
-                    let _ = value
-                    Err(OutputError.Completion(error))
-                }
-            }
-        },
-        Err(error) => {
-            let _ = output
-            Err(OutputError.Body(error))
-        }
-    }
+    let value = body(&mut output).map_err(OutputError.Body)?
+    let sink = output.into_flushed().map_err(OutputError.Completion)?
+
+    Ok(Completed { value, sink })
 }

@@ -90,8 +90,18 @@ A FlushError.Drain carries progress for that drain, not a new caller input.
 returns the live Buffered owner, including only the unaccepted pending suffix.
 `with_buffer` returns both the successful value and sink after successful completion.
 On body failure it discards pending output without flush. On completion failure it
-destroys the held success and returns the live failed buffer. No rollback, external
-release, filesystem durability or automatic retry is implied. This is intentionally
+destroys the held success and returns the live failed buffer. Its two propagation
+steps use ordinary map_err and ?: a body error leaves the parameter for cleanup,
+while a completion error owns the failed buffer and leaves the held success for
+local cleanup. The outgoing error must survive that cleanup. Neither step needs
+an exception/transaction mechanism or implicit error conversion.
+
+Retrying the returned buffer cannot recover the destroyed success value. An
+application requiring both completion retry and that actual value must choose an
+explicit retained-result policy, as in the [witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result),
+without rerunning the already-effectful body. No rollback, external release,
+filesystem durability or automatic retry is implied. Standard buffer cleanup does
+not call flush; custom value/sink destructors retain their ordinary effects. This is intentionally
 not the core contract's owned-file `with_output` release policy.
 
 The source implements these policies. A future native adapter would require its own

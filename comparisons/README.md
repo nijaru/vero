@@ -202,6 +202,23 @@ Choose new language features only for a concrete improvement across those uses.
   progress/error policy without changing representation. Neither form proves a
   writer implementation obeys its progress contract; the Vero source remains
   design-only.
+- The memory-buffer helper's nested matches can reduce to two ordinary `?` steps:
+  body failure leaves output for parameter cleanup; completion failure returns the
+  live buffer while normal local cleanup disposes the held success. A Rust 1.99.1
+  counterfactual preserved all 45 cases in debug/optimized builds and focused actual
+  error/success/sink-owner cleanup controls. Its Drop-bearing-sink probe used an
+  explicit lexical region before observing backing storage; no Vero rule is inferred
+  from Rust's drop checking. The Vero source is simplified, not compiler-qualified;
+  the committed external implementations and shared observations are unchanged.
+- Completion retry and success-gating are different library policies. Retrying a
+  buffer cannot reconstruct the success value already destroyed by with_buffer.
+  The [retained-result witness](../docs/design-witnesses.md#completion-only-retry-with-a-retained-result)
+  instead owns the actual value and live failed buffer, rerunning only completion.
+  It needs no new error effect; an owning error-mapper capture would prematurely
+  consume that value even on success. The owned-file error schema separately puts
+  secondary release errors only on Body/Drain/Flush stages, not on primary Release.
+  Stage tags do not prove resource release, and each progress count retains its own
+  input/layer coordinate rather than authorizing whole-operation replay.
 - Noncopyable ownership is useful without being a lifetime proof: Swift and C++
   transfer actual refused resources and completion results, while their generation
   checks and retained backing supply different view guarantees. Haskell's scoped IO

@@ -744,6 +744,86 @@ the error explicitly returns it. Its destructor and external loans remain real.
 After callback failure, a scoped helper does not initiate flush/commit; earlier
 emission is not rolled back. Preserve primary cause and separately observed release
 failure without requiring allocation. A returned released handle is not retryable.
+For the owned-file helper, a primary Release error has no secondary-release field;
+Body/Drain/Flush can retain a separately observed release failure. The schema cannot
+prove release happened: consuming the handle must disarm later automatic release,
+including after an error, so the helper does not close it twice.
+
+Keep each progress coordinate distinct. An Err may accept a prefix in its own call;
+a failed drain of old buffered bytes accepts zero of a new input. Completion-drain
+counts refer to that attempt's pending input, not the whole callback's production.
+Retry uses the already-retained suffix and does not reapply an old accepted count.
+A nested flush/drain error keeps its own layer's coordinate.
+
+The specimen's with_buffer can propagate both stages with ordinary map_err and ?.
+A Body error protects E while parameter cleanup discards output without calling
+flush. User-defined U/W cleanup still has its ordinary effects; neither policy
+promises an absence of external I/O. A Completion error owns the live failed buffer
+while local cleanup destroys the held U once before delivery. On success, U and W transfer into Completed. Adding
+explicit success/error matches must preserve those owner transfers and cleanup;
+no Copy/static bound or special error effect is needed.
+
+### Completion-only retry with a retained result
+
+with_buffer intentionally destroys U on completion failure. Retrying its live buffer
+cannot recover U; rerunning the body would repeat input consumption, insertion,
+audit and output effects. If an application needs to preserve the actual value,
+ordinary owned records and consuming matches express that different policy. This
+module is rooted in docs/ and imports the specimen's [io module](specimens/streaming-pipeline/io.vro):
+
+```vero
+import "specimens/streaming-pipeline/io.vro"
+
+struct Pending[U, W: io.Writer] {
+    value: U,
+    failure: io.FinishError[W],
+}
+
+enum RunError[U, W: io.Writer, E] {
+    Body(E),
+    Incomplete(Pending[U, W]),
+}
+
+fn finish_held[U, W: io.Writer](value: U, output: io.Buffered[W])
+    -> Result[io.Completed[U, W], Pending[U, W]] {
+    match output.into_flushed() {
+        Ok(sink) => { Ok(io.Completed { value, sink }) },
+        Err(failure) => { Err(Pending { value, failure }) }
+    }
+}
+
+fn produce_held[U, W: io.Writer, E, F](var output: io.Buffered[W], body: F)
+    -> Result[io.Completed[U, W], RunError[U, W, E]]
+where F: for['w] move fn(writer: &'w mut io.Buffered[W]) -> Result[U, E] {
+    let value = body(&mut output).map_err(RunError.Body)?
+    finish_held(value, output).map_err(RunError.Incomplete)
+}
+
+fn retry_held[U, W: io.Writer](pending: Pending[U, W])
+    -> Result[io.Completed[U, W], Pending[U, W]] {
+    let Pending { value, failure } = pending
+    let io.FinishError { output, error: _ } = failure
+    finish_held(value, output)
+}
+```
+
+Expected: after one body invocation and a failed flush, Pending owns the actual U
+and failed buffer. Retry invokes no body, retransmits no accepted prefix, and retries
+flush even with zero pending bytes. Success returns that same U; another failure
+retains it again. Abandoning Pending destroys U then its failed buffer without
+initiating flush. If U observes a counter on Drop, that borrowing persists while
+Pending owns it; reading the parent counter early must reject. Track actual cleanup
+and retained borrowing, not a universal release property.
+
+retry_held deliberately discards the previous diagnostic. A caller needing history
+must preserve it explicitly; old counts remain historical, not a mutable receipt.
+A map_err closure that owns value to package failure would consume it at callback
+construction even on success, so later use of that value in Completed must reject.
+The consuming match in finish_held transfers it into exactly the selected outcome.
+Keep this application-level choice separate from the standard success-gating helper;
+a new standard retry helper requires real reuse, not another language mechanism.
+U/E remaining outside fresh 'w excludes that writer loan, not all dependencies on
+cleanup or completion effects. These must still be checked in either policy.
 
 Later external-memory APIs must prevent storage reuse until actual completion even
 when the user-visible operation handle is dropped or forgotten. A cancellation

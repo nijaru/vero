@@ -1463,7 +1463,8 @@ or returns exactly the enclosing error type. Success extracts the actual payload
 inside the surrounding expression region; it does not introduce a match-style
 control-head cleanup boundary. Failure prepares the outgoing error before crossing
 cleanup regions and abandoning calls, under section 8. Cleanup must not invalidate
-that error. It cannot extract an affine owner from a shared Result. map_err and consuming matches provide explicit conversion;
+that error. It cannot extract an affine owner from a shared Result. map_err and
+consuming matches provide explicit conversion;
 no implicit From conversion, success lifting, inferred error union, universal
 boxed error, or unwinding exception policy is introduced. Propagation targets the
 enclosing function/closure, not a loop or arbitrary block. There is no Option `?`
@@ -1485,9 +1486,12 @@ Select defaults and resolve inferred type/const arguments under section 6 before
 obtaining a function value; expected types do not override a selected default.
 No type-generic first-class function remains. Standard Some/None/Ok/Err are the
 corresponding prelude identities, not special error modes. A consuming map_err owns
-its Result and callable,
-invokes the callback once only on Err, forwards Ok unchanged, and destroys unused
-captures on the other path. These effects and result loans remain ordinary code.
+its Result and prepared callable, invokes the callback once only on Err, forwards
+Ok unchanged, and destroys unused captures on the other path. Callback construction
+and capture acquisition happen on either path. A non-Copy owner needed in both
+success and error outcomes therefore uses an ordinary consuming match, not an
+owning map_err capture that has already consumed it. These effects and result loans
+remain ordinary code.
 
 Hosted main has no parameters and returns Unit, I64, Result[Unit,E], or Result[I64,E].
 The executable root is one nongeneric free main in the root module; imported main
@@ -1523,9 +1527,9 @@ permit safe full-input retry. General writers provide:
 | sync/durability operation | Separate explicit durability guarantee |
 
 WriteError owns a cause and accepted count bounded by this input length. Acceptance
-includes owned buffering, not merely OS submission. Nonempty zero-progress writes
-return NoProgress; empty writes succeed with zero. Buffered construction is fallible
-and returns a live underlying writer on allocation refusal. Retained bytes are copied
+includes owned buffering, not merely OS submission. write_all converts a nonempty
+zero-count Ok into NoProgress rather than looping; empty writes succeed with zero.
+Buffered construction is fallible and returns a live underlying writer on allocation refusal. Retained bytes are copied
 into owned storage, never a silently retained caller view.
 
 Each layer discards only bytes accepted by the next layer. If an inner writer accepts
@@ -1544,10 +1548,14 @@ handle stayed open. Flush is not filesystem durability.
 Scoped helpers are ordinary library code. The chosen owned-output helper is:
 
 ```vero
-enum CompletionError { Drain(WriteError), Flush(FlushError), Release(CloseError) }
+enum CompletionError {
+    Drain { error: WriteError, release: Option[CloseError] },
+    Flush { error: FlushError, release: Option[CloseError] },
+    Release(CloseError),
+}
 enum OutputError[E] {
     Body { error: E, release: Option[CloseError] },
-    Completion { error: CompletionError, release: Option[CloseError] },
+    Completion(CompletionError),
 }
 fn with_output[U, E, F](var output: BufferedOutput, body: F)
     -> Result[U, OutputError[E]]
@@ -1559,6 +1567,9 @@ U/E are fixed outside w and cannot retain that writer loan. Error packaging uses
 these ordinary named-payload variants, allocates nothing, and returns no writer.
 An opener handles open/buffer-allocation failure before this helper; allocation
 refusal returns the actual live underlying writer under its separate typed error.
+A secondary release error is stored with the earlier Body/Drain/Flush failure;
+Release has no secondary slot. This encodes stage discrimination, not evidence
+that the stages ran or that an external resource was released.
 
 Invoke body once, then complete its environment cleanup while protecting the result.
 On callback success, return its value only after draining, flushing, and explicit
@@ -1566,12 +1577,29 @@ release all succeed. A drain/flush failure preserves the first error and its pro
 destroys the held success value, discards pending bytes, and attempts release once.
 A release-only failure becomes the primary completion error; destroy the success
 value and do not release again. The optional secondary release error exists only
-when a distinct earlier stage failed. A trap interrupts this sequence without unwind.
+when a distinct earlier stage failed. A consumed handle must not trigger a second
+release attempt through its later Drop, including on the release-error path. A trap
+interrupts this sequence without unwind.
 On callback failure, preserve E, discard pending bytes without flushing/committing,
 explicitly release once, and return Body with any separately observed release error.
 Earlier emitted bytes are not rolled back. Best-effort Drop is not an error collector.
 Borrowed results must survive both owned-storage cleanup and external completion
 effects; pointing outside the resource is not sufficient.
+
+Progress always names an input coordinate: a completion Drain count is relative to
+that attempt's pending-byte input, not all bytes produced by the body. A nested
+FlushError retains its own layer's progress domain. A failed old-buffer drain accepts
+zero bytes of a new caller input. Counts describe the observed attempt; completion
+retry does not mutate them into a cumulative receipt. Neither acceptance nor an
+empty pending buffer certifies flush or durability.
+
+A buffer-only helper may instead return a live failed buffer for explicit retry.
+Its policy must say whether it destroys or returns the held body value. If it
+preserves that value, an ordinary pending record can own both it and the failed
+buffer; retry invokes only completion, never the already-effectful body. If it
+destroys the value, retrying the buffer cannot recover or reconstruct it. These are
+distinct library policies, not rollback or a new error effect. Keep them separate
+from with_output, which returns no writer and does not authorize another release.
 
 ### Named arguments and pipes
 

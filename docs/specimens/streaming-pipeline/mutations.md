@@ -11,6 +11,11 @@ Keep each mutation's intended reason distinct from missing implementation suppor
   not a helper-local descriptor slot. No private-body privilege is needed.
 - Extract the post-accounting checksum into a function taking ByteView by value.
   Do not add a needless reference-to-descriptor layer or clone the payload.
+- Expand with_buffer's two `?` steps into explicit success/error matches. Preserve
+  the actual body error, no helper-initiated flush on body failure, and exactly-once
+  held-success disposal before a completion error is delivered. Do not add Copy/static
+  bounds or destroy the live failed buffer returned for retry. Custom cleanup effects
+  remain real; normal scope exit is not an exception or rollback mechanism.
 - Expand each while-let into an explicit loop/match. Preserve rejection cleanup
   before the backedge, acceptance of the actual item, exhaustion, and function-level
   error propagation. Neither spelling may retain an extra item or silently swallow
@@ -156,6 +161,11 @@ well-formedness constraints, not just the printed input/output shapes or one cal
   destroy a moved-out guard, and optimized native lowering must preserve that order
   and exactly-once disposal. On completion failure the guard dies once before the
   failed output is returned. A body trap has the no-unwind policy instead.
+- For an application's retained-result completion policy, fail flush after the body
+  has consumed input and inserted rows, then retry only completion. Preserve the
+  actual held result and suffix without rerunning the body or rewriting historical
+  progress. This intentionally differs from with_buffer's success-destruction policy;
+  it is not a behavior-preserving substitution for that helper.
 - Detach a lease explicitly. Pool checkout then yields None, but the detached T still
   owns its actual borrowing. Pool emptiness is not permission to access the backing
   buffer. Returning a ready borrowed descriptor on Drop is legal; manufacturing a
