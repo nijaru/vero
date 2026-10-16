@@ -636,6 +636,11 @@ traps report best-effort reason and path:line:column (byte column), then exit 70
 Executable labels do not require reading source files at runtime. No test result is
 qualification of arbitrary unsafe runtime or native generated code.
 
+`check` and the checking APIs accept library roots without main and check all bodies
+and imports. Imported functions named main are ordinary functions, not entry points.
+If the root declares main, its hosted signature is checked; native build/run require
+that root entry before invoking native tools or replacing an output.
+
 Current main has no parameters and returns Unit, I64, Result[Unit,E], or Result[I64,E].
 Unit success is zero; I64 must be 0-255 or trap. E must be closed/sized and cannot be a
 top-level reference/view, although aggregates containing actually static borrowing
@@ -663,7 +668,7 @@ proposal. The following are **not current compiler capabilities**:
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, declared invocation access, full-domain function values and general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
-| Tooling | Library-root checking without main, redesigned structured diagnostics and authoring/native qualification |
+| Tooling | Redesigned structured diagnostics and authoring/native qualification |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
 and U64-for-all-native-sizes are superseded plans. They are not features to implement

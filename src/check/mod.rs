@@ -318,20 +318,17 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     }
     headers::check(&mut program, &names, &functions)?;
     names.check_receivers(&program, &functions)?;
-    let entry = match names.symbol(
-        0,
-        &["main".into()],
-        functions.first().map_or(
-            Span {
-                source: 0,
-                start: 0,
-                end: 0,
-            },
-            |definition| definition.syntax.span,
-        ),
-    )? {
-        Symbol::Function(id) => id,
-        _ => {
+    program.entry = match names.symbols[0]
+        .get("main")
+        .map(|declaration| declaration.symbol)
+    {
+        Some(Symbol::Function(id)) => Some(entry::check(
+            &program,
+            inputs,
+            id,
+            functions[id].syntax.span,
+        )?),
+        Some(_) => {
             return Err(Diagnostic::new(
                 Span {
                     source: 0,
@@ -342,13 +339,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                 "main must be a function",
             ));
         }
+        None => None,
     };
-    program.entry = Some(entry::check(
-        &program,
-        inputs,
-        entry,
-        functions[entry].syntax.span,
-    )?);
     program.functions = bodies::check(&program, &names, &functions)?;
     ir::instances::validate_recursion(&program)?;
     Ok(program)

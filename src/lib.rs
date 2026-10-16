@@ -91,13 +91,15 @@ impl Compilation {
     }
 }
 
-/// Check an in-memory source, including embedded standard modules.
-/// File imports require compile(), which resolves their explicit source graph.
+/// Check an in-memory source, including embedded standard modules, without
+/// requiring main. A root main is validated when present. File imports require
+/// compile(), which resolves their explicit source graph.
 pub fn check_source(text: &str) -> source::Result<CheckedProgram> {
     let graph = load::memory(text)?;
     check::check(&graph.inputs)
 }
 
+/// Check a file and its imports, including library roots without main.
 pub fn compile(path: &Path) -> Result<Compilation, String> {
     let graph = load::file(path)?;
     let program =
@@ -111,6 +113,20 @@ pub fn compile(path: &Path) -> Result<Compilation, String> {
 /// Emit only from a checked program. Compile to a staging file, then replace the
 /// output: failed checking/code generation never destroys an existing binary.
 pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
+    if compilation.program.entry.is_none() {
+        return Err(source::render(
+            &compilation.sources,
+            &Diagnostic::new(
+                Span {
+                    source: 0,
+                    start: 0,
+                    end: 0,
+                },
+                "N002",
+                "native output requires a main function in the root module",
+            ),
+        ));
+    }
     if let Ok(path) = output.canonicalize()
         && compilation.sources.iter().any(|source| source.path == path)
     {

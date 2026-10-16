@@ -156,7 +156,7 @@ Historical platform checkpoints below are unchanged.
 | Bytes/text | tests/static_views.rs, tests/text_validation.rs, tests/slicing.rs, tests/text.rs | Strict UTF-8, offsets/precedence, source loans, private Text, same-storage conversion, invalid-owner recovery, explicit copies/nonaliasing append |
 | Numerics | tests/integers.rs, tests/floats.rs, tests/float_conversions.rs, tests/checking.rs | Widths, literal selection, unsigned negation, arithmetic policies, shifts, exact/truncating conversion, rounding/NaN/subnormals/fusion |
 | Records composition | tests/records.rs; examples/records | Independent grammar/query reference, offsets, empty/duplicate/missing values, generics/views, temporary key, recovery/reparse, staging friction, errors |
-| I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, source traps without source files, failed tools, atomic output/source protection |
+| I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, library-root checking without main, native entry requirements, source traps without source files, failed tools, atomic output/source protection |
 
 Numeric expectations use fixed-width reference arithmetic or independent mathematical
 bounds. Runtime operands prevent reliance solely on constant folding. Floating checks

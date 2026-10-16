@@ -57,7 +57,7 @@ current reference rules, accepted design, and implementation details.
 
 ## CLI
 
-- check SOURCE checks the source graph without native tools.
+- check SOURCE checks the source graph without native tools; library roots need no main.
 - fmt SOURCE formats one parsed file; --check verifies layout and --write replaces
   after successful parsing/staging. Formatting does not load imports.
 - build SOURCE [-o PATH] installs a native binary, default a.out.

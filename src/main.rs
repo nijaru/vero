@@ -13,7 +13,7 @@ struct Vero {
 
 #[derive(Subcommands)]
 enum Commands {
-    /// Parse, resolve, and type/access-check a source graph.
+    /// Parse, resolve, and type/access-check a source graph; main is optional.
     Check(Check),
     /// Format one parsed source; print it unless --write or --check is given.
     Fmt(Format),

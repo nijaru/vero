@@ -5,6 +5,88 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn library_checking_does_not_require_an_entry_or_skip_function_bodies() {
+    for source in [
+        "",
+        "pub fn answer()->I64{42}",
+        "pub fn identity[T](value:T)->T{value}",
+    ] {
+        vero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+    let error = vero::check_source("fn invalid()->I64{true}")
+        .err()
+        .expect("library bodies must still be checked");
+    assert_eq!(error.code, "T001");
+}
+
+#[test]
+fn library_cli_checks_imports_but_native_output_requires_root_main() {
+    let directory = Directory::new();
+    directory.write("dependency.vro", "pub fn main(value:I64)->I64{value}");
+    let library = directory
+        .write(
+            "library.vro",
+            "import \"dependency.vro\" as dependency\npub fn answer()->I64{dependency.main(42)}",
+        )
+        .canonicalize()
+        .unwrap();
+    let compilation = vero::compile(&library).expect("library graph must check");
+    let checked = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .arg("check")
+        .arg(&library)
+        .env("RUSTC", directory.as_ref().join("unavailable-rustc"))
+        .output()
+        .unwrap();
+    expect(
+        &checked,
+        0,
+        format!("checked {} source file(s)\n", compilation.source_count()).as_bytes(),
+        b"",
+    );
+
+    let output = directory.write("output", b"existing executable");
+    for command in ["build", "run"] {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_vero"));
+        cli.arg(command).arg(&library);
+        if command == "build" {
+            cli.arg("-o").arg(&output);
+        }
+        let rejected = cli
+            .env("RUSTC", directory.as_ref().join("unavailable-rustc"))
+            .output()
+            .unwrap();
+        expect(
+            &rejected,
+            1,
+            b"",
+            format!(
+                "{}:1:1: N002: native output requires a main function in the root module\n",
+                library.display()
+            )
+            .as_bytes(),
+        );
+        assert_eq!(std::fs::read(&output).unwrap(), b"existing executable");
+    }
+    let driver = directory.write(
+        "driver.vro",
+        "import \"library.vro\" as library\nfn main()->I64{library.answer()}",
+    );
+    let binary = directory.build_file(&driver, "driver");
+    expect(&Command::new(binary).output().unwrap(), 42, b"", b"");
+
+    directory.write("dependency.vro", "pub fn main(value:I64)->I64{true}");
+    let invalid = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .arg("check")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(1), "{invalid:?}");
+    let diagnostic = String::from_utf8(invalid.stderr).unwrap();
+    assert!(diagnostic.contains("dependency.vro:"), "{diagnostic}");
+    assert!(diagnostic.contains("T001"), "{diagnostic}");
+}
+
+#[test]
 fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     for source in [
         "fn main()->Unit{}",
