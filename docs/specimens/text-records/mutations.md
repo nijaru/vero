@@ -67,3 +67,35 @@ outcomes, not results from the current compiler.
 - Propagate a builder error from render. The method preserved its borrowed receiver,
   but render drops its local output by ordinary cleanup. Returning partial output
   for retry would be a different, explicit owning error policy.
+
+## Ordering and indexed lookup
+
+- Retain a RowView across another next call or iterator destruction. Its document
+  origin remains, not a loan into reusable iterator storage. A receiver-bound item
+  would be a different lending interface, not equivalent helper extraction.
+- Add a custom IntoIterator for Rows after implementing Iterator. It overlaps the
+  standard self-conversion blanket and rejects. A wrapper is needed for a distinct
+  conversion policy; for does not secretly privilege this iterator type.
+- Replace the short consuming split with two dynamically indexed exclusive borrows
+  in swap. Unequal arithmetic values are not a separation proof. Keep the ordinary
+  split and initialized exchange rather than moving out indexed affine elements.
+- Treat a comparator error as restoration. The prefix may already be reordered;
+  preserve the actual remaining permutation and returned error. Comparator context
+  effects remain, and the borrowed context itself is not destroyed by sort.
+- Collapse unordered into Equal because neither operand is less. This silently
+  changes a partial relation and can hide NaNs. Use the explicit fallible adapter
+  or choose a documented ordering policy; an Ordering result alone proves no laws.
+- Require sorting to detect every unordered pair, including in a singleton. It only
+  reports actual comparison failures. Validate the whole domain separately if that
+  is an application requirement; do not fake the observation with an extra test.
+- Make the comparator stateful or nontransitive. The loop still makes bounded
+  progress for returning calls and preserves owners, but sorted/search meaning is
+  not promised. Do not use purity/transitivity as backend assumptions.
+- Replace data-origin indexing in lookup with receiver-bound get. It would borrow
+  the local slice-descriptor slot, not supply the declared result origin.
+- Keep a generic &RowView across index destruction. It still borrows metadata;
+  copy *selected first when the public Copy contract permits it. The copied view
+  retains Document, so freeing Document instead must still reject.
+- Insert a ninth row or force metadata allocation refusal. Reject without publishing
+  a partial index; no payload copy or reconstructed Document is needed. Actual OOM
+  remains unqualified. Removing the cap changes this bounded algorithm's cost scope.

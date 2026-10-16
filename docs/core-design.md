@@ -960,7 +960,28 @@ impl['d] Lender for Lines['d] {
 }
 ```
 
-`T.Item` is permitted when declared bounds select exactly one member. Otherwise use
+The standard library supplies the ordinary self-conversion blanket implementation:
+
+```vero
+impl[I: Iterator] IntoIterator for I {
+    type Item = <I as Iterator>.Item
+    type Iter = I
+    fn into_iter(self: Self) -> Self.Iter { self }
+}
+```
+
+Thus an ordinary Iterator works directly in for without a second user implementation.
+This is coherent library resolution, not implicit trait inheritance or a special
+for rule. A separate IntoIterator implementation for that same iterator overlaps
+and rejects, even if equivalent. Collection conversions coexist only while those
+collection receiver types are not themselves Iterators; use distinct wrapper types
+for a different conversion instead of overlapping implementations.
+
+`T.Item` is permitted when declared bounds select exactly one member. Include their
+published requirements/supertraits, not every blanket implementation that could be
+applied: I:Iterator alone still selects Iterator.Item after the self-conversion
+blanket. Explicit bounds selecting both Iterator.Item and IntoIterator.Item require
+qualification even when their types normalize equally. Otherwise use
 `<T as Trait[Args]>.Item['a]`; angle brackets here select an implementation path,
 not an alternative generic-application notation. Fully qualified methods retain
 `Trait[Args].method(receiver, ...)`; `<T as Trait[Args]>.make(...)` selects an
@@ -1057,6 +1078,14 @@ candidate-name guessing. A generic arithmetic API declares its needed associated
 Output equality rather than assuming every Add returns Self. No implicit derive
 of structural equality/order, unchecked algebraic laws, or allocation-freedom follows
 from implementing one of these ordinary methods.
+
+Sorting/searching libraries may require consistent ordering and compatible comparison
+policies for their result guarantees. Those are not implicit compiler laws or
+permission to omit bounds/ownership checks. A comparison may mutate its own context;
+returning Ordering alone certifies neither purity nor mathematical totality. The
+[bounded metadata index](specimens/text-records/README.md#stable-metadata-index)
+compares borrowed callbacks, fallible ordering and ordinary disjoint initialized
+exchange without a Copy requirement or another standard ordering trait.
 
 Checked interface identity includes types, origin/domain bounds, associated members,
 public conditional Copy/variance, dependency and readiness contracts, complete

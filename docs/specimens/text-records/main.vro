@@ -2,8 +2,11 @@
 
 import std.alloc
 import std.text
+import std.ops
+import "../row-store/watch.vro"
 import "document.vro"
 import "builder.vro"
+import "index.vro"
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
@@ -204,9 +207,104 @@ fn range_failures() -> Bool {
     unchanged && pure && bounds && empty && document.equal(result.as_bytes(), b"éxéx")
 }
 
+fn indexed_temporary_key() -> Bool {
+    let doc = match load(b"z=last\na=first\nm=middle\na=second\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    var rows = doc.rows()
+    let first = rows.next().unwrap()
+    let second = rows.next().unwrap()
+    let _ = rows
+    let traversal = (document.equal(first.key.as_bytes(), b"z")
+        && document.equal(second.value.as_bytes(), b"first"))
+    let sorted = index.Index.new(&doc).unwrap()
+    let found = sorted.find(&text.Text.from_view("a")).unwrap()
+    let absent = match sorted.find(&text.Text.from_view("b")) {
+        Option.None => { true },
+        Some(_) => { false }
+    }
+    let _ = sorted
+    traversal && absent && document.equal(found.value.as_bytes(), b"first")
+}
+
+struct Keyed { key: I64, serial: U64 }
+
+fn integer_order(left: I64, right: I64) -> ops.Ordering {
+    if left < right { return ops.Ordering.Less }
+    if left > right { return ops.Ordering.Greater }
+    ops.Ordering.Equal
+}
+
+fn watched_order(left: &watch.Watched[Keyed], right: &watch.Watched[Keyed])
+    -> ops.Ordering { integer_order(left.value.key, right.value.key) }
+
+fn watched_key(left: &watch.Watched[Keyed], right: &I64)
+    -> ops.Ordering { integer_order(left.value.key, *right) }
+
+fn affine_ordering() -> Bool {
+    var a: Usize = 0
+    var b: Usize = 0
+    var c: Usize = 0
+    var values = [watch.Watched.new(Keyed { key: 2, serial: 0 }, &mut a),
+        watch.Watched.new(Keyed { key: 1, serial: 1 }, &mut b),
+        watch.Watched.new(Keyed { key: 1, serial: 2 }, &mut c)]
+    var compare = watched_order
+    index.sort(values.view_mut(), &mut compare)
+    var query = watched_key
+    let selected = index.lookup(values.view(), &1, &mut query).unwrap()
+    let ordered = (selected.value.serial == 1 && values[1].value.serial == 2
+        && values[2].value.serial == 0 && values[0].drop_count() == 0
+        && values[1].drop_count() == 0 && values[2].drop_count() == 0)
+    let _ = values
+    ordered && a == 1 && b == 1 && c == 1
+}
+
+enum CompareError { Unordered }
+
+fn float_order(left: &F64, right: &F64) -> Result[ops.Ordering, CompareError] {
+    if *left < *right { return Ok(ops.Ordering.Less) }
+    if *left > *right { return Ok(ops.Ordering.Greater) }
+    if *left == *right { return Ok(ops.Ordering.Equal) }
+    Err(CompareError.Unordered)
+}
+
+fn partial_ordering() -> Bool {
+    let nan = F64.from_bits(0x7FF8_0000_0000_0000)
+    var values = [3.0, 1.0, nan]
+    var compare = float_order
+    let unordered = match index.try_sort(values.view_mut(), &mut compare) {
+        Err(CompareError.Unordered) => { true },
+        Ok(_) => { false }
+    }
+    let preserved = (values[0] == 1.0 && values[1] == 3.0
+        && values[2].to_bits() == nan.to_bits())
+    var singleton = [nan]
+    let unobserved = match index.try_sort(singleton.view_mut(), &mut compare) {
+        Ok(_) => { true },
+        Err(_) => { false }
+    }
+    unordered && preserved && unobserved
+}
+
+fn index_limit() -> Bool {
+    let doc = match load(b"a=1\nb=2\nc=3\nd=4\ne=5\nf=6\ng=7\nh=8\ni=9\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    let error = match index.Index.new(&doc) {
+        Err(error) => { error },
+        Ok(_) => { return false }
+    }
+    let _ = doc
+    match error { index.BuildError.TooMany => { true }, _ => { false } }
+}
+
 fn main() -> I64 {
     if (report_and_temporary_key() && recover_utf8() && recover_syntax()
-        && utf8_precedes_grammar() && text_boundaries() && range_failures()) {
+        && utf8_precedes_grammar() && text_boundaries() && range_failures()
+        && indexed_temporary_key() && affine_ordering() && partial_ordering()
+        && index_limit()) {
         0
     } else {
         1

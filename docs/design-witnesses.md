@@ -893,6 +893,23 @@ its borrowed receiver, but propagated render errors destroy the local builder un
 that error actually returns it. This does not require a new standard range-append
 operation, unchecked constructor, transaction effect or owner-identity range token.
 
+The [bounded stable metadata index](specimens/text-records/README.md#stable-metadata-index)
+extends that same document with ordinary row iteration. Retain two document-backed
+rows across next/iterator cleanup, sort only their descriptors, and find the first
+original duplicate using a temporary owned key. Copying a selected RowView ends the
+index-slot dependency, not the document dependency; a retained generic &RowView
+still requires its index. The standard Iterator self-conversion is an ordinary
+IntoIterator blanket, not a per-type exception or another conversion implementation.
+
+Sort affine Drop-bearing elements through shared comparison and disjoint initialized
+exchange, without Copy or indexed holes. A short consuming split establishes the
+separation that unequal dynamic indexes alone do not prove. Fallible comparison can
+stop after earlier swaps: preserve the actual permutation and E, not rollback.
+Unordered pairs not visited are not certified absent. Inconsistent/stateful callbacks
+must not justify unchecked accesses or implicit compiler laws; ordering/search result
+guarantees require an appropriate consistent comparison policy. Adapt an Ordering-
+returning comparator through Result[Ordering,Never], not a fabricated failure branch.
+
 ## Numeric, layout, and authoring checks
 
 The [decimal aggregation/report program](specimens/numeric-report/README.md) combines

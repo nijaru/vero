@@ -1,7 +1,7 @@
 # Owned text, borrowed queries, and report edits
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro),
-[document.vro](document.vro), and [builder.vro](builder.vro) with the
+[document.vro](document.vro), [builder.vro](builder.vro), and [index.vro](index.vro) with the
 [chosen text contract](../../core-design.md#10-bytes-and-validated-text).
 This is a separate UTF-8 workload, not a change to the runnable records example or
 the comparison corpus's ASCII protocol.
@@ -33,8 +33,8 @@ reservation. That extra pass is not silently part of this interface.
 
 ## Expected outcomes
 
-These are review obligations, not recorded Vero execution. Unexpected allocation
-refusal in a success fixture returns false; main returns 0 only when all cases pass.
+These are review obligations, not recorded Vero execution. Unexpected setup refusal
+fails the driver; main returns 0 only when all cases pass.
 
 | Case | Expected | Distinct risk |
 |---|---|---|
@@ -44,11 +44,57 @@ refusal in a success fixture returns false; main returns 0 only when all cases p
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
 | `range_failures` | Interior empty range fails without mutation; its error survives another append; outside range fails Bounds; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
+| `indexed_temporary_key` | Retain two rows across next/iterator cleanup; stable index query with a temporary owned key returns first `a=first`; copied row remains usable after index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
+| `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
+| `partial_ordering` | `[3,1,NaN]` fails after becoming `[1,3,NaN]`; exact NaN bits preserved; singleton NaN succeeds without comparison | Failure is not rollback; only observed incomparability rejects, not global validation |
+| `index_limit` | Ninth row returns TooMany; selected pure error survives Document cleanup | Bounded indexing policy rejects excess instead of silently indexing a prefix |
 
 Input-copy helpers in the driver are explicit fixture setup. Temporary-key creation
 uses the fatal Text.from_view convenience; it is not credited with recoverable OOM.
 The render path uses a static key and the builder's fallible growth. Native allocator
 failure injection and all Vero execution remain unqualified.
+
+## Stable metadata index
+
+Document.rows returns an ordinary iterator whose Copy items contain document-backed
+key/value views, not an invocation borrow into Rows. The standard Iterator-to-
+IntoIterator blanket makes it usable in for without a per-iterator conversion impl.
+Index collects at most eight descriptors, stably sorts keys by unsigned-byte lexical
+order, then performs a heterogeneous lower-bound search. Its private storage and
+fixed sort/search policies preserve that ordering; callers cannot mutate the list
+behind the invariant. Equal keys retain input order, so first duplicate still wins.
+This does not define a standard Text ordering or normalize text. Payload bytes are
+not copied or revalidated; metadata-list growth can allocate/refuse. A ninth row
+rejects, but earlier allocation refusal may precede reaching it. Document's grammar
+has no eight-row limit.
+
+Generic try_sort compares borrowed T and swaps only initialized owners. A consuming
+split of a short reborrow establishes separate left/right regions for adjacent
+swap; two unequal dynamic indexes alone do not. The descriptor binding is var for
+that exclusive receiver borrow, independently of its element permissions. No T:Copy,
+indexed hole, alternate
+transport permission or new swap_at primitive is required. The small insertion-sort
+algorithm performs at most 28 comparisons/swaps for eight rows, excluding comparator
+work; large values can make moves expensive. This is not a general performance
+recommendation for large indexes.
+
+A comparator error returns the actual E and leaves the current permutation, possibly
+with earlier swaps, not a restored input. The Ordering-returning wrapper adapts through
+Result[Ordering,Never] and an empty match; it does not manufacture an impossible error
+or add a total-order trait. Both use the same loop. That signature excludes recoverable
+comparison errors, not traps, side effects or inconsistent answers. Sortedness,
+stability and meaningful binary search require consistent ordering and compatible
+comparison policies. The algorithm retains checked access and a permutation for
+returning inconsistent answers; callback effects are not rolled back. PartialOrder's
+unordered result must not be collapsed into equality just because `<` is false.
+A fallible float callback reports only incomparable pairs actually observed.
+
+Generic lookup returns a reference into metadata storage, independent of the query
+key/context. Its owned Slice descriptor permits returning the data-origin reference
+from direct indexing; receiver-bound get would instead lend the local descriptor
+slot. Copying a selected RowView inside Index.find removes that metadata-slot loan,
+not the document loan. Retaining the generic `&RowView` itself would require the index
+to remain alive. The temporary owned key lives through its ordinary call only.
 
 ## Whole report alternatives
 

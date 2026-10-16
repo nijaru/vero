@@ -275,6 +275,26 @@ Choose new language features only for a concrete improvement across those uses.
   lifetime errors. The actual 64-bit slicing route ran; 32-bit execution, native OOM,
   performance and Vero execution remain unqualified. Existing CLI ports/goldens did
   not change.
+- The [bounded metadata index](../docs/specimens/text-records/README.md#stable-metadata-index)
+  keeps document-backed row views independent of iterator/query-key slots. Stable
+  insertion sort and lower-bound lookup need borrowed callbacks, not Copy on the
+  element or another ordering trait. A short consuming split plus ordinary swap
+  proves adjacent elements disjoint; comparator failure preserves the actual
+  permutation, not rollback. An Ordering-returning adapter uses an uninhabited
+  error domain, without claiming purity or mathematical laws.
+- A safe Rust 1.99.1/Edition 2024 counterfactual checked five focused ordering/owner
+  cases plus six reused document checks at O0/O2 with strict Clippy. Stable results
+  and first-match lookup matched independent standard references across 1,093 small
+  key sequences. Actual exclusive drop-counter loans, temporary-key destruction
+  with a live borrowed Cell observer, fallible NaN comparisons, stateful callbacks,
+  and zero-sized Drop-bearing elements retained their distinct scope. A process-wide
+  atomic observed only the native zero-sized control, not a Vero static-owner API.
+  Rust slices modeled source descriptors and Infallible modeled Never; no ABI/layout
+  qualification follows. Dynamic double borrowing, escaping metadata references,
+  conflicting iterator conversion, and explicitly ambiguous associated members
+  rejected for the intended reasons. Declared Iterator.Item and qualified projection
+  controls passed. No Vero execution, native OOM or performance claim follows; the
+  existing external CLI implementations/goldens remain unchanged.
 - Noncopyable ownership is useful without being a lifetime proof: Swift and C++
   transfer actual refused resources and completion results, while their generation
   checks and retained backing supply different view guarantees. Haskell's scoped IO

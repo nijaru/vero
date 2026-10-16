@@ -78,6 +78,9 @@ pub fn equal(left: ByteView, right: ByteView) -> Bool {
     true
 }
 
+#[copy]
+pub struct RowView['doc] { pub key: TextView['doc], pub value: TextView['doc] }
+
 pub struct Document { source: text.Text, lines: List[Line] }
 
 impl Document {
@@ -108,10 +111,29 @@ impl Document {
         None
     }
 
+    pub fn rows['doc](self: &'doc Self) -> Rows['doc] {
+        Rows { source: self.source.view(), lines: self.lines.view(), cursor: 0 }
+    }
+
     pub fn into_bytes(self: Self) -> Bytes { self.source.into_bytes() }
 }
 
 pub fn lookup['doc, 'key](document: &'doc Document, key: TextView['key])
     -> Option[TextView['doc]] {
     document.find(key)
+}
+
+pub struct Rows['doc] { source: TextView['doc], lines: Slice['doc, Line], cursor: Usize }
+
+impl['doc] Iterator for Rows['doc] {
+    type Item = RowView['doc]
+
+    fn next(self: &mut Self) -> Option[Self.Item] {
+        if self.cursor == self.lines.len() { return None }
+        let line = &self.lines[self.cursor]
+        let row = RowView { key: self.source.slice(line.start, line.key_end),
+            value: self.source.slice(line.value_start, line.end) }
+        self.cursor = self.cursor + 1
+        Some(row)
+    }
 }
