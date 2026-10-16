@@ -1,0 +1,24 @@
+# Focused language kernels
+
+These small projects compare specific parts of the [shared pipeline](../README.md),
+not the complete records/pipeline CLI. They are excluded from the 45-case runner.
+Each project's README owns its exact compiler revision, executable route, intended
+rejections and remaining implementation gaps. Typed-AST acceptance, native execution
+and a documented compiler failure are different evidence.
+
+The common selection kernel uses messages `(kind,value)` equal to `(0,3)`, `(1,10)`
+and `(1,20)`. Select kind 1 at a configurable minimum. With minimum 10, the expected
+accepted count/sum/checksum/accounting calls are `2/30/32/4`; with minimum 20 they are
+`1/20/21/2`. The checksum reads both payload fields after accounting. Resource,
+refusal, error-progress and helper-extraction controls extend that kernel where the
+project actually implements them; they are not implied by the numeric outcomes.
+
+| Project | Qualified scope |
+|---|---|
+| [Hylo](hylo/README.md) | Native generic-selector/scoped-projection kernel in two optimization modes; conflicting parent access rejects. Generic owned refusal is frontend-only and a copied-scalar helper return remains unqualified. |
+
+Run the project-specific commands rather than counting these as full CLI ports.
+A compiler or library limitation bounds that implementation's evidence; it does not
+establish that a language design forbids the program. No source-only draft is an
+execution result, and no external kernel establishes Vero compiler support, a
+soundness proof, allocation bounds or comparative performance.

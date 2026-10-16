@@ -1,0 +1,8 @@
+public fun main() -> Int32 {
+  var source = Source(
+    message: Message(kind: 0, value: 0), cursor: 0, checkouts: 0, returns: 0)
+  inout item = &source.next[]
+  &source.message.value = 99
+  if item.value == (99 as Int) { return 0 as Int32 }
+  return 1 as Int32
+}

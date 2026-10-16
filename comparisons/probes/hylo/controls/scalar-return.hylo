@@ -1,0 +1,14 @@
+// Intended-safe helper extraction; native lowering currently rejects its access.
+fun first_value(source: inout Source) -> Int {
+  inout item = &source.next[]
+  return item.value.copy()
+}
+
+public fun main() -> Int32 {
+  var source = Source(
+    message: Message(kind: 0, value: 0), cursor: 0, checkouts: 0, returns: 0)
+  let snapshot = first_value(&source)
+  if snapshot != (3 as Int) { return 1 as Int32 }
+  if source.returns != (1 as Int) { return 2 as Int32 }
+  return 0 as Int32
+}

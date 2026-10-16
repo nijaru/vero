@@ -1,0 +1,5 @@
+public fun main() -> Int32 {
+  let refused = refuse(Message(kind: 1, value: 20))
+  if refused.item.value != (20 as Int) { return 1 as Int32 }
+  return 0 as Int32
+}

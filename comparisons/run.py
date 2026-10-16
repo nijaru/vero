@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = []
 # ///
-"""Build native comparison programs and check independent workload observations."""
+"""Build comparison programs and check independent workload observations."""
 
 from __future__ import annotations
 
@@ -16,7 +16,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-LANGUAGES = ("rust", "ocaml", "go", "zig")
+LANGUAGES = (
+    "rust",
+    "ocaml",
+    "go",
+    "zig",
+    "cpp",
+    "swift",
+    "mojo",
+    "haskell",
+    "odin",
+    "gleam",
+    "elixir",
+)
 
 
 @dataclass(frozen=True)

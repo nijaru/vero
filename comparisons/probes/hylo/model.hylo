@@ -1,0 +1,55 @@
+struct Message is Deinitializable {
+  var kind: Int
+  var value: Int
+  memberwise init
+}
+
+struct Summary is Deinitializable {
+  var accepted: Int
+  var sum: Int
+  var checksum: Int
+  var audit: Int
+  memberwise init
+}
+
+trait Selector {
+  fun accepts(message: Message) -> Bool
+}
+
+struct AtLeast is Deinitializable {
+  let minimum: Int
+  memberwise init
+}
+
+given AtLeast is Selector {
+  fun accepts(message: Message) -> Bool {
+    (message.kind == (1 as Int)) && (message.value >= self.minimum)
+  }
+}
+
+struct Source is Deinitializable {
+  var message: Message
+  var cursor: Int
+  var checkouts: Int
+  var returns: Int
+  memberwise init
+
+  subscript next() inout -> Message {
+    if self.cursor == (0 as Int) {
+      &self.message.kind = 0
+      &self.message.value = 3
+    } else if self.cursor == (1 as Int) {
+      &self.message.kind = 1
+      &self.message.value = 10
+    } else {
+      &self.message.kind = 1
+      &self.message.value = 20
+    }
+    &self.cursor = self.cursor + (1 as Int)
+    &self.checkouts = self.checkouts + (1 as Int)
+
+    yield &self.message
+
+    &self.returns = self.returns + (1 as Int)
+  }
+}

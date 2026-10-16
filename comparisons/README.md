@@ -9,14 +9,18 @@ proof of static lifetime safety.
 
 ## Run the comparisons
 
-Install `rustc`, `ocamlopt`, `go`, `zig`, and Python 3.12+ (or uv). Each language's
-`build.sh` builds a native executable into the runner's temporary directory; missing
-tools or failed builds fail the run rather than silently skipping a language.
+Install Python 3.12+ (or uv) and the tools listed in each selected project's README.
+Each `build.sh` produces a program in the runner's temporary directory: a native
+executable or an explicitly documented runtime launcher. Missing tools and failed
+builds fail the run rather than silently skipping a language. Focused kernels under
+[probes](probes/README.md) have separate commands and are not full CLI passes.
 
 ```sh
 uv run comparisons/run.py
 uv run comparisons/run.py --generated
 uv run comparisons/run.py --language rust --language ocaml --generated
+uv run comparisons/run.py --language mojo --language swift --generated
+uv run comparisons/run.py --language gleam --language elixir --generated
 uv run -m unittest discover -s comparisons -p 'test_*.py'
 ```
 
@@ -75,21 +79,28 @@ Native allocation refusal is not injected: policy refusal is a separate branch.
 | [OCaml](ocaml/README.md) | Module signatures, a source functor, result binding and a scoped fold; GC plus explicit resource release/destruction |
 | [Go](go/README.md) | One small package split by responsibility; interfaces/generics, method values and per-item defer; no static view invalidation |
 | [Zig](zig/README.md) | Separate modules with structural specialization, explicit cleanup and allocator handling; leases/slices require caller discipline |
+| [C++23](cpp/README.md) | Move-only RAII and typed refusal/completion; shared backing and generation-checked views, not static borrowing |
+| [Swift](swift/README.md) | Noncopyable generic resources with ARC/COW-backed storage; runtime view invalidation and explicit lifetime observations |
+| [Mojo](mojo/README.md) | Origins, nominal traits and movable resources; runtime pool exclusion; owned-capture optimization failure recorded separately |
+| [Haskell](haskell/README.md) | Typeclasses, returning filters and scoped IO cleanup; GC-retained mutable views, not linear lifetimes |
+| [Odin](odin/README.md) | Polymorphic procedures, allocator/context and defer; manual ownership and callback-state lifetimes |
+| [Gleam](gleam/README.md) | Typed functional modules on BEAM; logical ETS-cell resources, explicit cleanup and copying |
+| [Elixir](elixir/README.md) | BEAM dataflow, tagged errors and try/after scopes; logical resources rather than native borrowed storage |
 
 The Vero counterparts are the current [records project](../examples/README.md) and
 intended [streaming project](../docs/specimens/streaming-pipeline/README.md). The latter
-is not executable on the current compiler. This is not a four-language rewrite of
-one source layout: module boundaries, callback representation and cleanup differ.
+is not executable on the current compiler. This is not a literal rewrite of one
+source layout: module boundaries, callback representation and cleanup differ.
 Drivers/JSON serialization are observation adapters, not evidence that one language
-needs more application boilerplate. Go and OCaml borrow/share their writer context;
-Rust owns W through Drop and Zig explicitly deinitializes W. The memory cases do not
-establish equivalent generic owned-sink destruction or file-adapter behavior.
+needs more application boilerplate. Owned-sink destruction, borrowing a sink context,
+and explicit disposal callbacks are distinct APIs; the memory cases do not establish
+an equivalent generic file-adapter or native-release contract.
 
-Verified 2026-10-16 UTC on macOS arm64: Rust 1.99.1, OCaml 5.5.1, Go 1.27.2,
-Zig 0.17.0, Python 3.15.0. The 37 fixed plus eight generated cases pass for each
-native implementation. Per-language pages give profile, focused-control and
-experimental-route details. Other platforms and Vero's full intended pipeline are
-not qualified by this corpus.
+The complete CLI projects pass the 37 fixed plus eight generated observations on
+macOS arm64. Per-project pages own exact versions, optimization modes, runtime routes,
+focused checks and remaining failures. Gleam/Elixir are BEAM launchers, not native
+executables. Focused kernels qualify only their narrower source/routes. Other
+platforms and Vero's full intended pipeline are not qualified by this corpus.
 
 ## What is and is not matched
 
@@ -110,7 +121,7 @@ Authoring comparisons must examine complete implementations plus equivalent help
 generic-wrapper, named-accounting, retained-item and failure-progress mutations.
 Choose new language features only for a concrete improvement across those uses.
 
-## Findings from this round
+## Findings
 
 - Capturing a ready exclusive receiver into the consuming completion callback lets
   Rust and the intended Vero program borrow narrow fields inside it. Their concrete
@@ -138,6 +149,27 @@ Choose new language features only for a concrete improvement across those uses.
   progress/error policy without changing representation. Neither form proves a
   writer implementation obeys its progress contract; the Vero source remains
   design-only.
+- Noncopyable ownership is useful without being a lifetime proof: Swift and C++
+  transfer actual refused resources and completion results, while their generation
+  checks and retained backing supply different view guarantees. Haskell's scoped IO
+  cleanup, Odin's defer and Elixir's try/after localize cleanup; Gleam's typed result
+  propagation still needs an explicit release boundary. GC does not supply generic
+  deterministic resource disposal.
+- Immutable storage is a legitimate alternative, not the same owner contract.
+  Gleam/Elixir return an immutable input and allocate its modified replacement;
+  Swift COW permits escaping slices but can change later mutation costs. The shared
+  output traces do not establish in-place recovery or identical allocation behavior.
+- The separate Mojo owned-capture control observes live/final destruction counts
+  0/1 at `-O0` and 1/2 at `-O3`. Its counter is tracked, non-owning instrumentation
+  kept alive through both observations, so repeated destruction cannot free the
+  measurement. The working completion driver constructs success inside the callback;
+  its 45-case pass does not qualify the captured-owner route. See its README for the
+  exact failing source and version; no general optimization-pass diagnosis is made.
+- Hylo's scoped projection kernel passes native checks, but its generic owned
+  refusal carrier is frontend-only and its copied-scalar helper return is rejected
+  during native compilation on the recorded revision. These are separate compiler
+  qualification gaps, not reasons to weaken Vero's generic carrier or held-result
+  contracts, and not proof that Hylo's language forbids those programs.
 - Independent checks found a delimiter-first diagnostic bug in the initial Rust
   parser and SIGPIPE-policy mismatches in the Go/OCaml CLI adapters. Shared
   regressions cover them. These were implementation/policy fixes, not evidence that

@@ -1,0 +1,16 @@
+fun inspect<S is Selector>(message: Message, select: S, summary: inout Summary) {
+  if select.accepts(message) {
+    &summary.audit = summary.audit + (1 as Int)
+    &summary.accepted = summary.accepted + (1 as Int)
+    &summary.sum = summary.sum + message.value
+    &summary.audit = summary.audit + (1 as Int)
+    &summary.checksum = summary.checksum + message.kind + message.value
+  }
+}
+
+fun process<S is Selector>(source: inout Source, summary: inout Summary, select: S) {
+  while source.cursor < (3 as Int) {
+    inout item = &source.next[]
+    inspect(item, select, &summary)
+  }
+}
