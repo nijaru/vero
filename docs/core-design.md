@@ -101,7 +101,7 @@ Module declarations and import aliases share one namespace. Lexical lookup selec
 the nearest name, then checks its kind; a wrong-kind name does not trigger fallback.
 A fixed prelude supplies standard types, traits, functions, and Option/Result
 constructors by resolved identity. Its core entries are Copy/Drop, Array/Box/List,
-Slice/SliceMut, Bytes/ByteView/ByteViewMut, TextView/Utf8Error/SliceError,
+Slice/SliceMut, Bytes/ByteView/ByteViewMut, TextView/Utf8Error/SliceError/NumericError,
 Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender, and drop/replace/swap. Fixed operator traits live in
 std.ops and remain accessible by qualification. The printing conveniences print,
 print_i64, print_u64, and print_usize are also prelude entries; other library names
@@ -1441,14 +1441,23 @@ Shift counts may be any integer type; negative or >= left width traps. Wrapping
 shifts/rotates reduce a nonnegative count modulo width; negative counts still trap.
 Wrapping arithmetic reduces modulo width; saturating arithmetic clamps. Wrapping
 MIN/-1 returns MIN, saturating returns MAX, but neither permits division by zero.
-`try_add/sub/mul/div/rem/neg/shl/shr` return NumericError instead of their specified
-arithmetic traps. NumericError distinguishes Overflow, ZeroDivisor, OutOfRange,
-InvalidShift, and Inexact. Unsigned try_neg succeeds only for zero.
+`try_add/sub/mul/div/rem/neg/shl/shr` return Result[Self, NumericError] instead of
+their specified traps. The prelude NumericError has the empty variants Overflow,
+ZeroDivisor, OutOfRange, InvalidShift, and Inexact, with no input borrowing.
+Unsigned try_neg succeeds only for zero. try_shl/try_shr check the count, not lost
+high bits: a U8 value of 128 shifted left by one produces Ok(0). Checked shifts
+therefore cannot replace checked multiplication when discarded bits must cause
+Overflow; multiplying a U64 prefix by ten is not equivalent to checked shifts
+by three/one followed by checked addition.
 
 Integer destinations offer from (trapping representability), try_from (typed range
 failure), wrapping_from, and saturating_from. Integer from/wrapping/saturating are
 integer-source operations; floats use the explicit conversions below. Destination
-selection does not silently select the source's width/format.
+selection does not silently select the source's width/format. Thus
+`U64.try_from(1 << 63)` converts the default I64 shift result, its signed minimum,
+and returns OutOfRange. `let bits: U64 = 1 << 63` instead types the shift itself as
+U64. Hoisting a conversion argument into a destination-typed local can change
+meaning; it is not an implicit conversion convenience.
 
 Floating literals require digits around a decimal point or a decimal exponent.
 Round directly to selected binary32/binary64, nearest ties-to-even. Finite literals
@@ -1479,6 +1488,12 @@ bitwise &, ^, |, comparisons, &&, ||, pipe. Comparisons do not chain. Formatting
 parenthesizes bitwise/comparison mixtures. Assignment is a statement with RHS-first
 preparation as in section 2; no result-location optimization may change observable
 reads into incremental writes to the destination.
+
+Decimal parsing, aggregation, and numeric formatting remain ordinary libraries.
+The [numeric report witness](specimens/numeric-report/README.md) compares a concrete
+loop with generic callback extraction, preserving actual failure state and progress.
+Encounter-order parsing and preflight count/sum updates are application contracts,
+not global grammar precedence or automatic rollback supplied by Result or ?.
 
 ## 10. Bytes and validated text
 

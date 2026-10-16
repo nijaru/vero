@@ -27,6 +27,9 @@ as currently executable. Research and old commits do not override these owners.
 - **Stress text and byte boundaries:** [UTF-8 document/report source](specimens/text-records/README.md)
   combines owner-preserving rejection, temporary lookup keys, byte-coordinate edits
   and explicit text publication. It is design-only, not compiler support.
+- **Stress numeric composition:** [decimal report source](specimens/numeric-report/README.md)
+  combines checked parsing/totals, generic failure ownership, explicit size conversions
+  and resumable byte output. It is design-only, not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
   Compare their source and refactorings against the chosen Vero contract; external

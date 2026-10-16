@@ -255,6 +255,26 @@ Choose new language features only for a concrete improvement across those uses.
   borrowed Cell observer; input-owner pointer checks kept the actual buffer alive.
   No performance, native OOM or Vero execution claim follows, and the ASCII corpus
   and its committed implementations remain unchanged.
+- The [numeric report](../docs/specimens/numeric-report/README.md) compares complete
+  concrete and generic aggregation callers with ordinary checked arithmetic and an
+  owned, resumable byte report. No new CheckedAdd trait, formatting mechanism or
+  transaction effect is earned. Count-checked shifts still discard high bits;
+  their sum can succeed when decimal multiplication must overflow. Conversion
+  destinations likewise do not select an argument expression's source width.
+- A safe Rust 1.99.1/Edition 2024 counterfactual mirrored that numeric source and
+  reused the committed two-byte Buffered/write_all implementation. Seven focused
+  numeric, borrowing-owner and nested-progress checks plus eight reused document/
+  writer checks passed at O0/O2 with strict Clippy. Decimal output was compared with
+  standard formatting, and parser successes with independent standard conversions;
+  error precedence followed predetermined application cases. Rust's i32 default was
+  explicitly typed i64 for the Vero I64 source-width contrast. Actual exclusive
+  counter loans survived generic failure; an owned callback's Drop used a separate
+  live borrowed Cell observer. Rust required a lexical block before parent-counter
+  reads after partially moving a Drop-bearing error; that is not a Vero restriction.
+  Fresh-state escape and local-digit-view controls rejected for their intended
+  lifetime errors. The actual 64-bit slicing route ran; 32-bit execution, native OOM,
+  performance and Vero execution remain unqualified. Existing CLI ports/goldens did
+  not change.
 - Noncopyable ownership is useful without being a lifetime proof: Swift and C++
   transfer actual refused resources and completion results, while their generation
   checks and retained backing supply different view guarantees. Haskell's scoped IO

@@ -1,0 +1,213 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import "../text-records/document.vro"
+import "../row-store/watch.vro"
+import "../streaming-pipeline/io.vro"
+import "decimal.vro"
+import "fold.vro"
+import "totals.vro"
+import "output.vro"
+
+fn load(input: ByteView) -> Option[document.Document] {
+    var bytes = Bytes.new()
+    match bytes.try_reserve(input.len()) {
+        Ok(_) => {},
+        Err(_) => { return None }
+    }
+    var index: Usize = 0
+    while index < input.len() {
+        bytes.push(input[index])
+        index = index + 1
+    }
+    match document.Document.from_bytes(bytes) {
+        Ok(doc) => { Some(doc) },
+        Err(_) => { None }
+    }
+}
+
+fn parse_encounter_order() -> Bool {
+    let maximum: U64 = 18_446_744_073_709_551_615
+    let max_ok = decimal.parse("18446744073709551615").unwrap() == maximum
+    let zeros = decimal.parse("000000000000000000000001").unwrap() == 1
+    let bad_after_max = match decimal.parse("18446744073709551615x") {
+        Err(decimal.ParseError.BadDigit(20)) => { true },
+        _ => { false }
+    }
+    let overflow_first = match decimal.parse("18446744073709551616x") {
+        Err(decimal.ParseError.Overflow(19)) => { true },
+        _ => { false }
+    }
+    let multiplication = match decimal.parse("184467440737095516150") {
+        Err(decimal.ParseError.Overflow(20)) => { true },
+        _ => { false }
+    }
+    let non_ascii = match decimal.parse("12é") {
+        Err(decimal.ParseError.BadDigit(2)) => { true },
+        _ => { false }
+    }
+    let empty = match decimal.parse("") {
+        Err(decimal.ParseError.Empty) => { true },
+        _ => { false }
+    }
+    let sign = match decimal.parse("-0") {
+        Err(decimal.ParseError.BadDigit(0)) => { true },
+        _ => { false }
+    }
+    (max_ok && zeros && bad_after_max && overflow_first && multiplication
+        && non_ascii && empty && sign)
+}
+
+fn checked_numeric_rules() -> Bool {
+    let prefix: U64 = 2_305_843_009_213_693_952
+    let overflow = match prefix.try_mul(10) {
+        Err(NumericError.Overflow) => { true },
+        _ => { false }
+    }
+    let lost_bits = prefix.try_shl(3).unwrap().try_add(prefix.try_shl(1).unwrap()).unwrap()
+    let source_width = match U64.try_from(1 << 63) {
+        Err(NumericError.OutOfRange) => { true },
+        _ => { false }
+    }
+    let explicit: U64 = 1 << 63
+    var state = totals.Totals { count: 18_446_744_073_709_551_615,
+        sum: 18_446_744_073_709_551_615 }
+    let count_first = match state.add(1) {
+        Err(totals.AddError.Count(NumericError.Overflow)) => { true },
+        _ => { false }
+    }
+    (overflow && lost_bits == 4_611_686_018_427_387_904 && source_width
+        && explicit == 9_223_372_036_854_775_808 && count_first
+        && state.count == 18_446_744_073_709_551_615
+        && state.sum == 18_446_744_073_709_551_615)
+}
+
+fn concrete_and_generic() -> Bool {
+    let doc = match load(b"left=19\nright=23\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    let direct = totals.read(&doc).unwrap()
+    let generic = totals.read_via_fold(&doc).unwrap()
+    let _ = doc
+    (direct.count == 2 && direct.sum == 42
+        && generic.count == direct.count && generic.sum == direct.sum)
+}
+
+fn add_watched(state: &mut watch.Watched[totals.Totals], item: U64)
+    -> Result[Unit, totals.AddError] { state.value.add(item) }
+
+fn fold_recovers_borrowing_state() -> Bool {
+    var drops: Usize = 0
+    let state = watch.Watched.new(totals.Totals { count: 7,
+        sum: 18_446_744_073_709_551_615 }, &mut drops)
+    let failure = match fold.run([1, 2].into_iter(), state, add_watched) {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let fold.FoldError { remaining: var remaining, state, error } = failure
+    let sum_failed = match error {
+        totals.AddError.Sum(NumericError.Overflow) => { true },
+        _ => { false }
+    }
+    let tail = remaining.next().unwrap() == 2
+    let ended = match remaining.next() { Option.None => { true }, Some(_) => { false } }
+    let held = (state.value.count == 7 && state.value.sum == 18_446_744_073_709_551_615
+        && state.drop_count() == 0)
+    let _ = remaining
+    let _ = state
+    sum_failed && tail && ended && held && drops == 1
+}
+
+fn keep_failed['counter](state: &mut U64, item: watch.Watched['counter, U64])
+    -> Result[Unit, watch.Watched['counter, U64]] {
+    *state = *state + 1
+    Err(item)
+}
+
+fn fold_returns_mutated_state() -> Bool {
+    var first_drops: Usize = 0
+    var second_drops: Usize = 0
+    let items = [watch.Watched.new(1, &mut first_drops),
+        watch.Watched.new(2, &mut second_drops)]
+    let failure = match fold.run(items.into_iter(), 0, keep_failed) {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let fold.FoldError { remaining: var remaining, state, error } = failure
+    let next = remaining.next().unwrap()
+    let held = (state == 1 && error.value == 1 && error.drop_count() == 0
+        && next.value == 2 && next.drop_count() == 0)
+    let _ = remaining
+    let _ = error
+    let _ = next
+    held && first_drops == 1 && second_drops == 1
+}
+
+fn wire_sizes() -> Bool {
+    let all = decimal.take(b"abc", 3).unwrap()
+    let bounds = match decimal.take(b"abc", 4) {
+        Err(decimal.LimitError.Bounds) => { true },
+        _ => { false }
+    }
+    let source_not_destination = match U8.try_from(300) {
+        Err(NumericError.OutOfRange) => { true },
+        _ => { false }
+    }
+    document.equal(all, b"abc") && bounds && source_not_destination
+}
+
+fn format_limits() -> Bool {
+    let zero = decimal.Digits.new(0)
+    let maximum = decimal.Digits.new(18_446_744_073_709_551_615)
+    (document.equal(zero.view(), b"0")
+        && document.equal(maximum.view(), b"18446744073709551615")
+        && output.Report.new(&totals.Totals { count: 18_446_744_073_709_551_615,
+            sum: 18_446_744_073_709_551_615 }).len() == 52)
+}
+
+fn buffered_resume() -> Bool {
+    let doc = match load(b"left=19\nright=23\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    let state = totals.read(&doc).unwrap()
+    var report = output.Report.new(&state)
+    let _ = state
+    let _ = doc
+    var storage: Array[U8, 52] = [0; 52]
+    var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(1), 1))
+    let first = match report.send(&mut buffered) {
+        Err(error) => { error },
+        Ok(_) => { return false }
+    }
+    let refused = match first.kind { io.WriteKind.Refused => { true }, _ => { false } }
+    let partial = (refused && first.accepted == 2 && report.sent() == 2
+        && buffered.pending() == 1 && buffered.sink().written() == 1)
+    var report = report
+    match report.send(&mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    let failure = match buffered.into_flushed() {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let io.FinishError { output: var buffered, error } = failure
+    let downstream = match error { io.FlushError.Downstream => { true }, _ => { false } }
+    let ready = (downstream && report.len() == 15 && report.sent() == 15
+        && first.accepted == 2 && buffered.pending() == 0
+        && buffered.sink().written() == 15 && buffered.sink().flush_calls() == 1)
+    match report.send(&mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    let no_implicit_flush = buffered.sink().flush_calls() == 1
+    let sink = match buffered.into_flushed() {
+        Ok(sink) => { sink },
+        Err(_) => { return false }
+    }
+    let finished = sink.written() == 15 && sink.flush_calls() == 2
+    let _ = sink
+    (partial && ready && no_implicit_flush && finished
+        && document.equal(storage.view().slice(0, 15), b"count=2\nsum=42\n"))
+}
+
+fn main() -> I64 {
+    if (parse_encounter_order() && checked_numeric_rules() && concrete_and_generic()
+        && fold_recovers_borrowing_state() && fold_returns_mutated_state()
+        && wire_sizes() && format_limits() && buffered_resume()) { 0 } else { 1 }
+}

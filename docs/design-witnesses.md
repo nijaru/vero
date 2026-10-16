@@ -895,6 +895,24 @@ operation, unchecked constructor, transaction effect or owner-identity range tok
 
 ## Numeric, layout, and authoring checks
 
+The [decimal aggregation/report program](specimens/numeric-report/README.md) combines
+strict encounter-order parsing, count-first checked totals, a concrete loop and a
+generic callback alternative. Recover actual affine state, iterator remainder and
+failed owned item where the callback returns it; do not add Copy/static bounds.
+The callback may mutate before failure, its consumed environment still undergoes
+cleanup, and the failed item is already absent from the remainder. Only the particular
+preflight count/sum algorithm promises unchanged fields, not generic fold or ?.
+
+Formatting owns initialized twenty-byte digit storage and a bounded report array;
+views of temporary digit owners last through ordinary append calls. Keep whole data
+values U64 and only resident cursors Usize. A checked shift/add rewrite must not replace
+checked multiplication: shifts discard high bits even when their count is valid.
+Conversion destinations do not choose source expression widths. Resume the same owned
+report and live two-byte buffered writer after partial acceptance: two report bytes
+accepted, one emitted, one retained. Completion retry with no pending bytes still
+flushes downstream, without rerunning aggregation or resubmitting accepted bytes.
+The source's cross-target size-error table is a requirement, not 32-bit execution.
+
 Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
 Cross-target conversion and capacity failure must not silently truncate. Keep checked
 integer overflow in optimized builds, MIN%-1 zero, negative shifts invalid, exact
