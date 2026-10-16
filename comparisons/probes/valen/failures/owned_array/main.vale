@@ -1,0 +1,5 @@
+import v.builtins.arrays.*;
+exported func main() int {
+  storage = Array<int>(3);
+  return 0;
+}

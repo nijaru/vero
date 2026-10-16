@@ -28,6 +28,10 @@ LANGUAGES = (
     "odin",
     "gleam",
     "elixir",
+    "koka",
+    "pony",
+    "roc",
+    "ats",
 )
 
 

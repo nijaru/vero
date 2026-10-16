@@ -1,0 +1,11 @@
+struct Counter { destroyed int; }
+struct Guard<g'> { counter &Counter in g; }
+func drop<g'>(guard Guard<g>) {
+  [counter] = ^guard;
+  set counter.destroyed = counter.destroyed + 1;
+}
+exported func main() int {
+  counter = Counter(0);
+  { guard = Guard(&counter); }
+  return counter.destroyed;
+}

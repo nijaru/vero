@@ -1,0 +1,104 @@
+// Fixed storage is deliberate: ordinary owned arrays fail in a separate probe.
+struct Progress { accepted int; error bool; }
+struct Sink {
+  first int; second int; written int;
+  allowance int; prefixError bool; flushFailures int; flushes int;
+}
+struct Writer { sink Sink; first int; second int; pending int; }
+func sinkWrite(sink &Sink mut, first int, second int, length int) Progress {
+  if length == 0 { return Progress(0, false); }
+  if sink.allowance == 0 {
+    set sink.allowance = -1;
+    return Progress(0, true);
+  }
+  n int = length;
+  remaining = 2 - sink.written;
+  if n > remaining { set n = remaining; }
+  if sink.allowance > 0 and n > sink.allowance { set n = sink.allowance; }
+  if n == 0 { return Progress(0, true); }
+  fail bool = sink.prefixError;
+  if fail { set n = 1; set sink.prefixError = false; }
+  if sink.written == 0 { set sink.first = first; }
+  else { set sink.second = first; }
+  if n == 2 { set sink.second = second; }
+  set sink.written = sink.written + n;
+  if sink.allowance > 0 { set sink.allowance = sink.allowance - n; }
+  return Progress(n, fail);
+}
+func drain(writer &Writer mut) Progress {
+  done = 0;
+  while writer.pending > 0 {
+    progress = sinkWrite(&writer.sink, writer.first, writer.second, writer.pending);
+    set done = done + progress.accepted;
+    if progress.accepted == 1 { set writer.first = writer.second; }
+    set writer.pending = writer.pending - progress.accepted;
+    if progress.error { return Progress(done, true); }
+    if progress.accepted == 0 { return Progress(done, true); }
+  }
+  return Progress(done, false);
+}
+func writeOne(writer &Writer mut, value int) Progress {
+  if writer.pending == 2 {
+    old = drain(writer);
+    // Old-buffer progress accepts NONE of this new call's input.
+    if old.error { return Progress(0, true); }
+  }
+  if writer.pending == 0 { set writer.first = value; }
+  else { set writer.second = value; }
+  set writer.pending = writer.pending + 1;
+  return Progress(1, false);
+}
+func finish(writer &Writer mut) bool {
+  progress = drain(writer);
+  if progress.error { return false; }
+  set writer.sink.flushes = writer.sink.flushes + 1;
+  if writer.sink.flushFailures > 0 {
+    set writer.sink.flushFailures = writer.sink.flushFailures - 1;
+    return false;
+  }
+  return true;
+}
+// Body-error cleanup discards pending bytes and returns the still-owned sink.
+func abandon(writer Writer) Sink {
+  [sink, first, second, pending] = ^writer;
+  return ^sink;
+}
+func newWriter(allowance int, prefix bool, flushFailures int) Writer {
+  return Writer(Sink(0, 0, 0, allowance, prefix, flushFailures, 0), 0, 0, 0);
+}
+func retryControl(prefix bool) int {
+  allowance = 1;
+  if prefix { set allowance = -1; }
+  writer = newWriter(allowance, prefix, 0);
+  writeOne(&writer, 10); writeOne(&writer, 20);
+  progress = drain(&writer);
+  if not progress.error or progress.accepted != 1 { return 20; }
+  if writer.pending != 1 or writer.first != 20 { return 21; }
+  if not finish(&writer) { return 22; }
+  if writer.sink.written != 2 or writer.sink.first != 10 or writer.sink.second != 20 { return 23; }
+  if writer.sink.flushes != 1 { return 24; }
+  return 0;
+}
+func writerControls() int {
+  short = retryControl(false);
+  if short != 0 { return short; }
+  prefix = retryControl(true);
+  if prefix != 0 { return prefix; }
+  empty = newWriter(-1, false, 1);
+  writeOne(&empty, 10); writeOne(&empty, 20);
+  if finish(&empty) { return 25; }
+  if empty.pending != 0 or empty.sink.written != 2 { return 26; }
+  if not finish(&empty) or empty.sink.flushes != 2 { return 27; }
+  writeOne(&empty, 30); writeOne(&empty, 40);
+  full = writeOne(&empty, 99);
+  if not full.error or full.accepted != 0 { return 31; }
+  if empty.pending != 2 or empty.first != 30 or empty.second != 40 { return 32; }
+  old = newWriter(1, false, 0);
+  writeOne(&old, 10); writeOne(&old, 20);
+  progress = writeOne(&old, 99);
+  if not progress.error or progress.accepted != 0 { return 28; }
+  if old.pending != 1 or old.first != 20 { return 29; }
+  abandoned = abandon(^old);
+  if abandoned.written != 1 or abandoned.flushes != 0 { return 30; }
+  return 0;
+}

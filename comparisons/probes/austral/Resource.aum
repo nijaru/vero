@@ -1,0 +1,62 @@
+import Standard.Buffer (Buffer, initialize, nth, storeNth, destroyFree);
+import Bytes (wide);
+module body Resource is
+    function threshold(minimum: Nat8): Config is
+        return Config(minimum => minimum);
+    end;
+    function create(): Pool is
+        let zero: Nat8 := 0;
+        let scratch: Buffer[Nat8] := initialize(4, zero);
+        return Pool(scratch => scratch, checkouts => 0, returns => 0);
+    end;
+    function checkout(pool: Pool): Lease is
+        let { scratch: Buffer[Nat8], checkouts: Index, returns: Index } := pool;
+        return Lease(scratch => scratch, checkouts => checkouts + 1, returns => returns);
+    end;
+    function release(lease: Lease): Pool is
+        let { scratch: Buffer[Nat8], checkouts: Index, returns: Index } := lease;
+        return Pool(scratch => scratch, checkouts => checkouts, returns => returns + 1);
+    end;
+    function next(source: Source, pool: Pool, config: Config): Next is
+        if source.cursor = 3 then
+            return End(pool => pool);
+        else
+            -- The fixed-input source changes the same four-byte allocation.
+            var kind: Nat8 := 1;
+            var value: Nat8 := 20;
+            if source.cursor = 0 then kind := 0 : Nat8; value := 3 : Nat8; end if;
+            if source.cursor = 1 then value := 10 : Nat8; end if;
+            let { scratch as bytes: Buffer[Nat8], checkouts: Index, returns: Index } := checkout(pool);
+            var scratch: Buffer[Nat8] := bytes;
+            storeNth(&!scratch, 0, kind);
+            storeNth(&!scratch, 1, value);
+            let lease: Lease := Lease(scratch => scratch, checkouts => checkouts, returns => returns);
+            let advanced: Source := Source(cursor => source.cursor + 1);
+            if (kind = 1) and (value >= config.minimum) then
+                return Selected(lease => lease, source => advanced);
+            else
+                return next(advanced, release(lease), config);
+            end if;
+        end if;
+    end;
+    generic [R: Region]
+    function decode(lease: &[Lease, R]): Record is
+        return Record(kind => nth(&(lease->scratch), 0), value => nth(&(lease->scratch), 1));
+    end;
+    generic [R: Region]
+    function own(lease: &[Lease, R]): Row is
+        -- The owned row copies both bytes. It retains no scratch view.
+        let message: Record := decode(lease);
+        return Row(kind => message.kind, value => message.value);
+    end;
+    generic [R: Region]
+    function checksum(lease: &[Lease, R]): Index is
+        return wide(nth(&(lease->scratch), 0)) + wide(nth(&(lease->scratch), 1));
+    end;
+    function destroy(pool: Pool): Unit is
+        let { scratch: Buffer[Nat8], checkouts: Index, returns: Index } := pool;
+        if checkouts /= returns then abort("unreturned lease"); end if;
+        destroyFree(scratch);
+        return nil;
+    end;
+end module body.

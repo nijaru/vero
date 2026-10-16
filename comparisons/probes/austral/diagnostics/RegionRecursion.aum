@@ -1,0 +1,17 @@
+import Standard.Buffer (Buffer, allocateEmpty, destroyFree);
+module body RegionRecursion is
+    generic [R: Region]
+    function walk(input: &[Buffer[Nat8], R], remaining: Index): Index is
+        if remaining = 0 then
+            return 0;
+        else
+            return 1 + walk(input, remaining - 1);
+        end if;
+    end;
+    function main(): ExitCode is
+        let input: Buffer[Nat8] := allocateEmpty();
+        printLn(walk(&input, 3));
+        destroyFree(input);
+        return ExitSuccess();
+    end;
+end module body.

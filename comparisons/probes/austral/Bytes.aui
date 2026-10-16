@@ -1,0 +1,3 @@
+module Bytes is
+    function wide(byte: Nat8): Index;
+end module.

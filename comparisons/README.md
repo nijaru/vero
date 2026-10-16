@@ -21,6 +21,7 @@ uv run comparisons/run.py --generated
 uv run comparisons/run.py --language rust --language ocaml --generated
 uv run comparisons/run.py --language mojo --language swift --generated
 uv run comparisons/run.py --language gleam --language elixir --generated
+ROC=/absolute/path/to/new-roc uv run comparisons/run.py --generated
 uv run -m unittest discover -s comparisons -p 'test_*.py'
 ```
 
@@ -86,6 +87,10 @@ Native allocation refusal is not injected: policy refusal is a separate branch.
 | [Odin](odin/README.md) | Polymorphic procedures, allocator/context and defer; manual ownership and callback-state lifetimes |
 | [Gleam](gleam/README.md) | Typed functional modules on BEAM; logical ETS-cell resources, explicit cleanup and copying |
 | [Elixir](elixir/README.md) | BEAM dataflow, tagged errors and try/after scopes; logical resources rather than native borrowed storage |
+| [Koka](koka/README.md) | Effect-polymorphic callbacks and scoped cleanup; reference-cell heaps and RC, not affine leases |
+| [Pony](pony/README.md) | Capability-restricted references with actor-local aliases, tracing GC and runtime lease guards |
+| [Roc](roc/README.md) | Explicit functional state and persistent snapshots; native speed/dev routes, not exclusive mutable borrowing |
+| [ATS](ats/README.md) | Linear allocations and generic unknown-owned refusal/completion; explicit frame return, not a borrowed-source family |
 
 The Vero counterparts are the current [records project](../examples/README.md) and
 intended [streaming project](../docs/specimens/streaming-pipeline/README.md). The latter
@@ -170,6 +175,18 @@ Choose new language features only for a concrete improvement across those uses.
   during native compilation on the recorded revision. These are separate compiler
   qualification gaps, not reasons to weaken Vero's generic carrier or held-result
   contracts, and not proof that Hylo's language forbids those programs.
+- Koka's state/effect encapsulation and Pony's reference capabilities describe useful
+  access boundaries without establishing lending lifetimes. Roc instead carries
+  source/writer state explicitly through failure, preserving older snapshots; it
+  does not revoke all aliases. ATS transfers actual linear allocations and handles
+  unknown-owned refusal, but explicitly returns frames and checks pool availability
+  at runtime. These are different whole-model choices, not missing annotations on
+  otherwise identical programs.
+- The Austral and Valen kernels preserve named-owner generic/refusal, helper and
+  cleanup controls alongside exact compiler failures. Austral's constrained linear
+  route works while its broader universe/region routes remain unqualified; Valen's
+  owned kernel does not establish borrowed guards or move/reinitialize loops. The
+  common numeric kernel is useful evidence, not a substitute for those relationships.
 - Independent checks found a delimiter-first diagnostic bug in the initial Rust
   parser and SIGPIPE-policy mismatches in the Go/OCaml CLI adapters. Shared
   regressions cover them. These were implementation/policy fixes, not evidence that

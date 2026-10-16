@@ -137,9 +137,15 @@ well-formedness constraints, not just the printed input/output shapes or one cal
   rather than an infinite loop. The driver covers short Ok then zero-acceptance Err,
   and a first-call Err with a prefix; their combination and zero progress remain
   separate mutations, not claimed execution evidence.
-- Retain a successful CompletionGuard after a successful with_buffer. Its count must
-  stay borrowed until the guard actually dies. On completion failure it dies once
-  before the failed output is returned. A body trap has the no-unwind policy instead.
+- Retain a successful CompletionGuard after a successful with_buffer. Compare a
+  guard constructed inside the callback with one constructed beforehand, acquired by
+  an explicit owning capture, and returned after write_all propagation as in the
+  failure driver. Return the actual guard; do not clone or reconstruct it. Its count
+  stays borrowed until the returned guard actually dies; do not inspect that count
+  through the parent while it is borrowed. Capture/environment cleanup must not
+  destroy a moved-out guard, and optimized native lowering must preserve that order
+  and exactly-once disposal. On completion failure the guard dies once before the
+  failed output is returned. A body trap has the no-unwind policy instead.
 - Detach a lease explicitly. Pool checkout then yields None, but the detached T still
   owns its actual borrowing. Pool emptiness is not permission to access the backing
   buffer. Returning a ready borrowed descriptor on Drop is legal; manufacturing a

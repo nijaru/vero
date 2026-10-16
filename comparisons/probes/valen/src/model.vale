@@ -1,0 +1,52 @@
+// This kernel uses owned records, not a simulated records CLI.
+struct Message { kind int; value int; }
+struct Row { kind int; value int; }
+struct Stats { accepted int; sum int; checksum int; audit int; }
+struct Pool { checkouts int; returns int; }
+struct Frame { pool Pool; message Message; }
+struct Refused<T> { item T; }
+// Zero-capacity store: rejection returns the actual unknown owned T.
+func refuse<T>(item T) Refused<T> { return Refused<T>(^item); }
+func checkout(pool Pool, message Message) Frame {
+  set pool.checkouts = pool.checkouts + 1;
+  return Frame(^pool, ^message);
+}
+func release(frame Frame) Pool {
+  [pool, message] = ^frame;
+  set pool.returns = pool.returns + 1;
+  return ^pool;
+}
+func account(stats &Stats mut, value int, accepted bool) {
+  set stats.audit = stats.audit + 1;
+  if accepted {
+    set stats.accepted = stats.accepted + 1;
+    set stats.sum = stats.sum + value;
+  }
+}
+func selected(message &Message, minimum int) bool {
+  return message.kind == 1 and message.value >= minimum;
+}
+func process(frame Frame, minimum int, stats &Stats mut) Pool {
+  if selected(&frame.message, minimum) {
+    account(stats, frame.message.value, false);
+    // Deliberate owned payload copy at the row boundary.
+    row = Row(frame.message.kind, frame.message.value);
+    account(stats, row.value, true);
+    set stats.checksum = stats.checksum + row.kind + row.value;
+  }
+  return release(^frame);
+}
+struct Report { stats Stats; pool Pool; refusedValue int; }
+func run(minimum int) Report {
+  stats = Stats(0, 0, 0, 0);
+  pool0 = Pool(0, 0);
+  pool1 = process(checkout(^pool0, Message(0, 3)), minimum, &stats);
+  pool2 = process(checkout(^pool1, Message(1, 10)), minimum, &stats);
+  pool3 = process(checkout(^pool2, Message(1, 20)), minimum, &stats);
+  frame = checkout(^pool3, Message(1, 7));
+  refused = refuse(^frame);
+  [actual] = ^refused;
+  value int = actual.message.value;
+  pool4 = release(^actual);
+  return Report(^stats, ^pool4, value);
+}

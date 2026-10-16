@@ -1,0 +1,10 @@
+struct Resource { value int; }
+func consume(resource Resource) int {
+  [value] = ^resource;
+  return value;
+}
+exported func main() int {
+  resource = Resource(7);
+  consume(^resource);
+  return consume(^resource);
+}

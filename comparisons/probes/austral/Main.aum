@@ -1,0 +1,222 @@
+import Standard.Buffer (Buffer, allocateEmpty, insertBack, nth, length, storeNth, destroyFree, destroyEmpty, removeFirst);
+import Resource (Pool, Lease, Record, Row, Source, Config, Next, End, Selected, create, checkout, release, next, decode, own, checksum, destroy, threshold);
+import Store (Insertion, Stored, Refused, insert, LinearInsertion, LinearStored, LinearRefused, insertLinear);
+import Records (Parse, Entry, parse, lookup);
+import Writer (Buffered, Progress, create as buffered, write as writeOne, writeAll, finish as finishBuffer, destroy as destroyWriter);
+
+module body Main is
+    record Stats: Free is accepted: Index; sum: Index; audit: Index; end;
+    record Finished: Linear is pool: Pool; rows: Buffer[Row]; stats: Stats; checksum: Index; source: Source; done: Bool; end;
+
+    function account(stats: Stats, accepted: Bool, value: Nat8): Stats is
+        var count: Index := stats.accepted;
+        var sum: Index := stats.sum;
+        if accepted then
+            count := count + 1;
+            case toIndex(value) of
+                when Some(value as n: Index) do sum := sum + n;
+                when None do abort("value conversion");
+            end case;
+        end if;
+        return Stats(accepted => count, sum => sum, audit => stats.audit + 1);
+    end;
+
+    function process(state: Finished, config: Config): Finished is
+        let { pool: Pool, rows as rowsOwner: Buffer[Row], stats: Stats, checksum as total: Index, source: Source, done: Bool } := state;
+        var rows: Buffer[Row] := rowsOwner;
+        case next(source, pool, config) of
+            when End(pool as returned: Pool) do
+                return Finished(pool => returned, rows => rows, stats => stats, checksum => total, source => source, done => true);
+            when Selected(lease: Lease, source as advanced: Source) do
+                let message: Record := decode(&lease);
+                let before: Stats := account(stats, false, message.value);
+                let row: Row := own(&lease);
+                insertBack(&!rows, row);
+                let after: Stats := account(before, true, message.value);
+                let sum: Index := total + checksum(&lease);
+                return Finished(pool => release(lease), rows => rows, stats => after, checksum => sum, source => advanced, done => false);
+        end case;
+    end;
+
+    function run(minimum: Nat8, accepted: Index, sum: Index, expectedChecksum: Index): Unit is
+        let rows: Buffer[Row] := allocateEmpty();
+        let config: Config := threshold(minimum);
+        let stats: Stats := Stats(accepted => 0, sum => 0, audit => 0);
+        var result: Finished := Finished(pool => create(), rows => rows, stats => stats, checksum => 0, source => Source(cursor => 0), done => false);
+        var done: Bool := false;
+        while not done do
+            result := process(result, config);
+            done := result.done;
+        end while;
+        let { pool: Pool, rows as ownedRows: Buffer[Row], stats as final: Stats, checksum as actualChecksum: Index, source: Source, done as finished: Bool } := result;
+        if ((final.accepted /= accepted) or (final.sum /= sum)) or (actualChecksum /= expectedChecksum) then abort("pipeline result"); end if;
+        if final.audit /= (accepted * 2) then abort("accounting"); end if;
+        if length(&ownedRows) /= accepted then abort("stored rows"); end if;
+        if accepted > 0 then
+            let first: Row := nth(&ownedRows, 0);
+            if (first.kind /= 1) or (first.value < minimum) then abort("owned row"); end if;
+        end if;
+        print("{\"accepted\":"); print(final.accepted);
+        print(",\"sum\":"); print(final.sum);
+        print(",\"checksum\":"); print(actualChecksum);
+        print(",\"audit\":"); print(final.audit); printLn("}");
+        destroyFree(ownedRows);
+        destroy(pool);
+        return nil;
+    end;
+
+    function refusedLease(): Unit is
+        var target: Buffer[Lease] := allocateEmpty();
+        let original: Lease := checkout(create());
+        let token: Index := original.checkouts;
+        let result: LinearInsertion[Lease] := insertLinear(&!target, 0, original);
+        case result of
+            when LinearRefused(item: Lease) do
+                if item.checkouts /= token then abort("refusal identity"); end if;
+                let { scratch as bytes: Buffer[Nat8], checkouts: Index, returns: Index } := item;
+                var scratch: Buffer[Nat8] := bytes;
+                let changed: Nat8 := 7;
+                storeNth(&!scratch, 0, changed);
+                let returned: Pool := release(Lease(scratch => scratch, checkouts => checkouts, returns => returns));
+                let again: Lease := checkout(returned);
+                let observed: Record := decode(&again);
+                if observed.kind /= changed then abort("refusal contents"); end if;
+                destroy(release(again));
+            when LinearStored do
+                let unexpected: Lease := removeFirst(&!target);
+                destroy(release(unexpected));
+                abort("expected refusal");
+        end case;
+        destroyEmpty(target);
+        return nil;
+    end;
+
+    function records(): Unit is
+        var input: Buffer[Nat8] := allocateEmpty();
+        let fixture: Span[Nat8, Static] := "a=old\n";
+        var i: Index := 0;
+        while i < spanLength(fixture) do insertBack(&!input, fixture[i]); i := i + 1; end while;
+        let first: Parse := parse(&input);
+        let { rows: Buffer[Entry], reason: Span[Nat8, Static], offset: Index, failed: Bool } := first;
+        if failed then abort("records parse"); end if;
+        case lookup(&input, &rows, "a") of
+            when Some(value: Entry) do
+                if nth(&input, value.equals + 1) /= 111 then abort("first view"); end if;
+            when None do abort("lookup");
+        end case;
+        destroyFree(rows);
+        let changed: Nat8 := 110;
+        storeNth(&!input, 2, changed);
+        let reparsed: Parse := parse(&input);
+        let { rows as nextRows: Buffer[Entry], reason as nextReason: Span[Nat8, Static], offset as nextOffset: Index, failed as nextFailed: Bool } := reparsed;
+        if nextFailed then abort("reparse"); end if;
+        case lookup(&input, &nextRows, "a") of
+            when Some(value: Entry) do
+                if nth(&input, value.equals + 1) /= changed then abort("recovered owner"); end if;
+            when None do abort("lookup after recovery");
+        end case;
+        destroyFree(nextRows);
+        destroyFree(input);
+        return nil;
+    end;
+
+    generic [R: Region]
+    function outputSize(out: &[Buffered, R]): Index is
+        return length(&(out->sink.output));
+    end;
+    generic [R: Region]
+    function outputByte(out: &[Buffered, R], i: Index): Nat8 is
+        return nth(&(out->sink.output), i);
+    end;
+    function retry(prefix: Bool, allowance: Int32): Unit is
+        var out: Buffered := buffered(allowance, 0, prefix);
+        let first: Progress := writeOne(&!out, 10);
+        let second: Progress := writeOne(&!out, 20);
+        if (first.accepted /= 1) or (second.accepted /= 1) then abort("buffer writes"); end if;
+        let failed: Bool := finishBuffer(&!out);
+        if (not failed) or ((out.used /= 1) or (out.first /= 20)) then abort("pending suffix"); end if;
+        if (outputSize(&out) /= 1) or (outputByte(&out, 0) /= 10) then abort("accepted prefix"); end if;
+        if finishBuffer(&!out) then abort("retry"); end if;
+        if ((outputSize(&out) /= 2) or (outputByte(&out, 1) /= 20)) or (out.sink.flushes /= 1) then abort("retry output"); end if;
+        destroyWriter(out);
+        return nil;
+    end;
+    function oldPending(): Unit is
+        var out: Buffered := buffered(1, 0, false);
+        let first: Progress := writeOne(&!out, 10);
+        let second: Progress := writeOne(&!out, 20);
+        let failed: Progress := writeOne(&!out, 30);
+        if (not failed.failed) or (failed.accepted /= 0) then abort("new input progress"); end if;
+        if (out.used /= 1) or (out.first /= 20) then abort("old suffix"); end if;
+        let retried: Progress := writeOne(&!out, 30);
+        if (retried.accepted /= 1) or finishBuffer(&!out) then abort("new input retry"); end if;
+        if ((outputSize(&out) /= 3) or (outputByte(&out, 1) /= 20)) or (outputByte(&out, 2) /= 30) then abort("new input output"); end if;
+        destroyWriter(out);
+        return nil;
+    end;
+    function cumulativeProgress(): Unit is
+        var out: Buffered := buffered(1, 0, false);
+        let input: Span[Nat8, Static] := "ABCD";
+        let failed: Progress := writeAll(&!out, input);
+        if (not failed.failed) or (failed.accepted /= 2) then abort("cumulative accepted count"); end if;
+        if (out.used /= 1) or (out.first /= input[1]) then abort("cumulative suffix"); end if;
+        var i: Index := failed.accepted;
+        while i < spanLength(input) do
+            let retried: Progress := writeOne(&!out, input[i]);
+            if retried.failed then abort("suffix retry"); end if;
+            i := i + retried.accepted;
+        end while;
+        if finishBuffer(&!out) then abort("suffix completion"); end if;
+        if (outputSize(&out) /= 4) or (outputByte(&out, 3) /= input[3]) then abort("suffix output"); end if;
+        destroyWriter(out);
+        return nil;
+    end;
+    function parseError(): Unit is
+        var input: Buffer[Nat8] := allocateEmpty();
+        let fixture: Span[Nat8, Static] := "bad-\n";
+        var i: Index := 0;
+        while i < spanLength(fixture) do insertBack(&!input, fixture[i]); i := i + 1; end while;
+        let result: Parse := parse(&input);
+        let { rows: Buffer[Entry], reason: Span[Nat8, Static], offset: Index, failed: Bool } := result;
+        if ((not failed) or (offset /= 3)) or (reason[0] /= 105) then abort("byte validation precedes missing equals"); end if;
+        destroyFree(rows);
+        destroyFree(input);
+        return nil;
+    end;
+    function flushRetry(): Unit is
+        var out: Buffered := buffered(-1, 1, false);
+        let held: Pool := create();
+        let progress: Progress := writeOne(&!out, 9);
+        let failed: Bool := finishBuffer(&!out);
+        -- Deterministic success cleanup is explicit. The failed completion
+        -- retains a separate live writer, including its empty pending state.
+        destroy(held);
+        if (not failed) or ((out.used /= 0) or (outputSize(&out) /= 1)) then abort("completion state"); end if;
+        if finishBuffer(&!out) then abort("empty buffer flush retry"); end if;
+        if out.sink.flushes /= 2 then abort("flush count"); end if;
+        destroyWriter(out);
+        return nil;
+    end;
+
+    function main(): ExitCode is
+        run(10, 2, 30, 32);
+        run(20, 1, 20, 21);
+        refusedLease();
+        var scalars: Buffer[Index] := allocateEmpty();
+        let scalar: Index := 42;
+        case insert(&!scalars, 0, scalar) of
+            when Refused(item: Index) do
+                if item /= scalar then abort("generic scalar refusal"); end if;
+            when Stored do abort("expected generic refusal");
+        end case;
+        destroyFree(scalars);
+        records();
+        retry(false, 1);
+        retry(true, -1);
+        oldPending();
+        cumulativeProgress();
+        flushRetry();
+        parseError();
+        return ExitSuccess();
+    end;
+end module body.

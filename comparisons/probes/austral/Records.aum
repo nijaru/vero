@@ -1,0 +1,73 @@
+import Standard.Buffer (Buffer, allocateEmpty, length, nth, insertBack);
+module body Records is
+    function keyByte(b: Nat8): Bool is
+        return (((b >= 97) and (b <= 122)) or ((b >= 65) and (b <= 90))) or (((b >= 48) and (b <= 57)) or (b = 95));
+    end;
+    generic [R: Region]
+    function parse(input: &[Buffer[Nat8], R]): Parse is
+        var rows: Buffer[Entry] := allocateEmpty();
+        var start: Index := 0;
+        var equals: Index := 0;
+        var inValue: Bool := false;
+        var i: Index := 0;
+        var failed: Bool := false;
+        var reason: Span[Nat8, Static] := "";
+        var offset: Index := 0;
+        while (i < length(input)) and (not failed) do
+            let b: Nat8 := nth(input, i);
+            if b = 10 then
+                if not inValue then
+                    failed := true;
+                    reason := "missing equals";
+                    offset := start;
+                else
+                    insertBack(&!rows, Entry(start => start, equals => equals, final => i));
+                end if;
+                start := i + 1;
+                inValue := false;
+            else
+                if not inValue then
+                    if (b = 61) and (i > start) then
+                        equals := i;
+                        inValue := true;
+                    else
+                        if not keyByte(b) then
+                            failed := true;
+                            reason := "invalid byte";
+                            offset := i;
+                        end if;
+                    end if;
+                else
+                    if (b < 32) or (b > 126) then
+                        failed := true;
+                        reason := "invalid byte";
+                        offset := i;
+                    end if;
+                end if;
+            end if;
+            i := i + 1;
+        end while;
+        if (not failed) and (start /= length(input)) then
+            failed := true;
+            reason := "missing newline";
+            offset := length(input);
+        end if;
+        return Parse(rows => rows, reason => reason, offset => offset, failed => failed);
+    end;
+    generic [R: Region, S: Region]
+    function lookup(input: &[Buffer[Nat8], R], rows: &[Buffer[Entry], S], key: Span[Nat8, Static]): Option[Entry] is
+        var i: Index := 0;
+        while i < length(rows) do
+            let row: Entry := nth(rows, i);
+            var matches: Bool := (row.equals - row.start) = spanLength(key);
+            var j: Index := 0;
+            while matches and (j < spanLength(key)) do
+                matches := nth(input, row.start + j) = key[j];
+                j := j + 1;
+            end while;
+            if matches then return Some(value => row); end if;
+            i := i + 1;
+        end while;
+        return None();
+    end;
+end module body.

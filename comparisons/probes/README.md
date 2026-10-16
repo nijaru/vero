@@ -16,6 +16,12 @@ project actually implements them; they are not implied by the numeric outcomes.
 | Project | Qualified scope |
 |---|---|
 | [Hylo](hylo/README.md) | Native generic-selector/scoped-projection kernel in two optimization modes; conflicting parent access rejects. Generic owned refusal is frontend-only and a copied-scalar helper return remains unqualified. |
+| [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |
+| [Valen](valen/README.md) | Native owned-record/refusal and scalar-writer kernel; no full CLI, reused borrowed scratch or generic held-success cleanup; array/string/owner-reinitialization/borrowed-guard gaps recorded separately. |
+
+[Vale](https://vale.dev/) itself is archived and remains a design reference, not
+an executed project here. Its experimental successor Valen has the separate kernel
+and limitations above.
 
 Run the project-specific commands rather than counting these as full CLI ports.
 A compiler or library limitation bounds that implementation's evidence; it does not
