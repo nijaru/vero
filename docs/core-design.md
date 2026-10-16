@@ -68,7 +68,8 @@ ownership. Defaults apply only to unconstrained numeric literals. Conflicting
 constraints diagnose with their causes. Expected callable contracts may type an
 anonymous function; they cannot recheck a named function or change captures.
 
-`let` introduces an immutable binding; `var` a writable binding. Sequential
+`let name` introduces an immutable binding; `var name` a writable binding.
+Destructuring and pattern-binding permissions follow section 5. Sequential
 shadowing creates a new identity after evaluating the initializer using the old
 scope. Shadowing does not replace or destroy the old owner. Names in a parameter
 list or pattern are distinct except `_`. `return` without an operand returns Unit;
@@ -691,19 +692,35 @@ copying that slot's shared contents retains the embedded referent instead. Refer
 matching never upgrades shared exposure to exclusive access or extends a temporary.
 The old `match move` and `match mut` forms are not retained as aliases.
 
-Patterns are `_`, a binding name, tuples, `Record { field, renamed: pattern, .. }`,
-qualified empty variants such as `Option.None`, positional variants such as
-`Enum.Pair(left, right)`, named variants such as `Enum.Named { item: pattern }`, Bool
-literals, and fixed integer literals, recursively. A bare name binds; an empty
-variant pattern uses its qualified path. Prelude constructor calls such as Some(item)
-resolve ordinarily. There are no reference, floating/text, range, array/slice,
-alternative, or `@` patterns. `..` is record-pattern remainder, not a range expression.
-Bindings and for loops require irrefutable patterns; match/if-let/while-let admit
-refutable patterns. `let` or `var` prefixes the whole binding pattern. Whole owning decomposition requires visibility and hook-free parents;
+Patterns are `_`, a binding name, a writable binding leaf `var name`, tuples,
+`Record { field, renamed: pattern, .. }`, qualified empty variants such as
+`Option.None`, positional variants such as `Enum.Pair(left, right)`, named variants
+such as `Enum.Named { item: pattern }`, Bool literals, and fixed integer literals,
+recursively. A bare name binds; an empty variant pattern uses its qualified path.
+Prelude constructor calls such as Some(item) resolve ordinarily. There are no
+reference, floating/text, range, array/slice, alternative, or `@` patterns. `..` is
+record-pattern remainder, not a range expression. Bindings and for loops require
+irrefutable patterns; match/if-let/while-let admit refutable patterns.
+
+A local declaration starts with `let pattern` or `var pattern`. The former defaults
+its named leaves to immutable; the latter makes all of them writable. Within a
+pattern, `var name` makes that leaf writable without creating another binding or
+acquisition: `let (var left, right) = pair` makes only left writable. Bare leaves in
+match arms, if-let, while-let and for patterns default to immutable. Thus write
+`Some(var item)` in an arm or conditional pattern, `for var item in items` for a
+writable iteration binding, and `Record { item: var item, tag }` for mixed
+record bindings. There is no nested `let name` override or arbitrary subtree
+modifier. Conditional forms remain `if let` and `while let`, not `if var`/`while var`.
+A `var name` leaf requires a binding name; `_` and `..` introduce no local.
+
+Writability controls the new local slot only. It does not change acquisition,
+readiness, origins, or the types supplied by reference matching. A writable &T slot
+still cannot mutate T; an immutable &mut T slot can mutate T but cannot replace its
+own descriptor. Whole owning decomposition requires visibility and hook-free parents;
 binding a whole Drop-bearing leaf or discarding the whole value is allowed. Named
-leaves become locals in written pattern order; owning decomposition does not retain
-the source aggregate for repair as selective field transfer does. `var` in a let
-pattern makes its introduced named bindings writable.
+leaves become locals in written pattern order, independently of writability;
+owning decomposition does not retain the source aggregate for repair as selective
+field transfer does.
 
 Wildcard/remainder components are deliberately discarded, not secret scope-long
 bindings. Residual initialized components are destroyed at completion of the

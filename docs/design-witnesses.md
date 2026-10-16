@@ -188,6 +188,45 @@ into reads of partially overwritten destination storage. If RHS exits early, the
 target is not evaluated; completed RHS effects still occur. Replacement of an affine
 old value runs its destruction only after RHS preparation, before installation.
 
+## Pattern-local writability
+
+```vero
+trait Reset {
+    fn reset(self: &mut Self) -> Unit
+}
+
+fn reset_one[T: Reset](candidate: Option[T]) -> Option[T] {
+    match candidate {
+        Some(var item) => {
+            item.reset()
+            Some(item)
+        },
+        Option.None => { None }
+    }
+}
+
+fn reset_all[T: Reset](items: List[T]) -> Unit {
+    for var item in items {
+        item.reset()
+    }
+}
+```
+
+Expected: accept without Copy/static bounds, mutate the actual acquired T, and
+return or destroy it once. Removing `var` from the owned item makes reset reject
+for local writability, not ownership or lifetime. `while let Some(var item) = ...`
+and `if let Some(var item) = ...` provide the same leaf permission in their scopes.
+Matching a shared Option instead yields shared payload descriptors; `var` cannot
+turn them into exclusive access. Conversely an immutable &mut T binding can mutate
+T without becoming a writable descriptor slot.
+
+Mixed binding permissions must not require a second binding. With affine resource
+leaves in `let (var left, right) = pair`, locals are introduced left then right, so ordinary
+local cleanup is right then left. Replacing it with `let (left, right) = pair`
+followed by `var left = left` moves into a later identity: cleanup becomes left
+then right. Use observable resource cleanup to distinguish these histories.
+Pattern annotations must not perform that rebinding or an additional acquisition.
+
 ## Reference matching and stored descriptors
 
 ```vero
@@ -311,14 +350,11 @@ trait PieceSource {
 }
 fn nonempty['s, S: PieceSource](source: &'s mut S)
     -> Option[S.Item['s]] {
-    loop {
-        match source.next() {
-            Some(item) => {
-                if !item.is_empty() { return Some(item) }
-            },
-            Option.None => { return None }
-        }
+    while let Some(item) = source.next() {
+        if !item.is_empty() { return Some(item) }
     }
+
+    None
 }
 ```
 

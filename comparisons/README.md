@@ -139,8 +139,18 @@ Choose new language features only for a concrete improvement across those uses.
   items but do not supply the same static lifetime guarantee. These are distinct
   outcomes, not a single pass/fail language ranking.
 - Functional result binding and a scoped fold organize OCaml's processing without
-  requiring a new language-wide effect mechanism. Explicit success destruction is
-  still needed where GC cannot supply deterministic resource cleanup.
+  requiring a new language-wide effect mechanism. The Vero filter/processor instead
+  flatten their ordinary loops with while-let and explicit `?`, retaining lexical
+  rejected-item cleanup and the returning opaque-item helper. A scoped consumer is
+  a legitimate library alternative, not proof of that returning contract. Explicit
+  success destruction is still needed where GC cannot supply deterministic cleanup.
+- The source review exposed an actual Vero grammar gap: whole-declaration `var`
+  did not specify writable leaves in conditional/arm patterns. The chosen
+  `Some(var item)` form permits owned mutation and mixed permissions without a
+  second binding. Rebinding a selected affine leaf can change destruction order,
+  so this is not only indentation or token count. The [witness](../docs/design-witnesses.md#pattern-local-writability)
+  separates local-slot permissions from borrowing and acquisition; no compiler
+  support claim follows.
 - Real stale-view controls keep all storage alive and show later mutation through an
   old view. This is a protocol difference, not a manufactured dangling-pointer test.
 - Nominal protocol intent matters: Go's short-success writer uses WriteSome so it

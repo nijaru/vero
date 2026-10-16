@@ -27,6 +27,12 @@ Each selected value is also written as one output byte. A payload checksum is
 computed after both accounting calls, keeping the actual byte view needed across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.
 
+The filter and processor use ordinary while-let with explicit Result propagation.
+A rejected item is cleaned up before the next source call; exhaustion falls through
+without conflating None with a ReadError. The accepting filter still returns the
+actual opaque item. A scoped fold can be a useful library alternative when nothing
+must escape, but is not a substitute for that returning contract.
+
 `Processor.run` captures its ready exclusive Self descriptor before lending any frame.
 The consuming callback then borrows the audit field and passes narrow source/statistics/
 configuration references to process. A mutable closure owns the audit descriptor and

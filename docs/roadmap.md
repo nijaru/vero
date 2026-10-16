@@ -13,8 +13,15 @@ syntax/meaning, combined contracts, and explicit exclusions. Compiler support an
 empirical qualification are not prerequisites for those decisions. Do not carry
 competing source spellings or conditional feature proposals into implementation.
 
-The next work is the runnable compiler migration below: uniform ready acquisition,
-ordinary borrowing-resource destruction, and relational whole-descriptor transport. Keep the
+Continue refining syntax and semantics through [complete program comparisons](../comparisons/README.md)
+and behavior-preserving authoring mutations before dependent compiler implementation.
+Compare complete libraries and callers, including helper extraction, generic owned
+resources, captures, retained views, and failure cleanup. Compiler gaps do not decide
+which source contracts are desirable. Adopt a correction for a concrete composition,
+readability, or cost improvement; broader language coverage alone is not a decision.
+
+The delivery track below begins with uniform ready acquisition, ordinary borrowing-
+resource destruction, and relational whole-descriptor transport. Keep the
 [design witnesses](design-witnesses.md) as predetermined outcomes, not observations
 retrofitted to compiler behavior. The language reference stays on actual support.
 Concrete contradictions, material authoring friction, or unacceptable costs can revise

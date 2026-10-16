@@ -253,8 +253,9 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 Complete owned record patterns acquire every field. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
-at the remainder position. `var` makes the resulting bindings writable. Copy acquisition
-preserves the source; affine acquisition consumes it. External patterns require every
+at the remainder position. A declaration headed by `var` makes all resulting bindings
+writable; per-leaf `var name` patterns belong to the accepted design, not current support.
+Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
 `let _ = expression` explicitly disposes of its acquired value at the full expression.
@@ -662,7 +663,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery and ordinary borrowed-resource transfer |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Value/reference patterns and default consuming matching |
+| Match | Value/reference patterns, default consuming matching, and pattern-local writability |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, declared invocation access, full-domain function values and general opaque returns |

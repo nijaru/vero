@@ -22,8 +22,9 @@ as currently executable. Research and old commits do not override these owners.
   contains design-only library/driver source and refactoring/failure mutations, not
   compiler support or execution evidence.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
-  provide independent records/pipeline cases and multi-file native controls. External
-  results do not establish Vero pipeline support or a performance ranking.
+  provide independent records/pipeline workloads and multi-file design alternatives.
+  Compare their source and refactorings against the chosen Vero contract; external
+  execution does not establish Vero pipeline support or a performance ranking.
 - **Review or implement the design:** read the constitution, affected core-design
   clauses and their rationale, then the roadmap. Compiler architecture is not a
   user tutorial or a reason to preserve an accidental restriction.

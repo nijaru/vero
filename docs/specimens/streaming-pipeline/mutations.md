@@ -11,6 +11,10 @@ Keep each mutation's intended reason distinct from missing implementation suppor
   not a helper-local descriptor slot. No private-body privilege is needed.
 - Extract the post-accounting checksum into a function taking ByteView by value.
   Do not add a needless reference-to-descriptor layer or clone the payload.
+- Expand each while-let into an explicit loop/match. Preserve rejection cleanup
+  before the backedge, acceptance of the actual item, exhaustion, and function-level
+  error propagation. Neither spelling may retain an extra item or silently swallow
+  an error. No scoped-consumer substitution qualifies a returning filter.
 - Invoke process through a named generic wrapper, preserving Source/Message,
   Store and callback bounds. Both next_selected's rejected branch and accepted
   family-item return remain valid without inspecting Framed or Lease implementations.
