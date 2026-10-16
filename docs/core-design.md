@@ -101,8 +101,8 @@ Module declarations and import aliases share one namespace. Lexical lookup selec
 the nearest name, then checks its kind; a wrong-kind name does not trigger fallback.
 A fixed prelude supplies standard types, traits, functions, and Option/Result
 constructors by resolved identity. Its core entries are Copy/Drop, Array/Box/List,
-Slice/SliceMut, Bytes/ByteView/ByteViewMut, Option/Some/None, Result/Ok/Err,
-Iterator/IntoIterator/Lender, and drop/replace/swap. Fixed operator traits live in
+Slice/SliceMut, Bytes/ByteView/ByteViewMut, TextView/Utf8Error/SliceError,
+Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender, and drop/replace/swap. Fixed operator traits live in
 std.ops and remain accessible by qualification. The printing conveniences print,
 print_i64, print_u64, and print_usize are also prelude entries; other library names
 require imports. Prelude entries are
@@ -1491,22 +1491,67 @@ permit invalid UTF-8; decoded text literals do not. No normalization or lossy re
 Lengths and offsets use Usize and count bytes. `.count_scalars()` scans explicitly;
 grapheme segmentation/normalization are separate library work. `.as_bytes()` creates
 a constant-time shared descriptor without validation or copying. Validated text
-never exposes raw mutable bytes through a safe API.
+never exposes raw mutable bytes through a safe API. A scalar boundary need not be
+a grapheme boundary; concatenation can change grapheme segmentation. Text and
+InvalidText belong to std.text; TextView/Utf8Error/SliceError use the standard
+prelude identities. The relevant interfaces are:
+
+```vero
+pub enum Utf8Error { InvalidSequence(Usize) }
+pub enum SliceError { Bounds, Boundary(Usize) }
+pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
+
+impl['data] TextView['data] {
+    pub fn validate(input: ByteView['data]) -> Result[Self, Utf8Error]
+    pub fn as_bytes(self: Self) -> ByteView['data]
+    pub fn try_slice(self: Self, start: Usize, end: Usize) -> Result[Self, SliceError]
+}
+impl Text {
+    pub fn view['owner](self: &'owner Self) -> TextView['owner]
+    pub fn as_bytes['owner](self: &'owner Self) -> ByteView['owner]
+    pub fn from_bytes(bytes: Bytes) -> Result[Self, InvalidText]
+    pub fn from_view(part: TextView) -> Self
+    pub fn append(self: &mut Self, part: TextView) -> Unit
+    pub fn into_bytes(self: Self) -> Bytes
+}
+```
+
+TextView is Copy, not an owner of its backing bytes. Its value-receiver operations
+preserve the data origin and incoming storage ancestry, not a borrow of a local
+view slot. A Text receiver instead lends its owned storage. Moving/deleting that
+owner while a returned view or copied descendant remains live rejects.
+InvalidText has public fields and no custom Drop: consuming decomposition returns
+the actual rejected owner and error. Utf8Error and SliceError contain no input
+borrowing; offsets are relative to the view/input checked, not an implicit enclosing
+file or document. An unrefined Result that might hold a successful view still has
+its possible borrowing; selecting Err exposes the nonborrowing error payload.
 
 TextView.validate(view) scans once without allocation, preserving the input origin
 on success. Utf8Error reports the first invalid sequence's starting byte offset,
 including truncated tails; reject overlong encodings, surrogates, and values beyond
 U+10FFFF. Text.from_bytes(bytes) transfers the owner after validation or returns
 InvalidText owning the rejected bytes and error. No copy is required on either branch.
-Text.into_bytes() transfers storage. Explicit copies may allocate. Appending validated
-text preserves UTF-8 without rescanning existing contents.
+Text.into_bytes() transfers storage. Text.from_view is an explicit copying,
+fatal-allocation convenience; append(part) likewise may grow fatally. These are not
+silently fallible operations. Appending validated text preserves UTF-8 without
+rescanning existing contents.
 
 Slicing checks start <= end <= length first. Text also checks start then end UTF-8
 boundaries, even for an empty slice; the end-of-view position is a boundary. `.slice`
 traps; `.try_slice` returns typed Bounds/Boundary failure. Successful views retain
-real input loans and allocate nothing. Bounds errors do not retain input. A borrowed
-append source may not conflict with mutable destination storage merely because
-its descriptor is Copy; use an explicit independent copy when overlap is intended.
+real input loans and allocate nothing. Both Bounds and Boundary errors retain no
+input. A borrowed append source may not conflict with mutable destination storage
+merely because its descriptor is Copy. An explicit independent Text.from_view copy
+can end that overlap before invocation; the copy remains alive through append.
+
+This is an argument-access rule, not a requirement that every self-derived edit
+allocate an intermediate substring. The [one-shot report builder](specimens/text-records/README.md)
+uses private Bytes, checked old-buffer coordinates and one explicit final validation.
+Temporary incomplete encoding there is Bytes, not exposed Text; the builder's
+between-call validity and refusal guarantees follow its ordinary library algorithm,
+not a language transaction or temporary-validity exception. Offset records carry no
+owner identity or access permission. This example adds neither Text.try_append_range
+nor an unchecked text constructor; it does not erase input loans or allocation costs.
 
 ## 11. Errors, hosted entry, and I/O
 

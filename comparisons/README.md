@@ -238,6 +238,23 @@ Choose new language features only for a concrete improvement across those uses.
   lending-second-call, dynamic-index and suspended-parent controls rejected for
   their intended borrowing/move reasons. The copied Rust comparison still passed
   45/45 in both builds; committed ports/goldens and compiler support are unchanged.
+- The [UTF-8 document/report comparison](../docs/specimens/text-records/README.md)
+  keeps owned Text plus numeric offsets, returns actual Bytes on validation/parser
+  rejection, and separates document-result borrowing from temporary query keys.
+  Whole-input UTF-8-first precedence is explicit application policy; row allocation
+  during parsing can still precede a later syntax error. Copy views do not copy data
+  or authorize overlapping append, and error offsets retain their input coordinate.
+- For one-shot self-derived report edits, an application-private Bytes builder can
+  reserve before copying old byte coordinates and publish via one final validation.
+  It avoids an intermediate substring owner without adding Text.try_append_range.
+  The existing Text/from_view/append caller avoids the final scan but explicitly
+  copies the substring and uses fatal allocation conveniences; those are different
+  cost/failure contracts. A safe Rust 1.99.1 counterfactual checked both callers at
+  O0/O2, actual owner transfer, strict UTF-8/error offsets and range outcomes against
+  independent str boundary/slicing operations. Temporary-key destruction used a live
+  borrowed Cell observer; input-owner pointer checks kept the actual buffer alive.
+  No performance, native OOM or Vero execution claim follows, and the ASCII corpus
+  and its committed implementations remain unchanged.
 - Noncopyable ownership is useful without being a lifetime proof: Swift and C++
   transfer actual refused resources and completion results, while their generation
   checks and retained backing supply different view guarantees. Haskell's scoped IO

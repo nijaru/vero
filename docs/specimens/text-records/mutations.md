@@ -1,0 +1,69 @@
+# Text composition mutations
+
+Apply these to [the complete source](README.md). These are intended language/API
+outcomes, not results from the current compiler.
+
+## Preserve behavior and disclose costs
+
+- Forward lookup through a named helper, materialized function value or nominal
+  callable with the same independent document/key origins. Keep the result after
+  a temporary key ends. A bound that ties the output to both inputs is not equivalent.
+- Extract exact byte comparison and input slicing into helpers accepting Copy views
+  by value, with explicit data-origin outputs where returned. Do not add a reference
+  to a descriptor slot or a hidden independent copy.
+- Copy a found TextView descriptor and keep the copy after discarding the original.
+  It retains the same document loan; only its metadata was copied.
+- Replace offsets with stored views into the Document's own owned Text. This is an
+  architectural change to an excluded self-referential representation, not a harmless
+  refactor. Separate owner/view scopes or keep the numeric offsets.
+- Compare the existing Text/from_view/append route with Builder. Count the temporary
+  owner, copied substring and final validation scan explicitly. Existing fatal copy/
+  growth conveniences are not magically the same recoverable interface as Builder.
+- Replace duplication's index loop with a growing-end loop. It is not equivalent:
+  the intended input is the old fixed range, not the newly appended suffix.
+
+## Reject for the intended reason
+
+- Append a Text-backed view to that same Text, including a copied view descriptor.
+  It remains borrowed at exclusive receiver activation; reservations do not make
+  the source independent. Create an explicit independent owner or use checked offsets
+  with the private Bytes builder instead.
+- Move, consume or mutate Document while a found view or copied descendant is still
+  needed. Backing address stability and iterator/view-wrapper disposal do not erase
+  the actual loan.
+- Return the temporary key's view under the document output origin. The interface
+  admits short keys and supplies no key-outlives-document requirement.
+- Return a view into owned input rejected by the loader after disposing that owner.
+  Rejected contains actual Bytes, not a self-borrowing error or reconstructed static
+  replacement. Recover and retain the owner before borrowing it.
+- Capture the sole source Text into an owning map_err callback to construct Rejected,
+  then use it on success. Callback construction has already acquired it on both paths;
+  keep the consuming match in Document.from_bytes.
+- Keep an unrefined validation Result that may contain a successful input view, mutate
+  the input owner, then inspect that result. Selecting Err is what exposes the pure,
+  nonborrowing Utf8Error payload; an unknown tag does not erase the success loan.
+
+## Failure and boundary pressure
+
+- Use invalid leading/continuation bytes, overlong sequences, encoded surrogates,
+  above-U+10FFFF sequences and truncated tails. Report the first sequence's starting
+  offset in the checked input, not a scalar index or a replacement character.
+- Slice a subview and validate its raw byte slice. Error coordinates are local to
+  that checked input; translating them to document coordinates is explicit arithmetic.
+- Check bounds before start boundary before end boundary. Empty slices inside a
+  multibyte scalar still fail; zero/end positions are valid boundaries. Combining
+  marks and grapheme clusters add no implicit normalization or slicing rule.
+- Refuse offset-list insertion after some valid rows, including a later malformed
+  row. Under this one-pass algorithm allocation can win before later syntax; a
+  global syntax-first policy requires another pass or storage strategy.
+- Refuse Builder's preflight reservation. Owner, bytes and capacity remain unchanged.
+  Native OOM injection is still required before claiming allocator-failure execution;
+  an invalid range or simulated policy refusal is not that evidence.
+- Change U8 push to a potentially refusing operation after partial UTF-8 mutation,
+  invoke an observing callback there, or expose mutable raw bytes. Each breaks the
+  builder's stated normal-return invariant unless its contract/algorithm changes.
+- Return a Span from another builder or reuse stale offsets. It is merely current-
+  buffer coordinates: check bounds/boundaries again, and do not infer owner identity.
+- Propagate a builder error from render. The method preserved its borrowed receiver,
+  but render drops its local output by ordinary cleanup. Returning partial output
+  for retry would be a different, explicit owning error policy.

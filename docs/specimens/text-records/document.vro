@@ -1,0 +1,117 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.alloc
+import std.text
+
+pub enum SyntaxError {
+    EmptyKey(Usize),
+    BadKey(Usize),
+    CarriageReturn(Usize),
+    MissingSeparator(Usize),
+    MissingNewline(Usize),
+}
+
+pub enum Cause {
+    Utf8(Utf8Error),
+    Syntax(SyntaxError),
+    Allocation(alloc.AllocationError),
+}
+
+pub struct Rejected { pub bytes: Bytes, pub cause: Cause }
+
+struct Line { start: Usize, key_end: Usize, value_start: Usize, end: Usize }
+
+fn key_byte(byte: U8) -> Bool {
+    ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+        || (byte >= 48 && byte <= 57) || byte == 95)
+}
+
+fn scan(input: TextView) -> Result[List[Line], Cause] {
+    let bytes = input.as_bytes()
+    var lines = List[Line].new()
+    var cursor: Usize = 0
+
+    while cursor < bytes.len() {
+        let start = cursor
+        var separator: Option[Usize] = None
+
+        while cursor < bytes.len() && bytes[cursor] != 10 {
+            let byte = bytes[cursor]
+            if byte == 13 { return Err(Cause.Syntax(SyntaxError.CarriageReturn(cursor))) }
+            match separator {
+                Option.None => {
+                    if byte == 61 {
+                        if cursor == start { return Err(Cause.Syntax(SyntaxError.EmptyKey(cursor))) }
+                        separator = Some(cursor)
+                    } else {
+                        if !key_byte(byte) { return Err(Cause.Syntax(SyntaxError.BadKey(cursor))) }
+                    }
+                },
+                Some(_) => {}
+            }
+            cursor = cursor + 1
+        }
+
+        if cursor == bytes.len() { return Err(Cause.Syntax(SyntaxError.MissingNewline(cursor))) }
+        let key_end = match separator {
+            Some(index) => { index },
+            Option.None => { return Err(Cause.Syntax(SyntaxError.MissingSeparator(start))) }
+        }
+        let line = Line { start, key_end, value_start: key_end + 1, end: cursor }
+        match lines.try_push(line) {
+            Ok(_) => {},
+            Err(error) => { return Err(Cause.Allocation(error.error)) }
+        }
+        cursor = cursor + 1
+    }
+
+    Ok(lines)
+}
+
+pub fn equal(left: ByteView, right: ByteView) -> Bool {
+    if left.len() != right.len() { return false }
+    var index: Usize = 0
+    while index < left.len() {
+        if left[index] != right[index] { return false }
+        index = index + 1
+    }
+    true
+}
+
+pub struct Document { source: text.Text, lines: List[Line] }
+
+impl Document {
+    pub fn from_bytes(bytes: Bytes) -> Result[Self, Rejected] {
+        let source = match text.Text.from_bytes(bytes) {
+            Ok(source) => { source },
+            Err(invalid) => {
+                let text.InvalidText { bytes, error } = invalid
+                return Err(Rejected { bytes, cause: Cause.Utf8(error) })
+            }
+        }
+        let lines = match scan(source.view()) {
+            Ok(lines) => { lines },
+            Err(cause) => { return Err(Rejected { bytes: source.into_bytes(), cause }) }
+        }
+
+        Ok(Self { source, lines })
+    }
+
+    pub fn find['doc, 'key](self: &'doc Self, key: TextView['key])
+        -> Option[TextView['doc]] {
+        let input = self.source.as_bytes()
+        for line in &self.lines {
+            if equal(input.slice(line.start, line.key_end), key.as_bytes()) {
+                return Some(self.source.slice(line.value_start, line.end))
+            }
+        }
+        None
+    }
+
+    pub fn into_bytes(self: Self) -> Bytes { self.source.into_bytes() }
+}
+
+pub fn lookup['doc, 'key](document: &'doc Document, key: TextView['key])
+    -> Option[TextView['doc]] {
+    document.find(key)
+}

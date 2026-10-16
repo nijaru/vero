@@ -865,14 +865,42 @@ Later external-memory APIs must prevent storage reuse until actual completion ev
 when the user-visible operation handle is dropped or forgotten. A cancellation
 request is not a quiescence proof; pinning is not completion either.
 
+## Owned text and byte ranges
+
+The [UTF-8 document/report program](specimens/text-records/README.md) owns Text and
+numeric line offsets, never stored views into itself. Lookup's output origin names
+the document, independently of the Copy key view. Materialize the generic-origin
+function value, pass a temporary owned key, and use the result after that key ends.
+Keep the document borrowed through every copied descendant; disposing one view does
+not release others. The rendered owned report remains usable after Document cleanup.
+
+UTF-8 and syntax rejection return the actual input Bytes. Hold a selected pure error
+while repairing those bytes, then load again; no replacement decoding or copied
+placeholder repairs ownership. An unrefined validation Result can still hold a view;
+selecting Err exposes its nonborrowing scalar error. Offsets refer to the checked
+input/view, not an inferred enclosing document coordinate. This program validates
+UTF-8 before grammar, then allocates rows as encountered: a global syntax-before-
+allocation guarantee is not implied by Result or by the ordinary parser interface.
+
+The report compares ordinary Text/from_view/append with an application Bytes builder.
+The former explicitly copies its self-derived substring and uses fatal growth/copy
+conveniences. The latter reserves before mutation, keeps no source view across push,
+and duplicates only the fixed old byte range. Empty interior-codepoint ranges still
+fail Boundary after bounds checking; errors remain pure while the builder changes.
+Temporary incomplete encoding is private Bytes, never published Text; final validation
+scans explicitly and returns the actual output owner. A method's refusal preserves
+its borrowed receiver, but propagated render errors destroy the local builder unless
+that error actually returns it. This does not require a new standard range-append
+operation, unchecked constructor, transaction effect or owner-identity range token.
+
 ## Numeric, layout, and authoring checks
 
 Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
 Cross-target conversion and capacity failure must not silently truncate. Keep checked
 integer overflow in optimized builds, MIN%-1 zero, negative shifts invalid, exact
 versus truncating float conversion order, direct F32 literal rounding, gradual
-underflow, and explicit fused multiply-add. Strict text validation/slicing must not
-copy, normalize, repair, or erase the input loan.
+underflow, and explicit fused multiply-add. The text witness above preserves exact
+encoding, checked boundaries and actual input loans without implicit normalization.
 
 Named arguments evaluate in written order even when mapped to different parameter
 positions. Pipes evaluate the input once before their callable and other arguments;

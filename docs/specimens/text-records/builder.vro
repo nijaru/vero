@@ -1,0 +1,60 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.alloc
+import std.text
+
+#[copy]
+pub struct Span { pub start: Usize, pub end: Usize }
+
+pub enum Error { Bounds, Boundary(Usize), Allocation(alloc.AllocationError) }
+
+fn boundary(bytes: ByteView, index: Usize) -> Bool {
+    if index == 0 || index == bytes.len() { return true }
+    (bytes[index] & 0xC0) != 0x80
+}
+
+pub struct Builder { bytes: Bytes }
+
+impl Builder {
+    pub fn new() -> Self { Self { bytes: Bytes.new() } }
+
+    pub fn len(self: &Self) -> Usize { self.bytes.len() }
+
+    pub fn append(self: &mut Self, part: TextView) -> Result[Span, alloc.AllocationError] {
+        let start = self.bytes.len()
+        let source = part.as_bytes()
+        self.bytes.try_reserve(source.len())?
+
+        var index: Usize = 0
+        while index < source.len() {
+            let byte = source[index]
+            self.bytes.push(byte)
+            index = index + 1
+        }
+
+        Ok(Span { start, end: self.bytes.len() })
+    }
+
+    pub fn duplicate(self: &mut Self, start: Usize, end: Usize) -> Result[Span, Error] {
+        let old_len = self.bytes.len()
+        if start > end || end > old_len { return Err(Error.Bounds) }
+        if !boundary(self.bytes.view(), start) { return Err(Error.Boundary(start)) }
+        if !boundary(self.bytes.view(), end) { return Err(Error.Boundary(end)) }
+
+        let additional = end - start
+        self.bytes.try_reserve(additional).map_err(Error.Allocation)?
+
+        var index: Usize = 0
+        while index < additional {
+            let byte = self.bytes[start + index]
+            self.bytes.push(byte)
+            index = index + 1
+        }
+
+        Ok(Span { start: old_len, end: self.bytes.len() })
+    }
+
+    pub fn finish(self: Self) -> Result[text.Text, text.InvalidText] {
+        text.Text.from_bytes(self.bytes)
+    }
+}

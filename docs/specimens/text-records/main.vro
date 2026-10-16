@@ -1,0 +1,214 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.alloc
+import std.text
+import "document.vro"
+import "builder.vro"
+
+fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
+    var bytes = Bytes.new()
+    bytes.try_reserve(input.len())?
+    var index: Usize = 0
+    while index < input.len() {
+        bytes.push(input[index])
+        index = index + 1
+    }
+    Ok(bytes)
+}
+
+fn load(input: ByteView) -> Option[document.Document] {
+    let bytes = match copy(input) {
+        Ok(bytes) => { bytes },
+        Err(_) => { return None }
+    }
+    match document.Document.from_bytes(bytes) {
+        Ok(document) => { Some(document) },
+        Err(_) => { None }
+    }
+}
+
+enum RenderError {
+    Missing,
+    Allocation(alloc.AllocationError),
+    Edit(builder.Error),
+    Invalid(text.InvalidText),
+}
+
+fn render(doc: &document.Document) -> Result[text.Text, RenderError] {
+    let value = match doc.find("name") {
+        Some(value) => { value },
+        Option.None => { return Err(RenderError.Missing) }
+    }
+    var output = builder.Builder.new()
+    let _ = output.append("one=").map_err(RenderError.Allocation)?
+    let span = output.append(value).map_err(RenderError.Allocation)?
+    let _ = output.append("\ntwo=").map_err(RenderError.Allocation)?
+    let _ = output.duplicate(span.start, span.end).map_err(RenderError.Edit)?
+    let _ = output.append("\n").map_err(RenderError.Allocation)?
+    output.finish().map_err(RenderError.Invalid)
+}
+
+fn render_existing(doc: &document.Document) -> Option[text.Text] {
+    let value = match doc.find("name") {
+        Some(value) => { value },
+        Option.None => { return None }
+    }
+    var output = text.Text.new()
+    output.append("one=")
+    let start = output.len()
+    output.append(value)
+    let end = output.len()
+    let copied = text.Text.from_view(output.slice(start, end))
+    output.append("\ntwo=")
+    output.append(copied.view())
+    output.append("\n")
+    Some(output)
+}
+
+fn report_and_temporary_key() -> Bool {
+    let data = match load(b"name=é\nother=e\xCC\x81\nname=ignored\n") {
+        Some(data) => { data },
+        Option.None => { return false }
+    }
+    let query = document.lookup
+    let found = query(&data, text.Text.from_view("name").view()).unwrap()
+    let exact = (document.equal(found.as_bytes(), b"é") && found.len() == 2
+        && found.count_scalars() == 1
+        && data.find("other").unwrap().count_scalars() == 2)
+    let _ = found
+
+    let report = match render(&data) {
+        Ok(report) => { report },
+        Err(_) => { return false }
+    }
+    let existing = match render_existing(&data) {
+        Some(existing) => { existing },
+        Option.None => { return false }
+    }
+    let _ = data
+
+    (exact && document.equal(existing.as_bytes(), report.as_bytes())
+        && document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
+        && report.len() == 14 && report.count_scalars() == 12)
+}
+
+fn recover_utf8() -> Bool {
+    let raw = match copy(b"name=\xFF\n") {
+        Ok(raw) => { raw },
+        Err(_) => { return false }
+    }
+    let rejected = match document.Document.from_bytes(raw) {
+        Err(rejected) => { rejected },
+        Ok(_) => { return false }
+    }
+    let document.Rejected { bytes: var bytes, cause } = rejected
+    let error = match cause {
+        document.Cause.Utf8(error) => { error },
+        _ => { return false }
+    }
+
+    bytes[5] = 97
+    let offset = match error { Utf8Error.InvalidSequence(offset) => { offset } }
+    let recovered = match document.Document.from_bytes(bytes) {
+        Ok(document) => { document },
+        Err(_) => { return false }
+    }
+    offset == 5 && document.equal(recovered.find("name").unwrap().as_bytes(), b"a")
+}
+
+fn recover_syntax() -> Bool {
+    let raw = match copy(b"name=ok") {
+        Ok(raw) => { raw },
+        Err(_) => { return false }
+    }
+    let rejected = match document.Document.from_bytes(raw) {
+        Err(rejected) => { rejected },
+        Ok(_) => { return false }
+    }
+    let document.Rejected { bytes: var bytes, cause } = rejected
+    let missing = match cause {
+        document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 7 },
+        _ => { false }
+    }
+    match bytes.try_push(10) {
+        Ok(_) => {},
+        Err(_) => { return false }
+    }
+    let recovered = match document.Document.from_bytes(bytes) {
+        Ok(document) => { document },
+        Err(_) => { return false }
+    }
+    missing && document.equal(recovered.find("name").unwrap().as_bytes(), b"ok")
+}
+
+fn utf8_precedes_grammar() -> Bool {
+    let raw = match copy(b"bad key=x\nname=\xFF\n") {
+        Ok(raw) => { raw },
+        Err(_) => { return false }
+    }
+    match document.Document.from_bytes(raw) {
+        Err(document.Rejected { bytes, cause: document.Cause.Utf8(Utf8Error.InvalidSequence(offset)) }) => {
+            offset == 15 && document.equal(bytes.view(), b"bad key=x\nname=\xFF\n")
+        },
+        _ => { false }
+    }
+}
+
+fn boundary_error(result: Result[TextView, SliceError], expected: Usize) -> Bool {
+    match result {
+        Err(SliceError.Boundary(offset)) => { offset == expected },
+        _ => { false }
+    }
+}
+
+fn text_boundaries() -> Bool {
+    let empty_inside = boundary_error("éx".try_slice(1, 1), 1)
+    let end_inside = boundary_error("éx".try_slice(0, 1), 1)
+    let reversed = match "éx".try_slice(2, 1) {
+        Err(SliceError.Bounds) => { true },
+        _ => { false }
+    }
+    let outside = match "éx".try_slice(4, 4) {
+        Err(SliceError.Bounds) => { true },
+        _ => { false }
+    }
+    empty_inside && end_inside && reversed && outside && "éx".slice(3, 3).len() == 0
+}
+
+fn range_failures() -> Bool {
+    var output = builder.Builder.new()
+    if let Err(_) = output.append("é") { return false }
+    let error = match output.duplicate(1, 1) {
+        Err(error) => { error },
+        Ok(_) => { return false }
+    }
+    let unchanged = output.len() == 2
+    if let Err(_) = output.append("x") { return false }
+    let pure = match error {
+        builder.Error.Boundary(offset) => { offset == 1 },
+        _ => { false }
+    }
+    let bounds = match output.duplicate(0, 99) {
+        Err(builder.Error.Bounds) => { output.len() == 3 },
+        _ => { false }
+    }
+    let empty = match output.duplicate(2, 2) {
+        Ok(span) => { span.start == 3 && span.end == 3 },
+        Err(_) => { return false }
+    }
+    if let Err(_) = output.duplicate(0, 3) { return false }
+    let result = match output.finish() {
+        Ok(result) => { result },
+        Err(_) => { return false }
+    }
+    unchanged && pure && bounds && empty && document.equal(result.as_bytes(), b"éxéx")
+}
+
+fn main() -> I64 {
+    if (report_and_temporary_key() && recover_utf8() && recover_syntax()
+        && utf8_precedes_grammar() && text_boundaries() && range_failures()) {
+        0
+    } else {
+        1
+    }
+}
