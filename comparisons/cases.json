@@ -1,0 +1,604 @@
+{
+  "cases": [
+    {
+      "id": "records-empty",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": ""
+      },
+      "stdout": "0\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-keys",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "name=vero\nmode=cpu\nlimit=8\n"
+      },
+      "stdout": "3\nname\nmode\nlimit\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-query",
+      "args": [
+        "query",
+        "{input}",
+        "mode"
+      ],
+      "input": {
+        "text": "name=vero\nmode=cpu\nlimit=8\n"
+      },
+      "stdout": "cpu\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-first-duplicate",
+      "args": [
+        "query",
+        "{input}",
+        "x"
+      ],
+      "input": {
+        "text": "x=first\nx=second\n"
+      },
+      "stdout": "first\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-empty-value",
+      "args": [
+        "query",
+        "{input}",
+        "a"
+      ],
+      "input": {
+        "text": "a=\n"
+      },
+      "stdout": "\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-value-equals",
+      "args": [
+        "query",
+        "{input}",
+        "a"
+      ],
+      "input": {
+        "text": "a=b=c\n"
+      },
+      "stdout": "b=c\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-missing",
+      "args": [
+        "query",
+        "{input}",
+        "missing"
+      ],
+      "input": {
+        "text": "a=one\n"
+      },
+      "stdout": "",
+      "stderr": "",
+      "exit": 3
+    },
+    {
+      "id": "records-key-alphabet",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "0a_B= ~\n"
+      },
+      "stdout": "1\n0a_B\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-empty-key",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "=x\n"
+      },
+      "stdout": "",
+      "stderr": "invalid byte at 0\n",
+      "exit": 2
+    },
+    {
+      "id": "records-invalid-key",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "ab-=x\n"
+      },
+      "stdout": "",
+      "stderr": "invalid byte at 2\n",
+      "exit": 2
+    },
+    {
+      "id": "records-invalid-value",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "ok=\t\n"
+      },
+      "stdout": "",
+      "stderr": "invalid byte at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-high-byte",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "hex": "6b3d800a"
+      },
+      "stdout": "",
+      "stderr": "invalid byte at 2\n",
+      "exit": 2
+    },
+    {
+      "id": "records-crlf",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "k=v\r\n"
+      },
+      "stdout": "",
+      "stderr": "invalid byte at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-missing-equals",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "first=1\nbad\n"
+      },
+      "stdout": "",
+      "stderr": "missing equals at 8\n",
+      "exit": 2
+    },
+    {
+      "id": "records-blank-record",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "\n"
+      },
+      "stdout": "",
+      "stderr": "missing equals at 0\n",
+      "exit": 2
+    },
+    {
+      "id": "records-missing-newline",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "a=1"
+      },
+      "stdout": "",
+      "stderr": "missing newline at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-unfinished-key",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "text": "key"
+      },
+      "stdout": "",
+      "stderr": "missing newline at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-invalid-key-eof",
+      "args": ["records", "{input}"],
+      "input": {"text": "bad-"},
+      "stdout": "",
+      "stderr": "invalid byte at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-invalid-key-without-equals",
+      "args": ["records", "{input}"],
+      "input": {"text": "bad-\n"},
+      "stdout": "",
+      "stderr": "invalid byte at 3\n",
+      "exit": 2
+    },
+    {
+      "id": "records-invalid-value-eof",
+      "args": ["records", "{input}"],
+      "input": {"hex": "6b3d00"},
+      "stdout": "",
+      "stderr": "invalid byte at 2\n",
+      "exit": 2
+    },
+    {
+      "id": "records-utf8-key",
+      "args": ["records", "{input}"],
+      "input": {"hex": "c3a93d760a"},
+      "stdout": "",
+      "stderr": "invalid byte at 0\n",
+      "exit": 2
+    },
+    {
+      "id": "records-closed-output",
+      "args": ["records", "{input}"],
+      "input": {"text": "k=v\n"},
+      "closed_stdout": true,
+      "stdout": "",
+      "stderr": "io error\n",
+      "exit": 1
+    },
+    {
+      "id": "records-recover",
+      "args": [
+        "recover",
+        "{input}"
+      ],
+      "input": {
+        "text": "a=old\n"
+      },
+      "stdout": "old\nnld\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-limit",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "prefix": "k=",
+        "repeat": "x",
+        "count": 1048573,
+        "suffix": "\n"
+      },
+      "stdout": "1\nk\n",
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "records-too-large",
+      "args": [
+        "records",
+        "{input}"
+      ],
+      "input": {
+        "repeat": "x",
+        "count": 1048577
+      },
+      "stdout": "",
+      "stderr": "too large\n",
+      "exit": 1
+    },
+    {
+      "id": "records-read-error",
+      "args": [
+        "records",
+        "{missing}"
+      ],
+      "input": {
+        "text": ""
+      },
+      "stdout": "",
+      "stderr": "io error\n",
+      "exit": 1
+    },
+    {
+      "id": "pipeline-success",
+      "args": [
+        "pipeline",
+        "success"
+      ],
+      "input": {
+        "hex": "02010a020003020114"
+      },
+      "json": {
+        "accepted": 2,
+        "sum": 30,
+        "checksum": 32,
+        "audit_calls": 4,
+        "frames": 3,
+        "rows": [
+          {
+            "value": 10,
+            "payload": [
+              1,
+              10
+            ]
+          },
+          {
+            "value": 20,
+            "payload": [
+              1,
+              20
+            ]
+          }
+        ],
+        "output": [
+          10,
+          20
+        ],
+        "flushes": 1,
+        "reused": true,
+        "backing": 99,
+        "checkouts": 5,
+        "returns": 5
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-threshold",
+      "args": [
+        "pipeline",
+        "threshold"
+      ],
+      "input": {
+        "hex": "02010a020003020114"
+      },
+      "json": {
+        "accepted": 1,
+        "sum": 20,
+        "checksum": 21,
+        "audit_calls": 2,
+        "frames": 3,
+        "rows": [
+          {
+            "value": 20,
+            "payload": [
+              1,
+              20
+            ]
+          }
+        ],
+        "output": [
+          20
+        ],
+        "flushes": 1,
+        "reused": true,
+        "backing": 99,
+        "checkouts": 5,
+        "returns": 5
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-refused_item",
+      "args": [
+        "pipeline",
+        "refused_item"
+      ],
+      "input": {
+        "hex": "02010a020114"
+      },
+      "json": {
+        "error": "Policy",
+        "refused": {
+          "value": 20,
+          "payload": [
+            1,
+            20
+          ]
+        },
+        "rows": [
+          {
+            "value": 10,
+            "payload": [
+              1,
+              10
+            ]
+          }
+        ],
+        "accepted": 1,
+        "sum": 10,
+        "audit_calls": 3,
+        "output": [],
+        "pool_reusable": true
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-borrowed_refusal",
+      "args": [
+        "pipeline",
+        "borrowed_refusal"
+      ],
+      "input": {
+        "hex": ""
+      },
+      "json": {
+        "refused_identity": true,
+        "reused": true,
+        "value": 7
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-parse_error_returns_buffer",
+      "args": [
+        "pipeline",
+        "parse_error_returns_buffer"
+      ],
+      "input": {
+        "hex": "0101"
+      },
+      "json": {
+        "error": "WrongLength",
+        "cursor": 2,
+        "rows": [],
+        "output": [],
+        "pool_reusable": true
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-too_long_returns_buffer",
+      "args": [
+        "pipeline",
+        "too_long_returns_buffer"
+      ],
+      "input": {
+        "hex": "05"
+      },
+      "json": {
+        "error": "TooLong",
+        "cursor": 1,
+        "rows": [],
+        "output": [],
+        "pool_reusable": true
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-truncated_returns_buffer",
+      "args": [
+        "pipeline",
+        "truncated_returns_buffer"
+      ],
+      "input": {
+        "hex": "0201"
+      },
+      "json": {
+        "error": "Truncated",
+        "cursor": 1,
+        "rows": [],
+        "output": [],
+        "pool_reusable": true
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-partial_write_retry",
+      "args": [
+        "pipeline",
+        "partial_write_retry"
+      ],
+      "input": {
+        "hex": ""
+      },
+      "json": {
+        "accepted_before_retry": 1,
+        "pending_before_retry": [
+          20
+        ],
+        "output": [
+          10,
+          20
+        ],
+        "flushes": 1
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-error_with_prefix_retry",
+      "args": [
+        "pipeline",
+        "error_with_prefix_retry"
+      ],
+      "input": {
+        "hex": ""
+      },
+      "json": {
+        "accepted_before_retry": 1,
+        "pending_before_retry": [
+          20
+        ],
+        "output": [
+          10,
+          20
+        ],
+        "flushes": 1
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-empty_buffer_retries_flush",
+      "args": [
+        "pipeline",
+        "empty_buffer_retries_flush"
+      ],
+      "input": {
+        "hex": ""
+      },
+      "json": {
+        "accepted_before_retry": 2,
+        "pending_before_retry": [],
+        "output": [
+          10,
+          20
+        ],
+        "flushes": 2
+      },
+      "stderr": "",
+      "exit": 0
+    },
+    {
+      "id": "pipeline-completion_failure_destroys_success",
+      "args": [
+        "pipeline",
+        "completion_failure_destroys_success"
+      ],
+      "input": {
+        "hex": ""
+      },
+      "json": {
+        "output": [
+          9
+        ],
+        "destroyed": 1,
+        "flushes": 1,
+        "pending": []
+      },
+      "stderr": "",
+      "exit": 0
+    }
+  ]
+}
