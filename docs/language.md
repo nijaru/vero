@@ -98,7 +98,9 @@ well-formedness contributes instantiation requirements independent of active var
 A phantom argument adds no storage or cleanup but still obeys bounds and must resolve.
 Current headers require explicit type vectors; local annotations/constructors/patterns
 may infer them. `_` requests type inference; `'_` origin inference. Public/unused
-applications still validate bounds and privacy.
+applications still validate bounds and privacy. Declared generic defaults and the
+complete absent/partial-application rules belong to the [accepted design](core-design.md#declaration-scoped-applications),
+not current support.
 
 Each explicit vector belongs to its written declaration: `Type['owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input

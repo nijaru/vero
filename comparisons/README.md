@@ -172,6 +172,23 @@ Choose new language features only for a concrete improvement across those uses.
   a helper's match or inserting a block is not automatically lifetime-preserving.
   The [temporary-region witnesses](../docs/design-witnesses.md#temporary-regions-and-control-heads)
   cover both that cost and successful `?` remaining inside its surrounding expression.
+- Comparing closure, named-function, nominal-callable, and wrapper interfaces exposed
+  an underspecified Vero requirement boundary. Trait-level Self requirements are now
+  explicitly public implications, so ordinary traits/blanket implementations can
+  name reusable callable protocols without new trait-alias syntax or wrappers.
+  The [protocol witness](../docs/design-witnesses.md#named-callback-requirements) retains
+  fresh origins and exact opaque-family domains. The main pipeline keeps its direct
+  bounds: two repetitions alone do not earn another abstraction. Stateful free
+  functions still need explicit state binding; a fixed threshold is not equivalent
+  to a configured one.
+- The generic-signature review also distinguished absent argument lists from partial
+  explicit applications. Required parameters can infer locally with no list, while
+  declared defaults remain selected policy; explicit `_` requests inference instead.
+  A missing required suffix in an explicit list diagnoses. Function values resolve
+  one type/const instantiation, not new arguments at every call. The [default/inference
+  witnesses](../docs/design-witnesses.md#generic-inference-and-declared-defaults) make
+  these choices independent of later uses changing policy, body rechecking, or hidden
+  reborrow conversion.
 - Real stale-view controls keep all storage alive and show later mutation through an
   old view. This is a protocol difference, not a manufactured dangling-pointer test.
 - Nominal protocol intent matters: Go's short-success writer uses WriteSome so it

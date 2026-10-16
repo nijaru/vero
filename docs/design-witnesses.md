@@ -481,6 +481,62 @@ concrete Frame cannot establish this generic contract. Calling next while a reta
 result still borrows reusable storage rejects. Preserve the full Self:'a domain;
 coincident call origins do not establish an inverse bound or family covariance.
 
+## Generic inference and declared defaults
+
+```vero
+struct Basic {}
+struct Other {}
+
+fn defaulted[T = I64](value: T) -> T { value }
+fn identity[T](value: T) -> T { value }
+fn policy[T, P = Basic](value: T) -> T { value }
+
+struct Packet[T, const N: Usize = 2] { pub data: Array[T, N] }
+
+fn inference_demo() -> (I64, U8, U8) {
+    let fixed = defaulted(7)
+    let pending = defaulted[_](7)
+    let byte: U8 = pending
+    let pointer: fn(U8) -> U8 = defaulted[_]
+    (fixed, byte, pointer(byte))
+}
+```
+
+Expected: (7, 7, 7), with the declared result types. The later byte annotation
+resolves pending's one type; it does not retype a binding. The omitted defaulted
+application selects I64 independently of later uses. With `byte: U8`:
+
+| Application | Expected outcome |
+|---|---|
+| `defaulted(byte)` / `defaulted[](byte)` | Reject the U8/I64 conflict; do not replace the selected default |
+| `defaulted[_](byte)` / `defaulted[U8](byte)` | Accept with T = U8 |
+| `identity(byte)` | Infer the required T as U8 |
+| `identity[](byte)` | Reject a missing required argument in an explicit vector |
+| `policy(byte)` / `policy[U8](byte)` | Infer/supply T and select Basic |
+| `policy[_, Other](byte)` | Infer T, explicitly select Other |
+| `policy[U8, _](byte)` | Reject unresolved P; an explicit hole does not fall back to Basic |
+
+Defaults supply no facts to a symbolic body: `fn duplicate[T = I64](value: T)
+-> (T, T) { (value, value) }` rejects without Copy evidence, even though the selected
+default would be Copy. Do not check a declaration under its default substitution.
+
+For Packet, an absent constructor list infers T and selects N = 2. An explicit
+`Packet[_, _] { data: [byte; 4] }` infers both arguments; `Packet[U8]` with that
+same initializer rejects because the omitted suffix selected 2. Local annotations
+may infer required arguments, but a named `fn bad(value: Packet) -> Unit` or
+`fn bad(value: Packet[_]) -> Unit` cannot outsource its required T to a body/caller.
+Origin elision keeps its separate rules; it is not another default type policy.
+
+`let pointer: fn(U8) -> U8 = defaulted` rejects the selected I64 default; writing
+`defaulted[_]` requests inference. For required-only identity, later uses may resolve
+`let pointer = identity`, but calling it at incompatible element types rejects:
+one value has one type/const instantiation, not fresh type parameters per invocation.
+An obtained pointer has no declaration binders to specialize with postfix brackets.
+A declaration-origin-generic borrowing function may still supply a compatible
+higher-ranked pointer; instantiating identity with a fixed reference type cannot
+manufacture that origin quantification. All these forms retain ordinary frozen
+Copy-or-Move argument acquisition and readiness.
+
 ## Closures and opaque adapters
 
 ```vero
@@ -581,6 +637,86 @@ General opaque return tests also cover a noncallable adapter and an opaque leaf 
 Result. Each position keeps one concrete hidden type; two closure literals do not
 unify by signature. Dependency permission, validity, Copy exposure, and variance are
 distinct. Fixed captured origins cannot turn into fresh invocation binders.
+
+## Named callback requirements
+
+```vero
+pub struct Probe['data] { data: &'data I64 }
+
+pub trait Predicate where Self: fn(value: &Probe) -> Bool {}
+
+impl[F] Predicate for F where F: fn(value: &Probe) -> Bool {}
+
+pub fn invoke[F: Predicate](test: &F, value: &Probe) -> Bool {
+    test(value)
+}
+
+pub fn forward_predicate[F: Predicate](test: &F, value: &Probe) -> Bool {
+    invoke(test, value)
+}
+
+fn positive(value: &Probe) -> Bool { *value.data > 0 }
+
+struct Above { minimum: I64 }
+
+impl Above {
+    pub fn call(self: &Self, value: &Probe) -> Bool {
+        *value.data > self.minimum
+    }
+}
+
+fn callback_demo() -> Bool {
+    let number: I64 = 7
+    let probe = Probe { data: &number }
+    let minimum: I64 = 3
+    let closure = fn [minimum](value: &Probe) -> Bool { *value.data > minimum }
+    let named: fn(value: &Probe) -> Bool = positive
+    let nominal = Above { minimum }
+
+    (forward_predicate(&closure, &probe)
+        && forward_predicate(&named, &probe)
+        && forward_predicate(&nominal, &probe))
+}
+```
+
+Expected: true, using only public requirement entailment in both generic bodies.
+Moving invoke/forward_predicate to another module with qualified public paths must
+preserve acceptance; they need no access to Probe's private field. No wrapper
+object, heap promotion, Copy bound on F, or private-body knowledge is needed. The blanket implementation must establish its callable Self requirement;
+an overlapping manual implementation for Above rejects. Predicate names an ordinary
+trait, not a capturing function-pointer alias. Its fresh slot/data/environment
+origins and published labels retain the underlying callable contract.
+
+Stateful free functions still require their state arguments. A named accounting
+function taking an extra Audit reference is not the pipeline's four-argument
+callback until a closure or nominal handle explicitly binds that state. A stateless
+predicate fixed at minimum 10 is not a behavior-preserving substitute for arbitrary
+configured thresholds. Naming a protocol must not hide either change.
+
+The same technique can name the exact opaque-family domain. Using PieceSource from
+the lending witness:
+
+```vero
+trait Visit[S: PieceSource]
+where Self: (for['a] fn(item: &S.Item['a]) -> Unit where S: 'a) {}
+
+impl[S: PieceSource, F] Visit[S] for F
+where F: (for['a] fn(item: &S.Item['a]) -> Unit where S: 'a) {}
+
+fn visit_one[S: PieceSource, V: Visit[S]](source: &mut S, visit: &V) -> Unit {
+    if let Some(item) = source.next() {
+        visit(&item)
+    }
+}
+```
+
+Expected: accept with nonstatic S and the exact potentially invariant Item index.
+The outer reference origin remains independently fresh; tying it to 'a is not an
+equivalent shortening for an opaque family. S:'a delimits each invocation's domain,
+not an unconditional static requirement. Naming Visit neither exports that predicate
+as an outer assumption nor supplies recovery, purity, or universal release after
+item cleanup. Keep direct bounds where introducing traits/blanket implementations
+would add more indirection than the actual reuse earns.
 
 ## Fallible collection ownership
 

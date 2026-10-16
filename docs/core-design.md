@@ -64,9 +64,10 @@ otherwise open the control-flow body.
 Named functions declare parameter and result types. Each body is a local
 inference region: initializers, later uses, and declared interfaces can resolve
 holes, but cannot retype a binding, invent a default element/error type, or repair
-ownership. Defaults apply only to unconstrained numeric literals. Conflicting
-constraints diagnose with their causes. Expected callable contracts may type an
-anonymous function; they cannot recheck a named function or change captures.
+ownership. Only unconstrained numeric literals receive implicit fallback types;
+declared generic defaults are explicit interface choices governed by section 6.
+Conflicting constraints diagnose with their causes. Expected callable contracts
+may type an anonymous function; they cannot recheck a named function or change captures.
 
 `let name` introduces an immutable binding; `var name` a writable binding.
 Destructuring and pattern-binding permissions follow section 5. Sequential
@@ -799,10 +800,38 @@ keeps type/implementation binders separate from method binders. Elided input ori
 are inferred, not invisible explicit slots. Explicit vectors follow exposed binder
 order; `_` and `'_` request type/const and origin inference respectively. Trailing
 declared type/const defaults use `= Type` / `= expression`, refer only to earlier
-binders, and must be trailing among their exposed parameters. Omission selects a
-declared default; explicit `_` requests inference. There are no origin defaults or
-implementation-binder defaults. Defaults do not inspect later uses to change policy.
+binders, and must be trailing among their exposed parameters. There are no origin
+defaults or implementation-binder defaults.
+
+Distinguish an absent list from an explicit partial application:
+
+- In value/local-inference contexts, no bracket list selects each declared type/
+  const default and creates holes for required type/const parameters. This includes
+  calls, constructors, local annotations, and obtaining named function values.
+- An explicit list supplies written arguments or inference requests. Every unwritten
+  suffix argument must have a declared default; do not silently infer a missing
+  required argument. Empty `[]` is an explicit list under this same rule.
+- Explicit `_` requests type/const inference even when that parameter has a default.
+  An unresolved hole diagnoses; it does not fall back to the default. Conflicting
+  constraints never retry an application with another policy.
+- Named interfaces—parameters/results, fields, aliases, and bounds—supply required
+  type/const arguments explicitly; declared defaults may complete their suffix.
+  Body uses cannot fill an interface hole. Origin elision and binding retain their
+  separate rules; elided input origins create no extra explicit vector positions.
+
+Select defaults before solving local holes, substituting earlier arguments into
+those defaults. Later constraints may resolve a requested hole, not replace a
+selected default. Thus `fn f[T = I64](value: T) -> T` selects I64 for `f(byte)` and
+diagnoses a U8 argument, while `f[_](byte)` infers U8. This keeps default policy
+independent of inference order and later uses. A default depending on an earlier inferred argument
+keeps that dependency without turning its own parameter into a fresh inference hole.
 Kinds, all bounds, and otherwise unused arguments must resolve and validate.
+
+Obtaining a function value resolves one type/const instantiation using these same
+rules and the local inference region. A binding is not re-instantiated at each call;
+later uses can resolve its holes, not make it type/const-polymorphic. Origins may
+remain invocation binders only as permitted in section 7; type inference does not
+manufacture a new higher-ranked contract from a fixed reference instantiation.
 
 Postfix brackets on a resolved generic declaration apply its binders; brackets on
 an ordinary value index that value. Value shadowing selects the value interpretation.
@@ -837,9 +866,20 @@ Ownership is the defining module. Transparent aliases retain the underlying owne
 references are transparent when identifying a nominal owner, so List's module may
 implement a foreign trait for &List[T]. Tuples/arrays have no user-owned nominal head.
 Inherent members remain in the type's defining module. A public trait's requirements
-cannot depend on private field names. Declared supertrait requirements are ordinary
-bound implications; cycles that cannot be grounded diagnose. Default method bodies
-are checked once under the trait's assumptions, not by examining later implementations.
+cannot depend on private field names. Declared requirements, including trait-level
+where predicates on Self or its parameters, are public bound implications. Given
+T: Trait[Args], clients, generic bodies, default methods, and implementation bodies
+may use those requirements transitively after substitution. A requested but unproved
+bound is not such a given. Each implementation must establish its requirements
+under declared assumptions; ungrounded cycles cannot prove a requirement.
+
+Callable Self requirements use the ordinary invocation contract, including access,
+labels, origin binders/domains, results, and cleanup. An ordinary trait plus a
+coherent blanket implementation can therefore name a reusable callback protocol;
+no trait-alias syntax, private-body permission, boxing, or erasure is implied.
+Bounds inside a higher-ranked contract retain that contract's domain and do not
+become unconditional outer assumptions. Default method bodies are checked once
+under the trait's assumptions, not by examining later implementations.
 
 Each trait implementation selects its ordinary associated types. Associated families
 may bind origins with an explicit admissible domain. Type-parameterized associated
@@ -997,9 +1037,10 @@ A standalone `fn(I64) -> Bool` type is an environment-free Copy function pointer
 in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standalone
 `mut fn`/`move fn` erased value types do not exist; use a generic bound or an opaque
 concrete return. Explicit-Env receiver contracts likewise belong to callable
-literals, bounds, and opaque bounds, not standalone erased function-pointer types. A named generic function resolves every type/const declaration
-parameter before becoming a function value. Declaration-bound origin parameters may remain fresh
-invocation binders in a compatible `for[...] fn` interface; explicit fixed origin
+literals, bounds, and opaque bounds, not standalone erased function-pointer types.
+A named generic function resolves every type/const declaration parameter under
+section 6 before becoming a function value. Declaration-bound origin parameters
+may remain fresh invocation binders in a compatible `for[...] fn` interface; explicit fixed origin
 arguments and captured implementation origins cannot be promoted that way. Thus a
 named universally borrowing function can supply a higher-ranked callback without
 source rechecking. A noncapturing closure may become an expected compatible pointer;
@@ -1440,9 +1481,11 @@ declaration order; named arguments map without changing evaluation order. A vari
 path names its positional/named-payload constructor, or its value for an empty variant.
 Named record/payload literals use braces; positional constructor calls use parentheses.
 All fields must be accessible to obtain the constructor; aliases do not bypass that.
-Resolve type/const arguments from explicit applications or local expected types before
-obtaining a function value; no type-generic first-class function remains. Standard
-Some/None/Ok/Err are the corresponding prelude identities, not special error modes. A consuming map_err owns its Result and callable,
+Select defaults and resolve inferred type/const arguments under section 6 before
+obtaining a function value; expected types do not override a selected default.
+No type-generic first-class function remains. Standard Some/None/Ok/Err are the
+corresponding prelude identities, not special error modes. A consuming map_err owns
+its Result and callable,
 invokes the callback once only on Err, forwards Ok unchanged, and destroys unused
 captures on the other path. These effects and result loans remain ordinary code.
 
