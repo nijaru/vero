@@ -619,8 +619,11 @@ and requires Copy even at zero length. `Array[T,N].from_fn(factory)` and
 indexes 0 through N-1 in ascending order. The fallible factory returns Result[T,E];
 first failure destroys the initialized prefix in ascending order before returning
 the actual E, with ordinary held-error checks. The factory is acquired even at zero
-length but not invoked. Zero-length arrays create no elements. Array moves, borrowing, indexing, and cleanup use the same rules
-as other owned data; no heap allocation is implied by the type.
+length but not invoked. Zero-length arrays create no elements. Factory-environment
+cleanup remains real, including at zero length; on failure it follows prefix cleanup
+while protecting E. Array moves, borrowing, indexing, and cleanup use the same rules
+as other owned data; no heap allocation is implied by the type. Array/list element
+cleanup runs in increasing current logical-index order, before owner deallocation.
 
 `List[T]` owns contiguous initialized elements; `Box[T]` owns one indirect value.
 `Box[T].new(value)` is the fatal-allocation convenience; `.try_new(value)` returns
@@ -658,8 +661,16 @@ current opaque handles already provide that cost model.
 | `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
 | `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
 | `try_push(value)` | Result[Unit,PushError[T]], returning actual uninserted value on failure |
-| `remove(index)` / `swap_remove(index)` | Explicit owned extraction while maintaining initialized storage; preserve/order-relax as named |
+| `remove(index)` / `swap_remove(index)` | Bounds-checked owned extraction; shift the suffix / fill the gap with the last element |
 | `clear()` | Destroy elements under existing type/origin obligations; do not retype storage |
+
+Length/capacity-changing operations are List operations, not Array or slice methods.
+Array always owns N initialized elements; slices own no elements. remove and
+swap_remove return the selected T, allocate/clone nothing, and destroy no T inside
+the operation. remove shifts later owners in order; swap_remove moves the last owner
+into the gap unless the selected element was already last. Bounds failure traps
+before changing the container. An initialized replacement such as set destroys the
+displaced T instead; replace through an exclusive element reference returns it.
 
 Index syntax `container[index]` denotes a checked element place. Acquiring Copy
 T copies; use `&container[index]` or `&mut container[index]` for borrowing. It
@@ -668,10 +679,42 @@ and receiver evaluate once. Initially indexing is for array/list/slice storage;
 no user-defined indexing protocol is silently introduced with different lifetimes.
 All such operations retain checked bounds and real loans.
 
+Indexing an owned array/list borrows that owner's storage. Indexing through an owned
+Slice/SliceMut descriptor instead accesses its described external region: the result
+may use its data origin, preserving every incoming ancestor dependency, without
+borrowing the local descriptor slot merely to retain its metadata. An immutable
+SliceMut binding can grant exclusive element access; var is needed to replace the
+descriptor, not mutate its elements. A descriptor obtained through a receiver borrow
+still has that short data origin and ancestry. This does not lengthen a reborrow.
+Receiver-borrowing get/get_mut retain their declared receiver origin; replacing direct
+indexing with such a method is not automatically an equivalent origin contract.
+
 Element loans prevent conflicting replacement, movement, growth, or destruction.
-Different dynamic indexes alone do not prove independence. Checked split_at_mut
-and disjoint-access operations establish actual disjoint child regions, including
-empty sides, without deriving rights from origin names.
+Different dynamic indexes alone do not prove independence. The standard consuming
+split has this contract, with the ordinary well-formedness of its input:
+
+```vero
+impl['data, T] SliceMut['data, T] where T: 'data {
+    pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T]
+    pub fn into_split_at_mut(self: Self, mid: Usize) -> (Self, Self)
+}
+```
+
+Require mid <= len, otherwise trap before forming child addresses. Consume a ready
+descriptor and return regions [0,mid) and [mid,len), jointly usable with the same
+data origin, invariant T, and all incoming storage ancestry. No output borrows the
+consumed descriptor's former slot. The split allocates nothing and neither clones,
+moves nor destroys any T. Empty endpoints are valid; zero-sized elements remain
+distinct logical positions even when numeric addresses coincide. Empty regions provide no element permission.
+For a shorter receiver-bound split, compose view_mut().into_split_at_mut(mid);
+no separate borrowed split alias or privileged origin extension is required.
+
+This operation plus ordinary indexing suffices for a source mutable iterator: take
+its ready remainder out of Option with replace, consume-split one element, borrow
+that element through the owned head descriptor, and reinstall only the disjoint
+tail. The suspended head descriptor may undergo plain implicit cleanup; it must
+not be acquired again while its returned child remains needed. The continuing
+iterator never contains the old whole descriptor.
 
 PushError[T] is an ordinary public-field record `{ item: T, error: AllocationError }`
 without its own Drop. On success the prepared item belongs to exactly one list
@@ -765,8 +808,18 @@ rewriting them must preserve those regions.
 
 `for pattern in expression` uses IntoIterator, then Iterator.next through an
 exclusive borrow of the iterator. Evaluate/acquire the iterable once; scope each
-item/binding to its iteration; drop the iterator on all ordinary exits. `&items`
-and `&mut items` select borrowed iteration through normal implementations. A
+item/binding to its iteration; drop the iterator on all ordinary exits. For Array
+and List, owning IntoIterator yields T after ordinary acquisition; &items yields &T
+and &mut items yields &mut T. Standard collection/slice iteration visits elements
+in increasing logical-index order. A shared slice value yields references with its
+data origin; a consumed exclusive slice yields exclusive references with its data origin.
+Standard iterator construction reuses the List allocation or holds the Array inline,
+without an additional heap allocation; relocating an inline array may move many bytes.
+An owning iterator owns unyielded elements and destroys them in increasing remaining
+logical-index order on early exit. Yielded values belong to their new owners, not
+that iterator. Borrowed iteration never destroys referent elements, and retained
+items keep the backing owner borrowed even after iterator cleanup. These are normal
+IntoIterator implementations, not extraction through an indexed borrowed place. A
 Lender tied to each invocation is a different interface: use next with while-let
 or a scoped callback, not overloaded for-protocol guessing. Its rejected item and
 cleanup must end before reborrowing in the next iteration.

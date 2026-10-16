@@ -1,0 +1,20 @@
+# Design-only source; see README.md. Not currently runnable.
+
+pub struct Watched['counter, T] {
+    pub value: T,
+    counter: &'counter mut Usize,
+}
+
+impl['counter, T] Watched['counter, T] {
+    pub fn new(value: T, counter: &'counter mut Usize) -> Self {
+        Self { value, counter }
+    }
+
+    pub fn drop_count(self: &Self) -> Usize { *self.counter }
+}
+
+impl['counter, T] Drop for Watched['counter, T] {
+    fn drop(self: &mut Self) -> Unit {
+        *self.counter = *self.counter + 1
+    }
+}

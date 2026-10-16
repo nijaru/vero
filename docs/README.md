@@ -21,6 +21,9 @@ as currently executable. Research and old commits do not override these owners.
 - **Stress the chosen borrowing model:** [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md)
   contains design-only library/driver source and refactoring/failure mutations, not
   compiler support or execution evidence.
+- **Stress collection ownership:** [row-store source](specimens/row-store/README.md)
+  combines retained mutable elements, owned remainders, initialized optional slots,
+  and fallible array construction. It is design-only, not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
   Compare their source and refactorings against the chosen Vero contract; external

@@ -219,6 +219,25 @@ Choose new language features only for a concrete improvement across those uses.
   secondary release errors only on Body/Drain/Flush stages, not on primary Release.
   Stage tags do not prove resource release, and each progress count retains its own
   input/layer coordinate rather than authorizing whole-operation replay.
+- The [row-store design program](../docs/specimens/row-store/README.md) makes the
+  mutable-slice split's consuming receiver explicit. Its ordinary source iterator
+  retains only a disjoint remainder, so generic callers keep successive elements
+  and use them after iterator cleanup. Receiver-borrowing getters/splits instead
+  publish a shorter loan; they are not interchangeable merely because backing lives
+  longer. One checked consuming split plus owned-descriptor indexing suffices here,
+  without a second split-first primitive or privileged iterator implementation.
+- Owned array iteration and Array[Option[T],N] solve different extraction tasks:
+  surrender an owner and retain its remainder, or preserve explicit initialized
+  vacancies at a per-slot representation cost. Neither needs affine indexed holes
+  or new array-pattern syntax in this program. A safe Rust 1.99.1 counterfactual
+  exercised disjoint retained elements, actual payload transfer, owning/borrowed
+  iterator cleanup, factory captures and logical zero-sized elements at O0/O2.
+  Its fallible-array reference used initialized Option slots, not a claim about a
+  built-in try_from_fn implementation or Vero's representation. Cell/atomic counters
+  were live safe instrumentation, not a new Vero sharing facility. Receiver-getter,
+  lending-second-call, dynamic-index and suspended-parent controls rejected for
+  their intended borrowing/move reasons. The copied Rust comparison still passed
+  45/45 in both builds; committed ports/goldens and compiler support are unchanged.
 - Noncopyable ownership is useful without being a lifetime proof: Swift and C++
   transfer actual refused resources and completion results, while their generation
   checks and retained backing supply different view guarantees. Haskell's scoped IO

@@ -1,0 +1,48 @@
+# Design-only source; see README.md. Not currently runnable.
+
+pub struct Elements['data, T] where T: 'data {
+    remaining: Option[SliceMut['data, T]],
+}
+
+impl['data, T] Elements['data, T] where T: 'data {
+    pub fn new(data: SliceMut['data, T]) -> Self {
+        Self { remaining: Some(data) }
+    }
+}
+
+impl['data, T] Iterator for Elements['data, T] where T: 'data {
+    type Item = &'data mut T
+
+    fn next(self: &mut Self) -> Option[Self.Item] {
+        let rest = match replace(&mut self.remaining, None) {
+            Some(rest) => { rest },
+            Option.None => { return None }
+        }
+
+        if rest.len() == 0 { return None }
+
+        let (head, tail) = rest.into_split_at_mut(1)
+        let item: &'data mut T = &mut head[0]
+        self.remaining = Some(tail)
+
+        Some(item)
+    }
+}
+
+pub fn peel[I: Iterator](var iterator: I) -> (Option[I.Item], I) {
+    let first = iterator.next()
+    (first, iterator)
+}
+
+pub fn take_two[I: Iterator](var iterator: I) -> Option[(I.Item, I.Item)] {
+    let first = match iterator.next() {
+        Some(item) => { item },
+        Option.None => { return None }
+    }
+    let second = match iterator.next() {
+        Some(item) => { item },
+        Option.None => { return None }
+    }
+
+    Some((first, second))
+}

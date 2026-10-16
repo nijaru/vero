@@ -259,6 +259,16 @@ Fields reached through references, Box, indexes, or unknown representation are n
 owned-record paths. Returning an extracted child must remain compatible with a
 remaining guard's external accesses and destruction.
 
+The [row-store program](specimens/row-store/README.md) compares two initialized
+collection designs. Consuming an Array/List into its iterator transfers ownership
+of unyielded elements; a generic peel returns the actual first Item and remaining
+iterator. Dropping that remainder destroys only its still-owned elements, not the
+returned item. In a continuing Array[Option[T],N], replace of one indexed Option
+with None returns the actual selected owner without leaving an uninitialized slot.
+Whole Drop-bearing elements may transfer through these operations; moving a non-Copy
+field out of the Drop-bearing element still rejects. Array/slice patterns or indexed
+partial-initialization exceptions are not required by this program.
+
 ## Call interruption and prepared storage
 
 ```vero
@@ -448,7 +458,22 @@ not reservation formation.
 
 An ordinary mutable iterator must support retaining two successive disjoint items.
 Use owned remainder state plus checked splitting; different runtime indexes alone
-do not prove disjointness. Its Item is independent of this invocation's self loan.
+do not prove disjointness. Its Item is independent of this invocation's self loan. The complete
+[row-store cursor and caller](specimens/row-store/README.md) require this through
+generic Iterator-only wrappers, not just a direct concrete next call. Dispose the
+iterator and continue using its first two references; the backing owner must remain
+borrowed until those actual retainers end. Borrowed iterator cleanup destroys no
+referent element.
+
+The cursor consumes a ready SliceMut with into_split_at_mut, borrows the head via
+owned-descriptor indexing for its data origin, and reinstalls only the disjoint tail.
+The old head may undergo plain implicit cleanup, but acquiring that suspended
+descriptor must reject. Returning head.get_mut(0) for the long data origin also
+rejects: that method publishes a receiver-bound loan. An owned-descriptor free
+helper with the explicitly long output is an equivalent abstraction, not a private
+body privilege. Consuming a shorter reborrow preserves its incoming ancestry.
+Checked separation includes empty endpoints and logical zero-sized elements;
+unequal dynamic indexes or numeric addresses are not the proof.
 
 A buffer-reusing lender must instead keep each result tied to that invocation.
 The following generic filter is an accepted relationship, including cleanup of
@@ -726,6 +751,17 @@ without requiring Copy/static, allocating an error message, or running the item'
 destructor inside refusal reporting. Existing owner/content/capacity remain unchanged.
 Metadata allocation failure must have the same publication discipline as payload
 failure. Later ordinary error disposal runs the item's actual destructor.
+
+Array.try_from_fn in the [row-store source](specimens/row-store/main.vro) builds
+Drop-bearing elements with disjoint borrowed counters, then returns an actual
+refused element as E. Destroy the initialized prefix in increasing index order,
+then clean up the factory environment while protecting E. Never dispose or replace
+that actual error payload merely to make cleanup type-check. The refused element
+remains live until its caller's disposal. Parent counters remain inaccessible while
+retained; observing through the held element's shared receiver is distinct.
+At N=0, no element factory call occurs, but acquisition and cleanup of an owning
+capture still occur once. A zero-sized Drop-bearing T likewise has logical yield/
+destruction counts even when no distinct element addresses can be observed.
 
 Reserve must cover all promised insertions, including metadata and zero-sized
 logical elements. A native injected allocator refusal, not only capacity overflow,

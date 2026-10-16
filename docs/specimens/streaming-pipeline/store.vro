@@ -37,6 +37,12 @@ impl[T] Bounded[T] {
     pub fn new(limit: Usize) -> Self { Self { items: List[T].new(), limit } }
 
     pub fn items(self: &Self) -> &List[T] { &self.items }
+
+    pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T] {
+        self.items.view_mut()
+    }
+
+    pub fn into_items(self: Self) -> List[T] { self.items }
 }
 
 impl[T] Store[T] for Bounded[T] {
