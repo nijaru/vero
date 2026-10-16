@@ -602,6 +602,10 @@ Interleaved expression/lexical regions preserve prepared owners on early exits.
 Wildcards/remainders dispose at pattern completion; named `_guard` bindings retain
 lexical lifetime. A plain `let _` discard ends at its full expression.
 
+The complete [temporary-region contract](core-design.md#full-expressions-and-control-heads),
+including all accepted pattern-control forms and their pre-body cleanup, remains
+migration work. These existing cleanup mechanics do not qualify that whole contract.
+
 A defining module may implement the compiler-known Drop trait with
 `fn drop(self: &mut Type) -> Unit`. It makes the type affine and runs before automatic
 field/payload cleanup. The hook owns an exclusive descriptor to the exact dying

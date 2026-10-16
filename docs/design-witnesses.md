@@ -122,6 +122,116 @@ remain until their lexical cleanup. This intentionally differs from the old comp
 Preserve field-order disposal and reject an ignored guard whose cleanup conflicts
 with a surviving result/field borrow; do not skip the destructor to accept the code.
 
+## Temporary regions and control heads
+
+```vero
+struct TempGuard['a] { count: &'a mut I64, value: I64 }
+
+impl['a] Drop for TempGuard['a] {
+    fn drop(self: &mut Self) -> Unit { *self.count = *self.count + 1 }
+}
+
+impl['a] TempGuard['a] {
+    fn peek(self: &Self, present: Bool) -> Option[&I64] {
+        if present { Some(&self.value) } else { None }
+    }
+
+    fn checked(self: &Self) -> Result[&I64, Unit] { Ok(&self.value) }
+
+    fn ready(self: &Self) -> Bool { self.value == 7 }
+}
+
+fn temporary(count: &mut I64) -> TempGuard {
+    TempGuard { count, value: 7 }
+}
+
+fn read_optional(value: Option[&I64]) -> I64 {
+    match value {
+        Some(view) => { *view },
+        Option.None => { 0 }
+    }
+}
+
+fn head_count(present: Bool) -> I64 {
+    var count: I64 = 0
+    if let Some(_) = temporary(&mut count).peek(present) {
+        count
+    } else {
+        count
+    }
+}
+
+fn through_call() -> I64 {
+    var count: I64 = 0
+    let value = read_optional(temporary(&mut count).peek(true))
+    value + count
+}
+
+fn named_region() -> I64 {
+    var count: I64 = 0
+    let value = {
+        let owner = temporary(&mut count)
+        match owner.peek(true) {
+            Some(view) => { *view },
+            Option.None => { 0 }
+        }
+    }
+    value + count
+}
+
+fn success_payload() -> Result[I64, Unit] {
+    var count: I64 = 0
+    let value = *temporary(&mut count).checked()?
+    Ok(value + count)
+}
+```
+
+Expected: head_count returns 1 for both inputs; through_call and named_region
+return 8; success_payload returns Ok(8). The public peek/checked results borrow the
+Guard storage through self, not the independent counter origin. Caller acceptance
+must not derive a stronger relationship from these particular bodies.
+
+Change the head_count success pattern to Some(view) and read `*view` in the body:
+reject because header cleanup destroys its temporary owner first. In contrast,
+through_call holds the caller's auxiliary owner throughout read_optional; the
+callee's match head cannot clean that caller-owned region. named_region shows the
+explicit owning scope needed to inline the match without retaining the Guard longer.
+Hoisting owner out of that block would retain its cleanup borrow across the final
+count read and reject. Likewise `read_optional({ temporary(&mut count).peek(true) })`
+rejects at the block-tail boundary. Parentheses alone do not introduce that boundary.
+
+Match `temporary(&mut count).ready()` and read count in either arm: accept with 1,
+just as for a Bool if condition. Lazy `&&`/`||` operands finish their own auxiliaries;
+`temporary(&mut count).ready() && count == 1` accepts with true. A skipped operand
+constructs no guard. Inserting/removing parentheses or formatting must change none
+of these cleanup points.
+
+Also use a guard with an exclusive Option slot whose Drop clears it. Select Some(_)
+through its borrowed view while the slot is Some, then match the original slot in
+the body. The outer Some arm stays selected, but the inner match must observe None.
+Head cleanup invalidates the old storage refinement; it cannot retest the head or
+reuse a stale tag proof. Binding and later reading a payload reference invalidated
+by that cleanup must reject instead.
+
+Selecting Some(g) from `Some(temporary(&mut count))` instead transfers the actual
+Guard into g. It remains owned through the body; a count read before its ordinary
+cleanup rejects. Selecting Some(_) destroys that owned Guard before the body.
+For a hook-free pair temporary, moving its payload through an owned field edge
+leaves sibling cleanup at the head boundary. The payload survives only if that
+cleanup is compatible; a custom-Drop ancestor still prevents such extraction.
+
+A temporary descriptor wrapper can supply a copied reference into independently
+valid external data. An explicit `fn get['data](window: &Window['data]) -> &'data I64`
+relationship may survive that wrapper's cleanup; a result tied to window storage does
+not. Check the actual data/storage dependencies rather than forbidding every
+reference obtained from a temporary expression.
+
+On a failing `?`, protect the actual outgoing error before crossed cleanup, cancelling
+only abandoned call reservations first. An error borrowing head-local storage must
+not escape; an actual owner moved into the error must not be destroyed twice.
+Ending a head or destroying an unknown resource may publish borrowing into surviving
+storage, so neither establishes automatic release of its backing loans.
+
 ## Partial ownership and repair
 
 ```vero
@@ -518,7 +628,10 @@ they do not create hidden scope/lifetime extension. Formatter changes preserve t
 explicit disposal, parentheses, and ownership. Unknown attributes fail closed.
 
 For representative helper extraction, generic wrapping, and callback substitution,
-compare acceptance from the same public contract. Diagnostics must explain real
+compare acceptance from the same public contract and preserved ownership regions.
+Inlining a call's internal match, adding a block around a borrowed temporary result,
+or hoisting a named owner can change those regions and destruction timing; these
+are not behavior-preserving refactors by syntax alone. Diagnostics must explain real
 borrow/move/cleanup causes with related locations. A valid new API may require an
 explicit reference or view; adding a clone, box, unsafe escape, or deleted behavior
 is not an unacknowledged successful repair.

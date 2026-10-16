@@ -439,7 +439,9 @@ No borrowed local owner, owned parameter destroyed by the function, temporary
 capture, or anonymous preparation slot may escape. A temporary can support
 immediate expression-local use; retaining its view in a binding does not retain
 the temporary. Independently valid copied descriptors and transferred owners may
-escape. Lifetime inference considers all uses, not merely the first initializer.
+escape. The syntactic cleanup regions in section 8 determine which immediate use
+is possible; neither expected types nor later uses extend them. Lifetime inference
+considers all uses, not merely the first initializer.
 
 ### Modular call and destruction boundary
 
@@ -737,8 +739,11 @@ wildcard never destroys a referent. Discarded-component cleanup must be compatib
 with named extracted results. This changes current anonymous-binding timing and
 requires deliberate caller/test migration.
 
-Arms are braced, exhaustive, and do not fall through. A final wildcard or whole
-binding covers remaining cases; duplicates and later arms diagnose. Exhaustive
+Arms are braced, exhaustive, and do not fall through. Test candidate patterns
+without provisional binding transfers or destruction; only a completely selected
+pattern acquires its bindings and disposes of ignored components. A failed attempt
+must leave the acquired scrutinee available for later candidates. A final wildcard
+or whole binding covers remaining cases; duplicates and later arms diagnose. Exhaustive
 named arms retain diagnostics when a variant is added. Impossible arms still
 undergo source checking but contribute no continuing type/state. Pattern guards
 are not part of this first contract; do not invent move/rollback semantics for them.
@@ -754,6 +759,8 @@ and `continue 'outer` select the nearest matching enclosing loop. Labels are not
 block expressions. `if let` and
 `while let` are single-pattern match/control elaborations: scrutinee acquisition,
 failed-pattern cleanup, and successful binding scopes follow the same rules.
+Their control-head regions finish before body/else/exit as specified in section 8;
+rewriting them must preserve those regions.
 
 `for pattern in expression` uses IntoIterator, then Iterator.next through an
 exclusive borrow of the iterator. Evaluate/acquire the iterable once; scope each
@@ -1182,6 +1189,70 @@ Unbound temporaries drop in reverse completion order at their full expression.
 Explicit wildcard disposal follows section 5, rather than creating unnamed long-lived
 locals. Shadowing does not accelerate old-owner cleanup.
 
+### Full expressions and control heads
+
+A full expression is a syntactic cleanup region, not every nested expression.
+Unbound auxiliary owners belong to the region in which they are created; their
+remaining initialized contents are destroyed in reverse completion order when it
+ends. Transferring an owner into a named binding, result, callee parameter, or the
+hidden for-loop iterator removes it from that auxiliary cleanup. The new owner
+follows its own cleanup rules. Copying a descriptor is not such a transfer of its
+referent or a way to retain the referent's temporary owner.
+
+| Region | Normal completion boundary |
+|---|---|
+| Declaration initializer and pattern setup | After acquiring named bindings and disposing ignored components, before the following statement |
+| Expression statement | After evaluating/disposing its result |
+| Assignment | After RHS acquisition, destination evaluation, displaced cleanup, and installation; the RHS is not a separate early-cleanup region |
+| Block tail | After acquiring the block result, before remaining block-local cleanup and leaving the block |
+| Return/break operand | After protecting the outgoing value, as the ordered exit cleanup below runs |
+| Control head | After selecting the branch/pattern and preparing its bindings, before entering body, else, or loop exit |
+| Each evaluated `&&`/`||` operand | After obtaining its Bool, before the short-circuit decision/next operand |
+
+Control heads are the Bool conditions of if/while; the scrutinees and pattern setup
+of match/if-let/while-let; and for-loop iterator setup. On a successful pattern,
+acquire bindings and perform specified residual-component disposal before cleaning
+head auxiliaries. Those named bindings remain in their ordinary arm/iteration
+scope. On failed if-let/while-let, destroy the acquired scrutinee and head auxiliaries
+before else/loop exit. Never destroy a scrutinee between failed match candidates.
+For setup acquires the hidden iterator before auxiliary cleanup; it then remains
+owned through the loop. Every iteration has its own item/binding scope.
+Freeze the head's Bool or selected alternative before cleanup. Destruction can
+change continuing storage and invalidate its refinements; it does not reevaluate
+the head or choose a different arm. Named results must remain compatible with
+those effects.
+
+Control heads have this boundary even when nested inside a larger expression or
+call argument. Finishing an inner region cleans only its own auxiliaries, not an
+outer call's earlier prepared arguments or owners. Other ordinary operands,
+constructor inputs, call arguments, successful `?`, and pipes do not introduce
+new full-expression boundaries. In particular, an ordinary argument's temporary
+owner remains through the whole invocation, not merely its argument evaluation.
+Transferred callee parameters still undergo that callee's ordinary cleanup.
+Parentheses alone add no region; a block tail does. Unevaluated branches and lazy
+operands create no owners to clean up.
+
+A borrowed view of a head-local owner cannot be used in the selected body after
+that owner is destroyed. Name the owner in an explicit surrounding scope instead.
+Moving an actual owner into a selected binding is different: it survives as that
+binding, not by temporary lifetime extension. A copied descriptor with independently
+valid external data may survive auxiliary cleanup when its public relationship and
+actual dependencies permit it. Residual and auxiliary destruction must remain
+compatible with every retained result/binding's uses and cleanup; do not skip a
+hook, extend a region, or infer early destruction to accept the program.
+
+These rules deliberately make `if condition` and `match condition` clean their
+head auxiliaries before branch code, even for a copied Bool. They also mean that
+inlining a helper's internal match at a call site can change regions: an argument's
+owner can live through that helper call but not through a new caller-side match
+head. Preserve ownership with a named owner and a suitably bounded block when
+claiming that refactor preserves behavior. Hoisting the owner to a larger lexical
+scope may retain a resource longer; it is not an equivalent repair by default.
+Cleanup can publish a ready borrowed resource into continuing storage. Ending a
+head therefore does not establish that all its backing loans have ended.
+
+### Interrupted preparation and destruction
+
 Prepared operands are retained until transferred, invocation/result preparation
 finishes, or their call is abandoned. Interleaved lexical/expression regions unwind
 innermost first. Return/break acquisition occurs before remaining cleanup; cleanup
@@ -1347,8 +1418,11 @@ its descriptor is Copy; use an explicit independent copy when overlap is intende
 
 Result[T,E] and Option[T] are ordinary library enums with resolved identities.
 Explicit Ok/Err construction is required. `?` acquires Result, extracts success,
-or returns exactly the enclosing error type. It cannot extract an affine owner
-from a shared Result. map_err and consuming matches provide explicit conversion;
+or returns exactly the enclosing error type. Success extracts the actual payload
+inside the surrounding expression region; it does not introduce a match-style
+control-head cleanup boundary. Failure prepares the outgoing error before crossing
+cleanup regions and abandoning calls, under section 8. Cleanup must not invalidate
+that error. It cannot extract an affine owner from a shared Result. map_err and consuming matches provide explicit conversion;
 no implicit From conversion, success lifting, inferred error union, universal
 boxed error, or unwinding exception policy is introduced. Propagation targets the
 enclosing function/closure, not a loop or arbitrary block. There is no Option `?`

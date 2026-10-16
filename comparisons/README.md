@@ -163,6 +163,15 @@ Choose new language features only for a concrete improvement across those uses.
   once, like an ordinary method. This retains actual-environment lending, generic
   forwarding, and independent capture permissions; it does not infer access from
   body use or expected types. See the [callable witnesses](../docs/design-witnesses.md#closures-and-opaque-adapters).
+- [Rust's temporary-scope rules](https://doc.rust-lang.org/reference/destructors.html#temporary-scopes)
+  distinguish Bool heads, match scrutinees and pattern-condition scopes. Vero instead
+  chooses auxiliary cleanup before every control-flow body, after transferring
+  selected owners. This avoids incidental guard retention in branch code, but an
+  arm consuming a borrowed temporary view needs a named owner and an explicit scope.
+  Ordinary call arguments retain their owners through invocation; therefore inlining
+  a helper's match or inserting a block is not automatically lifetime-preserving.
+  The [temporary-region witnesses](../docs/design-witnesses.md#temporary-regions-and-control-heads)
+  cover both that cost and successful `?` remaining inside its surrounding expression.
 - Real stale-view controls keep all storage alive and show later mutation through an
   old view. This is a protocol difference, not a manufactured dangling-pointer test.
 - Nominal protocol intent matters: Go's short-success writer uses WriteSome so it
