@@ -55,15 +55,16 @@ fn library_cli_checks_imports_but_native_output_requires_root_main() {
             .env("RUSTC", directory.as_ref().join("unavailable-rustc"))
             .output()
             .unwrap();
-        expect(
-            &rejected,
-            1,
-            b"",
-            format!(
-                "{}:1:1: N002: native output requires a main function in the root module\n",
-                library.display()
-            )
-            .as_bytes(),
+        assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+        assert!(rejected.stdout.is_empty(), "{rejected:?}");
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(
+            stderr.contains("N002: native output requires a main function in the root module"),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("1 | import \"dependency.vro\" as dependency"),
+            "{stderr}"
         );
         assert_eq!(std::fs::read(&output).unwrap(), b"existing executable");
     }

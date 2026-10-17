@@ -54,12 +54,31 @@ pub fn expect(output: &Output, status: i32, stdout: &[u8], stderr: &[u8]) {
     assert_eq!(output.status.code(), Some(status), "{output:?}");
     assert_eq!(output.stdout, stdout, "{output:?}");
     // Native controls exercise runtime behavior; unused-value warnings have
-    // separate checker coverage and do not change successful execution.
+    // separate checker coverage and do not change successful execution. Skip a
+    // whole diagnostic block, including its source excerpt and related lines.
     let mut filtered = Vec::new();
+    let mut skipping = false;
     for line in output.stderr.split_inclusive(|&byte| byte == b'\n') {
-        if !line.windows(4).any(|window| window == b"W001") {
+        let text = String::from_utf8_lossy(line);
+        if text.contains("W001") {
+            skipping = true;
+            continue;
+        }
+        if skipping && diagnostic_header(&text) {
+            skipping = false;
+        }
+        if !skipping {
             filtered.extend_from_slice(line);
         }
     }
     assert_eq!(filtered, stderr, "{output:?}");
+}
+
+fn diagnostic_header(line: &str) -> bool {
+    line.rsplit(": ").next().is_some_and(|rest| {
+        let code = rest.split(':').next().unwrap_or("");
+        code.len() == 4
+            && code.as_bytes()[0].is_ascii_uppercase()
+            && code.as_bytes()[1..].iter().all(u8::is_ascii_digit)
+    })
 }

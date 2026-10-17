@@ -115,6 +115,7 @@ pub(super) struct FunctionChecker<'a> {
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, cleanup::Temporary>,
     live: BTreeSet<usize>,
+    moved_at: BTreeMap<usize, Span>,
     loans: Loans,
     capabilities: capabilities::Frame,
     inference: Inference,
@@ -176,6 +177,7 @@ impl<'a> FunctionChecker<'a> {
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
             live: BTreeSet::new(),
+            moved_at: BTreeMap::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
             inference: Inference::with_numbers(numbers),
@@ -393,10 +395,10 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         self.conflict(place, true, value.span)?;
-        self.states
-            .get_mut(&place.local().expect("whole owned place"))
-            .expect("binding")
-            .initialization = Initialization::Uninitialized;
+        let local = place.local().expect("whole owned place");
+        self.states.get_mut(&local).expect("binding").initialization =
+            Initialization::Uninitialized;
+        self.moved_at.insert(local, value.span);
         let mut value = self.acquisition(value, ExprKind::Move);
         self.retain_temporary(&mut value);
         Ok(value)
@@ -429,11 +431,15 @@ impl<'a> FunctionChecker<'a> {
                     ));
                 }
                 if !state.initialization.is_initialized() {
-                    return Err(Diagnostic::new(
+                    let diagnostic = Diagnostic::new(
                         span,
                         "B001",
                         format!("{} was moved", self.locals[id].name),
-                    ));
+                    );
+                    return Err(match self.moved_at.get(&id) {
+                        Some(moved) => diagnostic.related(*moved, "moved here"),
+                        None => diagnostic,
+                    });
                 }
             }
         }
