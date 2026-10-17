@@ -73,10 +73,10 @@ pub fn interrupted(target: &mut totals.Totals, number_drops: &mut Usize,
 pub fn abandoned_callable(held_drops: &mut Usize, first_drops: &mut Usize,
     trace: &mut Trace) -> Result[U64, NumericError] {
     let held = operators.Number.new(7, held_drops)
-    let consume = move fn['a, 'b] [held](
+    let release = consume fn['a, 'b] [held](
         first: operators.Number['a], second: operators.Number['b]) -> U64 {
         first.value + second.value + held.value
     }
-    Ok(consume(first: trace.mark(1, operators.Number.new(19, first_drops)),
+    Ok(release(first: trace.mark(1, operators.Number.new(19, first_drops)),
         second: trace.mark(2, refuse())?))
 }

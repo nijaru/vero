@@ -263,8 +263,8 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
 | Copy-else-shared inferred capture | Always shared; `[x]`/`[var x]` explicitly acquire owned storage |
-| Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `move fn` means consuming invocation only |
-| Body-inferred closure invocation | `fn` shared, `mut fn` exclusive, `move fn` consuming, or explicit Env receiver |
+| Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `consume fn` means consuming invocation only |
+| Body-inferred closure invocation | `fn` shared, `mut fn` exclusive, `consume fn` consuming, or explicit Env receiver |
 
 Migrate the standard library, examples, diagnostics, and tests with each change.
 Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old

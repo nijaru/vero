@@ -227,7 +227,7 @@ fn completion_failure_destroys_success() -> Bool {
     let sink = io.Memory.new(bytes.view_mut(), None, 1)
 
     let failed = match io.with_buffer(io.Buffered.new(sink),
-        move fn [guard](writer) {
+        consume fn [guard](writer) {
             let one: Array[U8, 1] = [9]
             io.write_all(writer, one.view()).map_err(pipeline.Error.Write)?
             Ok(guard)

@@ -209,7 +209,7 @@ replacing the descriptor itself requires a writable slot. `let` is not deep
 immutability. Unmarked T parameters do not read-borrow. The old `mut x: T`,
 `move x: T`, and `move mut x: T` conventions are removed from the intended language.
 There is no general expression or capture `move` needed to select acquisition.
-The `move fn` prefix means consuming invocation of an environment, not construction
+The `consume fn` prefix means consuming invocation of an environment, not construction
 of that environment.
 
 ```vero
@@ -1275,7 +1275,7 @@ function-pointer type can prefix its invocation contract with `for['a, ...]`; it
 result and parenthesized domain use the same callable rules.
 A standalone `fn(I64) -> Bool` type is an environment-free Copy function pointer;
 in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standalone
-`mut fn`/`move fn` erased value types do not exist; use a generic bound or an opaque
+`mut fn`/`consume fn` erased value types do not exist; use a generic bound or an opaque
 concrete return. Explicit-Env receiver contracts likewise belong to callable
 literals, bounds, and opaque bounds, not standalone erased function-pointer types.
 A named generic function resolves every type/const declaration parameter under
@@ -1326,7 +1326,7 @@ allocation, or altered destruction. This is an internal ABI, not public C/Vero A
 A closure is a concrete anonymous environment plus an ordinary call contract.
 Capture slots are lexical bindings, not publicly projectable/destructurable record
 fields, including through an explicit environment receiver.
-Write `fn`, `mut fn`, or `move fn`, an optional origin binder list, an optional
+Write `fn`, `mut fn`, or `consume fn`, an optional origin binder list, an optional
 capture list, parameters, optional result/domain annotations, then its body:
 `fn['call] [value](item: &'call T) -> R { ... }` illustrates the order.
 An explicit origin binder list is nonempty and contains only origins; it precedes
@@ -1366,14 +1366,14 @@ the same rule in literals, bounds, and opaque bounds:
 |---|---|
 | `fn(args)` without explicit self | Shared `&Env` |
 | `mut fn(args)` without explicit self | Exclusive `&mut Env` |
-| `move fn(args)` without explicit self | Own Env |
+| `consume fn(args)` without explicit self | Own Env |
 | `fn(self: &Env, args)` | Shared, with an explicit receiver relationship |
 | `fn(self: &mut Env, args)` | Exclusive, with an explicit receiver relationship |
 | `fn(self: Env, args)` | Own Env |
 
 With an explicit receiver, write only `fn`; the distinguished first self parameter
 must have type Env, &Env, or &mut Env, with optional reference origins. Do not combine
-`mut fn` or `move fn` with explicit self, even when the declarations would agree.
+`mut fn` or `consume fn` with explicit self, even when the declarations would agree.
 Without explicit self the prefixes are shorthand; they do not supply an output
 origin candidate. The body and expected contract never strengthen invocation access
 or change captures.
@@ -1865,7 +1865,7 @@ enum OutputError[E] {
 }
 fn with_output[U, E, F](var output: BufferedOutput, body: F)
     -> Result[U, OutputError[E]]
-where F: for['w] move fn(writer: &'w mut BufferedOutput)
+where F: for['w] consume fn(writer: &'w mut BufferedOutput)
     -> Result[U, E]
 ```
 

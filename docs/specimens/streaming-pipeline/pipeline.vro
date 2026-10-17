@@ -94,7 +94,7 @@ impl[S: stream.Source] Processor[S] {
         sink: W,
     ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
         io.with_buffer(io.Buffered[W].new(sink),
-            move fn [self, target](output: &mut io.Buffered[W])
+            consume fn [self, target](output: &mut io.Buffered[W])
                 -> Result[Report, Error] {
                 let minimum = self.config.minimum
                 let select = fn(record: &stream.Record) -> Bool {

@@ -192,7 +192,7 @@ pub enum OutputError[W: Writer, E] {
 
 pub fn with_buffer[W: Writer, U, E, F](var output: Buffered[W], body: F)
     -> Result[Completed[U, W], OutputError[W, E]]
-where F: for['w] move fn(writer: &'w mut Buffered[W]) -> Result[U, E] {
+where F: for['w] consume fn(writer: &'w mut Buffered[W]) -> Result[U, E] {
     let value = body(&mut output).map_err(OutputError.Body)?
     let sink = output.into_flushed().map_err(OutputError.Completion)?
 

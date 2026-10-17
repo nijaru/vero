@@ -115,7 +115,7 @@ specialized Copy type must not choose a different capture policy.
 ### Infer stronger invocation or writable capture storage
 
 Without an explicit self receiver, fn cannot consume a captured non-Copy owner
-merely because its body needs to; write move fn. With an explicit receiver, write
+merely because its body needs to; write consume fn. With an explicit receiver, write
 `fn [value](self: Env)` for that owning contract. Do not combine a mut/move prefix
 with explicit self. Neither form chooses access from body use.
 

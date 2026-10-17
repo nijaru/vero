@@ -346,11 +346,11 @@ fn consumed_environment() -> Bool {
     var first_drops: Usize = 0
     var second_drops: Usize = 0
     let held = operators.Number.new(7, &mut held_drops)
-    let consume = move fn['a, 'b] [held](
+    let release = consume fn['a, 'b] [held](
         first: operators.Number['a], second: operators.Number['b]) -> U64 {
         first.value + second.value + held.value
     }
-    let value = consume(second: operators.Number.new(23, &mut second_drops),
+    let value = release(second: operators.Number.new(23, &mut second_drops),
         first: operators.Number.new(19, &mut first_drops))
     value == 49 && held_drops == 1 && first_drops == 1 && second_drops == 1
 }

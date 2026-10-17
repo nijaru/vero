@@ -882,7 +882,7 @@ I64 before the second call permits reuse; keeping the first returned reference
 needed across the second exclusive call rejects. A nominal public inherent call
 method with the same receiver/result contract supplies the same bound. Prefix
 shorthand remains valid when self is omitted, but `mut fn(self: &mut Env)` and
-`move fn(self: Env)` must reject as duplicate invocation-access declarations.
+`consume fn(self: Env)` must reject as duplicate invocation-access declarations.
 
 Omitting above's capture list rejects a borrow of its dead parameter slot even though
 I64 is Copy. A local omitted-list predicate likewise blocks changing a still-needed
@@ -1085,7 +1085,7 @@ fn finish_held[U, W: io.Writer](value: U, output: io.Buffered[W])
 
 fn produce_held[U, W: io.Writer, E, F](var output: io.Buffered[W], body: F)
     -> Result[io.Completed[U, W], RunError[U, W, E]]
-where F: for['w] move fn(writer: &'w mut io.Buffered[W]) -> Result[U, E] {
+where F: for['w] consume fn(writer: &'w mut io.Buffered[W]) -> Result[U, E] {
     let value = body(&mut output).map_err(RunError.Body)?
     finish_held(value, output).map_err(RunError.Incomplete)
 }
