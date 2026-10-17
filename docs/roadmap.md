@@ -154,10 +154,11 @@ the full hidden-effect boundary, unknown destruction, or redesigned matching.
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
 activation, no first-class reservation value, cancellation before crossed cleanup,
-and genuine retained-loan negatives. Guards remain independent of access authority;
-result-qualified readiness grants no underlying-slot or inverse Result-to-Slot
-privilege. Machine by-address passing does not change source ownership. Do not
-restore nonowning parameter modes or recheck generic source during specialization.
+and genuine retained-loan negatives. Resource guards remain independent of access
+authority; result-qualified readiness grants no underlying-slot or inverse
+Result-to-Slot privilege. Machine by-address passing does not change source
+ownership. Do not restore nonowning parameter modes or recheck generic source during
+specialization.
 
 Complete interface-only DATA and hidden effects beyond the bounded finite caller
 reconstruction, then extend
@@ -180,7 +181,12 @@ specification input or semantic checker merely to support interface review.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
-checks against remaining cleanup. Default consuming match is a breaking change.
+checks against remaining cleanup. Default consuming match is a breaking change. The
+same matching slice includes inclusive integer ranges, alternative patterns, and
+borrowed-binding pattern guards: they share acquisition, exhaustiveness, and
+cleanup rules, so they land together. Narrowed must-use and the general
+unused-value warning land with this slice's diagnostics review, not as separate
+surface changes.
 
 ### Uniform acquisition and ordinary borrowed-part delivery
 
@@ -264,6 +270,8 @@ not just closures with fixed scalar signatures.
 
 Add tuples, named variant payloads, Array[T,N], bounded const expressions, fixed
 operator traits, indexing, and library-based for loops in their dependency order.
+`#[equal]` joins the fixed equality surface with its closed structural
+implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.
 Complete named-argument and pipe elaboration only with their evaluation, acquisition,
 and cleanup rules. Keep new surface tied to the same checked representation.
