@@ -29,7 +29,8 @@ Source is UTF-8; identifiers use ASCII letters/digits/underscores with no leadin
 digit. Braces delimit blocks; indentation is formatting. Newlines or semicolons
 separate statements. A final expression remains the block result with a trailing
 newline; a semicolon discards it subject to must-use checking. Parenthesize multiline
-expressions. Headers permit newlines through types/bounds to the body. Alias targets
+expressions in the current parser; this is an implementation limitation, not a
+semantic or formatting requirement. Headers permit newlines through types/bounds to the body. Alias targets
 may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 

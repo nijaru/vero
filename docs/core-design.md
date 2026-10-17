@@ -50,9 +50,10 @@ or macros. `#[equal]` is a closed structural-equality marker, not a macro;
 [section 6](#specialization-operators-and-interface-identity) owns its generated
 implementation.
 
-Newlines or semicolons separate statements. Outside parentheses and argument or
-type-argument lists, a newline ends a completed expression. Do not infer
-continuation from an operator on the next line. A final newline before `}`
+Newlines or semicolons separate statements. A newline ends a completed expression.
+Line breaking is formatting: the formatter prefers operators at the end of the
+preceding line and may parenthesize a multiline expression. These choices do not
+change evaluation, ownership, or destruction. A final newline before `}`
 preserves the tail value; a semicolon discards it subject to must-use and
 unused-value diagnostics.
 Headers allow newlines until their required body/signature terminator. An alias
@@ -1943,7 +1944,8 @@ its own reservation; the next pipe acquires an actual descriptor. Piping an exis
 only abandoned reservations before crossed cleanup; it preserves actual owners,
 loans, outgoing errors and earlier effects.
 
-Parenthesize multiline chains under the ordinary newline rule. Intermediate owning
+Format multiline chains with parentheses or line breaks that keep the call shape
+clear; this is a formatting preference, not a semantic rule. Intermediate owning
 and borrowed results obey ordinary full-expression and acquisition rules. The
 [named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
 exercise the two preparation orders, label remapping, resource cleanup and cancellation.
