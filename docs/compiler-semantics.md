@@ -75,7 +75,10 @@ The `#[must_use]` attribute marks
 records and enums; owned field/payload and List-element classification propagates
 it, including Result's built-in marker. References do not propagate it. Abstract
 parameters carry no visible marker; applied nominal/result types use their actual
-stored types. Transparent expansion preserves the underlying obligation.
+stored types. Transparent expansion preserves the underlying obligation. This broad
+field/payload propagation is current implementation behavior; the accepted design
+narrows must-use to direct marked nominal and alias positions, without aggregate or
+generic-substitution propagation.
 Expression statements reject inhabited marked types, independently of affinity.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.

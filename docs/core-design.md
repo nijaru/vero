@@ -1987,7 +1987,7 @@ unacknowledged repair. Semantic API changes must be inspectable by humans and to
 No public access-view or narrowed-hook language, general inferred effect-row/authority-
 summary language, transport-only callable protocol, exposure-specific retyping,
 allocation-reusing origin reset, nested higher-rank polymorphism, general associated
-type-level functions, pattern guards, range syntax, user-defined indexing, compound
+type-level functions, pattern guards, range expressions, user-defined indexing, compound
 assignment, implicit conversions, casts, exceptions/unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, !, ~, *, &, and
 &mut; there is no unary plus. Strings have no unescaped newline, character literal,
