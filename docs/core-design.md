@@ -240,7 +240,9 @@ not propagate through aggregate fields, payloads, or generic substitution: ignor
 a value that merely contains a marked field is not diagnosed, and generic code does
 not acknowledge an unused value merely because some instantiation would mark it.
 Affinity alone does not require an otherwise useless binding. Must-use is not proof
-of successful finalization or exactly-once use.
+of successful finalization or exactly-once use. This leaves an unused aggregate that
+contains a marked value undiagnosed; a general unused-value lint is a separate
+diagnostic policy, not must-use propagation.
 
 ### Owned record-field transfers
 
@@ -763,15 +765,17 @@ bitwise operator. Bindings and for loops require irrefutable patterns;
 match/if-let/while-let admit refutable patterns.
 
 An alternative pattern matches when any alternative matches. Every alternative
-binds exactly the same names, with the same types, binding permissions, and
-owned-or-borrowed acquisition kind; a name present in one alternative and absent
-from another diagnoses. Only the selected alternative runs its acquisition and
-residual-discard plan, so siblings discarded by different alternatives may differ.
-Alternatives are tried left to right and the first matching alternative acquires
-the bindings; a nonmatching alternative acquires, moves, and destroys nothing.
-Alternatives nest inside tuples, records, and variant payloads, with `|` binding
-looser than those forms. Overlapping alternatives are allowed and the first match
-wins; they do not introduce fallback or option semantics.
+binds exactly the same names in the same order, with the same types, binding
+permissions, and owned-or-borrowed acquisition kind; a name present in one
+alternative and absent from another, or bound in a different order, diagnoses. Only
+the selected alternative runs its acquisition and residual-discard plan, so siblings
+discarded by different alternatives may differ. Alternatives are tried left to right
+and the first matching alternative acquires the bindings; a nonmatching alternative
+acquires, moves, and destroys nothing. Alternatives nest inside tuples, records, and
+variant payloads, with `|` binding looser than those forms; an alternative used as a
+record-field or positional payload pattern is parenthesized, as in
+`Record { field: (A | B) }`. Overlapping alternatives are allowed and the first
+match wins; they are not duplicate match arms and are not diagnosed.
 
 An inclusive range pattern `low..=high` matches an integer scrutinee in the closed
 interval, using the scrutinee's fixed-width or size type. Both bounds are fixed
@@ -779,7 +783,9 @@ integer literal patterns of that type, including a negated signed literal;
 `low > high` is an empty range. Ranges bind no names, admit no floating values, and
 have no open-ended forms. A size-typed integer match still requires a final
 wildcard/binding because its width is target-dependent. Ranges and alternatives
-participate in ordinary first-match selection and reference matching.
+participate in ordinary first-match selection and reference matching. An
+alternative pattern is irrefutable only when its alternatives jointly cover the
+scrutinee type; `let` and `for` accept it only under that condition.
 
 A local declaration starts with `let pattern` or `var pattern`. The former defaults
 its named leaves to immutable; the latter makes all of them writable. Within a
@@ -1192,10 +1198,13 @@ declaration order; empty variants equal themselves. Comparison short-circuits at
 first unequal field or payload. The implementation compares shared operands and
 copies, moves, or destroys no field. It targets the standard `Equal` identity used
 by `==`, so no import is required. Each field or payload type contributes an
-ordinary conditional `where` requirement for its own `Equal`; a concrete field that
-provably lacks `Equal` diagnoses at the marker, and a generic field does not add a
-bound to the declaration. A manual `Equal` implementation for the same type conflicts
-and diagnoses. `#[equal]` does not derive `PartialOrder`, ordering, hashing,
+ordinary conditional `where` requirement for its own `Equal`; a concrete field with
+no visible `Equal` implementation diagnoses at the marker, and a generic field does
+not add a bound to the declaration. A manual `Equal` implementation that overlaps
+the generated one conflicts and diagnoses. The standard library supplies ordinary
+`Equal` implementations for primitives, tuples, references, Option/Result, and its
+containers under their element requirements; `#[equal]` does not synthesize them for
+library types. `#[equal]` does not derive `PartialOrder`, ordering, hashing,
 formatting, or a heterogeneous `Equal[Rhs]`.
 
 Unary logical ! and binary &&/|| remain Bool operations. A generic arithmetic API

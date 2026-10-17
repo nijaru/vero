@@ -483,10 +483,13 @@ that owner is returned; with neither, `None` is returned. No payload is copied t
 make the alternatives agree.
 
 Rejections: `(Some(value), _) | (_, Some(other))` binds different names;
-`Some(var value) | Some(value)` changes a binding permission; alternatives whose
-`value` types differ; `0.0..=9.0` (no floating ranges); `0..=` (no open ranges);
-a U8 match covering only `0..=9` (missing values); and `0..=256` on U8 (literal out
-of range). `5..=3` is an allowed empty range and contributes no coverage.
+`(Some(left), right) | (right, Some(left))` binds the same names in a different
+order; `Some(var value) | Some(value)` changes a binding permission; alternatives
+whose `value` types differ; `0.0..=9.0` (no floating ranges); `0..=` (no open
+ranges); a U8 match covering only `0..=9` (missing values); and `0..=256` on U8
+(literal out of range). `5..=3` is an allowed empty range and contributes no
+coverage. A nested alternative must be parenthesized, as in
+`Entry { kind: (0 | 1) }`.
 
 ## Reference matching and stored descriptors
 
