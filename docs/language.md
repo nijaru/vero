@@ -640,7 +640,7 @@ one. Generated field cleanup does not dereference plain descriptors. Finite shar
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. General exclusive element/recursive borrowed
-schemas and unknown generic Drop remain limited as described above. Current detailed
+schemas and generic Drop of variant/element families remain limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
@@ -673,13 +673,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, while generic `Pool[T]`/`Lease` transfer awaits generic Drop support |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; generic `Pool[T]`/`Lease` still reaches the variant/element family-lineage limit |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls with type and origin binders are implemented; generic Drop, parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop of variant/element families still hits family-lineage limits. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

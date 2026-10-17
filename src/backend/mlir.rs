@@ -1652,7 +1652,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         }
         let schema = self.module.program.destruction(ty);
         if let Some(declaration) = schema.hook {
-            let function = self.module.instances.root(declaration);
+            let function = self.module.instances.destructor(declaration, ty);
             let signature = &self.module.instances.functions[function].signature;
             assert_eq!(signature.params.len(), 1, "checked Drop receiver arity");
             let receiver = signature.params[0].ty.clone();

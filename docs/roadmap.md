@@ -21,8 +21,9 @@ The current order is:
    model source-level patterns/captures; the compiler slice must cover those.
 2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
    `T`, containers, and the Pool/Lease borrowing-resource witness. The non-generic
-   field-publication form is already qualified; parameterized inherent impls are
-   implemented, and the generic witness now depends on generic Drop.
+   field-publication form is already qualified; parameterized inherent impls and
+   generic Drop are implemented. The generic enum/variant Pool/Lease form still
+   reaches the family-lineage boundary and does not yet complete the witness.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
    ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -176,8 +177,8 @@ contract before widening the cleanup slice. The non-generic field-publication fo
 qualified by `tests/exclusive_drop.rs`: a carrier moves its ready descriptor field
 into a target slot, the target retains the backing loan, and moving or mutating the
 backing owner while the target survives rejects. The full `Pool[T]`/`Lease['p,T]`
-witness still depends on generic Drop; do not claim the generic gate from the
-non-generic case.
+witness now has generic Drop, but its enum/variant carrier still reaches the
+family-lineage boundary; do not claim the generic gate until that case is qualified.
 
 Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
@@ -294,11 +295,12 @@ a source/native change.
 
 ## 3. Complete ordinary abstraction and borrowing
 
-Parameterized inherent implementations are implemented, including mixed type/origin
-binders, inherited method parameters, and closed instantiations of generic owners.
-Generic Drop, parameterized implementation bounds, coherent traits, ordinary
-associated types, and origin-indexed families remain. Implement those with recursive
-finite layouts. Check
+Parameterized inherent implementations and generic Drop are implemented, including
+mixed type/origin binders, inherited method parameters, closed instantiations of
+generic owners, and per-instantiation cleanup hooks. Generic Drop of variant/element
+families still reaches the family-lineage boundary. Parameterized implementation
+bounds, coherent traits, ordinary associated types, and origin-indexed families
+remain. Implement those with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds
 must use the declared invocation domain, not force borrowed values to static.
 Separate source validity from the finite native instance closure reachable from

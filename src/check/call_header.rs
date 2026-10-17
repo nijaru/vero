@@ -239,25 +239,31 @@ impl<'a> CallHeader<'a> {
             arguments.len(),
             "Drop target origin arity"
         );
+        let mut types = vec![Ty::Unit; program.signatures[function].parameters.types.len()];
         let mut origins = vec![None; program.signatures[function].parameters.origins.len()];
         // Cover phantom implementation binders and nominal-vector permutations.
         for (parameter, argument) in parameters.iter().zip(arguments) {
-            let (Argument::Origin(parameter), Argument::Origin(argument)) = (parameter, argument)
-            else {
-                unreachable!("origin-only Drop target");
-            };
-            let Origin::Parameter {
-                owner: Owner::Function(id),
-                index,
-            } = *parameter
-            else {
-                unreachable!("universal Drop origin binder");
-            };
-            assert_eq!(id, function, "Drop function origin namespace");
-            assert!(
-                origins[index].replace(*argument).is_none(),
-                "unique Drop origin binder"
-            );
+            match (parameter, argument) {
+                (Argument::Type(Ty::Parameter(parameter)), Argument::Type(actual)) if matches!(parameter.owner, Owner::Function(id) if id == function) =>
+                {
+                    types[parameter.index] = actual.clone();
+                }
+                (Argument::Origin(parameter), Argument::Origin(argument)) => {
+                    let Origin::Parameter {
+                        owner: Owner::Function(id),
+                        index,
+                    } = *parameter
+                    else {
+                        unreachable!("universal Drop origin binder");
+                    };
+                    assert_eq!(id, function, "Drop function origin namespace");
+                    assert!(
+                        origins[index].replace(*argument).is_none(),
+                        "unique Drop origin binder"
+                    );
+                }
+                _ => unreachable!("Drop target argument kind"),
+            }
         }
         let Ty::Reference {
             origin:
@@ -279,7 +285,7 @@ impl<'a> CallHeader<'a> {
             .into_iter()
             .map(|o| o.expect("complete Drop origin vector"))
             .collect();
-        let header = Self::new(program, function, vec![], origins);
+        let header = Self::new(program, function, types, origins);
         assert_eq!(header.ty(&target), *ty, "exact cleanup target type");
         header
     }

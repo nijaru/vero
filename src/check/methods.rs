@@ -96,18 +96,6 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     )
                 })?;
-                let parameterized = match owner {
-                    Owner::Record(id) => !program.records[id].parameters.types.is_empty(),
-                    Owner::Enum(id) => !program.enums[id].parameters.types.is_empty(),
-                    Owner::Bytes => false,
-                };
-                if parameterized && *destructor {
-                    return Err(Diagnostic::new(
-                        *span,
-                        "T010",
-                        "generic Drop implementations are not supported yet",
-                    ));
-                }
                 let defining_module = match owner {
                     Owner::Record(id) => program.records[id].module,
                     Owner::Enum(id) => program.enums[id].module,
@@ -147,6 +135,7 @@ impl<'a> Names<'a> {
                         program,
                         &ty,
                         implementation,
+                        implementation_parameters.order.len(),
                         origins.labels.len(),
                         &bounds,
                         *span,

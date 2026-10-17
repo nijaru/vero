@@ -34,14 +34,11 @@ fn main() -> I64 {
 }
 
 #[test]
-fn generic_drop_and_inline_implementation_bounds_report_the_unimplemented_boundary() {
-    let error = check_source(
-        "struct Guard[T]{value:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->Unit{}}\nfn main()->I64{0}",
+fn inline_implementation_bounds_report_the_unimplemented_boundary() {
+    check_source(
+        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->Unit{}}\nfn main()->I64{0}",
     )
-    .err()
-    .expect("generic Drop is not implemented");
-    assert_eq!(error.code, "T010");
-    assert!(error.message.contains("generic Drop"), "{}", error.message);
+    .unwrap();
 
     let error = check_source(
         "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn get(self:&Box[T])->&T{&self.value}}\nfn main()->I64{0}",

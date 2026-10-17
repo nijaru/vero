@@ -5,8 +5,8 @@ mod substitute;
 
 pub(crate) use recursion::validate_recursion;
 
-use super::{Block, CheckedProgram, Local, Signature, Ty};
-use std::collections::BTreeMap;
+use super::{Block, CheckedProgram, Expr, ExprKind, Local, Signature, Stmt, Ty};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Instance {
     // Proof tables and source identities remain owned by this declaration.
@@ -20,6 +20,7 @@ pub(crate) struct Instance {
 pub(crate) struct Instances {
     pub functions: Vec<Instance>,
     roots: Vec<Option<usize>>,
+    hooks: BTreeMap<(usize, Vec<Ty>), usize>,
 }
 
 impl Instances {
@@ -43,16 +44,50 @@ impl Instances {
             })
             .collect();
         let mut functions = Vec::new();
-        while functions.len() < builder.pending.len() {
-            let (declaration, arguments) = builder.pending[functions.len()].clone();
-            functions.push(substitute::instance(
-                program,
-                declaration,
-                arguments,
-                &mut builder,
-            ));
+        let mut hooks = BTreeMap::new();
+        loop {
+            while functions.len() < builder.pending.len() {
+                let (declaration, arguments) = builder.pending[functions.len()].clone();
+                functions.push(substitute::instance(
+                    program,
+                    declaration,
+                    arguments,
+                    &mut builder,
+                ));
+            }
+            // A generic Drop hook is not reached through an ordinary call
+            // expression; collect the closed nominal types used by the checked
+            // instances and instantiate their cleanup hooks explicitly.
+            let mut types = BTreeSet::new();
+            for instance in &functions {
+                collect_instance_types(program, instance, &mut types);
+            }
+            let pending_before = builder.pending.len();
+            for ty in types {
+                let Some(declaration) = program.destructor(&ty) else {
+                    continue;
+                };
+                let Some(arguments) = type_arguments(&ty) else {
+                    continue;
+                };
+                if arguments.is_empty() {
+                    continue;
+                }
+                let id = builder.intern(declaration, arguments.clone());
+                hooks.insert(
+                    (declaration, arguments.iter().map(Ty::physical).collect()),
+                    id,
+                );
+            }
+            if builder.pending.len() == pending_before {
+                break;
+            }
         }
-        Self { functions, roots }
+        Self {
+            functions,
+            roots,
+            hooks,
+        }
     }
 
     pub fn root(&self, declaration: usize) -> usize {
@@ -62,6 +97,181 @@ impl Instances {
             "nongeneric root instance"
         );
         id
+    }
+
+    pub fn destructor(&self, declaration: usize, ty: &Ty) -> usize {
+        let Some(arguments) = type_arguments(ty) else {
+            return self.root(declaration);
+        };
+        if arguments.is_empty() {
+            return self.root(declaration);
+        }
+        let key = (declaration, arguments.iter().map(Ty::physical).collect());
+        *self
+            .hooks
+            .get(&key)
+            .expect("instantiated generic Drop hook")
+    }
+}
+
+fn type_arguments(ty: &Ty) -> Option<Vec<Ty>> {
+    match ty {
+        Ty::Record(_, arguments) | Ty::Enum(_, arguments) => Some(
+            arguments
+                .iter()
+                .filter_map(|argument| match argument {
+                    super::parameters::Argument::Type(ty) => Some(ty.clone()),
+                    super::parameters::Argument::Origin(_) => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+fn collect_instance_types(program: &CheckedProgram, instance: &Instance, types: &mut BTreeSet<Ty>) {
+    for parameter in &instance.signature.params {
+        collect_ty(program, &parameter.ty, types);
+    }
+    collect_ty(program, &instance.signature.result, types);
+    for local in &instance.locals {
+        collect_ty(program, &local.ty, types);
+    }
+    collect_block_types(program, &instance.body, types);
+}
+
+fn collect_block_types(program: &CheckedProgram, block: &Block, types: &mut BTreeSet<Ty>) {
+    collect_ty(program, &block.ty, types);
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { value, .. }
+            | Stmt::Discard { value, .. }
+            | Stmt::Destructure { value, .. }
+            | Stmt::Return(value)
+            | Stmt::Expr(value) => collect_expr_types(program, value, types),
+            Stmt::Assign { target, value } => {
+                collect_expr_types(program, target, types);
+                collect_expr_types(program, value, types);
+            }
+            Stmt::Break { value, .. } => {
+                if let Some(value) = value {
+                    collect_expr_types(program, value, types);
+                }
+            }
+            Stmt::While {
+                condition, body, ..
+            } => {
+                collect_expr_types(program, condition, types);
+                collect_block_types(program, body, types);
+            }
+            Stmt::Continue { .. } => {}
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_expr_types(program, tail, types);
+    }
+}
+
+fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSet<Ty>) {
+    collect_ty(program, &expr.ty, types);
+    match &expr.kind {
+        ExprKind::Sequence { prefix, terminal } => {
+            for operand in prefix {
+                collect_expr_types(program, &operand.value, types);
+            }
+            collect_expr_types(program, terminal, types);
+        }
+        ExprKind::Copy(value)
+        | ExprKind::Move(value)
+        | ExprKind::Coerce(value)
+        | ExprKind::Borrow(value)
+        | ExprKind::Deref(value)
+        | ExprKind::Try(value)
+        | ExprKind::Field(value, _) => collect_expr_types(program, value, types),
+        ExprKind::Unary(_, value) => collect_expr_types(program, value, types),
+        ExprKind::Binary(_, left, right) => {
+            collect_expr_types(program, left, types);
+            collect_expr_types(program, right, types);
+        }
+        ExprKind::Call {
+            target,
+            types: call_types,
+            args,
+            ..
+        } => {
+            if let super::Call::Function(_) = target {
+                for ty in call_types {
+                    collect_ty(program, ty, types);
+                }
+            }
+            for operand in args {
+                collect_expr_types(program, &operand.value, types);
+            }
+        }
+        ExprKind::Record { fields } => {
+            for (_, value) in fields {
+                collect_expr_types(program, value, types);
+            }
+        }
+        ExprKind::Construct { payload, .. } => {
+            if let Some(payload) = payload {
+                collect_expr_types(program, payload, types);
+            }
+        }
+        ExprKind::If {
+            condition,
+            then_block,
+            else_block,
+        } => {
+            collect_expr_types(program, condition, types);
+            collect_block_types(program, then_block, types);
+            for block in else_block.iter() {
+                collect_block_types(program, block, types);
+            }
+        }
+        ExprKind::Match { value, arms, .. } => {
+            collect_expr_types(program, value, types);
+            for arm in arms {
+                collect_block_types(program, &arm.body, types);
+            }
+        }
+        ExprKind::Loop { body } | ExprKind::Block(body) => {
+            collect_block_types(program, body, types);
+        }
+        ExprKind::NumericLiteral
+        | ExprKind::Float(_)
+        | ExprKind::Int(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Bytes(_)
+        | ExprKind::Unit
+        | ExprKind::Local(_) => {}
+    }
+}
+
+fn collect_ty(program: &CheckedProgram, ty: &Ty, types: &mut BTreeSet<Ty>) {
+    if ty.is_open() || !types.insert(ty.clone()) {
+        return;
+    }
+    match ty {
+        Ty::Record(id, _) => {
+            for field in 0..program.records[*id].fields.len() {
+                collect_ty(program, &program.field_type(ty, field), types);
+            }
+        }
+        Ty::Enum(id, _) => {
+            for variant in 0..program.enums[*id].variants.len() {
+                if let Some(payload) = program.variant_type(ty, variant) {
+                    collect_ty(program, &payload, types);
+                }
+            }
+        }
+        Ty::List(item) => collect_ty(program, item, types),
+        Ty::Reference { referent, .. } => collect_ty(program, referent, types),
+        Ty::Result(ok, error) => {
+            collect_ty(program, ok, types);
+            collect_ty(program, error, types);
+        }
+        _ => {}
     }
 }
 

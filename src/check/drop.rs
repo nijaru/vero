@@ -14,6 +14,7 @@ pub(super) fn bounds(
     ty: &Ty,
     implementation: usize,
     parameters: usize,
+    origin_parameters: usize,
     declared: &Bounds,
     span: Span,
 ) -> Result<Bounds> {
@@ -32,7 +33,7 @@ pub(super) fn bounds(
             _ => None,
         })
         .collect::<std::collections::BTreeSet<_>>();
-    if arguments.len() != parameters || indices.len() != parameters {
+    if arguments.len() != parameters || indices.len() != origin_parameters {
         return Err(Diagnostic::new(
             span,
             "T001",
