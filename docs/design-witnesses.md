@@ -182,6 +182,41 @@ in `ignore` needs no explicit discard even though some instantiation marks `T`.
 `Envelope` is unmarked even though it stores `Receipt`. Must-use never substitutes
 for cleanup or completion; the receipt is still destroyed normally.
 
+## Unused-value diagnostics
+
+```vero
+fn compute() -> I64 { 7 }
+fn fail() -> Result[I64, I64] { Err(7) }
+
+#[must_use]
+struct Receipt { number: I64 }
+
+struct Envelope { receipt: Receipt }
+
+fn make_receipt() -> Receipt { Receipt { number: 1 } }
+
+fn main() -> I64 {
+    compute();
+    Some(fail());
+    Envelope { receipt: make_receipt() };
+    let _ = fail();
+    compute()
+}
+```
+
+Expected: accept with three unused-value warnings, for `compute();`,
+`Some(fail());`, and the `Envelope` expression; `let _ = fail()` acknowledges its
+value. `Some(fail())` is not must-use because `Option` is unmarked, but its unused
+non-Unit value warns. `fail()` is an argument to `Some`, not an unused expression,
+so it does not warn independently. `Envelope` is also unmarked; the warning is the
+general unused-value rule, not must-use propagation. The receipt is still destroyed
+normally.
+
+Rejections: `fn main() -> I64 { make_receipt(); 0 }` remains an error because the
+direct value is marked, and `let _ = make_receipt()` acknowledges that discard. An
+unused marked value inside an aggregate does not error; the general warning may
+still fire on the enclosing expression.
+
 ## Disposal and retained guards
 
 ```vero

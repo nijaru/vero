@@ -52,7 +52,8 @@ implementation.
 Newlines or semicolons separate statements. Outside parentheses and argument or
 type-argument lists, a newline ends a completed expression. Do not infer
 continuation from an operator on the next line. A final newline before `}`
-preserves the tail value; a semicolon discards it subject to must-use checking.
+preserves the tail value; a semicolon discards it subject to must-use and
+unused-value diagnostics.
 Headers allow newlines until their required body/signature terminator. An alias
 ends after its complete target and bounds. A newline may precede a required body
 or its immediately associated `else`, not an intervening statement.
@@ -241,8 +242,8 @@ a value that merely contains a marked field is not diagnosed, and generic code d
 not acknowledge an unused value merely because some instantiation would mark it.
 Affinity alone does not require an otherwise useless binding. Must-use is not proof
 of successful finalization or exactly-once use. This leaves an unused aggregate that
-contains a marked value undiagnosed; a general unused-value lint is a separate
-diagnostic policy, not must-use propagation.
+contains a marked value undiagnosed by must-use; the separate general unused-value
+warning in section 12 covers that expression without propagating the marker.
 
 ### Owned record-field transfers
 
@@ -1990,6 +1991,11 @@ required type/domain, and later use or destructor that creates a conflict. Struc
 output uses the same facts, includes source identities/spans and related locations,
 and must not suggest cloning, boxing, unsafe access, or discarded behavior as an
 unacknowledged repair. Semantic API changes must be inspectable by humans and tools.
+
+An unused expression statement whose type is neither Unit nor Never warns unless
+must-use already rejects it; `let _ =` or a binding acknowledges it. A direct unused marked nominal or
+alias remains an error. This warning is not must-use propagation: it does not inspect
+aggregate contents and does not replace cleanup or completion.
 
 ### Deliberate boundaries
 

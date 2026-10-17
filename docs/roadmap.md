@@ -137,9 +137,9 @@ Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
 custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
-`#[equal]`, inclusive-range and alternative patterns, and narrowed must-use
-propagation; none is implemented yet. This does not qualify redesigned matching,
-unknown destruction, or the complete new loan model.
+`#[equal]`, inclusive-range and alternative patterns, narrowed must-use propagation,
+and a general unused-value warning; none is implemented yet. This does not qualify
+redesigned matching, unknown destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
