@@ -72,13 +72,13 @@ Declaration validation rejects a known affine stored type or custom Drop; unknow
 parameters remain conditional rather than acquiring Copy evidence. The same
 known-Copy check rejects impossible generic/alias bounds on unmarked nominals.
 The `#[must_use]` attribute marks
-records and enums; owned field/payload and List-element classification propagates
-it, including Result's built-in marker. References do not propagate it. Abstract
-parameters carry no visible marker; applied nominal/result types use their actual
-stored types. Transparent expansion preserves the underlying obligation. This broad
-field/payload propagation is current implementation behavior; the accepted design
-narrows must-use to direct marked nominal and alias positions, without aggregate or
-generic-substitution propagation.
+records and enums; only a direct marked nominal or alias is must-use. Owned
+field/payload and List-element classification does not propagate it, and Result's
+built-in marker applies only when Result is the value's own type. References do not
+propagate it. Abstract parameters carry no visible marker; applied nominal/result
+types use their actual stored types. Transparent expansion preserves the underlying
+obligation. This is the accepted shallow rule; the general unused-value warning
+remains unimplemented.
 Expression statements reject inhabited marked types, independently of affinity.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.

@@ -26,7 +26,6 @@ impl Properties {
         self.needs_drop |= child.needs_drop;
         self.has_drop_hook |= child.has_drop_hook;
         self.contains_borrow |= child.contains_borrow;
-        self.must_use |= child.must_use;
         self.inhabited &= child.inhabited;
     }
 }
@@ -89,7 +88,6 @@ impl CheckedProgram {
                     result.needs_drop = true;
                     result.has_drop_hook = child.has_drop_hook;
                     result.contains_borrow = child.contains_borrow;
-                    result.must_use = child.must_use;
                 }
                 Ty::Result(ok, error) => {
                     let ok = visit(program, ok, memo);
@@ -104,17 +102,16 @@ impl CheckedProgram {
                     result.copyable = declaration.copy_marker;
                     result.needs_drop = declaration.destructor.is_some();
                     result.has_drop_hook = declaration.destructor.is_some();
-                    result.must_use = declaration.marker;
                     for field in 0..declaration.fields.len() {
                         result.include(visit(program, &program.field_type(ty, field), memo));
                     }
+                    result.must_use = declaration.marker;
                 }
                 Ty::Enum(id, _) if !program.enums[*id].parameters.types.is_empty() => {
                     let declaration = &program.enums[*id];
                     result.copyable = declaration.copy_marker;
                     result.needs_drop = declaration.destructor.is_some();
                     result.has_drop_hook = declaration.destructor.is_some();
-                    result.must_use = declaration.marker;
                     let mut inhabited = false;
                     for variant in 0..declaration.variants.len() {
                         if let Some(payload) = program.variant_type(ty, variant) {
@@ -126,6 +123,7 @@ impl CheckedProgram {
                         }
                     }
                     result.inhabited = inhabited;
+                    result.must_use = declaration.marker;
                 }
                 Ty::Record(id, _) => {
                     let declaration = &program.records[*id];

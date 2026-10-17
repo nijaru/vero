@@ -139,9 +139,9 @@ diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
 custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
 `#[equal]`, inclusive-range and alternative patterns, borrowed-binding pattern guards,
-narrowed must-use propagation, and a general unused-value warning; none is
-implemented yet. This does not qualify
-redesigned matching, unknown destruction, or the complete new loan model.
+and a general unused-value warning; none of those is implemented yet. Shallow
+must-use is implemented. This does not qualify redesigned matching, unknown
+destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
@@ -184,9 +184,9 @@ Preserve exact-hole repair, no extraction through a Drop ancestor, and held-resu
 checks against remaining cleanup. Default consuming match is a breaking change. The
 same matching slice includes inclusive integer ranges, alternative patterns, and
 borrowed-binding pattern guards: they share acquisition, exhaustiveness, and
-cleanup rules, so they land together. Narrowed must-use and the general
-unused-value warning land with this slice's diagnostics review, not as separate
-surface changes.
+cleanup rules, so they land together. Shallow must-use is implemented; the general
+unused-value warning lands with this slice's diagnostics review, not as a separate
+surface change.
 
 ### Uniform acquisition and ordinary borrowed-part delivery
 

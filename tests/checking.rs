@@ -344,7 +344,7 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
 }
 
 #[test]
-fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
+fn must_use_nominals_preserve_copyability_and_are_shallow() {
     for source in [
         "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
         "fn f()->I64{loop{break bytes()};0}\nfn main()->I64{f()}",
@@ -362,15 +362,9 @@ fn must_use_nominals_preserve_copyability_and_propagate_through_wrappers() {
     }
     for source in [
         "#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}",
-        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[Ticket]=list();items;0}",
-        "#[must_use] struct Ticket{}\nstruct Bundle{items:List[Ticket]}\nfn main()->I64{Bundle{items:list()};0}",
-        "#[must_use] struct Ticket{}\nstruct Bundle[T]{items:List[T]}\nfn main()->I64{Bundle[Ticket]{items:list()};0}",
         "#[must_use] struct Ticket{}\nfn id[T](value:T)->T{value}\nfn main()->I64{id(Ticket{});0}",
         "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{Ack.Empty;0}",
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Alias{}}\nfn main()->I64{issue();0}",
-        "struct Outer{middle:Middle}\nstruct Middle{result:Result[I64,IoError]}\nfn main()->I64{Outer{middle:Middle{result:Ok(3)}};0}",
-        "enum Outer{Handled(Wrapper),Empty}\nstruct Wrapper{result:Result[I64,IoError]}\nfn main()->I64{Outer.Empty;0}",
-        "struct Wrapper{ticket:Ticket}\n#[must_use] struct Ticket{}\nfn main()->I64{Wrapper{ticket:Ticket{}};0}",
         "#[must_use] struct Ticket{}\nfn main()->I64{let t=Ticket{};if true{t}else{t};0}",
         "#[must_use] struct Ticket{}\nfn main()->I64{loop{break Ticket{}};0}",
     ] {

@@ -36,8 +36,9 @@ A required block or immediately associated else may start on the next line.
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. `#[equal]` and the accepted narrowing of must-use propagation belong to the
-accepted design, not current support. Unknown, malformed, duplicate, and misplaced
+order. `#[equal]` belongs to the accepted design, not current support. Current
+checking implements the accepted shallow must-use rule; it has no general
+unused-value warning. Unknown, malformed, duplicate, and misplaced
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
 
@@ -673,7 +674,7 @@ proposal. The following are **not current compiler capabilities**:
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery and ordinary borrowed-resource transfer |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
-| Attributes | `#[equal]` structural equality and narrowed must-use propagation; current checking still propagates through aggregates and generic uses |
+| Attributes | `#[equal]` structural equality and the general unused-value warning; current checking implements shallow must-use but neither `#[equal]` nor the warning |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |

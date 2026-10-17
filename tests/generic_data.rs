@@ -31,6 +31,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         "enum Maybe[T]{Some(T),None}\nfn f(x:Maybe[Never])->I64{match x{Maybe[Never].None=>{1}}}\nfn main()->I64{f(Maybe[Never].None)}",
         "#[copy] struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
         "#[copy] struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
+        "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -49,10 +50,6 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         (
             "B001",
             "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:&mut Guard)->Unit{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
-        ),
-        (
-            "T003",
-            "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
         ),
         (
             "T003",

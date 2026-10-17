@@ -695,13 +695,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
         b"6\n3\n3\n",
         b"",
     );
-    for expression in [
-        "lib.issue(1)",
-        "lib.Ack.Empty",
-        "lib.Carrier.Empty",
-        "lib.opaque()",
-        "lib.Envelope{result:Ok(lib.issue(1))}",
-    ] {
+    for expression in ["lib.issue(1)", "lib.Ack.Empty"] {
         directory.write(
             "main.vro",
             format!("import \"library.vro\" as lib\nfn main()->I64{{{expression};0}}"),
@@ -712,6 +706,18 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
             String::from_utf8_lossy(&output.stderr).contains("T003"),
             "{output:?}"
         );
+    }
+    for expression in [
+        "lib.Carrier.Empty",
+        "lib.opaque()",
+        "lib.Envelope{result:Ok(lib.issue(1))}",
+    ] {
+        directory.write(
+            "main.vro",
+            format!("import \"library.vro\" as lib\nfn main()->I64{{{expression};0}}"),
+        );
+        let output = cli().arg("check").arg(&source).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
 

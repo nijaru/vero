@@ -25,7 +25,6 @@ impl Properties {
         self.copyable &= child.copyable;
         self.needs_drop |= child.needs_drop;
         self.contains_borrow |= child.contains_borrow;
-        self.must_use |= child.must_use;
         self.has_drop_hook |= child.has_drop_hook;
     }
 }
@@ -154,10 +153,10 @@ fn property_visit(
         result.copyable = copy_marker;
         result.needs_drop = destructor.is_some();
         result.has_drop_hook = destructor.is_some();
-        result.must_use = marker;
         for field in fields {
             result.include(property_visit(program, &field, facts, memo));
         }
+        result.must_use = marker;
         memo.insert(ty.clone(), result);
         return result;
     }
@@ -184,7 +183,6 @@ fn property_visit(
             result.needs_drop = true;
             result.contains_borrow = item.contains_borrow;
             result.has_drop_hook = item.has_drop_hook;
-            result.must_use = item.must_use;
         }
         Ty::Result(ok, error) => {
             result.include(property_visit(program, ok, facts, memo));
@@ -260,10 +258,10 @@ pub(super) fn nominals(
         next.copyable = copy_marker;
         next.needs_drop = destructor.is_some();
         next.has_drop_hook = destructor.is_some();
-        next.must_use = marker;
         for ty in children(program, id) {
             next.include(properties(program, ty, &facts));
         }
+        next.must_use = marker;
         if facts[id] != next {
             facts[id] = next;
             for &parent in &parents[id] {
