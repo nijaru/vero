@@ -235,11 +235,12 @@ conditional Copy. Anonymous closure types use structural capture eligibility;
 opaque returns expose Copy only through an explicit public Copy bound.
 
 `#[must_use]` is independent of affinity and cleanup. Result is marked. An unused
-expression whose type is a marked nominal type, or an alias of one, diagnoses;
+expression statement whose type is a marked nominal type, or an alias of one, diagnoses;
 explicit binding, propagation, return, or discard acknowledges it. The marker does
 not propagate through aggregate fields, payloads, or generic substitution: ignoring
-a value that merely contains a marked field is not diagnosed, and generic code does
-not acknowledge an unused value merely because some instantiation would mark it.
+a value that merely contains a marked field is not diagnosed, and generic code is
+not required to acknowledge an unused value for must-use merely because some
+instantiation would mark it.
 Affinity alone does not require an otherwise useless binding. Must-use is not proof
 of successful finalization or exactly-once use. This leaves an unused aggregate that
 contains a marked value undiagnosed by must-use; the separate general unused-value
@@ -786,7 +787,9 @@ have no open-ended forms. A size-typed integer match still requires a final
 wildcard/binding because its width is target-dependent. Ranges and alternatives
 participate in ordinary first-match selection and reference matching. An
 alternative pattern is irrefutable only when its alternatives jointly cover the
-scrutinee type; `let` and `for` accept it only under that condition.
+scrutinee type, and a range is irrefutable only when its interval covers that type;
+a size-typed range is never irrefutable. `let` and `for` accept either only under
+those conditions.
 
 A local declaration starts with `let pattern` or `var pattern`. The former defaults
 its named leaves to immutable; the latter makes all of them writable. Within a
@@ -830,13 +833,16 @@ An arm may carry a guard: `pattern if condition => body`. The Bool condition is
 evaluated after the pattern matches but before its bindings are acquired or ignored
 components are destroyed. In the guard every pattern binding is a shared place, not
 an owned value: reading a Copy binding, borrowing it, and receiver-borrowing methods
-are allowed; moving, consuming, replacing, or mutating it diagnoses. A failed guard
-tries the next arm with the scrutinee still whole; guard temporaries clean at the
-guard expression and any side effects remain. A successful guard completes selection,
-then acquires the bindings and runs the body. Guarded arms do not contribute to
-exhaustiveness, so an unguarded arm or wildcard must cover every remaining case.
-Guards belong to `match` arms only, not `let`, `for`, `if let`, or `while let`. An
-or-pattern guard sees the selected alternative's common bindings.
+are allowed; moving, consuming, replacing, or mutating it diagnoses. An exclusive
+payload binding under `match &mut` is read-only in the guard. A failed guard tries
+the next arm with the scrutinee still whole and no pattern bindings acquired; guard
+temporaries clean at the guard expression, and any side effects or outer-owner moves
+remain. A successful guard completes selection, then acquires the bindings and runs
+the body. Guarded arms do not contribute to exhaustiveness, so an unguarded arm or
+wildcard must cover every remaining case; a guarded arm is not a duplicate of the
+same unguarded pattern, and the unguarded arm remains reachable. Guards belong to
+`match` arms only, not `let`, `for`, `if let`, or `while let`. An or-pattern guard
+sees the selected alternative's common bindings.
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
 Unit, so a continuing then branch must be Unit. Integer matches require every value
@@ -1209,11 +1215,13 @@ an enum first requires the same variant, then compares that variant's payload in
 declaration order; empty variants equal themselves. Comparison short-circuits at the
 first unequal field or payload. The implementation compares shared operands and
 copies, moves, or destroys no field. It targets the standard `Equal` identity used
-by `==`, so no import is required. Each field or payload type contributes an
-ordinary conditional `where` requirement for its own `Equal`; a concrete field with
-no visible `Equal` implementation diagnoses at the marker, and a generic field does
-not add a bound to the declaration. A manual `Equal` implementation that overlaps
-the generated one conflicts and diagnoses. The standard library supplies ordinary
+by `==`, so no import is required. The generated implementation is checked like the
+equivalent manual implementation: each generic parameter used by a field or payload
+type requires `Equal`, a concrete field type must have a usable implementation, and
+the generated implementation itself is available for recursive comparisons. A
+concrete field with no visible `Equal` implementation diagnoses at the marker; a
+generic field does not add a bound to the declaration. A manual `Equal` implementation
+that overlaps the generated one conflicts and diagnoses. The standard library supplies ordinary
 `Equal` implementations for primitives, tuples, references, Option/Result, and its
 containers under their element requirements; `#[equal]` does not synthesize them for
 library types. `#[equal]` does not derive `PartialOrder`, ordering, hashing,
@@ -1974,9 +1982,10 @@ foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their u
 ### Combined design reviews before dependent implementation
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
-value/reference matching, inclusive-range and alternative patterns, the closed
-`#[equal]` marker, narrowed must-use propagation, bounded field transfer, direct-call
-reservations, associated families, general return opacity, Usize sizes, uniform ready
+value/reference matching, inclusive-range and alternative patterns, borrowed-binding
+pattern guards, the closed `#[equal]` marker, narrowed must-use propagation, a general
+unused-value warning, bounded field transfer, direct-call reservations, associated
+families, general return opacity, Usize sizes, uniform ready
 acquisition, ordinary borrowing-resource destruction, and ordinary library
 composition are chosen decisions. Public named access views and narrow
 hooks are excluded. The included syntax and semantic alternatives are settled here;

@@ -110,6 +110,14 @@ enum Shape {
 #[equal]
 struct Pair[T] { left: T, right: T }
 
+#[equal]
+struct Node {
+    value: I64,
+    next: Option[Box[Node]],
+}
+
+struct Opaque { value: I64 }
+
 fn same_pair[T: std.ops.Equal](a: Pair[T], b: Pair[T]) -> Bool {
     a == b
 }
@@ -133,10 +141,13 @@ two circles compare equal; the differing point and the differing variant do not.
 Comparison borrows both operands, so `a`, `b`, and `c` remain usable.
 
 `Pair[T]` publishes an implementation conditional on `T: Equal`; `same_pair` may
-rely on that requirement. `same_pair` names the trait through `std.ops`; the
-marker itself needs no import. `same_pair(Opaque { value: 1 }, Opaque { value: 1 })`
-rejects when `Opaque` has no `Equal`, and `#[equal] struct Holder { inner: Opaque }`
-rejects at the marker for a concrete field known to lack `Equal`. A manual
+rely on that requirement. `Node` accepts because a recursive field uses the
+implementation being generated, not an extra self-referential bound; equality
+compares `value` and then recursively compares `next`. `same_pair` names the trait
+through `std.ops`; the marker itself needs no import.
+`same_pair(Opaque { value: 1 }, Opaque { value: 1 })` rejects when `Opaque` has no
+`Equal`, and `#[equal] struct Holder { inner: Opaque }`
+rejects at the marker for a concrete field with no visible `Equal`. A manual
 `impl std.ops.Equal for Point` conflicts with the generated implementation. `#[equal]`
 adds no `PartialOrder`, formatting, hashing, or heterogeneous `Equal[Rhs]`
 implementation.
@@ -170,17 +181,22 @@ fn main() -> I64 {
 }
 ```
 
-Expected: accept and return 21. A direct unused marked expression rejects:
+Expected: accept and return 21, with general unused-value warnings for
+`Some(make())` in `drop_wrapped` and the generic `value;` in `ignore`. A direct
+unused marked expression rejects:
 `fn main() -> I64 { make(); 0 }` and `let receipt: Alias = make(); receipt; 0`
 are invalid because `Receipt`, including through its alias, is marked. Explicit
 discard, binding, return, transfer into an aggregate field, and acquisition by a
 generic parameter all acknowledge the value.
 
 The marker does not propagate. The unused `Some(make())` in `drop_wrapped` is
-accepted because `Option[Receipt]` is not itself marked, and the generic `value;`
-in `ignore` needs no explicit discard even though some instantiation marks `T`.
-`Envelope` is unmarked even though it stores `Receipt`. Must-use never substitutes
-for cleanup or completion; the receipt is still destroyed normally.
+accepted because `Option[Receipt]` is not itself marked; it still receives the
+general unused-value warning. The generic `value;` in `ignore` is not a must-use
+error even though some instantiation marks `T`, but it is an unused non-Unit
+expression and therefore warns. `Envelope` is unmarked even though it stores
+`Receipt`; the enclosing unused expression is the general warning, not must-use.
+Must-use never substitutes for cleanup or completion; the receipt is still destroyed
+normally.
 
 ## Unused-value diagnostics
 
@@ -506,13 +522,28 @@ fn first_bytes(left: Option[Bytes], right: Option[Bytes]) -> Option[Bytes] {
         (Option.None, Option.None) => Option.None
     }
 }
+
+fn full_range(value: U8) -> U8 {
+    let 0..=255 = value
+    value
+}
+
+enum Side { Left(I64), Right(I64) }
+
+fn side_value(side: Side) -> I64 {
+    let Side.Left(value) | Side.Right(value) = side
+    value
+}
 ```
 
 Expected: accept. `width` selects by inclusive range; `Token.Digit(_) |
 Token.Letter(_)` binds nothing. `nibble` is exhaustive because `0..=255` covers
 the remaining U8 values; the overlap with earlier arms is first-match, not an
-error. `first_bytes` binds the same owned `value: Bytes` in both alternatives and
-runs only the selected alternative's acquisition and residual discard: with both
+error. `full_range` accepts because its range covers every U8, making the `let`
+pattern irrefutable. `side_value` accepts because the alternatives jointly cover
+`Side` and bind `value` identically. `first_bytes` binds the same owned
+`value: Bytes` in both alternatives and runs only the selected alternative's
+acquisition and residual discard: with both
 present the left owner is returned and the right is destroyed; with one present
 that owner is returned; with neither, `None` is returned. No payload is copied to
 make the alternatives agree.
@@ -562,7 +593,8 @@ acquires the binding. `Number(0)` fails the first guard and the next arm still s
 the whole scrutinee. The or-pattern guard applies to either selected alternative and
 sees their common `radius` binding. Guarded arms do not cover their patterns: the
 unguarded `Number(_)`, `Word(_)`, and `Circle(_) | Square(_)` arms are required for
-exhaustiveness.
+exhaustiveness. The unguarded arms are not duplicate diagnostics; a guarded arm is
+not a duplicate of the same unguarded pattern.
 
 Rejections: a guard that moves a binding (`if consume(value)`), consumes it through
 a call, or mutates it (`if word.push(65)`); a `&mut` scrutinee guard that writes

@@ -257,8 +257,9 @@ Complete owned record patterns acquire every field. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
 at the remainder position. A declaration headed by `var` makes all resulting bindings
-writable; per-leaf `var name` patterns, inclusive integer ranges, and alternative
-patterns belong to the accepted design, not current support.
+writable; per-leaf `var name` patterns, inclusive integer ranges, alternative
+patterns, and borrowed-binding pattern guards belong to the accepted design, not
+current support.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 

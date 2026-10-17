@@ -100,9 +100,10 @@ The [backend reference](backend.md) describes the existing build route.
 
 Accepted choices are no longer open votes: owning T parameters, explicit reference
 arguments, bounded receiver borrowing, positive nominal Copy, inclusive-range and
-alternative patterns, the closed `#[equal]` marker, narrowed must-use propagation,
-value/reference matching, modular invocation/destruction, target-sized resident
-counts, and complete generic ownership. Associated types, origin-indexed families,
+alternative patterns, borrowed-binding pattern guards, the closed `#[equal]` marker,
+narrowed must-use propagation, a general unused-value warning, value/reference
+matching, modular invocation/destruction, target-sized resident counts, and complete
+generic ownership. Associated types, origin-indexed families,
 ordinary closures, and general return-position opacity have chosen syntax and
 contracts.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
