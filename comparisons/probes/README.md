@@ -19,10 +19,17 @@ project actually implements them; they are not implied by the numeric outcomes.
 | [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |
 | [Valen](valen/README.md) | Native owned-record/refusal and scalar-writer kernel; no full CLI, reused borrowed scratch or generic held-success cleanup; array/string/owner-reinitialization/borrowed-guard gaps recorded separately. |
 | [Bend 2](bend/README.md) | Interpreter-checked affine `Type`/`Data` kernel with the shared selection outcomes, actual-owner refusal/retry and explicit kind-quantity generics; no reference type, destructor, traits or view/lease drivers, so the full CLI has no Bend form. |
+| [Granule](granule/README.md) | Interpreted linear/graded kernel with the shared selection outcomes, linear list elements, graded scalar reuse and actual-owner refusal/retry; no borrow type, destructor hook or trait/family model. |
+| [Linear Haskell](linear-haskell/README.md) | GHC linear-arrow kernel with the shared selection outcomes, a linear `Slot` list, `%'Many` payload reuse and actual-owner refusal/retry; no borrow type, view invalidation or destructor ordering. |
 
 [Vale](https://vale.dev/) itself is archived and remains a design reference, not
 an executed project here. Its experimental successor Valen has the separate kernel
 and limitations above.
+
+Source-only model notes are separate: [Clean](clean/README.md) records uniqueness
+and destructive update but was not compiled (no native macOS ARM distribution;
+Docker was not run). Idris 2 repeats the linearity axis already covered by Linear
+Haskell and Granule, so no kernel is included for it.
 
 Run the project-specific commands rather than counting these as full CLI ports.
 A compiler or library limitation bounds that implementation's evidence; it does not

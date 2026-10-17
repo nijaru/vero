@@ -383,6 +383,13 @@ Choose new language features only for a concrete improvement across those uses.
   Explicit kind quantities, mandatory annotations and helper defs for local matches
   are the observable cost of no traits and no inference. The kernel is a probe, not a
   CLI port, and measures no parallelism, proof or GPU claim.
+- Granule and Linear Haskell add the linearity axis without borrowing. Both execute
+  the shared selection outcomes and carry an actual refused owner; Granule's linear
+  list and graded scalar fields and Linear Haskell's linear arrows enforce single
+  consumption, and both reject duplicating a slot. Neither has a reference type,
+  view invalidation, or a destructor hook: a copy of the payload is data, not a loan,
+  and reclamation is by the runtime. Clean's uniqueness/destructive-update model is
+  recorded as a source-only note (no native macOS ARM compiler; Docker not run).
 - Independent checks found a delimiter-first diagnostic bug in the initial Rust
   parser and SIGPIPE-policy mismatches in the Go/OCaml CLI adapters. Shared
   regressions cover them. These were implementation/policy fixes, not evidence that

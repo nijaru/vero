@@ -1,0 +1,11 @@
+module Reuse where
+
+data Msg = Msg (Int [0..∞]) (Int [0..∞])
+data Slot = Slot Msg
+
+-- A linear Slot cannot be duplicated.
+dup : Slot -> (Slot, Slot)
+dup s = (s, s)
+
+main : Int
+main = 0

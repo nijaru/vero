@@ -33,6 +33,8 @@ Two readings of the same implementations, split so the cells stay readable.
 | Gleam | BEAM immutable + ETS | no | explicit release |
 | Elixir | BEAM immutable + ETS | no | `try/after` |
 | Bend 2 | affine `Type`, reusable `Data`, no references | no | match frees node; no hook |
+| Granule | linear fields + graded modalities | no | interpreter/GC |
+| Linear Haskell | linear arrows, GC | no | GC; no destructor |
 | Hylo | scoped projection | yes (scoped `yield`) | scoped projection |
 | Austral | linear | linear use-once | explicit destroy |
 | Valen | owned | owned | explicit `release` |
@@ -55,9 +57,14 @@ Two readings of the same implementations, split so the cells stay readable.
 | Gleam | yes | yes | function dictionaries |
 | Elixir | yes | yes | callbacks |
 | Bend 2 | yes (kind-generic) | yes (ownership transfer) | none (no traits) |
+| Granule | yes | yes | ordinary functions |
+| Linear Haskell | yes | yes | ordinary functions |
 | Hylo | frontend-only | kernel-level | trait `given` with `self` access |
 | Austral | per-universe; unified carrier rejected | kernel only | none observed |
 | Valen | yes | kernel only | none observed |
+
+Clean is not a matrix row: its snippet is a source-only note and no uniqueness
+annotation was compiled.
 
 ## Contracts the corpus supports
 
@@ -89,6 +96,11 @@ Two readings of the same implementations, split so the cells stay readable.
 - **No hidden reborrow.** Rust's terser `f(parent)` is the only competing spelling,
   and it costs the direct-call reservation rule. Nothing in the corpus shows a case
   where implicit reborrow would be needed for composition rather than brevity.
+- **Linearity is not borrowing.** Granule and Linear Haskell both enforce single
+  consumption (including list elements) and preserve the actual refused owner, yet
+  neither supplies a reference type, stale-view invalidation, or destruction order.
+  This separates affine reuse from the loan/cleanup contracts rather than treating
+  them as one feature.
 
 ## Contracts the corpus cannot falsify
 
@@ -141,6 +153,9 @@ Two readings of the same implementations, split so the cells stay readable.
 | Roc | explicit state threading with persistent snapshots through failure | exclusive mutation, deterministic release |
 | Gleam/Elixir | BEAM dataflow, explicit release, copying cost disclosure | static invalidation, native cleanup |
 | Bend 2 | affinity + reuse kinds *without any borrowing*; kind-generic refusal; explicit quantity/type instantiation | every view, lease and in-place recovery contract |
+| Granule | linear list elements, graded scalar reuse, actual-owner refusal | borrowing, cleanup order, native route |
+| Linear Haskell | linear arrows and list elements, `%'Many` payload reuse, actual-owner refusal | views, destructors, multiplicity-generic containers |
+| Clean | uniqueness/destructive update as a model note | not executed; no loan contract |
 | Hylo/Austral/Valen | scoped projection, linear destruction and refusal as kernels | whole-CLI composition, Vero qualification |
 
 ## Source verification
@@ -193,7 +208,6 @@ Source-level nuances the matrix compresses:
    handle whose close effects are visible) would support it; the current corpus cannot.
 4. **Stop adding language ports for contract pressure.** Coverage is broad enough; the
    remaining gaps are internal witnesses and checker qualification, not more models.
-   New languages are worth adding only for a specific unmodelled contract—for Vero,
-   graded/linear borrowing (Granule), uniqueness mutation (Clean), or linearity in a
-   lazy functional setting (Linear Haskell/Idris 2)—and those are literature-plus-
-   kernel work, not full CLI ports.
+   The linearity axis is now covered by executed Granule and Linear Haskell kernels;
+   Clean remains a source-only note. A further language is worth adding only for a
+   specific unmodelled contract, and that is kernel work, not another CLI port.

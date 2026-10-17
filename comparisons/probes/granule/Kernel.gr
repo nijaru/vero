@@ -1,0 +1,48 @@
+module Kernel where
+
+import List
+
+-- Shared selection kernel in Granule: linear data fields plus graded modalities
+-- for reusable scalars. List and Slot are consumed linearly; Msg fields and the
+-- selection minimum are explicitly reusable.
+
+data Msg = Msg (Int [0..∞]) (Int [0..∞])
+data Slot = Slot Msg
+data Tally = Tally Int Int Int Int
+data Pending = Rejected Slot | Accepted Slot
+data Outcome = Outcome Tally Tally Int
+
+account : Tally -> Tally
+account (Tally c s k n) = Tally c s k (n + 1)
+
+addFields : Tally -> Msg -> Tally
+addFields (Tally c s k n) (Msg [kind] [value]) =
+  Tally (c + 1) (s + value) (k + kind) n
+
+each : Int [0..∞] -> List Slot -> Tally
+each [_] Empty = Tally 0 0 0 0;
+each [minimum] (Next (Slot (Msg [kind] [value])) rest) =
+  if kind == 1
+    then if value >= minimum
+      then addFields (account (account (each [minimum] rest))) (Msg [kind] [value])
+      else each [minimum] rest
+    else each [minimum] rest
+
+pending : Int -> Slot -> Pending
+pending n slot = if n == 0 then Rejected slot else Accepted slot
+
+takeSlot : Slot -> Int
+takeSlot (Slot (Msg [_] [value])) = value + 100
+
+retry : Pending -> Int
+retry (Rejected slot) = retry (pending 1 slot);
+retry (Accepted slot) = takeSlot slot
+
+slots10 : List Slot
+slots10 = Next (Slot (Msg [0] [3])) (Next (Slot (Msg [1] [10])) (Next (Slot (Msg [1] [20])) Empty))
+
+slots20 : List Slot
+slots20 = Next (Slot (Msg [0] [3])) (Next (Slot (Msg [1] [10])) (Next (Slot (Msg [1] [20])) Empty))
+
+main : Outcome
+main = Outcome (each [10] slots10) (each [20] slots20) (retry (pending 0 (Slot (Msg [0] [7]))))
