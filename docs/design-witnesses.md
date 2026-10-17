@@ -95,6 +95,93 @@ record containing T is Copy conditionally on its stored T; a phantom parameter
 does not acquire an irrelevant Copy requirement. Adding custom Drop to a Copy
 nominal declaration rejects. Unknown or misspelled bracket attributes diagnose.
 
+## Structural equality marker
+
+```vero
+#[equal]
+struct Point { x: I64, y: I64 }
+
+#[equal]
+enum Shape {
+    Circle(I64),
+    Named { name: I64, tag: I64 },
+}
+
+#[equal]
+struct Pair[T] { left: T, right: T }
+
+fn same_pair[T: std.ops.Equal](a: Pair[T], b: Pair[T]) -> Bool {
+    a == b
+}
+
+fn main() -> I64 {
+    let a = Point { x: 1, y: 2 }
+    let b = Point { x: 1, y: 2 }
+    let c = Point { x: 1, y: 3 }
+    let equal_points = if a == b { 1 } else { 0 }
+    let unequal_points = if a == c { 1 } else { 0 }
+    let equal_circles = if Shape.Circle(4) == Shape.Circle(4) { 1 } else { 0 }
+    let different_variants =
+        if Shape.Circle(4) == (Shape.Named { name: 4, tag: 5 }) { 1 } else { 0 }
+    equal_points + unequal_points + equal_circles + different_variants
+}
+```
+
+Expected: return 2. `#[equal]` publishes one field-wise `Equal[Self]` implementation;
+`==` uses it for records and enums without a manual impl. The two points and the
+two circles compare equal; the differing point and the differing variant do not.
+Comparison borrows both operands, so `a`, `b`, and `c` remain usable.
+
+`Pair[T]` publishes an implementation conditional on `T: Equal`; `same_pair` may
+rely on that requirement. `same_pair` names the trait through `std.ops`; the
+marker itself needs no import. `same_pair(Opaque { value: 1 }, Opaque { value: 1 })`
+rejects when `Opaque` has no `Equal`, and `#[equal] struct Holder { inner: Opaque }`
+rejects at the marker for a concrete field known to lack `Equal`. A manual
+`impl std.ops.Equal for Point` conflicts with the generated implementation. `#[equal]`
+adds no `PartialOrder`, formatting, hashing, or heterogeneous `Equal[Rhs]`
+implementation.
+
+## Must-use boundary
+
+```vero
+#[must_use]
+struct Receipt { number: I64 }
+
+struct Envelope { receipt: Receipt }
+
+type Alias = Receipt
+
+fn make() -> Receipt { Receipt { number: 7 } }
+fn forward() -> Receipt { make() }
+fn ignore[T](value: T) -> Unit {
+    value;
+}
+
+fn drop_wrapped() -> Unit {
+    Some(make());
+}
+
+fn main() -> I64 {
+    let _ = make()
+    let wrapped = Some(make())
+    let envelope = Envelope { receipt: make() }
+    ignore(make())
+    forward().number + wrapped.unwrap().number + envelope.receipt.number
+}
+```
+
+Expected: accept and return 21. A direct unused marked expression rejects:
+`fn main() -> I64 { make(); 0 }` and `let receipt: Alias = make(); receipt; 0`
+are invalid because `Receipt`, including through its alias, is marked. Explicit
+discard, binding, return, transfer into an aggregate field, and acquisition by a
+generic parameter all acknowledge the value.
+
+The marker does not propagate. The unused `Some(make())` in `drop_wrapped` is
+accepted because `Option[Receipt]` is not itself marked, and the generic `value;`
+in `ignore` needs no explicit discard even though some instantiation marks `T`.
+`Envelope` is unmarked even though it stores `Receipt`. Must-use never substitutes
+for cleanup or completion; the receipt is still destroyed normally.
+
 ## Disposal and retained guards
 
 ```vero
@@ -350,6 +437,56 @@ local cleanup is right then left. Replacing it with `let (left, right) = pair`
 followed by `var left = left` moves into a later identity: cleanup becomes left
 then right. Use observable resource cleanup to distinguish these histories.
 Pattern annotations must not perform that rebinding or an additional acquisition.
+
+## Alternative and range patterns
+
+```vero
+enum Token {
+    Digit(U8),
+    Letter(U8),
+    Symbol(U8),
+    End,
+}
+
+fn width(token: Token) -> I64 {
+    match token {
+        Token.Digit(0..=9) | Token.Letter(65..=90) => 1
+        Token.Digit(_) | Token.Letter(_) => 2
+        Token.Symbol(_) => 3
+        Token.End => 4
+    }
+}
+
+fn nibble(value: U8) -> U8 {
+    match value {
+        0..=9 => value
+        10..=15 => 10
+        0..=255 => 16
+    }
+}
+
+fn first_bytes(left: Option[Bytes], right: Option[Bytes]) -> Option[Bytes] {
+    match (left, right) {
+        (Some(value), _) | (_, Some(value)) => Some(value)
+        (Option.None, Option.None) => Option.None
+    }
+}
+```
+
+Expected: accept. `width` selects by inclusive range; `Token.Digit(_) |
+Token.Letter(_)` binds nothing. `nibble` is exhaustive because `0..=255` covers
+the remaining U8 values; the overlap with earlier arms is first-match, not an
+error. `first_bytes` binds the same owned `value: Bytes` in both alternatives and
+runs only the selected alternative's acquisition and residual discard: with both
+present the left owner is returned and the right is destroyed; with one present
+that owner is returned; with neither, `None` is returned. No payload is copied to
+make the alternatives agree.
+
+Rejections: `(Some(value), _) | (_, Some(other))` binds different names;
+`Some(var value) | Some(value)` changes a binding permission; alternatives whose
+`value` types differ; `0.0..=9.0` (no floating ranges); `0..=` (no open ranges);
+a U8 match covering only `0..=9` (missing values); and `0..=256` on U8 (literal out
+of range). `5..=3` is an allowed empty range and contributes no coverage.
 
 ## Reference matching and stored descriptors
 

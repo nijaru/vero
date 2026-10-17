@@ -99,10 +99,12 @@ The [backend reference](backend.md) describes the existing build route.
 ## 1. Close the semantic migration boundary
 
 Accepted choices are no longer open votes: owning T parameters, explicit reference
-arguments, bounded receiver borrowing, positive nominal Copy, value/reference
-matching, modular invocation/destruction, target-sized resident counts, and complete
-generic ownership. Associated types, origin-indexed families, ordinary closures,
-and general return-position opacity have chosen syntax and contracts.
+arguments, bounded receiver borrowing, positive nominal Copy, inclusive-range and
+alternative patterns, the closed `#[equal]` marker, narrowed must-use propagation,
+value/reference matching, modular invocation/destruction, target-sized resident
+counts, and complete generic ownership. Associated types, origin-indexed families,
+ordinary closures, and general return-position opacity have chosen syntax and
+contracts.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
@@ -125,14 +127,19 @@ Resolve representation and algorithm details against those contracts, not by
 implementing ambiguous source forms and treating the output as their meaning.
 In particular, direct explicit &mut argument reservation is a Vero extension that
 needs its own argument/cleanup analysis. Generic Drop must have a conservative
-usable-input contract before abstract callers or collections depend on it.
+usable-input contract before abstract callers or collections depend on it. Ordinary
+borrowed-resource destruction starts with the Pool/Lease design witness; if
+publishing a ready borrowed resource from Drop does not compose cheaply, revise that
+contract before widening the cleanup slice.
 
 Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
 diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
-custom Drop. Phantom parameters do not impose Copy. This does not qualify
-redesigned matching, unknown destruction, or the complete new loan model.
+custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
+`#[equal]`, inclusive-range and alternative patterns, and narrowed must-use
+propagation; none is implemented yet. This does not qualify redesigned matching,
+unknown destruction, or the complete new loan model.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 

@@ -36,9 +36,10 @@ A required block or immediately associated else may start on the next line.
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. Unknown, malformed, duplicate, and misplaced attributes diagnose in checking
-and formatting. `#[no_copy]` is unknown. Other # forms remain line comments, so
-`# #[other]` is a comment.
+order. `#[equal]` and the accepted narrowing of must-use propagation belong to the
+accepted design, not current support. Unknown, malformed, duplicate, and misplaced
+attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
+forms remain line comments, so `# #[other]` is a comment.
 
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
@@ -256,7 +257,8 @@ Complete owned record patterns acquire every field. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
 at the remainder position. A declaration headed by `var` makes all resulting bindings
-writable; per-leaf `var name` patterns belong to the accepted design, not current support.
+writable; per-leaf `var name` patterns, inclusive integer ranges, and alternative
+patterns belong to the accepted design, not current support.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -669,7 +671,8 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery and ordinary borrowed-resource transfer |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Value/reference patterns, default consuming matching, and pattern-local writability |
+| Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, and alternative patterns |
+| Attributes | `#[equal]` structural equality and narrowed must-use propagation; current checking still propagates through aggregates and generic uses |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |

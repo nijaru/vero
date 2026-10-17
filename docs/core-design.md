@@ -42,9 +42,12 @@ underscores, not starting with a digit. Space/tab and LF or CRLF separate tokens
 CRLF is one newline. There are no block comments. Braces delimit blocks; indentation is formatting. Keep
 `#` line comments, but reserve every `#[...]` form for attributes. Unknown,
 malformed, duplicate, or misplaced attributes diagnose. The nominal attributes
-are `#[copy]` and `#[must_use]`, on structs/enums before `pub` when present. Aliases
-cannot introduce them. There are no attribute arguments, derives, conditional
-compilation, arbitrary attribute execution, or macros.
+are `#[copy]`, `#[must_use]`, and `#[equal]`, on structs/enums before `pub` when
+present, in any order. Aliases cannot introduce them. There are no attribute
+arguments, general derives, conditional compilation, arbitrary attribute execution,
+or macros. `#[equal]` is a closed structural-equality marker, not a macro;
+[section 6](#specialization-operators-and-interface-identity) owns its generated
+implementation.
 
 Newlines or semicolons separate statements. Outside parentheses and argument or
 type-argument lists, a newline ends a completed expression. Do not infer
@@ -230,12 +233,14 @@ construction as well as nonduplication. Standard Option/Result opt into
 conditional Copy. Anonymous closure types use structural capture eligibility;
 opaque returns expose Copy only through an explicit public Copy bound.
 
-`#[must_use]` is independent of affinity and cleanup. Result is marked. The marker
-propagates through owned aggregate fields/payloads and aliases, not references.
-An unused marked expression diagnoses; explicit binding, propagation, return,
-or discard acknowledges it. If a generic unused value expression might be marked,
-acknowledge it with an explicit discard rather than defer the decision to substitution. Affinity alone does not require an otherwise useless
-binding. Must-use is not proof of successful finalization or exactly-once use.
+`#[must_use]` is independent of affinity and cleanup. Result is marked. An unused
+expression whose type is a marked nominal type, or an alias of one, diagnoses;
+explicit binding, propagation, return, or discard acknowledges it. The marker does
+not propagate through aggregate fields, payloads, or generic substitution: ignoring
+a value that merely contains a marked field is not diagnosed, and generic code does
+not acknowledge an unused value merely because some instantiation would mark it.
+Affinity alone does not require an otherwise useless binding. Must-use is not proof
+of successful finalization or exactly-once use.
 
 ### Owned record-field transfers
 
@@ -748,12 +753,33 @@ The old `match move` and `match mut` forms are not retained as aliases.
 Patterns are `_`, a binding name, a writable binding leaf `var name`, tuples,
 `Record { field, renamed: pattern, .. }`, qualified empty variants such as
 `Option.None`, positional variants such as `Enum.Pair(left, right)`, named variants
-such as `Enum.Named { item: pattern }`, Bool literals, and fixed integer literals,
+such as `Enum.Named { item: pattern }`, Bool literals, fixed integer literals,
+inclusive integer ranges `low..=high`, and alternatives `pattern | pattern`,
 recursively. A bare name binds; an empty variant pattern uses its qualified path.
 Prelude constructor calls such as Some(item) resolve ordinarily. There are no
-reference, floating/text, range, array/slice, alternative, or `@` patterns. `..` is
-record-pattern remainder, not a range expression. Bindings and for loops require
-irrefutable patterns; match/if-let/while-let admit refutable patterns.
+reference, floating/text, open-ended range, array/slice, or `@` patterns. `..` is
+record-pattern remainder, not a range expression; `|` in a pattern is not the
+bitwise operator. Bindings and for loops require irrefutable patterns;
+match/if-let/while-let admit refutable patterns.
+
+An alternative pattern matches when any alternative matches. Every alternative
+binds exactly the same names, with the same types, binding permissions, and
+owned-or-borrowed acquisition kind; a name present in one alternative and absent
+from another diagnoses. Only the selected alternative runs its acquisition and
+residual-discard plan, so siblings discarded by different alternatives may differ.
+Alternatives are tried left to right and the first matching alternative acquires
+the bindings; a nonmatching alternative acquires, moves, and destroys nothing.
+Alternatives nest inside tuples, records, and variant payloads, with `|` binding
+looser than those forms. Overlapping alternatives are allowed and the first match
+wins; they do not introduce fallback or option semantics.
+
+An inclusive range pattern `low..=high` matches an integer scrutinee in the closed
+interval, using the scrutinee's fixed-width or size type. Both bounds are fixed
+integer literal patterns of that type, including a negated signed literal;
+`low > high` is an empty range. Ranges bind no names, admit no floating values, and
+have no open-ended forms. A size-typed integer match still requires a final
+wildcard/binding because its width is target-dependent. Ranges and alternatives
+participate in ordinary first-match selection and reference matching.
 
 A local declaration starts with `let pattern` or `var pattern`. The former defaults
 its named leaves to immutable; the latter makes all of them writable. Within a
@@ -796,7 +822,8 @@ are not part of this first contract; do not invent move/rollback semantics for t
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
 Unit, so a continuing then branch must be Unit. Integer matches require every value
-covered or a final wildcard/binding; Bool and enum matches can cover their finite cases. `while` has a Bool
+covered by literals, ranges, or a final wildcard/binding; Bool and enum matches can
+cover their finite cases. `while` has a Bool
 condition and Unit-valued body; `loop` has a Unit-valued continuing body and a result
 from agreeing `break value` expressions, or Never with no structural break. While
 and for breaks have no value. `'outer: while condition { ... }`, `'outer: loop { ... }`,
@@ -1158,10 +1185,24 @@ assumptions.
 IEEE NaN remains unequal to itself. Heterogeneous implementations imply no reverse
 implementation; Equal[Rhs] alone implies no ordering.
 
+`#[equal]` on a struct or enum declares one checked `Equal[Self]` implementation
+with field-wise structural equality. A record compares fields in declaration order;
+an enum first requires the same variant, then compares that variant's payload in
+declaration order; empty variants equal themselves. Comparison short-circuits at the
+first unequal field or payload. The implementation compares shared operands and
+copies, moves, or destroys no field. It targets the standard `Equal` identity used
+by `==`, so no import is required. Each field or payload type contributes an
+ordinary conditional `where` requirement for its own `Equal`; a concrete field that
+provably lacks `Equal` diagnoses at the marker, and a generic field does not add a
+bound to the declaration. A manual `Equal` implementation for the same type conflicts
+and diagnoses. `#[equal]` does not derive `PartialOrder`, ordering, hashing,
+formatting, or a heterogeneous `Equal[Rhs]`.
+
 Unary logical ! and binary &&/|| remain Bool operations. A generic arithmetic API
 declares its needed Output equality rather than assuming every Add returns Self.
-No implicit derive of structural equality/order or allocation-freedom follows from
-implementing these ordinary methods. The [numeric operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
+No implicit structural-equality/order implementation or allocation-freedom follows
+from implementing these ordinary methods; `#[equal]` is the explicit exception.
+The [numeric operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
 compares borrowed checked arithmetic with an owning, resource-preserving offset
 operation and a genuinely partial interval order.
 
@@ -1912,9 +1953,11 @@ foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their u
 ### Combined design reviews before dependent implementation
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
-value/reference matching, bounded field transfer, direct-call reservations, associated
-families, general return opacity, Usize sizes, uniform ready acquisition, ordinary
-borrowing-resource destruction, and ordinary library composition are chosen decisions. Public named access views and narrow
+value/reference matching, inclusive-range and alternative patterns, the closed
+`#[equal]` marker, narrowed must-use propagation, bounded field transfer, direct-call
+reservations, associated families, general return opacity, Usize sizes, uniform ready
+acquisition, ordinary borrowing-resource destruction, and ordinary library
+composition are chosen decisions. Public named access views and narrow
 hooks are excluded. The included syntax and semantic alternatives are settled here;
 algorithm selection and qualification remain implementation work. A concrete
 counterexample can reopen a contract; change this owner explicitly before implementing
