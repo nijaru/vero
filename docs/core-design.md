@@ -824,8 +824,19 @@ pattern acquires its bindings and disposes of ignored components. A failed attem
 must leave the acquired scrutinee available for later candidates. A final wildcard
 or whole binding covers remaining cases; duplicates and later arms diagnose. Exhaustive
 named arms retain diagnostics when a variant is added. Impossible arms still
-undergo source checking but contribute no continuing type/state. Pattern guards
-are not part of this first contract; do not invent move/rollback semantics for them.
+undergo source checking but contribute no continuing type/state.
+
+An arm may carry a guard: `pattern if condition => body`. The Bool condition is
+evaluated after the pattern matches but before its bindings are acquired or ignored
+components are destroyed. In the guard every pattern binding is a shared place, not
+an owned value: reading a Copy binding, borrowing it, and receiver-borrowing methods
+are allowed; moving, consuming, replacing, or mutating it diagnoses. A failed guard
+tries the next arm with the scrutinee still whole; guard temporaries clean at the
+guard expression and any side effects remain. A successful guard completes selection,
+then acquires the bindings and runs the body. Guarded arms do not contribute to
+exhaustiveness, so an unguarded arm or wildcard must cover every remaining case.
+Guards belong to `match` arms only, not `let`, `for`, `if let`, or `while let`. An
+or-pattern guard sees the selected alternative's common bindings.
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
 Unit, so a continuing then branch must be Unit. Integer matches require every value
@@ -2002,7 +2013,7 @@ aggregate contents and does not replace cleanup or completion.
 No public access-view or narrowed-hook language, general inferred effect-row/authority-
 summary language, transport-only callable protocol, exposure-specific retyping,
 allocation-reusing origin reset, nested higher-rank polymorphism, general associated
-type-level functions, pattern guards, range expressions, user-defined indexing, compound
+type-level functions, range expressions, user-defined indexing, compound
 assignment, implicit conversions, casts, exceptions/unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, !, ~, *, &, and
 &mut; there is no unary plus. Strings have no unescaped newline, character literal,

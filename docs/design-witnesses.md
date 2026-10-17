@@ -526,6 +526,54 @@ ranges); a U8 match covering only `0..=9` (missing values); and `0..=256` on U8
 coverage. A nested alternative must be parenthesized, as in
 `Entry { kind: (0 | 1) }`.
 
+## Pattern guards
+
+```vero
+enum Token {
+    Number(I64),
+    Word(Bytes),
+    End,
+}
+
+enum Shape { Circle(I64), Square(I64), Point }
+
+fn classify(token: Token) -> I64 {
+    match token {
+        Token.Number(value) if value > 0 => 1
+        Token.Number(_) => 2
+        Token.Word(word) if word.len() > 0 => 3
+        Token.Word(_) => 4
+        Token.End => 5
+    }
+}
+
+fn first_radius(shape: Shape) -> I64 {
+    match shape {
+        Shape.Circle(radius) | Shape.Square(radius) if radius > 0 => radius
+        Shape.Circle(_) | Shape.Square(_) => 0
+        Shape.Point => 6
+    }
+}
+```
+
+Expected: accept. A guard sees its bindings as shared places: `value` is read as
+Copy data, `word` is receiver-borrowed for `len`, and the selected arm's body then
+acquires the binding. `Number(0)` fails the first guard and the next arm still sees
+the whole scrutinee. The or-pattern guard applies to either selected alternative and
+sees their common `radius` binding. Guarded arms do not cover their patterns: the
+unguarded `Number(_)`, `Word(_)`, and `Circle(_) | Square(_)` arms are required for
+exhaustiveness.
+
+Rejections: a guard that moves a binding (`if consume(value)`), consumes it through
+a call, or mutates it (`if word.push(65)`); a `&mut` scrutinee guard that writes
+through an exclusive binding; and a match whose only `Number` arm is guarded
+(non-exhaustive). Guards on `let`, `for`, `if let`, or `while let` are not part of
+the surface.
+
+A failed guard's side effects remain, and its temporaries clean before the next arm;
+the scrutinee and its components are not acquired or destroyed until an arm is
+selected. A guard failure is not a rollback.
+
 ## Reference matching and stored descriptors
 
 ```vero
