@@ -157,6 +157,7 @@ pub enum Form {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Hook(&'static str),
+    Publish(&'static str),
     Destroy(&'static str),
     Activate(CallId),
     Cancel(CallId),
@@ -302,6 +303,14 @@ impl State {
     // Work on the actual node, including partial records. Unlike acquisition,
     // destruction visits hidden contents and obtains local writable permission.
     fn destroy_node(&mut self, place: &Place) -> Result<()> {
+        self.destroy_node_with(place, None)
+    }
+
+    fn destroy_node_with(
+        &mut self,
+        place: &Place,
+        publication: Option<(&Place, &Place)>,
+    ) -> Result<()> {
         let snapshot = {
             let mut node = &self.owners[place.root].value;
             for &field in &place.fields {
@@ -315,12 +324,21 @@ impl State {
         self.access(place, None, true, Access::Local, None)?;
         if snapshot.conservative() {
             self.usable_value(&snapshot, Access::Local)?;
+            if let Some((source, destination)) = publication {
+                self.publish_in_hook(place, source, destination)?;
+            }
             self.events.push(Event::Hook(snapshot.name));
+        } else if publication.is_some() {
+            // Only a custom Drop hook may publish a borrowed resource.
+            return Err(Error::Conflict);
         }
-        for field in 0..snapshot.fields.len() {
+        // Cleanup observes post-hook contents. A published source field is now
+        // absent, while the destination retains its descriptor and backing loan.
+        let post = self.node_mut(place).clone();
+        for field in 0..post.fields.len() {
             self.destroy_node(&place.field(field))?;
         }
-        for loan in snapshot.capabilities {
+        for loan in post.capabilities {
             assert!(self.loans[loan].holders > 0);
             self.loans[loan].holders -= 1;
         }
@@ -329,8 +347,123 @@ impl State {
         Ok(())
     }
 
+    // Model the bounded Pool/Lease hook: transfer a ready descriptor from a
+    // custom-Drop owner into an empty continuing slot reached through one of the
+    // owner's exclusive references. The descriptor is moved, not copied, so its
+    // backing loan stays live in the destination.
+    fn publish_in_hook(
+        &mut self,
+        owner: &Place,
+        source: &Place,
+        destination: &Place,
+    ) -> Result<()> {
+        if source.fields.is_empty()
+            || !owner.contains(source)
+            || owner.contains(destination)
+            || destination.contains(owner)
+            || source.overlaps(destination)
+        {
+            return Err(Error::Conflict);
+        }
+        let value = self.node(source)?.clone();
+        if !value.present || !value.complete() || !matches!(value.kind, Kind::Descriptor) {
+            return Err(Error::Uninitialized);
+        }
+        let destination_value = self.node(destination)?.clone();
+        let empty_slot = matches!(destination_value.kind, Kind::Record { custom_drop: false })
+            && destination_value.fields.is_empty()
+            && destination_value.capabilities.is_empty();
+        if destination_value.present && !empty_slot {
+            // A present empty record represents an empty Option/None slot.
+            // Replacing an occupied slot needs the same route-aware
+            // destruction, not a bypass of the destination's cleanup.
+            return Err(Error::Conflict);
+        }
+        let (loan, holder) = self.publication_route(owner, source, destination)?;
+        let route = HolderAccess {
+            place: holder,
+            parent: None,
+            through: None,
+        };
+        self.access(destination, Some(loan), true, Access::Local, Some(&route))?;
+        self.node_mut(source).present = false;
+        *self.node_mut(destination) = value.clone();
+        self.events.push(Event::Publish(value.name));
+        Ok(())
+    }
+
+    fn publication_route(
+        &self,
+        owner: &Place,
+        source: &Place,
+        destination: &Place,
+    ) -> Result<(LoanId, Place)> {
+        fn collect(
+            state: &State,
+            value: &Value,
+            place: &Place,
+            source: &Place,
+            destination: &Place,
+            found: &mut Option<(LoanId, Place)>,
+        ) {
+            if !value.present {
+                return;
+            }
+            if !place.overlaps(source)
+                && matches!(value.kind, Kind::Descriptor)
+                && let Some(&loan) = value.capabilities.first()
+                && state.loans[loan].permission == Permission::Exclusive
+                && state.loans[loan].target.contains(destination)
+            {
+                *found = Some((loan, place.clone()));
+            }
+            for (field, value) in value.fields.iter().enumerate() {
+                collect(
+                    state,
+                    value,
+                    &place.field(field),
+                    source,
+                    destination,
+                    found,
+                );
+            }
+        }
+        let mut found = None;
+        collect(
+            self,
+            &self.owners[owner.root].value,
+            owner,
+            source,
+            destination,
+            &mut found,
+        );
+        found.ok_or(Error::Uninitialized)
+    }
+
     pub fn destroy(&mut self, root: Root) -> Result<()> {
         self.destroy_node(&Place::root(root))
+    }
+
+    pub fn destroy_publishing(
+        &mut self,
+        owner: Root,
+        source: &Place,
+        destination: &Place,
+    ) -> Result<()> {
+        self.destroy_node_with(&Place::root(owner), Some((source, destination)))
+    }
+
+    pub fn descriptor_at(&self, place: &Place) -> Result<LoanId> {
+        let value = self.node(place)?;
+        if value.present
+            && value.complete()
+            && matches!(value.kind, Kind::Descriptor)
+            && value.capabilities.len() == 1
+        {
+            Ok(value.capabilities[0])
+        } else {
+            Err(Error::NotDescriptorSlot)
+        }
     }
 
     // RHS acquisition precedes this transition. Failure retains that owner and

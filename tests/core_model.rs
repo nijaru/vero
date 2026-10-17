@@ -624,3 +624,104 @@ fn declared_return_candidates_remain_correlated_with_every_cleanup_path() {
         assert!(path.live(path.descriptor(result)));
     }
 }
+
+#[test]
+fn drop_publication_returns_a_ready_borrowed_resource_and_keeps_its_loan() {
+    let mut state = State::new();
+    let n = state.bind(Value::scalar("n"), true);
+    let pool = state.bind(
+        Value::record("pool", vec![Value::record("free", vec![])]),
+        true,
+    );
+    let free = Place::root(pool).field(0);
+    let buffer = state
+        .borrow("buffer", Place::root(n), Permission::Exclusive, None)
+        .unwrap();
+    let loan = state.descriptor(buffer);
+    let pool_ref = state
+        .borrow("pool ref", Place::root(pool), Permission::Exclusive, None)
+        .unwrap();
+    let lease = state
+        .wrap("lease", &[pool_ref, buffer], Form::DropRecord)
+        .unwrap();
+    let source = Place::root(lease).field(1);
+    state.destroy_publishing(lease, &source, &free).unwrap();
+    assert!(state.events.contains(&Event::Publish("buffer")));
+    assert_eq!(state.descriptor_at(&free), Ok(loan));
+    assert_eq!(state.target(loan), &Place::root(n));
+    assert!(state.live(loan));
+    assert!(!state.initialized(&Place::root(lease)));
+    assert!(!state.initialized(&source));
+    state.destroy(pool).unwrap();
+    assert!(!state.live(loan));
+    assert!(state.read(&Place::root(n), None).is_ok());
+}
+
+#[test]
+fn drop_publication_rejects_unusable_destinations_and_non_drop_carriers() {
+    let setup = || {
+        let mut state = State::new();
+        let n = state.bind(Value::scalar("n"), true);
+        let pool = state.bind(
+            Value::record("pool", vec![Value::record("free", vec![])]),
+            true,
+        );
+        let free = Place::root(pool).field(0);
+        let buffer = state
+            .borrow("buffer", Place::root(n), Permission::Exclusive, None)
+            .unwrap();
+        let loan = state.descriptor(buffer);
+        (state, n, pool, free, buffer, loan)
+    };
+
+    let (mut state, _, pool, free, buffer, loan) = setup();
+    let shared = state
+        .borrow(
+            "shared pool ref",
+            Place::root(pool),
+            Permission::Shared,
+            None,
+        )
+        .unwrap();
+    let lease = state
+        .wrap("lease", &[shared, buffer], Form::DropRecord)
+        .unwrap();
+    let source = Place::root(lease).field(1);
+    assert_eq!(
+        state.destroy_publishing(lease, &source, &free),
+        Err(Error::Uninitialized)
+    );
+    assert!(state.initialized(&Place::root(lease)));
+    assert!(state.initialized(&free));
+    assert!(state.live(loan));
+
+    let (mut state, _, pool, free, buffer, _) = setup();
+    let occupied = state.bind(Value::affine("old"), false);
+    state.replace(&free, occupied).unwrap();
+    let pool_ref = state
+        .borrow("pool ref", Place::root(pool), Permission::Exclusive, None)
+        .unwrap();
+    let lease = state
+        .wrap("lease", &[pool_ref, buffer], Form::DropRecord)
+        .unwrap();
+    let source = Place::root(lease).field(1);
+    assert_eq!(
+        state.destroy_publishing(lease, &source, &free),
+        Err(Error::Conflict)
+    );
+    assert!(state.initialized(&Place::root(lease)));
+    assert!(state.initialized(&free));
+
+    let (mut state, _, pool, free, buffer, loan) = setup();
+    let plain = state
+        .wrap("plain carrier", &[pool, buffer], Form::Record)
+        .unwrap();
+    let source = Place::root(plain).field(1);
+    assert_eq!(
+        state.destroy_publishing(plain, &source, &free),
+        Err(Error::Conflict)
+    );
+    assert!(state.initialized(&Place::root(plain)));
+    assert!(state.live(loan));
+    assert!(!state.initialized(&free));
+}
