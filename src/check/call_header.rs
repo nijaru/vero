@@ -79,7 +79,9 @@ impl<'a> CallHeader<'a> {
                 }
             })
             .collect::<Vec<_>>();
-        let mut types = vec![Ty::Unit; signature.parameters.types.len()];
+        let mut types = (0..signature.parameters.types.len())
+            .map(|index| Ty::TypeVariable(TypeVariable::Call(span, index)))
+            .collect::<Vec<_>>();
         for (slot, (parameter, argument)) in signature
             .parameters
             .order

@@ -115,7 +115,7 @@ pub enum Decl {
     Function(Function),
     Implementation {
         destructor: bool,
-        origins: Vec<OriginExpr>,
+        parameters: Vec<TypeArg>,
         bounds: Vec<OriginBound>,
         ty: TypeExpr,
         functions: Vec<Function>,

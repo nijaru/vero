@@ -174,7 +174,7 @@ pub(crate) struct Signature {
 }
 
 pub(crate) struct Implementation {
-    pub origins: Vec<String>,
+    pub parameters: parameters::Parameters,
     pub bounds: origins::Bounds,
     pub ty: Ty,
 }
@@ -231,9 +231,18 @@ impl CheckedProgram {
 
     pub(crate) fn implementation_target(&self, function: usize) -> Option<Ty> {
         let id = self.signatures[function].implementation?;
-        Some(self.implementations[id].ty.substitute(&|origin| {
-            origin.reparent(Owner::Implementation(id), Owner::Function(function))
-        }))
+        Some(self.implementations[id].ty.substitute_parameters(
+            &|origin| origin.reparent(Owner::Implementation(id), Owner::Function(function)),
+            &|parameter| match parameter.owner {
+                Owner::Implementation(owner) if owner == id => {
+                    Ty::Parameter(parameters::TypeParameter {
+                        owner: Owner::Function(function),
+                        index: parameter.index,
+                    })
+                }
+                _ => Ty::Parameter(parameter),
+            },
+        ))
     }
 
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
@@ -348,7 +357,7 @@ impl CheckedProgram {
     pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
         match owner {
             Owner::Alias(id) => &self.alias_parameters[id].origins,
-            Owner::Implementation(id) => &self.implementations[id].origins,
+            Owner::Implementation(id) => &self.implementations[id].parameters.origins,
             Owner::Function(id) => &self.signatures[id].parameters.origins,
             Owner::Record(id) => &self.records[id].parameters.origins,
             Owner::Enum(id) => &self.enums[id].parameters.origins,

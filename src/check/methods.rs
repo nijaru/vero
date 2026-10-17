@@ -41,7 +41,7 @@ impl<'a> Names<'a> {
             for declaration in &syntax.declarations {
                 let ast::Decl::Implementation {
                     destructor,
-                    origins: binders,
+                    parameters: binders,
                     bounds: declared_bounds,
                     ty,
                     functions: members,
@@ -81,8 +81,8 @@ impl<'a> Names<'a> {
                     }
                 }
                 let implementation = program.implementations.len();
-                let mut origins =
-                    Scope::declaration(OriginOwner::Implementation(implementation), binders)?;
+                let (mut origins, implementation_parameters) =
+                    Scope::generic(OriginOwner::Implementation(implementation), binders)?;
                 let mut bounds = origins.bounds(declared_bounds)?;
                 let ty = self.type_in(program, module, ty, &mut origins, Position::Declaration)?;
                 for argument in &origins.type_arguments {
@@ -101,11 +101,11 @@ impl<'a> Names<'a> {
                     Owner::Enum(id) => !program.enums[id].parameters.types.is_empty(),
                     Owner::Bytes => false,
                 };
-                if parameterized {
+                if parameterized && *destructor {
                     return Err(Diagnostic::new(
                         *span,
                         "T010",
-                        "parameterized nominal implementations need generic bodies; not supported yet",
+                        "generic Drop implementations are not supported yet",
                     ));
                 }
                 let defining_module = match owner {
@@ -124,7 +124,11 @@ impl<'a> Names<'a> {
                         "inherent implementation must be in the type's defining module",
                     ));
                 }
-                if owner == Owner::Bytes && (*destructor || !binders.is_empty()) {
+                if owner == Owner::Bytes
+                    && (*destructor
+                        || !implementation_parameters.types.is_empty()
+                        || !implementation_parameters.origins.is_empty())
+                {
                     return Err(Diagnostic::new(
                         *span,
                         "T001",
@@ -168,7 +172,7 @@ impl<'a> Names<'a> {
                     requirements: origins.type_requirements,
                 });
                 program.implementations.push(crate::ir::Implementation {
-                    origins: origins.labels,
+                    parameters: implementation_parameters,
                     bounds,
                     ty,
                 });

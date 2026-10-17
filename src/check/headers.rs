@@ -26,11 +26,12 @@ pub(super) fn check(
             implementation,
         } = definition;
         let inherited = implementation.map(|id| &program.implementations[id]);
-        let (mut scope, mut parameters) = Scope::function(
-            function_id,
-            inherited.map_or(&[], |header| &header.origins),
-            &function.parameters,
-        )?;
+        let inherited_parameters = inherited
+            .map_or_else(ir::parameters::Parameters::default, |header| {
+                header.parameters.clone()
+            });
+        let (mut scope, mut parameters) =
+            Scope::function(function_id, &inherited_parameters, &function.parameters)?;
         names.generic_bounds(program, *module, &function.bounds, &mut scope)?;
         let mut bounds = std::mem::take(&mut scope.requirements);
         if let Some(id) = implementation {

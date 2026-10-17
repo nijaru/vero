@@ -79,16 +79,16 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
             "T010",
             "struct Hold[T]{value:T}\nstruct Node[T]{value:Hold[Node[T]]}\nfn main()->I64{0}",
         ),
-        (
-            "T010",
-            "struct Hold[T]{value:T}\nimpl Hold[I64]{fn value(self:Hold[I64])->I64{self.value}}\nfn main()->I64{0}",
-        ),
     ] {
         let error = check_source(source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
+    check_source(
+        "struct Hold[T]{value:T}\nimpl Hold[I64]{fn get(self:&Hold[I64])->&I64{&self.value}}\nfn main()->I64{0}",
+    )
+    .unwrap();
 }
 
 #[test]

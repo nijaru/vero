@@ -351,7 +351,7 @@ impl Scope {
                             "duplicate or reserved type parameter",
                         ));
                     }
-                    let index = parameters.types.len();
+                    let index = scope.types.len();
                     parameters.types.push(name.clone());
                     parameters.order.push(Parameter::Type(index));
                     scope.types.insert(
@@ -428,11 +428,31 @@ impl Scope {
 
     pub fn function(
         function: usize,
-        inherited: &[String],
+        inherited: &Parameters,
         declared: &[ast::TypeArg],
     ) -> Result<(Self, Parameters)> {
-        let mut scope = Self::body(function, inherited);
-        let parameters = scope.binders(declared)?;
+        let mut scope = Self::body(function, &inherited.origins);
+        scope.types = inherited
+            .types
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                (
+                    name.clone(),
+                    TypeParameter {
+                        owner: Owner::Function(function),
+                        index,
+                    },
+                )
+            })
+            .collect();
+        let mut parameters = scope.binders(declared)?;
+        let mut types = inherited.types.clone();
+        types.extend(parameters.types);
+        parameters.types = types;
+        parameters.origins = scope.labels.clone();
+        // Implementation parameters are scoped but inferred from the receiver;
+        // only the method's own binders occupy explicit call slots.
         Ok((scope, parameters))
     }
 

@@ -117,6 +117,7 @@ pub(super) fn signature(
         .implementation_target(function)
         .expect("Drop implementation");
     let inherited = program.implementations[signature.implementation.expect("Drop implementation")]
+        .parameters
         .origins
         .len();
     if signature.parameters.origins.len() != inherited + 1

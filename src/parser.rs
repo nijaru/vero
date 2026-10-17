@@ -105,35 +105,6 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn origin_binders(&mut self) -> Result<Vec<OriginExpr>> {
-        self.newlines();
-        let origins = if self.at(&Kind::LBracket) {
-            self.origin_arguments()?.0
-        } else {
-            Vec::new()
-        };
-        self.newlines();
-        Ok(origins)
-    }
-
-    fn origin_arguments(&mut self) -> Result<(Vec<OriginExpr>, Span)> {
-        self.expect(&Kind::LBracket, "'[' before origin arguments")?;
-        let mut origins = Vec::new();
-        self.newlines();
-        origins.push(self.origin()?);
-        self.newlines();
-        while self.eat(&Kind::Comma).is_some() {
-            self.newlines();
-            if self.at(&Kind::RBracket) {
-                break;
-            }
-            origins.push(self.origin()?);
-            self.newlines();
-        }
-        let end = self.expect(&Kind::RBracket, "']' after origin arguments")?;
-        Ok((origins, end))
-    }
-
     fn application_arguments(&mut self) -> Result<(Vec<TypeArg>, Span)> {
         self.expect(&Kind::LBracket, "'[' before application arguments")?;
         self.newlines();
@@ -348,7 +319,10 @@ impl<'a> Parser<'a> {
 
     fn implementation(&mut self, start: Span) -> Result<Decl> {
         self.bump(); // impl
-        let origins = self.origin_binders()?;
+        let (parameters, generic_bounds) = self.generic_binders()?;
+        if !generic_bounds.is_empty() {
+            return Err(self.error("bounds on implementation parameters are not supported yet"));
+        }
         let destructor = if matches!(self.peek().kind, Kind::Ident("Drop")) {
             self.bump();
             self.newlines();
@@ -377,7 +351,7 @@ impl<'a> Parser<'a> {
         let end = self.expect(&Kind::RBrace, "'}' after implementation")?;
         Ok(Decl::Implementation {
             destructor,
-            origins,
+            parameters,
             bounds,
             ty,
             functions,
@@ -1395,7 +1369,7 @@ mod tests {
         let source = "impl['data,'short] Row['data] where 'data:'short { pub fn read['out](self:&Row['data])->ByteView['data]{self.data} }";
         let module = parse(source, 0).unwrap();
         let Decl::Implementation {
-            origins,
+            parameters,
             bounds,
             ty,
             functions,
@@ -1406,9 +1380,12 @@ mod tests {
             panic!()
         };
         assert_eq!(
-            origins
+            parameters
                 .iter()
-                .map(|origin| origin.name.as_str())
+                .map(|parameter| match parameter {
+                    TypeArg::Origin(origin) => origin.name.as_str(),
+                    TypeArg::Type(_) => panic!("expected only origin binders"),
+                })
                 .collect::<Vec<_>>(),
             ["data", "short"]
         );
@@ -1422,9 +1399,8 @@ mod tests {
         assert_eq!(functions[0].parameters[0].origin().unwrap().name, "out");
         assert!(functions[0].public);
         assert_eq!((span.start, span.end), (0, source.len()));
-        for source in ["impl[T] Row[T] {}", "impl[] Row {}"] {
-            assert!(parse(source, 0).is_err(), "{source}");
-        }
+        assert!(parse("impl[T] Row[T] {}", 0).is_ok());
+        assert!(parse("impl[] Row {}", 0).is_err());
     }
 
     #[test]
