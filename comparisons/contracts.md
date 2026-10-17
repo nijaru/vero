@@ -1,0 +1,159 @@
+# Contract review against the corpus
+
+This page asks one question per accepted Vero contract: what do the external
+implementations actually demonstrate, what contradicts the choice, and what can the
+corpus not falsify? Per-language source, versions, routes and remaining failures stay
+in the [implementation table](README.md#read-the-implementations) and each project's
+README. This is not another capability list and not a language ranking.
+
+Evidence behind the cells: 45 shared CLI cases per full port, each project's focused
+controls and intended rejections, and the focused kernels. No Vero program was
+executed; the manual Rust lowerings model individual operations, not Vero syntax,
+reservation checking, or native lowering.
+
+## Models
+
+Two readings of the same implementations, split so the cells stay readable.
+
+| Implementation | Owner and alias model | Static view invalidation | Cleanup |
+|---|---|---|---|
+| Rust | unique owner, lifetimes | yes | lexical `Drop` |
+| C++23 | move-only + `shared_ptr` | dynamic generation | RAII destructors |
+| Swift | noncopyable + ARC/COW | dynamic generation | ARC `deinit` |
+| Mojo | origins, movable, RC | partial: origins block some moves, backing not frozen | `__deinit__`, RC |
+| OCaml | GC | no | explicit release + GC |
+| Haskell | GC + `IORef` | no | `bracket`/`finally` |
+| Go | GC, all values copyable | no | GC + `defer` |
+| Odin | manual, no affinity | runtime lease checks | `defer` |
+| Zig | manual, no affinity | caller discipline | `defer`/`errdefer` |
+| ATS | linear | linear use-once | explicit destroy |
+| Koka | RC + effect types | no | scoped `on-exit` |
+| Pony | capabilities, actor-local | caps; raw aliases not revoked | tracing GC |
+| Roc | persistent values | no (old snapshots stay valid) | no explicit release; runtime reclaims |
+| Gleam | BEAM immutable + ETS | no | explicit release |
+| Elixir | BEAM immutable + ETS | no | `try/after` |
+| Bend 2 | affine `Type`, reusable `Data`, no references | no | match frees node; no hook |
+| Hylo | scoped projection | yes (scoped `yield`) | scoped projection |
+| Austral | linear | linear use-once | explicit destroy |
+| Valen | owned | owned | explicit `release` |
+
+| Implementation | Generic refused owner | Retained selected item | Callable receiver |
+|---|---|---|---|
+| Rust | yes | stable **no**, Polonius yes | closures, no nominal callable |
+| C++23 | yes | yes | concepts, `bind_front` |
+| Swift | yes | yes | closures, method capture |
+| Mojo | yes | yes (owned/moved) | nominal traits |
+| OCaml | yes | yes | functors, closures |
+| Haskell | yes | yes | typeclasses |
+| Go | yes | yes | method values |
+| Odin | yes | yes | procedure callbacks |
+| Zig | yes | yes | structural generics |
+| ATS | yes | yes | templates |
+| Koka | yes | yes | effect-polymorphic callbacks |
+| Pony | yes | yes | traits/behaviours |
+| Roc | yes | yes | closures |
+| Gleam | yes | yes | function dictionaries |
+| Elixir | yes | yes | callbacks |
+| Bend 2 | yes (kind-generic) | yes (ownership transfer) | none (no traits) |
+| Hylo | frontend-only | kernel-level | projections |
+| Austral | yes | kernel only | none observed |
+| Valen | yes | kernel only | none observed |
+
+## Contracts the corpus supports
+
+- **Copyable-versus-owned split.** Every model that distinguishes reuse from transfer
+  (Rust `Copy`, Mojo `Copyable`, Swift `~Copyable`, C++ deleted copy, ATS linear, Bend
+  `Data`/`Type`) passes the same observations. No port needed implicit copying to
+  reach 45/45, and none was weakened to avoid it. Bend 2 is the closest independent
+  confirmation that per-type reuse marking plus single-owner values is workable
+  without borrowing at all.
+- **Returning the actual refused owner.** All ports return the supplied value or
+  handle from a bounded store, including GC languages and Bend's kind-generic
+  `Result`. Preserving refused identity is cheap and not affinity-dependent; the
+  difficulty is only in the *type* of the refusal, not its value.
+- **Progress separate from failure.** Go's `(n, err)`, Zig's tagged progress, Odin's
+  progress record, Rust's error-prefix accumulation and Roc's threaded state all
+  independently arrive at "never lose an accepted prefix; never count old pending
+  bytes as new acceptance". This is strong, repeated evidence for keeping progress in
+  ordinary library data rather than a language transaction effect.
+- **Extracted helpers and named callbacks.** Go method values, Swift method
+  references, Haskell typeclasses + `IORef`, Mojo named traits, and Koka effects all
+  process items through extracted helpers without copying payloads. The corpus
+  repeatedly rejects the idea that a scoped consumer is the only way to keep view
+  safety: OCaml, Go, Zig, C++, ATS and Haskell all return items and document the
+  guarantee they lack.
+- **No hidden reborrow.** Rust's terser `f(parent)` is the only competing spelling,
+  and it costs the direct-call reservation rule. Nothing in the corpus shows a case
+  where implicit reborrow would be needed for composition rather than brevity.
+
+## Contracts the corpus cannot falsify
+
+- **Uniform READY acquisition.** No external language checks that a generic caller's
+  transfer plan survives specialization, and no external source can contradict the
+  "Copy when proved, otherwise transfer" rule. Rust makes acquisition implicit for
+  `Copy` types; Bend requires `+` binders per field. The corpus records the
+  alternatives but cannot test the rule's boundary cases.
+- **Borrowed-resource destruction.** Only Rust's `Drop` runs user code while releasing
+  storage, and its useful witnesses need interior mutability, which Vero excludes.
+  The manual lowerings observed hook ordering through Rust `Cell`s; Vero source would
+  need a `&mut` field or a `&mut` capture inside a hook to witness the same thing.
+  So the accepted "hook may publish a ready resource into continuing storage" contract
+  is currently specified more precisely than it is witnessed.
+- **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
+  accept. There is no external support for the rule, only the internal witness.
+- **Descriptor-slot versus whole displacement.** No external language distinguishes
+  "lending through a stored descriptor for the slot" from "exporting its data origin".
+  Rust's lifetimes approximate it, but the corpus never isolates the distinction.
+- **Must-use propagation.** Rust's `#[must_use]` covers unused results, not Vero's
+  propagation through owned aggregates and its explicit acknowledgement forms.
+- **Declared defaults and `_` inference.** Rust and Haskell infer; Bend infers nothing
+  and pays with annotations on almost every literal and every generic call. Nothing
+  external models "infer absent lists locally, but a written partial list keeps
+  declared defaults".
+- **Callable access declared once with `self`.** Rust cannot implement `Fn` on stable,
+  so no port has a nominal callable protocol with declared receiver access.
+- **Deterministic cleanup order.** All 15 CLI programs pass the shared observations
+  with lexical `Drop`/RAII, ARC or RC destruction, `defer`, `try/after`, `bracket` or
+  explicit `destroy`. The corpus establishes that the *API* shape survives without
+  lexical destruction; it never produces an observation that requires
+  reverse-declaration order or a hook before field cleanup.
+
+## Per-implementation verdict
+
+| Implementation | Best evidence for | Cannot test |
+|---|---|---|
+| Rust | the target guarantees themselves, including the returning-filter rejection and the Polonius counter-route | Vero's source spellings, reservation, borrowed-Drop publication |
+| C++23 | RAII + move-only composition of refusal and completion; generation-checked views | static invalidation, generic check-once proofs |
+| Swift | noncopyable generics without experimental lifetime features; ARC view invalidation | lexical order, exclusive sink ownership |
+| Mojo | origins + nominal traits + typed completion owners; the `-O3` owned-capture lifecycle failure | frozen backing, origin-indexed lending family |
+| OCaml | modules/functors and functional result binding as an alternative to new effects | static lifetimes, affine consumption |
+| Haskell | typeclass abstraction plus scoped IO cleanup; explicit success disposal | view invalidation, bounded allocation |
+| Go | `(n, err)` progress, method-value callbacks, `io.Writer` contract separation | any static lifetime guarantee |
+| Odin | `defer` + polymorphic procedures + progress records | stale raw aliases, generic Drop |
+| Zig | structural generics, tagged progress, allocator-failure discipline | abstract check-once lending proof |
+| ATS | real linear ownership through refusal, helpers and completion | borrowing, lexical destructor hooks |
+| Koka | effect-polymorphic callbacks and scoped cleanup without a new effect system | affine leases, view revocation |
+| Pony | capabilities and actor-local access as a different boundary | lending lifetimes, stale raw aliases |
+| Roc | explicit state threading with persistent snapshots through failure | exclusive mutation, deterministic release |
+| Gleam/Elixir | BEAM dataflow, explicit release, copying cost disclosure | static invalidation, native cleanup |
+| Bend 2 | affinity + reuse kinds *without any borrowing*; kind-generic refusal; explicit quantity/type instantiation | every view, lease and in-place recovery contract |
+| Hylo/Austral/Valen | scoped projection, linear destruction and refusal as kernels | whole-CLI composition, Vero qualification |
+
+## Consequences
+
+1. **Retained-item retry stays the riskiest contract.** It is the one place where the
+   corpus contains a real static conflict (stable Rust rejects; Polonius accepts) and
+   no language offers Vero's declared interface guarantee. Prefer qualifying that
+   slice, or writing a narrower witness for it, before the broad READY migration.
+2. **Give borrowed `Drop` a source-writable witness.** Without interior mutation, the
+   accepted hook contract should be exercised by a hook that transfers a ready
+   resource through a `&mut` field. Today's ordering evidence is Rust-only.
+3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
+   sequencing are load-bearing, one observable-ordering workload (a device or file
+   handle whose close effects are visible) would support it; the current corpus cannot.
+4. **Stop adding language ports for contract pressure.** Coverage is broad enough; the
+   remaining gaps are internal witnesses and checker qualification, not more models.
+   New languages are worth adding only for a specific unmodelled contract—for Vero,
+   graded/linear borrowing (Granule), uniqueness mutation (Clean), or linearity in a
+   lazy functional setting (Linear Haskell/Idris 2)—and those are literature-plus-
+   kernel work, not full CLI ports.

@@ -34,6 +34,8 @@ as currently executable. Research and old commits do not override these owners.
   It is design-only, not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
+  [Contract review](../comparisons/contracts.md) reads that corpus against the
+  accepted contracts and names what it cannot falsify.
   Compare their source and refactorings against the chosen Vero contract; external
   execution does not establish Vero pipeline support or a performance ranking.
 - **Review or implement the design:** read the constitution, affected core-design

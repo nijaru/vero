@@ -5,7 +5,8 @@ ranking of language names. The [records guide](../examples/README.md) owns the i
 grammar, first-match lookup and retained-input contract. The [streaming specimen](../docs/specimens/streaming-pipeline/README.md)
 owns the borrowed-buffer, refusal and completion scenarios. Its Vero source remains
 design-only. Passing another language's implementation is not Vero execution or a
-proof of static lifetime safety.
+proof of static lifetime safety. [Contract review](contracts.md) reads the same corpus
+against the accepted Vero contracts and records what it cannot falsify.
 
 ## Run the comparisons
 
@@ -91,6 +92,7 @@ Native allocation refusal is not injected: policy refusal is a separate branch.
 | [Pony](pony/README.md) | Capability-restricted references with actor-local aliases, tracing GC and runtime lease guards |
 | [Roc](roc/README.md) | Explicit functional state and persistent snapshots; native speed/dev routes, not exclusive mutable borrowing |
 | [ATS](ats/README.md) | Linear allocations and generic unknown-owned refusal/completion; explicit frame return, not a borrowed-source family |
+| [Bend 2](probes/bend/README.md) | Probe only: affine `Type` values, reusable `Data`, no reference type, node freed by the match that opens it, and explicit kind-quantity generics. Shared selection outcomes and an actual-owner refusal/retry; no borrowed view, destructor or full CLI. |
 
 The Vero counterparts are the current [records project](../examples/README.md) and
 intended [streaming project](../docs/specimens/streaming-pipeline/README.md). The latter
@@ -100,6 +102,11 @@ Drivers/JSON serialization are observation adapters, not evidence that one langu
 needs more application boilerplate. Owned-sink destruction, borrowing a sink context,
 and explicit disposal callbacks are distinct APIs; the memory cases do not establish
 an equivalent generic file-adapter or native-release contract.
+
+Jai is not included: its compiler source is proprietary and there is no public
+specification, so neither an executable port nor a citation-backed comparison is
+possible. Third-party Jai-style reimplementations and conference demos are not the
+language and are not treated as evidence.
 
 The complete CLI projects pass the 37 fixed plus eight generated observations on
 macOS arm64. Per-project pages own exact versions, optimization modes, runtime routes,
@@ -366,6 +373,16 @@ Choose new language features only for a concrete improvement across those uses.
   route works while its broader universe/region routes remain unqualified; Valen's
   owned kernel does not establish borrowed guards or move/reinitialize loops. The
   common numeric kernel is useful evidence, not a substitute for those relationships.
+- Bend 2 (not the HVM-based Bend 1, whose programs do not carry over) is the corpus's
+  closest whole-model answer to "why not affine single-owner data with no borrows?".
+  Its executed kernel matches the shared selection outcomes and carries the actual
+  refused owner through a successful retry, so refusal identity and item return do
+  not depend on borrowing. The same absence removes retained views, lease
+  invalidation, in-place recovery and borrowed Drop from the source language:
+  inspecting a `Type` value consumes it, and "read then use" must rebuild it.
+  Explicit kind quantities, mandatory annotations and helper defs for local matches
+  are the observable cost of no traits and no inference. The kernel is a probe, not a
+  CLI port, and measures no parallelism, proof or GPU claim.
 - Independent checks found a delimiter-first diagnostic bug in the initial Rust
   parser and SIGPIPE-policy mismatches in the Go/OCaml CLI adapters. Shared
   regressions cover them. These were implementation/policy fixes, not evidence that
