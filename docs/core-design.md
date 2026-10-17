@@ -1,6 +1,7 @@
 # CPU-core language contract
 
-**Status: chosen CPU-core baseline, 2026-10-15; not implemented or qualified in full.**
+**Status: chosen CPU-core baseline, 2026-10-15; reconciled 2026-10-17; not
+implemented or qualified in full.**
 This document supersedes the mode-based core at `f4d4687`. It owns intended
 semantics, including breaking changes; [language.md](language.md) describes the
 current compiler instead. [Constitution](constitution.md) owns goals,
