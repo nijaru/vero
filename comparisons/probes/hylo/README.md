@@ -6,15 +6,16 @@ its selection/accounting outcomes. No records parser, host I/O, byte-buffer
 allocation bound, or returned opaque lending item is qualified here.
 
 ```sh
-HC=/absolute/path/to/hylo-new/.build/release/hc \
-    comparisons/probes/hylo/test.sh /tmp/vero-hylo-kernel
+export HC=/absolute/path/to/hylo-new/.build/release/hc
+comparisons/probes/hylo/test.sh /tmp/vero-hylo-kernel
 ```
 
 Use the [new Hylo compiler](https://github.com/hylo-lang/hylo-new), not the former
 implementation. The [upstream build instructions](https://hylo-lang.org/docs/contributing/building-the-compiler/)
-own compiler installation. `HC` defaults to `hc` on PATH; absence fails. The test
-script requires an absolute output directory outside the sources. It disables
-compiler caching and builds both unoptimized and `-O` native programs.
+own compiler installation. The script defaults to `hc` on PATH; absence fails.
+Use `export HC=hc` for that setup when also running the manual controls below.
+The test script requires an absolute output directory outside the sources. It
+disables compiler caching and builds both unoptimized and `-O` native programs.
 
 Verified 2026-10-16 UTC on macOS arm64 with `hylo-new` revision `272c242`, its
 Swifty-LLVM submodule `8a122041`, Swift 6.4 and Homebrew LLVM 23.1.3. The compiler

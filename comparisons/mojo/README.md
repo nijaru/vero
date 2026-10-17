@@ -19,10 +19,12 @@ python3 comparisons/run.py --binary "$work/records" --generated
 comparisons/mojo/test.sh
 ```
 
-The language registration belongs to the parent runner; use `--binary` for now.
-`test.sh` builds its native tests with `-O0` and `-O3` in a temporary directory,
-then checks the intended rejection reasons for moved-owner recovery and an
-aggregate-field callback capture. It cleans up its build artifacts.
+The shared runner also builds and checks this port with
+`python3 comparisons/run.py --language mojo --generated`; `--binary` checks an
+already-built executable. `test.sh` builds its native tests with `-O0` and `-O3`
+in a temporary directory, then checks the intended rejection reasons for
+moved-owner recovery and an aggregate-field callback capture. It cleans up its
+build artifacts.
 
 To check the unoptimized CLI independently:
 
