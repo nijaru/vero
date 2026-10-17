@@ -28,7 +28,8 @@ fn lending_candidate_queries_do_not_anchor_flexible_origins() {
         unreachable!()
     };
     let prepared = Prepared::resolve(&program, &names, 0, 1, syntax).unwrap();
-    let mut checker = FunctionChecker::new(&program, 1, prepared);
+    let mut warnings = Vec::new();
+    let mut checker = FunctionChecker::new(&program, &mut warnings, 1, prepared);
     let flexible = crate::ir::origins::Origin::inferred(1, syntax.span, 0);
     let ty = Ty::Record(0, vec![Argument::Origin(flexible)]);
     let revision = checker.inference.revision();

@@ -656,6 +656,7 @@ mod tests {
             }],
             functions: vec![],
             entry: None,
+            warnings: vec![],
         };
         let ty = Ty::Record(
             0,

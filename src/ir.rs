@@ -212,9 +212,14 @@ pub struct CheckedProgram {
     pub(crate) signatures: Vec<Signature>,
     pub(crate) functions: Vec<Function>,
     pub(crate) entry: Option<Entry>,
+    pub(crate) warnings: Vec<crate::source::Diagnostic>,
 }
 
 impl CheckedProgram {
+    pub fn warnings(&self) -> &[crate::source::Diagnostic] {
+        &self.warnings
+    }
+
     pub(crate) fn destructor(&self, ty: &Ty) -> Option<usize> {
         match ty {
             Ty::Parameter(_) => None,

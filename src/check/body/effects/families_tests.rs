@@ -32,7 +32,8 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
         unreachable!()
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, main).unwrap();
-    let mut checker = FunctionChecker::new(&program, 0, prepared);
+    let mut warnings = Vec::new();
+    let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
     checker.depth = 1;
     checker.bind(0, Borrowing::default());
     test(&mut checker, main.span);

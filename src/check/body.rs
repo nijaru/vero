@@ -104,6 +104,7 @@ impl Prepared {
 
 pub(super) struct FunctionChecker<'a> {
     program: &'a CheckedProgram,
+    warnings: &'a mut Vec<Diagnostic>,
     function: usize,
     locals: Vec<ir::Local>,
     depth: usize,
@@ -126,7 +127,12 @@ pub(super) struct FunctionChecker<'a> {
 }
 
 impl<'a> FunctionChecker<'a> {
-    pub(super) fn new(program: &'a CheckedProgram, function: usize, prepared: Prepared) -> Self {
+    pub(super) fn new(
+        program: &'a CheckedProgram,
+        warnings: &'a mut Vec<Diagnostic>,
+        function: usize,
+        prepared: Prepared,
+    ) -> Self {
         let Prepared {
             flow,
             typing,
@@ -159,6 +165,7 @@ impl<'a> FunctionChecker<'a> {
             .collect();
         let mut checker = Self {
             program,
+            warnings,
             function,
             locals,
             depth: 0,
@@ -744,6 +751,16 @@ impl<'a> FunctionChecker<'a> {
                             value.span,
                             "T003",
                             "unused must-use value; bind, propagate, return, or explicitly discard it",
+                        ));
+                    }
+                    if self.program.inhabited(&value.ty)
+                        && value.ty != Ty::Unit
+                        && value.ty != Ty::Never
+                    {
+                        self.warnings.push(Diagnostic::new(
+                            value.span,
+                            "W001",
+                            "unused value; bind, discard, or use it",
                         ));
                     }
                     ir::Stmt::Expr(self.own(value)?)

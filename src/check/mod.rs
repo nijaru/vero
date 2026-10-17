@@ -64,6 +64,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         signatures: vec![],
         functions: vec![],
         entry: None,
+        warnings: vec![],
     };
     let mut functions = Vec::new();
     let mut record_defs = Vec::new();
@@ -341,7 +342,9 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         }
         None => None,
     };
-    program.functions = bodies::check(&program, &names, &functions)?;
+    let (function_drafts, warnings) = bodies::check(&program, &names, &functions)?;
+    program.functions = function_drafts;
+    program.warnings = warnings;
     ir::instances::validate_recursion(&program)?;
     Ok(program)
 }

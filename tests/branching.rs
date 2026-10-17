@@ -140,7 +140,7 @@ enum Event{Data(Guard),Empty}
 enum Hook{Data(Guard),Empty}
 impl Drop for Hook{fn drop(self:&mut Hook)->Unit{let _=print_i64(10)}}
 fn fail()->Result[I64,I64]{Err(99)}
-fn early(e:Event)->Result[I64,I64]{match move e{_=>{let later=Guard{n:6};fail()?;Ok(0)}}}
+fn early(e:Event)->Result[I64,I64]{match move e{_=>{let later=Guard{n:6};let _=fail()?;Ok(0)}}}
 fn choose(n:I64)->I64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}
 fn main()->Result[Unit,IoError]{
     print_i64(-1.wrapping_add(2))?

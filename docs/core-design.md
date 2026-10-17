@@ -2013,10 +2013,11 @@ output uses the same facts, includes source identities/spans and related locatio
 and must not suggest cloning, boxing, unsafe access, or discarded behavior as an
 unacknowledged repair. Semantic API changes must be inspectable by humans and tools.
 
-An unused expression statement whose type is neither Unit nor Never warns unless
-must-use already rejects it; `let _ =` or a binding acknowledges it. A direct unused marked nominal or
-alias remains an error. This warning is not must-use propagation: it does not inspect
-aggregate contents and does not replace cleanup or completion.
+An unused expression statement whose type is inhabited and neither Unit nor Never
+warns unless must-use already rejects it; `let _ =` or a binding acknowledges it.
+A direct unused marked nominal or alias remains an error. This warning is not
+must-use propagation: it does not inspect aggregate contents and does not replace
+cleanup or completion.
 
 ### Deliberate boundaries
 

@@ -81,6 +81,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         }],
         functions: vec![],
         entry: None,
+        warnings: vec![],
     };
     let names = Names {
         inputs: &[],
@@ -89,7 +90,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         aliases: crate::check::aliases::Aliases::new(vec![]),
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();
-    let mut checker = FunctionChecker::new(&program, 0, prepared);
+    let mut warnings = Vec::new();
+    let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
     checker.live.insert(0);
     let span = |start| Span {
         source: 0,
@@ -350,7 +352,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         unreachable!()
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();
-    let mut checker = FunctionChecker::new(&program, 0, prepared);
+    let mut warnings = Vec::new();
+    let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
     let address = Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Element]);
     let storage = Place {
         root: PlaceRoot::Incoming(address.clone()),

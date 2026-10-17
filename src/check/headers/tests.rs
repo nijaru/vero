@@ -34,6 +34,7 @@ fn front_end(
         signatures: vec![],
         functions: vec![],
         entry: None,
+        warnings: vec![],
     };
     let mut functions = vec![];
     let mut definitions = vec![];

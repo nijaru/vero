@@ -300,6 +300,7 @@ mod tests {
             signatures: vec![],
             functions: vec![],
             entry: None,
+            warnings: vec![],
         };
         nominal_bounds(&mut program, |_| &[]);
         assert!(program.enums[0].bounds.outlives(x, y));

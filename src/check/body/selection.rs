@@ -138,7 +138,8 @@ mod tests {
             aliases: Aliases::new(vec![]),
         };
         let prepared = Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();
-        let mut checker = FunctionChecker::new(&program, 0, prepared);
+        let mut warnings = Vec::new();
+        let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
         let span = Span {
             source: 0,
             start: 0,

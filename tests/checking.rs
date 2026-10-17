@@ -401,6 +401,40 @@ fn must_use_nominals_preserve_copyability_and_are_shallow() {
 }
 
 #[test]
+fn unused_values_warn_without_must_use_propagation() {
+    let program = check_source("fn compute()->I64{7}\nfn main()->I64{compute();0}").unwrap();
+    assert_eq!(program.warnings().len(), 1);
+    assert_eq!(program.warnings()[0].code, "W001");
+    assert_eq!(
+        program.warnings()[0].message,
+        "unused value; bind, discard, or use it"
+    );
+
+    let program = check_source("fn compute()->I64{7}\nfn main()->I64{let _=compute();0}").unwrap();
+    assert!(program.warnings().is_empty());
+
+    let program = check_source("fn unit()->Unit{}\nfn main()->I64{unit();0}").unwrap();
+    assert!(program.warnings().is_empty());
+
+    let program =
+        check_source("fn ignore[T:Copy](value:T)->Unit{value;}\nfn main()->I64{0}").unwrap();
+    assert_eq!(program.warnings().len(), 1);
+    assert_eq!(program.warnings()[0].code, "W001");
+
+    let program = check_source(
+        "struct Wrapper{result:Result[I64,IoError]}\nfn main()->I64{Wrapper{result:Ok(3)};0}",
+    )
+    .unwrap();
+    assert_eq!(program.warnings().len(), 1);
+    assert_eq!(program.warnings()[0].code, "W001");
+
+    let error = check_source("#[must_use] struct Ticket{}\nfn main()->I64{Ticket{};0}")
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "T003");
+}
+
+#[test]
 fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
     for source in [
         "struct Row['a]{tag:ByteView['a]}\ntype Family['a]=Row['a]\nfn f['a](tag:ByteView['a])->Row['a]{Family['a]{tag:tag}}\nfn main()->I64{let row=Row['static]{tag:b\"A\"};let Family['static]{tag}=row;I64.from(tag.len())}",

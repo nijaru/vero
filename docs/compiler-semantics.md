@@ -77,9 +77,9 @@ field/payload and List-element classification does not propagate it, and Result'
 built-in marker applies only when Result is the value's own type. References do not
 propagate it. Abstract parameters carry no visible marker; applied nominal/result
 types use their actual stored types. Transparent expansion preserves the underlying
-obligation. This is the accepted shallow rule; the general unused-value warning
-remains unimplemented.
-Expression statements reject inhabited marked types, independently of affinity.
+obligation. This is the accepted shallow rule. Expression statements reject
+inhabited marked types, independently of affinity; other inhabited non-Unit,
+non-Never statements emit W001 unless explicitly discarded or bound.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.
 Cleanup still checks referent permissions and retained results, and rejects unknown

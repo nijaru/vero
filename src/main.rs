@@ -57,10 +57,17 @@ struct Run {
     arguments: Vec<OsString>,
 }
 
+fn report_warnings(compilation: &vero::Compilation) {
+    for warning in compilation.warnings() {
+        eprintln!("{warning}");
+    }
+}
+
 fn execute(command: Commands) -> Result<ExitCode, String> {
     match command {
         Commands::Check(command) => {
             let compilation = vero::compile(&command.source)?;
+            report_warnings(&compilation);
             println!("checked {} source file(s)", compilation.source_count());
             Ok(ExitCode::SUCCESS)
         }
@@ -80,11 +87,13 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         }
         Commands::Build(command) => {
             let compilation = vero::compile(&command.source)?;
+            report_warnings(&compilation);
             vero::build(&compilation, &command.out)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Run(command) => {
             let compilation = vero::compile(&command.source)?;
+            report_warnings(&compilation);
             let status = vero::run(&compilation, &command.arguments)?;
             // Native signal termination has no portable integer exit status.
             let code = status

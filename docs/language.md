@@ -37,8 +37,9 @@ A required block or immediately associated else may start on the next line.
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
 order. `#[equal]` belongs to the accepted design, not current support. Current
-checking implements the accepted shallow must-use rule; it has no general
-unused-value warning. Unknown, malformed, duplicate, and misplaced
+checking implements the accepted shallow must-use rule and the general unused-value
+warning: an unused inhabited non-Unit, non-Never expression statement reports W001,
+and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
 
@@ -674,13 +675,13 @@ proposal. The following are **not current compiler capabilities**:
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery and ordinary borrowed-resource transfer |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
-| Attributes | `#[equal]` structural equality and the general unused-value warning; current checking implements shallow must-use but neither `#[equal]` nor the warning |
+| Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
-| Tooling | Redesigned structured diagnostics, a general unused-value warning, and authoring/native qualification |
+| Tooling | Redesigned structured diagnostics and authoring/native qualification |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
 and U64-for-all-native-sizes are superseded plans. They are not features to implement

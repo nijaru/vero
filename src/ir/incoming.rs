@@ -356,6 +356,7 @@ mod tests {
             }],
             functions: vec![],
             entry: None,
+            warnings: vec![],
         };
         let storage = Incoming::new(0, vec![]);
         let piece = storage.contents(&[Component::Field(0)]);

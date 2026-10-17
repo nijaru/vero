@@ -89,6 +89,14 @@ impl Compilation {
     pub fn source_count(&self) -> usize {
         self.sources.len()
     }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.program
+            .warnings()
+            .iter()
+            .map(|warning| source::render(&self.sources, warning))
+            .collect()
+    }
 }
 
 /// Check an in-memory source, including embedded standard modules, without

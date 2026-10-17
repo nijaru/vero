@@ -48,6 +48,7 @@ fn program(arities: &[usize]) -> CheckedProgram {
         signatures: vec![],
         functions: vec![],
         entry: None,
+        warnings: vec![],
     };
     for (id, &arity) in arities.iter().enumerate() {
         let params: Vec<_> = (0..arity)
