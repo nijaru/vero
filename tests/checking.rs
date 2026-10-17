@@ -401,6 +401,21 @@ fn must_use_nominals_preserve_copyability_and_are_shallow() {
 }
 
 #[test]
+fn conflicting_loans_report_the_originating_borrow() {
+    let error = check_source("fn main()->I64{var n=0;let p=&mut n;let q=&mut n;*p=1;*q=2;n}")
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "B002");
+    assert!(
+        error
+            .related
+            .iter()
+            .any(|related| related.message == "conflicting loan created here"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn unused_values_warn_without_must_use_propagation() {
     let program = check_source("fn compute()->I64{7}\nfn main()->I64{compute();0}").unwrap();
     assert_eq!(program.warnings().len(), 1);

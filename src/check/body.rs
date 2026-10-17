@@ -612,11 +612,17 @@ impl<'a> FunctionChecker<'a> {
                 continue;
             }
             if permission == Proof::no() {
-                return Err(Diagnostic::new(
+                let diagnostic = Diagnostic::new(
                     span,
                     "B002",
                     "live loan prevents conflicting storage access; end the conflicting loan before this use",
-                ));
+                );
+                return Err(
+                    match value.loans.iter().find_map(|&loan| self.loans.origin(loan)) {
+                        Some(origin) => diagnostic.related(origin, "conflicting loan created here"),
+                        None => diagnostic,
+                    },
+                );
             }
             self.proofs.accesses.push(authority::Access {
                 kind: authority::Requirement::Authority,

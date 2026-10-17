@@ -58,6 +58,26 @@ pub(crate) enum Site {
     Pattern(usize),
 }
 
+impl Site {
+    pub fn span(&self) -> Option<Span> {
+        match self {
+            Site::Incoming(_) => None,
+            Site::Literal(span)
+            | Site::Descriptor(span)
+            | Site::Borrow(span)
+            | Site::Adjustment(span) => Some(*span),
+            Site::Lifetime(span, ..) | Site::Storage(span, ..) => Some(*span),
+            Site::Destruction(site, ..)
+            | Site::Output(site, ..)
+            | Site::Lend(site, ..)
+            | Site::Stored(site, ..)
+            | Site::ReachableStored(site, ..)
+            | Site::ReachableLend(site, ..) => Some(site.span()),
+            Site::Pattern(_) => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Loan {
     pub access: Access,
@@ -115,6 +135,12 @@ impl Loans {
             }
         }
         id
+    }
+
+    pub fn origin(&self, id: LoanId) -> Option<Span> {
+        self.sites
+            .iter()
+            .find_map(|(site, &loan)| (loan == id).then(|| site.span()).flatten())
     }
 
     pub fn retain_storage(&mut self, id: LoanId, storage: impl IntoIterator<Item = LoanId>) {
