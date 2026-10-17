@@ -6,26 +6,40 @@ This roadmap separates completion of the chosen language from replacement of tha
 implementation. It does not preserve superseded semantics, declare draft features
 delivered, or assign release dates.
 
-## Chosen design before compiler delivery
+## Current implementation priority
 
-[Core design](core-design.md) now chooses the complete bounded CPU baseline: included
+The design round is closed. The accepted CPU baseline is fixed for implementation;
+do not run another broad design round, add language ports, or keep redesigning settled
+surface merely to collect alternatives. A concrete composition failure, readability
+problem, or unacceptable measured cost can still revise it explicitly.
+
+The current order is:
+
+1. Complete the test-only ownership model: uniform ready acquisition, borrowed-resource
+   publication from `Drop`, reservations/activation, and cleanup versus held results.
+2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
+   `T`, containers, and the Pool/Lease borrowing-resource witness.
+3. Land redesigned matching (consuming default, ranges, alternatives, guards), then
+   fixed operator traits and `#[equal]`, then ordinary abstraction and borrowing.
+
+Diagnostics is **not** the next milestone. The 2026-10-17 diagnostics pass is complete
+at `c5a14b9` (source excerpts, move/borrow origins, named fields, and clearer repairs).
+Structured/JSON output, fix-its, origin-elision and capture hints, and broader authoring
+qualification are deferred until the affected migration exposes a concrete need or a
+dedicated later pass is justified. They do not block the ownership model.
+
+## Chosen design baseline
+
+[Core design](core-design.md) chooses the complete bounded CPU baseline: included
 syntax/meaning, combined contracts, and explicit exclusions. Compiler support and
 empirical qualification are not prerequisites for those decisions. Do not carry
 competing source spellings or conditional feature proposals into implementation.
-
-Continue refining syntax and semantics through [complete program comparisons](../comparisons/README.md)
-and behavior-preserving authoring mutations before dependent compiler implementation.
-Compare complete libraries and callers, including helper extraction, generic owned
-resources, captures, retained views, and failure cleanup. Compiler gaps do not decide
-which source contracts are desirable. Adopt a correction for a concrete composition,
-readability, or cost improvement; broader language coverage alone is not a decision.
 
 The delivery track below begins with uniform ready acquisition, ordinary borrowing-
 resource destruction, and relational whole-descriptor transport. Keep the
 [design witnesses](design-witnesses.md) as predetermined outcomes, not observations
 retrofitted to compiler behavior. The language reference stays on actual support.
-Concrete contradictions, material authoring friction, or unacceptable costs can revise
-the baseline explicitly; completion claims neither optimality nor a soundness proof.
+Completion claims neither optimality nor a soundness proof.
 
 ## Public development readiness
 
@@ -119,10 +133,11 @@ or native lowering.
 
 Before replacing access checking, complete its executable model for initialized
 places, access-relative readiness at every acquisition, loan liveness, reservation/
-activation, unknown destruction, borrowed-resource transfer, and returned dependencies. A small model should reject an escaping reservation, conflicting
-activation, and cleanup that invalidates a held result. Counterexamples can revise
-the core contract; passing a finite model is not a soundness proof or a native route.
-Do not make the model a second production evaluator.
+activation, unknown destruction, borrowed-resource transfer, and returned dependencies.
+**This is the current milestone.** A small model should reject an escaping reservation,
+conflicting activation, and cleanup that invalidates a held result. Counterexamples can
+revise the core contract; passing a finite model is not a soundness proof or a native
+route. Do not make the model a second production evaluator.
 
 Resolve representation and algorithm details against those contracts, not by
 implementing ambiguous source forms and treating the output as their meaning.
@@ -172,11 +187,14 @@ obsolete proof routes only after their valid responsibilities have migrated.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
-a conflict, with related spans and structured output. An invalid program, a checker
-precision limit, an unsupported facility, and a toolchain failure need different
-diagnoses. Make checked public contracts and derived type properties inspectable
-apart from bodies, using the same checked program; do not introduce a separate
-specification input or semantic checker merely to support interface review.
+a conflict, with related spans. The bounded 2026-10-17 pass already provides source
+excerpts, move origins, and loan origins; structured output, fix-its, and
+origin-elision/capture hints remain deferred rather than becoming a parallel polish
+track. An invalid program, a checker precision limit, an unsupported facility, and a
+toolchain failure need different diagnoses. Make checked public contracts and derived
+type properties inspectable apart from bodies, using the same checked program; do not
+introduce a separate specification input or semantic checker merely to support
+interface review.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.

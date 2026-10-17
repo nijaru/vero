@@ -681,7 +681,7 @@ proposal. The following are **not current compiler capabilities**:
 | Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
-| Tooling | Redesigned structured diagnostics and authoring/native qualification |
+| Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
 and U64-for-all-native-sizes are superseded plans. They are not features to implement
