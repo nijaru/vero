@@ -672,13 +672,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, while generic `Pool[T]`/`Lease` transfer awaits parameterized impls |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, while generic `Pool[T]`/`Lease` transfer awaits generic Drop support |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized impls, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns |
+| Abstraction | Parameterized inherent impls with type and origin binders are implemented; generic Drop, parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
