@@ -8,6 +8,7 @@ import "fold.vro"
 import "totals.vro"
 import "output.vro"
 import "operators.vro"
+import "calls.vro"
 import std.ops
 
 fn load(input: ByteView) -> Option[document.Document] {
@@ -280,10 +281,87 @@ fn partial_operator_results() -> Bool {
         && operators.Band.new(30, 40).unwrap() > first)
 }
 
+fn named_pipe_report() -> Bool {
+    var trace = calls.Trace.new()
+    let pick: fn(left: totals.Totals, right: totals.Totals) -> totals.Totals = calls.keep_second
+    let state = pick(right: trace.mark(2, totals.Totals { count: 2, sum: 42 }),
+        left: trace.mark(1, totals.Totals { count: 0, sum: 7 }))
+    let state = (trace.mark(3, totals.Totals { count: 0, sum: 99 })
+        |> (trace.mark(4, pick))(right: trace.mark(5, state)))
+    let state = 6 |> trace.mark(value: state)
+    let relay = calls.Relay { forward: pick }
+    let state = (totals.Totals { count: 0, sum: 99 } |> relay.forward(right: state))
+    let order = document.equal(trace.view(), b"\x02\x01\x03\x04\x05\x06")
+    let report = &state |> output.Report.new()
+    let _ = state
+    order && send_report(report)
+}
+
+fn owned_named_arguments() -> Bool {
+    var first_drops: Usize = 0
+    var second_drops: Usize = 0
+    var trace = calls.Trace.new()
+    let kept = calls.keep_second(
+        second: trace.mark(2, operators.Number.new(23, &mut second_drops)),
+        first: trace.mark(1, operators.Number.new(19, &mut first_drops)))
+    let live = kept.value == 23 && kept.drop_count() == 0
+    let _ = kept
+    (live && first_drops == 1 && second_drops == 1
+        && document.equal(trace.view(), b"\x02\x01"))
+}
+
+fn pipe_reserved_input() -> Bool {
+    var trace = calls.Trace.new()
+    var items = [totals.Totals { count: 0, sum: 42 }]
+    let result = (&mut items[trace.mark(1, 0)]
+        |> (trace.mark(2, calls.choose(items[0].count == 0)))(
+            amount: trace.mark(3, items[0].sum)))
+    let wrote = match result { Ok(_) => { true }, Err(_) => { false } }
+    let observed = (&mut items[trace.mark(4, 0)]
+        |> (trace.mark(5, calls.expect_sum(items[0].sum)))())
+    (wrote && observed && items[0].sum == 84
+        && document.equal(trace.view(), b"\x01\x02\x03\x04\x05"))
+}
+
+fn abandoned_preparation() -> Bool {
+    var state = totals.Totals { count: 0, sum: 42 }
+    var number_drops: Usize = 0
+    var guard_drops: Usize = 0
+    var trace = calls.Trace.new()
+    let error = calls.interrupted(&mut state, &mut number_drops, &mut guard_drops, &mut trace)
+    let refused = match error { Err(NumericError.Overflow) => { true }, _ => { false } }
+    var held_drops: Usize = 0
+    var first_drops: Usize = 0
+    var callable_trace = calls.Trace.new()
+    let error = calls.abandoned_callable(&mut held_drops, &mut first_drops, &mut callable_trace)
+    let abandoned = match error { Err(NumericError.Overflow) => { true }, _ => { false } }
+    (refused && state.count == 1 && state.sum == 42 && number_drops == 1
+        && guard_drops == 1 && document.equal(trace.view(), b"\x01\x02")
+        && abandoned && held_drops == 1 && first_drops == 1
+        && document.equal(callable_trace.view(), b"\x01\x02"))
+}
+
+fn consumed_environment() -> Bool {
+    var held_drops: Usize = 0
+    var first_drops: Usize = 0
+    var second_drops: Usize = 0
+    let held = operators.Number.new(7, &mut held_drops)
+    let consume = move fn['a, 'b] [held](
+        first: operators.Number['a], second: operators.Number['b]) -> U64 {
+        first.value + second.value + held.value
+    }
+    let value = consume(second: operators.Number.new(23, &mut second_drops),
+        first: operators.Number.new(19, &mut first_drops))
+    value == 49 && held_drops == 1 && first_drops == 1 && second_drops == 1
+}
+
 fn main() -> I64 {
     if (parse_encounter_order() && checked_numeric_rules() && concrete_and_generic()
         && fold_recovers_borrowing_state() && fold_returns_mutated_state()
         && wire_sizes() && format_limits() && buffered_resume()
         && operator_borrowed_report() && operator_owned_recovery()
-        && partial_operator_results()) { 0 } else { 1 }
+        && partial_operator_results() && named_pipe_report() && owned_named_arguments()
+        && pipe_reserved_input() && abandoned_preparation() && consumed_environment()) {
+        0
+    } else { 1 }
 }

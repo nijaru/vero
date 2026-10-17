@@ -951,9 +951,23 @@ versus truncating float conversion order, direct F32 literal rounding, gradual
 underflow, and explicit fused multiply-add. The text witness above preserves exact
 encoding, checked boundaries and actual input loans without implicit normalization.
 
-Named arguments evaluate in written order even when mapped to different parameter
-positions. Pipes evaluate the input once before their callable and other arguments;
-they do not create hidden scope/lifetime extension. Formatter changes preserve tails,
+The [named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
+prepare named expressions in written order, then map their public interface labels
+to parameter positions independently of target-local names. Retain actual returned
+owners and use the same report/writer retry path. A pipe prepares its input before
+its callable/receiver, including for dot methods and callable fields; it neither
+replaces a written receiver nor creates hidden scope/lifetime extension.
+
+A direct &mut pipe input reserves before factory evaluation. Temporary shared scalar
+reads can finish there; activation still waits for callable completion when there
+are no remaining arguments. Stored or returned descriptors are actual values, not
+transported reservations. On later ? failure, protect the actual error and cancel
+abandoned reservations before a guard's observing cleanup; destroy prepared owners
+once without invoking the abandoned callee. Normal parameter cleanup follows reverse
+position order, then a remaining consumed environment, not reverse named-argument
+preparation. A caller auxiliary must not destroy that transferred environment again.
+
+Formatter changes preserve tails,
 explicit disposal, parentheses, and ownership. Unknown attributes fail closed.
 
 For representative helper extraction, generic wrapping, and callback substitution,

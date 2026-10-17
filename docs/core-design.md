@@ -305,8 +305,10 @@ coercion.
 
 ### Call preparation and exclusive activation
 
-The callable expression/receiver is evaluated first, then arguments left-to-right
-in written order. Named arguments change positional mapping, not evaluation order.
+Ordinary calls evaluate the callable expression/receiver first, then arguments
+left-to-right in written order. Named arguments change positional mapping, not
+evaluation order. A pipe instead prepares its inserted first argument before the
+RHS callable/receiver, under the same direct-borrow eligibility below.
 An exclusive receiver adjustment, or an argument whose outer expression is directly
 `&mut place` (ignoring parentheses), may prepare a reservation for this immediate
 call. This applies equally to direct and indirect calls and to replace/swap.
@@ -319,8 +321,8 @@ writes, moves, replacement, destruction, active exclusives, and other overlappin
 reservations are not. Existing shared loans may persist only if they end before
 activation. Disjoint field reservations can coexist.
 
-After every argument completes, check the complete promised access of every
-reserved reference, then activate all reservations together. Address formation does
+After the callable/receiver and every argument have completed, check the complete
+promised access of every reserved reference, then activate all reservations together. Address formation does
 not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
 loan. Only then are exclusive descriptors delivered and invocation performed.
@@ -1392,6 +1394,12 @@ Normal exits destroy initialized owners exactly once, excluding transferred valu
 Locals drop in reverse declaration order; owned parameters follow locals in reverse
 parameter order; record/tuple fields and active variant payload fields in declaration
 order; list/array elements in ascending index order; captures in construction order.
+For consuming invocation, the closure environment or nominal callable is the
+distinguished first receiver: after locals, destroy remaining ordinary parameters
+in reverse position order, then the remaining consumed environment. A shared/exclusive
+invocation borrows rather than destroys its environment. Unconsumed temporary
+callable owners remain in their caller-side expression region; transferring the
+environment into an invocation removes that owner from caller-side cleanup.
 Unbound temporaries drop in reverse completion order at their full expression.
 Explicit wildcard disposal follows section 5, rather than creating unnamed long-lived
 locals. Shadowing does not accelerate old-owner cleanup.
@@ -1834,15 +1842,40 @@ The selected interface must publish those labels; missing/duplicate/unknown labe
 diagnose. Evaluate expressions in written order, then deliver in parameter positions.
 Labels do not participate in overload selection. A function-value interface may
 publish its own labels; internal target parameter names do not reorder delivery.
-Public label changes affect callers that use them.
+The positional prefix, including a piped input, already occupies its parameter
+positions; naming one again is a duplicate. Public label changes affect callers
+that use them. After invocation, parameter cleanup follows declaration/position
+order under section 8, not written argument order. Before invocation, abandoned
+prepared owners instead undergo their ordinary reverse-completion region cleanup.
 
 `x |> f(a, b)` inserts x as the first ordinary argument of the RHS call. Evaluate
 x once before the callable expression and remaining arguments; a pipe is a specified
 sequence, not a textual let that extends lifetimes. Chains associate left. The RHS
-must be call-shaped, optionally followed by ? applied to the resulting call. There
-is no placeholder, implicit method receiver, error adapter, parallelism, or allocation.
+must be call-shaped, optionally followed by ? applied to the resulting call. This
+? neither propagates an argument nor introduces an intermediate cleanup region.
+
+For `x |> object.method(a)`, preserve the already-written receiver and insert x before
+the other ordinary arguments, not as object. Section 1 first decides whether that
+name denotes a method or callable field; a selected field gets x as its first ordinary
+argument. For a qualified `Type.method(...)`, its explicit receiver is an ordinary
+argument and may be supplied by the pipe. There is no implicit `.method(...)`
+receiver spelling, placeholder, error adapter, parallelism, or allocation.
+
+An outermost &mut place pipe input, ignoring parentheses, can reserve that immediate
+RHS call before callable evaluation. Protect its resolved place throughout that
+preparation; later temporary shared reads are allowed, conflicting mutations are
+not. Check/activate it with the other reservations before invocation. A block,
+conditional, stored descriptor or preceding call result does not become a reservation.
+In particular, a first call returning an exclusive descriptor has already activated
+its own reservation; the next pipe acquires an actual descriptor. Piping an existing
+&mut value transfers it unless an explicit reborrow is written. Abandonment cancels
+only abandoned reservations before crossed cleanup; it preserves actual owners,
+loans, outgoing errors and earlier effects.
+
 Parenthesize multiline chains under the ordinary newline rule. Intermediate owning
-and borrowed results obey ordinary full-expression and acquisition rules.
+and borrowed results obey ordinary full-expression and acquisition rules. The
+[named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
+exercise the two preparation orders, label remapping, resource cleanup and cancellation.
 
 ## 12. Checked representation and validation
 

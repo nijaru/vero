@@ -294,6 +294,25 @@ Choose new language features only for a concrete improvement across those uses.
   acquisition, a missing equality requirement, reverse heterogeneous equality and
   a desired output inconsistent with the selected operation. No Vero execution,
   allocator-failure or performance claim follows; external CLI sources are unchanged.
+- The [named/piped report extension](../docs/specimens/numeric-report/README.md#named-arguments-and-pipes)
+  separates written argument order, positional delivery, caller temporary regions
+  and callee parameter/environment cleanup. Direct &mut pipe inputs reserve before
+  callable evaluation, but wait for that callable even with no remaining arguments.
+  Dot methods keep their written receiver; callable fields get an ordinary input.
+  Abandonment retains real owners/errors and cancels only abandoned reservations.
+- A safe Rust 1.99.1/Edition 2024 **manual positional lowering** passed five focused
+  call/resource checks plus eighteen reused checks at O0/O2, rustfmt and strict
+  Clippy. This exercises actual non-Copy owners, error cleanup and the unchanged
+  buffered report route—not Vero's named/pipe syntax, label typing or reservation
+  checking. Selection is modeled by a logical index before the eventual Rust borrow;
+  it does not enforce protection against factory mutation. Borrowed RefCell event
+  observers distinguish second/first/environment cleanup after invocation from
+  first/environment on abandonment, without proposing source interior mutation.
+  Controls reject moving/reusing a generic exclusive descriptor and escaping a
+  temporary owner's view. A direct Rust free-call &mut followed by a scalar read
+  rejects too; Vero intends to accept that reservation route. This remains an explicit
+  Vero-specific qualification gap, not a passed Rust source equivalent. No native
+  OOM, performance or new platform claim follows; external CLI sources are unchanged.
 - The [bounded metadata index](../docs/specimens/text-records/README.md#stable-metadata-index)
   keeps document-backed row views independent of iterator/query-key slots. Stable
   insertion sort and lower-bound lookup need borrowed callbacks, not Copy on the

@@ -4,7 +4,8 @@
 [main.vro](main.vro) combines the existing
 [document loader](../text-records/document.vro), [decimal library](decimal.vro),
 [aggregation](totals.vro), [generic fold alternative](fold.vro), and
-[owned report](output.vro), with [ordinary operator implementations](operators.vro).
+[owned report](output.vro), with [ordinary operator implementations](operators.vro)
+and [call-sequencing helpers](calls.vro).
 Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
 the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
 belong to std.ops. The source adds no new numeric traits, casts, formatting syntax,
@@ -86,6 +87,49 @@ error path, a borrowed temporary Number dies at the expression boundary while th
 pure numeric error survives; owning failure instead retains the original resource
 until explicit recovery/disposal. Neither cleanup is a completion guarantee.
 
+## Named arguments and pipes
+
+Function-value labels belong to that interface's ordered parameter positions, not
+the target's local names. pick publishes left/right while keep_second declares
+first/second. Written right then left prepares 2 then 1, but delivers left to position
+zero and right to position one. The actual second owner is returned; no clone or
+resource reconstruction occurs. Named arguments cannot overwrite positions already
+occupied by a positional prefix or piped input.
+
+Pipes deliberately change preparation order: input first, callable/receiver second,
+then written arguments. The report case records 3/4/5 for those phases. Piping 6 into
+trace.mark supplies its tag, not its existing Trace receiver. A callable Relay field
+gets its own first argument. Qualified Report.new instead receives the explicit
+piped &Totals. All routes preserve the same owned report and existing retry policy;
+there is no placeholder, hidden bound receiver or extra temporary-owner region.
+Trace is a fixture-local inline sixteen-byte log; its bounds checks still trap if
+overfilled. These cases use at most six entries, not unbounded logging or I/O.
+
+A direct &mut place input may reserve before the RHS callable exists. Its selected
+place is protected while factory/argument code makes temporary shared scalar reads;
+activation waits for both the callable and every argument. The second reserved-input
+call has no remaining arguments, but its opaque predicate factory still reads the
+old sum before activation. Its explicit owned scalar capture is independent of the
+factory's stack. A stored descriptor, block result or previous call's returned
+reference is an actual value, not a transported reservation. Write an explicit
+reborrow when retaining an exclusive descriptor; pipe syntax does not insert one.
+
+Abandoning preparation with ? protects the actual numeric error, cancels abandoned
+reservations, then performs ordinary cleanup. A local OnDrop guard can consequently
+increment the previously reserved target's count; its sum remains unchanged because
+commit never ran. A prepared Number still dies once. Abandoning a consuming callable
+also destroys its already-acquired environment and prepared first argument; it does
+not invoke the body or erase those owners with the reservation.
+
+Successful invocation instead cleans remaining parameters in reverse position order,
+then the remaining consumed environment. This differs from reverse written argument
+completion on abandonment. The source counters establish exactly-once destruction,
+not a temporal ordering between independent counters. The native instrumented control
+observes second/first/environment after invocation and first/environment on abandonment.
+Borrowed environments remain owned by their callers; borrowed temporary callable
+owners last through their caller-side region. Transferred environments are not also
+destroyed there.
+
 ## Output and resident sizes
 
 Digits owns an initialized twenty-byte array filled backward, including one iteration
@@ -129,6 +173,11 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
 | `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
 | `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
+| `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and dot-call tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |
+| `owned_named_arguments` | Written second/first prepares 2,1; actual second Number 23 survives the call; both counters 1 after disposal | Generic affine argument ownership and protected return, not a swapped delivery or cloned owner |
+| `pipe_reserved_input` | Frozen dynamic selection precedes factory and scalar argument reads; sum 42 becomes 84; input-only second call's factory still precedes activation; trace 1,2,3,4,5 | Reservation before callable evaluation, activation after callable completion, closed owning predicate factory |
+| `abandoned_preparation` | Numeric error escapes; no commit; guard increments count to 1, sum stays 42, Number/guard each die once; abandoned consuming callable's environment/first Number also die once, both traces 1,2 | Cancel reservations before observing cleanup; preserve actual prepared owners and outgoing error; do not invoke abandoned calls |
+| `consumed_environment` | Written second then first, result 49, held/first/second counters each 1 | Consuming environment cleanup follows remaining positional parameters rather than preparation order |
 
 See [mutations](mutations.md) for contrasted policies and refactorings, and
 [comparison findings](../../../comparisons/README.md) for bounded external evidence.

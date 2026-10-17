@@ -93,3 +93,42 @@ These are design expectations, not compiler results.
   explicit ranking comparator instead of claiming equality agreement.
 - Force Shl's default Rhs=Self onto an already typed U64 count for a U8 operand.
   Defaults select omitted declaration arguments, not operator operand conversions.
+
+## Named calls, pipes and interrupted preparation
+
+- Map pick's labels using target-local first/second instead of public left/right.
+  Its named arguments belong to the function-value interface. Keep written right/left
+  evaluation while delivering in positional order; labels are not overload selectors.
+- Repeat a piped/positional slot by name, use a missing public label, or add a
+  positional argument after a named one. Reject rather than inventing another mapping.
+- Evaluate the pipe's callable before its input. The 3/4/5 trace changes; ordinary
+  calls and pipes deliberately have different preparation sequences.
+- Treat a dot RHS as replacing its written receiver with the input, or give a
+  callable field a method receiver. Trace.mark's tag and Relay.forward's first
+  ordinary parameter expose these wrong insertions with different types.
+- Activate as soon as the inserted argument completes. The input-only expect_sum
+  pipe still has to evaluate its factory before activation. Protect the selected
+  place throughout; a factory write/move/replacement is not allowed merely because
+  the final call has not started. Returning a callback that retains a shared view
+  into that same target also blocks activation; copying the scalar is different.
+- Wrap the input &mut in a block, bind it first, or route it through a preceding
+  identity call, then expect the deferred reservation to survive. Those produce
+  actual descriptors. With `fn identity[T](value:T)->T { value }`, a first pipe
+  activates its own input before returning; a second acquires the returned value.
+- Pipe an existing parent descriptor, then reuse it in the factory/arguments.
+  Its acquisition moved it. Explicit &mut *parent forms a child reservation instead;
+  do not make pipe or a concrete expected type silently reborrow.
+- Pipe a temporary Digits.view() through identity and bind the returned view beyond
+  that expression. The temporary owner still dies at its ordinary boundary. A
+  hidden let, inserted block or hoisted owner is not automatically equivalent.
+- On ? failure, skip prepared-owner cleanup, invoke commit anyway, or keep the
+  cancelled reservation during OnDrop. These respectively leak/delay the actual
+  Number, change sum, or reject the required guard effect. Preserve the protected
+  error and actual resources; cancellation is not rollback or loan erasure.
+- Clean a consuming environment before its remaining parameters, or destroy it
+  twice as both a parameter and caller auxiliary. It is the distinguished first
+  receiver. Borrowed environments are not destroyed by invocation; their temporary
+  owners still clean at the caller region if not transferred.
+- Apply reverse named-argument completion to a successful callee's parameter cleanup.
+  Named second/first preparation reverses to first/second on abandonment, whereas
+  normal reverse-position cleanup is second/first, then a consumed environment.
