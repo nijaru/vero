@@ -378,11 +378,18 @@ impl<'a> FunctionChecker<'a> {
                 "cannot extract ownership from a borrowed temporary",
             )
         })?;
-        if place.local().is_none() || !place.fields.is_empty() {
+        if place.local().is_none() {
             return Err(Diagnostic::new(
                 value.span,
                 "B001",
-                "cannot extract ownership from borrowed storage or a partial place",
+                "cannot extract ownership from borrowed storage",
+            ));
+        }
+        if !place.fields.is_empty() {
+            return Err(Diagnostic::new(
+                value.span,
+                "B001",
+                "cannot extract ownership from a partial place; initialize missing fields or move the whole record",
             ));
         }
         self.conflict(place, true, value.span)?;
@@ -602,7 +609,7 @@ impl<'a> FunctionChecker<'a> {
                 return Err(Diagnostic::new(
                     span,
                     "B002",
-                    "live loan prevents conflicting storage access",
+                    "live loan prevents conflicting storage access; end the conflicting loan before this use",
                 ));
             }
             self.proofs.accesses.push(authority::Access {
@@ -760,7 +767,7 @@ impl<'a> FunctionChecker<'a> {
                         self.warnings.push(Diagnostic::new(
                             value.span,
                             "W001",
-                            "unused value; bind, discard, or use it",
+                            "unused value; bind or use it, or write `let _ =` to discard it",
                         ));
                     }
                     ir::Stmt::Expr(self.own(value)?)

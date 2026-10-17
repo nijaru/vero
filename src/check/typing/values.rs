@@ -84,10 +84,18 @@ impl Elaborator<'_> {
             selected.push(index);
         }
         if seen.len() != self.values.program.records[record].fields.len() {
+            let missing = self.values.program.records[record]
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !seen.contains(index))
+                .map(|(_, field)| field.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "record initializer is missing fields",
+                format!("record initializer is missing fields: {missing}"),
             ));
         }
         self.facts.records.insert(span, selected);
@@ -99,7 +107,22 @@ impl Elaborator<'_> {
             .fields
             .iter()
             .position(|field| field.name == name)
-            .ok_or_else(|| Diagnostic::new(span, "N002", format!("unknown field {name}")))
+            .ok_or_else(|| {
+                let available = self.values.program.records[record]
+                    .fields
+                    .iter()
+                    .map(|field| field.name.as_str())
+                    .collect::<Vec<_>>();
+                let message = if available.is_empty() {
+                    format!("unknown field {name}; the record has no fields")
+                } else {
+                    format!(
+                        "unknown field {name}; available fields: {}",
+                        available.join(", ")
+                    )
+                };
+                Diagnostic::new(span, "N002", message)
+            })
     }
 
     pub(super) fn field(

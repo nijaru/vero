@@ -407,7 +407,7 @@ fn unused_values_warn_without_must_use_propagation() {
     assert_eq!(program.warnings()[0].code, "W001");
     assert_eq!(
         program.warnings()[0].message,
-        "unused value; bind, discard, or use it"
+        "unused value; bind or use it, or write `let _ =` to discard it"
     );
 
     let program = check_source("fn compute()->I64{7}\nfn main()->I64{let _=compute();0}").unwrap();
