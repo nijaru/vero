@@ -23,8 +23,28 @@ The current order is:
    `T`, containers, and the Pool/Lease borrowing-resource witness. The non-generic
    field-publication form is already qualified; parameterized inherent impls are
    implemented, and the generic witness now depends on generic Drop.
-3. Land redesigned matching (consuming default, ranges, alternatives, guards), then
-   fixed operator traits and `#[equal]`, then ordinary abstraction and borrowing.
+3. Land redesigned matching in slices: base consuming/reference matching first, then
+   ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
+   abstraction, and borrowing follow only after their witnesses are admitted.
+
+### First-delivery admission
+
+The first complete delivery is the ownership/data/abstraction core, not the full
+eventual surface. Staging here is delivery order, not deletion: [core
+design](core-design.md) remains the eventual-meaning owner.
+
+| Admit to the first delivery | Stage until a named witness or authoring need justifies it |
+|---|---|
+| Ownership, explicit references, loans, cleanup, Drop publication | Ranges, alternatives, and guards beyond base matching |
+| `#[copy]`, `#[must_use]`, unused-value warning | Full callable invocation modes, explicit `Env` receivers, contextual/higher-ranked callable contracts, general opacity |
+| Generic functions/data/inherent implementations | Origin-indexed families, associated equalities, general projection, operator traits, `#[equal]` |
+| Basic traits, associated types, Iterator/IntoIterator | Pipes |
+| Base value/reference matching, constructors, bindings, wildcards | Declared generic defaults and broad origin elision |
+| Function pointers and a minimal explicit-capture closure subset | Advanced/named-argument variants beyond stable callable labels |
+| Named arguments once callable labels are stable | Additional convenience syntax without a complete-program witness |
+
+A staged feature may move earlier when its witness becomes a prerequisite for the
+current slice; record that dependency instead of silently widening the core.
 
 Diagnostics is **not** the next milestone. The 2026-10-17 diagnostics pass is complete
 at `c5a14b9` (source excerpts, move/borrow origins, named fields, and clearer repairs).
