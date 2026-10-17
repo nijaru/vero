@@ -930,6 +930,20 @@ accepted, one emitted, one retained. Completion retry with no pending bytes stil
 flushes downstream, without rerunning aggregation or resubmitting accepted bytes.
 The source's cross-target size-error table is a requirement, not 32-bit execution.
 
+The [operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
+uses the same report route with borrowed checked addition and actual affine owners.
+A generic Add[R,Output=O] wrapper moves unknown operands once; it does not infer Copy,
+assume Output=Self, borrow owners implicitly or lift Result. Borrowed overflow leaves
+its Number usable after the temporary operand dies. Owning offset overflow instead
+returns the actual unchanged Number, retryable without reconstructing its counter
+resource. Protected numeric errors and owning errors retain different dependencies.
+Compare through independent shared origins; materialize a method value from its
+receiver contract with explicit reference arguments. PartialOrder's public Equal
+requirement supplies an operation, not checked laws. Overlapping intervals make
+<, <=, > and >= all false; require one left-method invocation per operator rather
+than equality fallback, reversed dispatch or negation. Typed mixed-width shift
+operands remain distinct despite the ordinary Rhs=Self declaration default.
+
 Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
 Cross-target conversion and capacity failure must not silently truncate. Keep checked
 integer overflow in optimized builds, MIN%-1 zero, negative shifts invalid, exact

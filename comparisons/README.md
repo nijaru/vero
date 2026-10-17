@@ -275,6 +275,25 @@ Choose new language features only for a concrete improvement across those uses.
   lifetime errors. The actual 64-bit slicing route ran; 32-bit execution, native OOM,
   performance and Vero execution remain unqualified. Existing CLI ports/goldens did
   not change.
+- The [fixed operator extension](../docs/specimens/numeric-report/README.md#fixed-operator-interfaces)
+  supplies ordinary public std.ops signatures, declaration defaults and associated
+  outputs. Borrowed Number addition returns a pure numeric Result; owning offset
+  addition returns the actual resource on refusal. Both feed the same report route.
+  PartialOrder publishes Equal as a capability, not a proof; overlapping affine
+  intervals keep all four order comparisons false. No new operator/effect mechanism
+  or general-purpose numeric wrapper is proposed.
+- A safe Rust 1.99.1/Edition 2024 counterfactual passed three focused operator cases
+  plus fifteen reused numeric/document/writer checks at O0/O2, rustfmt and strict
+  Clippy. Actual exclusive drop-counter loans cover borrowed temporary cleanup and
+  owning failure/retry. Borrowed Cell observers cover one left comparison invocation,
+  no equality/reverse fallback, method-value calls and single evaluation. Those Cells
+  are native instrumentation, not a Vero interior-mutation API. Rust's default
+  comparison methods were used without overrides; Vero exposes only the specified
+  single comparison method. Its trait-default/application policy is not qualified
+  by Rust inference. Five controls reject implicit owner borrowing, generic duplicate
+  acquisition, a missing equality requirement, reverse heterogeneous equality and
+  a desired output inconsistent with the selected operation. No Vero execution,
+  allocator-failure or performance claim follows; external CLI sources are unchanged.
 - The [bounded metadata index](../docs/specimens/text-records/README.md#stable-metadata-index)
   keeps document-backed row views independent of iterator/query-key slots. Stable
   insertion sort and lower-bound lookup need borrowed callbacks, not Copy on the

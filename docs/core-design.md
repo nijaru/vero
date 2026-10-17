@@ -1065,19 +1065,103 @@ imply deep structural comparison or mathematical laws the compiler may assume.
 Primitive numeric rules in section 9 remain fixed. Logical short-circuit operators,
 assignment, and reference creation are not user-overloadable.
 
-The fixed binary value traits are Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor,
-Shl, and Shr, with a declared right-operand type and associated Output. Their
-method takes owned Self and the right operand. Neg and BitNot take owned Self
-and have Output. Equal[Rhs] compares shared operands and returns Bool; != is one
-equality call followed by logical negation. PartialOrder[Rhs] compares shared
-operands and returns Option[Ordering], whose Copy variants are Less, Equal, Greater;
-None yields false for each ordered comparison, including primitive NaN cases.
-Unary logical ! and binary &&/|| remain Bool operations. Trait selection uses the
-fixed operator identity and already constrained operand types, not conversion or
-candidate-name guessing. A generic arithmetic API declares its needed associated
-Output equality rather than assuming every Add returns Self. No implicit derive
-of structural equality/order, unchecked algebraic laws, or allocation-freedom follows
-from implementing one of these ordinary methods.
+The binary value traits in std.ops have exactly the following Add declaration
+shape, substituting the trait/method names from the table. This specifies ordinary
+library declarations, not a source macro or generated operator facility.
+
+```vero
+pub trait Add[Rhs = Self] {
+    type Output
+    fn add(self: Self, right: Rhs) -> Self.Output
+}
+pub trait Neg {
+    type Output
+    fn neg(self: Self) -> Self.Output
+}
+pub trait BitNot {
+    type Output
+    fn bit_not(self: Self) -> Self.Output
+}
+
+#[copy]
+pub enum Ordering { Less, Equal, Greater }
+
+pub trait Equal[Rhs = Self] {
+    fn equal['left, 'right](self: &'left Self, right: &'right Rhs) -> Bool
+}
+pub trait PartialOrder[Rhs = Self]: Equal[Rhs] {
+    fn partial_compare['left, 'right](self: &'left Self, right: &'right Rhs)
+        -> Option[Ordering]
+}
+```
+
+| Binary operator | Trait | Method |
+|---|---|---|
+| + | Add | add |
+| - | Sub | sub |
+| * | Mul | mul |
+| / | Div | div |
+| % | Rem | rem |
+| & | BitAnd | bit_and |
+| \| | BitOr | bit_or |
+| ^ | BitXor | bit_xor |
+| << | Shl | shl |
+| >> | Shr | shr |
+
+Unary minus calls Neg.neg; ~ calls BitNot.bit_not. All value methods acquire their
+operands once, left-to-right. Self may itself be a reference: an implementation for
+&Owner acquires descriptors, not Owner. There is no implicit borrowing fallback from
+owner + other to &owner + &other, or automatic forwarding between those implementing
+types. Output is sized but otherwise unconstrained; it may be a borrowing owner or
+an ordinary Result, with no success lifting or implicit error conversion.
+
+Rhs = Self is an ordinary declaration default: T:Add[Output=T] selects homogeneous
+addition, while heterogeneous bounds supply Rhs. An ordinary trait application
+such as ops.Add.add(left, right) selects that default; ops.Add[_].add(left, right)
+requests inference instead. Dot lookup uses an already selected trait instance;
+multiple receiver-matching instances need qualification, not overload selection
+from another argument. Operator elaboration supplies the
+already constrained right operand's type explicitly, not that default. Primitive
+shifts therefore still accept any integer count type. Trait selection uses the fixed
+resolved identity even without importing std.ops; shadowing a trait's name does not
+change an operator. No candidate search chooses operand types or implementations
+from a desired Output. Ordinary local inference still constrains numeric literals.
+A method function value likewise fixes Self through its receiver-parameter type,
+not its result; its calls require the declared explicit arguments.
+
+Equal/PartialOrder prepare shared operand access without acquiring non-Copy owners.
+Their two method origins are fresh and independent per invocation, including from
+origins embedded in Self/Rhs; input well-formedness supplies only necessary outlives
+bounds. Public labels are self and right. Qualified ordinary calls still supply
+explicit references; comparison preparation is not general argument autoborrowing.
+
+| Comparison | Exactly one selected method call | True result |
+|---|---|---|
+| == | Equal.equal(left, right) | Returned Bool |
+| != | Equal.equal(left, right) | Logical negation of returned Bool |
+| < | PartialOrder.partial_compare(left, right) | Some(Less) |
+| <= | PartialOrder.partial_compare(left, right) | Some(Less) or Some(Equal) |
+| > | PartialOrder.partial_compare(left, right) | Some(Greater) |
+| >= | PartialOrder.partial_compare(left, right) | Some(Greater) or Some(Equal) |
+
+None makes all four ordered comparisons false. In particular, <= does not expand
+into < || ==, > does not reverse operands, and >= is not !(left < right). A comparison
+method's own calls/effects remain ordinary code. None means unordered, not a typed
+operational failure. PartialOrder publishes Equal as a required capability, not a
+blanket implementation or proof of agreement: each implementation must supply that
+requirement. The library consistency condition is Some(Equal) exactly when equal
+returns true, with compatible reverse/transitive relations where those instances
+participate. These are result preconditions, not optimizer axioms or memory-safety
+assumptions.
+IEEE NaN remains unequal to itself. Heterogeneous implementations imply no reverse
+implementation; Equal[Rhs] alone implies no ordering.
+
+Unary logical ! and binary &&/|| remain Bool operations. A generic arithmetic API
+declares its needed Output equality rather than assuming every Add returns Self.
+No implicit derive of structural equality/order or allocation-freedom follows from
+implementing these ordinary methods. The [numeric operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
+compares borrowed checked arithmetic with an owning, resource-preserving offset
+operation and a genuinely partial interval order.
 
 Sorting/searching libraries may require consistent ordering and compatible comparison
 policies for their result guarantees. Those are not implicit compiler laws or

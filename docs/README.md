@@ -29,8 +29,8 @@ as currently executable. Research and old commits do not override these owners.
   explicit text publication and a bounded stable metadata index. It is design-only,
   not compiler support.
 - **Stress numeric composition:** [decimal report source](specimens/numeric-report/README.md)
-  combines checked parsing/totals, generic failure ownership, explicit size conversions
-  and resumable byte output. It is design-only, not compiler support.
+  combines checked parsing/totals, generic failure ownership, affine operator outputs,
+  explicit size conversions and resumable byte output. It is design-only, not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
   Compare their source and refactorings against the chosen Vero contract; external

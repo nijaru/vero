@@ -4,9 +4,11 @@
 [main.vro](main.vro) combines the existing
 [document loader](../text-records/document.vro), [decimal library](decimal.vro),
 [aggregation](totals.vro), [generic fold alternative](fold.vro), and
-[owned report](output.vro). Numeric meaning belongs to
-[core §9](../../core-design.md#9-numbers-and-bit-operations); the source does not add
-numeric traits, casts, formatting syntax, transaction effects or standard fold APIs.
+[owned report](output.vro), with [ordinary operator implementations](operators.vro).
+Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
+the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
+belong to std.ops. The source adds no new numeric traits, casts, formatting syntax,
+transaction effects or standard fold APIs.
 
 ## Input and aggregation
 
@@ -36,6 +38,53 @@ cleaned up on exit, not returned for continuation. Preserving that environment w
 require borrowing it or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.
+
+## Fixed operator interfaces
+
+Number is an affine cleanup witness, not a standard numeric type or hardware API:
+it owns an actual exclusive borrowed drop counter. Its borrowed addition combines
+two independently borrowed Numbers into Result[U64,NumericError], without acquiring
+or changing the owners. Its owning addition instead accepts a U64 offset and returns
+Result[Number,Refused]. Overflow returns the actual unchanged Number in Refused;
+success installs the checked value and returns that owner. A writable self binding
+permits the field installation; it is not a different public acquisition mode.
+Neither path copies the resource or allocates an error. Recovering the owner uses a
+consuming match, not an owning map_err capture that would acquire self on success too.
+
+The same generic combine passes unknown L/R exactly once under Add[R,Output=O],
+without Copy or an assumption that Output is Self. Borrowed calls return a pure
+numeric result; owned calls preserve their distinct resource-bearing failure.
+Operator syntax does not find a borrowed implementation to save an affine operand,
+choose another implementation from the desired result, or lift/propagate Result.
+The caller writes references, matches the selected result, and explicitly supplies
+a typed U64 offset. Default Rhs=Self supports homogeneous bounds; it does not change
+which already-typed right operand an operator has, including a U64 shift count for U8.
+The qualified Add[_] call deliberately opts out of that default to infer its Rhs.
+Multiple receiver-matching trait instances need qualification, not dot overload
+selection from a later argument.
+
+Number equality compares payloads, not counter identity. Its heterogeneous ordering
+against U64 publishes Equal[U64] as a requirement, so observe can call both methods
+through one PartialOrder bound with independent input origins. Reverse heterogeneous
+implementations are not implied. The qualified Add call and Band equality function
+value use explicit reference arguments; function-value Self comes from the receiver
+parameter, not an expected Bool result or private body.
+
+Affine Band supplies a genuinely partial relation: identical closed intervals are
+Equal, disjoint intervals are ordered, and distinct overlapping intervals are
+unordered. All four ordered comparisons are false for overlap, not just `<`.
+Each invokes partial_compare once; <= is not `< || ==`, and > does not call a reverse
+implementation. The method may itself call other operations. Equality availability
+and agreement are different: the supertrait grants a method, not verified laws or
+permission for compiler rewrites. A key-only ranking inconsistent with an owner's
+equality belongs in an explicit comparator, as in the existing metadata index.
+
+The successful borrowed sum feeds Totals/Report. Both Numbers are disposed before
+sending the independently owned report through the same send_report helper used by
+the parser route. Its accepted-prefix and completion behavior is unchanged. On the
+error path, a borrowed temporary Number dies at the expression boundary while the
+pure numeric error survives; owning failure instead retains the original resource
+until explicit recovery/disposal. Neither cleanup is a completion guarantee.
 
 ## Output and resident sizes
 
@@ -77,6 +126,9 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; U8.try_from(300) is OutOfRange | U64/Usize boundary and independent source inference |
 | `format_limits` | Zero is `0`; maximum is exactly twenty ASCII digits; maximum count/sum report is 52 bytes | Zero loop, endpoint/capacity reasoning, no whole-value narrowing to Usize |
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |
+| `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
+| `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
+| `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
 
 See [mutations](mutations.md) for contrasted policies and refactorings, and
 [comparison findings](../../../comparisons/README.md) for bounded external evidence.

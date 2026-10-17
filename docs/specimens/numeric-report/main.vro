@@ -7,6 +7,8 @@ import "decimal.vro"
 import "fold.vro"
 import "totals.vro"
 import "output.vro"
+import "operators.vro"
+import std.ops
 
 fn load(input: ByteView) -> Option[document.Document] {
     var bytes = Bytes.new()
@@ -165,15 +167,7 @@ fn format_limits() -> Bool {
             sum: 18_446_744_073_709_551_615 }).len() == 52)
 }
 
-fn buffered_resume() -> Bool {
-    let doc = match load(b"left=19\nright=23\n") {
-        Some(doc) => { doc },
-        Option.None => { return false }
-    }
-    let state = totals.read(&doc).unwrap()
-    var report = output.Report.new(&state)
-    let _ = state
-    let _ = doc
+fn send_report(var report: output.Report) -> Bool {
     var storage: Array[U8, 52] = [0; 52]
     var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(1), 1))
     let first = match report.send(&mut buffered) {
@@ -206,8 +200,90 @@ fn buffered_resume() -> Bool {
         && document.equal(storage.view().slice(0, 15), b"count=2\nsum=42\n"))
 }
 
+fn buffered_resume() -> Bool {
+    let doc = match load(b"left=19\nright=23\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    let state = totals.read(&doc).unwrap()
+    let report = output.Report.new(&state)
+    let _ = state
+    let _ = doc
+    send_report(report)
+}
+
+fn operator_borrowed_report() -> Bool {
+    var left_drops: Usize = 0
+    var right_drops: Usize = 0
+    let left = operators.Number.new(19, &mut left_drops)
+    let right = operators.Number.new(23, &mut right_drops)
+    let sum: U64 = operators.combine(&left, &right).unwrap()
+    let qualified = ops.Add[_].add(&left, &right).unwrap() == sum
+    let limit: U64 = 20
+    let (equal, order) = operators.observe(&left, &limit)
+    let less = match order { Some(ops.Ordering.Less) => { true }, _ => { false } }
+    let live = (!equal && less && left != right && left < limit
+        && left.drop_count() == 0 && right.drop_count() == 0)
+    let state = totals.Totals { count: 2, sum }
+    let report = output.Report.new(&state)
+    let _ = state
+    let _ = left
+    let _ = right
+    qualified && live && left_drops == 1 && right_drops == 1 && send_report(report)
+}
+
+fn operator_owned_recovery() -> Bool {
+    var drops: Usize = 0
+    let maximum: U64 = 18_446_744_073_709_551_615
+    let original = operators.Number.new(maximum, &mut drops)
+    var temporary_drops: Usize = 0
+    let borrowed = &original + &operators.Number.new(1, &mut temporary_drops)
+    let pure = match borrowed { Err(NumericError.Overflow) => { true }, _ => { false } }
+    let temporary_ended = temporary_drops == 1 && original.drop_count() == 0
+    let one: U64 = 1
+    let failure = match operators.combine(original, one) {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let held = failure.number.value == maximum && failure.number.drop_count() == 0
+    let operators.Refused { number, error } = failure
+    let overflow = match error { NumericError.Overflow => { true }, _ => { false } }
+    let zero: U64 = 0
+    let number = operators.combine(number, zero).unwrap()
+    let same = number.value == maximum && number.drop_count() == 0
+    let _ = number
+
+    var shifted_drops: Usize = 0
+    let source = operators.Number.new(19, &mut shifted_drops)
+    let offset: U64 = 23
+    let shifted = source + offset
+    let number = shifted.unwrap()
+    let changed = number.value == 42 && number.drop_count() == 0
+    let _ = number
+    (pure && temporary_ended && held && overflow && same && changed
+        && drops == 1 && shifted_drops == 1)
+}
+
+fn partial_operator_results() -> Bool {
+    let first = operators.Band.new(10, 20).unwrap()
+    let overlap = operators.Band.new(15, 25).unwrap()
+    let same = operators.Band.new(10, 20).unwrap()
+    let equal: fn(&operators.Band, &operators.Band) -> Bool = ops.Equal[operators.Band].equal
+    let unordered = (!(first < overlap) && !(first <= overlap)
+        && !(first > overlap) && !(first >= overlap))
+    let identities = (equal(&first, &same) && first == same && first != overlap
+        && first <= same && first >= same)
+    let small: U8 = 1
+    let count: U64 = 7
+    (unordered && identities && (small << count) == 128
+        && first < operators.Band.new(30, 40).unwrap()
+        && operators.Band.new(30, 40).unwrap() > first)
+}
+
 fn main() -> I64 {
     if (parse_encounter_order() && checked_numeric_rules() && concrete_and_generic()
         && fold_recovers_borrowing_state() && fold_returns_mutated_state()
-        && wire_sizes() && format_limits() && buffered_resume()) { 0 } else { 1 }
+        && wire_sizes() && format_limits() && buffered_resume()
+        && operator_borrowed_report() && operator_owned_recovery()
+        && partial_operator_results()) { 0 } else { 1 }
 }

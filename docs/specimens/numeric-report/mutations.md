@@ -61,3 +61,35 @@ These are design expectations, not compiler results.
   be repeatable, and already emitted bytes are not rolled back.
 - Force a zero-progress writer: existing write_all must return NoProgress, not loop;
   this wrapper retains its unchanged cursor. Preserve the typed error, not a fallback.
+
+## Fixed operator contracts
+
+- Replace `&left + &right` with `left + right` when only the borrowed implementation
+  matches. Reject rather than inserting borrows, clones or a return-type-selected
+  implementation. Owning Number+U64 is a different published operation.
+- Write `fn twice[T: ops.Add[Output=T]](value:T) -> T { value + value }` without Copy.
+  Its first acquisition moves unknown T; a later I64 specialization cannot rescue
+  the second. Require positive Copy evidence or supply two actual owned values.
+- Expect U64 directly from borrowed addition or expect owning failure to become
+  NumericError. Output is the selected associated type; match/propagate it explicitly.
+  An error containing Number cannot be replaced with a reconstructed placeholder.
+- Capture self in an owning map_err while still needing it on successful offset
+  addition. That moves self on both paths. The consuming match protects actual
+  ownership, including custom Drop; do not extract its counter field.
+- Dispose the original Number's parent counter while Refused still holds Number.
+  The loan is retained by the real owner; pure NumericError and Refused have different
+  dependencies. A temporary borrowed operand may die once its pure result is protected.
+- Read Number+U64 as permission for U64+Number, or Number==U64 as U64==Number.
+  No commutative or reverse implementation is synthesized. Qualified/function-value
+  calls also require their declared reference arguments rather than syntax autoborrow.
+- Implement PartialOrder without its Equal requirement, or derive order from Equal
+  alone. The first lacks a public capability; the second invents one. Satisfying
+  the requirement does not prove agreement or permit effect-erasing optimizations.
+- Expand <= into `< || ==`, reverse operands for >, or use `!(left < right)` for >=.
+  These can change dispatch/effects, and negation makes unordered inputs true.
+  Preserve one left-method invocation and the explicit result table.
+- Rank intervals solely by low endpoint while equality still compares both endpoints.
+  This is a different comparator policy, not an equivalent PartialOrder. Use an
+  explicit ranking comparator instead of claiming equality agreement.
+- Force Shl's default Rhs=Self onto an already typed U64 count for a U8 operand.
+  Defaults select omitted declaration arguments, not operator operand conversions.

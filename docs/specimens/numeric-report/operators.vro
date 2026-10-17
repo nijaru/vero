@@ -1,0 +1,91 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.ops
+
+pub fn combine[L, R, O](left: L, right: R) -> O
+where L: ops.Add[R, Output = O] { left + right }
+
+pub fn observe[T, R](left: &T, right: &R) -> (Bool, Option[ops.Ordering])
+where T: ops.PartialOrder[R] {
+    (ops.Equal[R].equal(left, right), ops.PartialOrder[R].partial_compare(left, right))
+}
+
+pub struct Number['counter] { pub value: U64, counter: &'counter mut Usize }
+
+impl['counter] Number['counter] {
+    pub fn new(value: U64, counter: &'counter mut Usize) -> Self {
+        Self { value, counter }
+    }
+    pub fn drop_count(self: &Self) -> Usize { *self.counter }
+}
+
+impl['counter] Drop for Number['counter] {
+    fn drop(self: &mut Self) -> Unit { *self.counter = *self.counter + 1 }
+}
+
+pub struct Refused['counter] { pub number: Number['counter], pub error: NumericError }
+
+impl['counter] ops.Add[U64] for Number['counter] {
+    type Output = Result[Self, Refused['counter]]
+
+    fn add(var self: Self, right: U64) -> Self.Output {
+        let sum = match self.value.try_add(right) {
+            Ok(sum) => { sum },
+            Err(error) => { return Err(Refused { number: self, error }) }
+        }
+        self.value = sum
+        Ok(self)
+    }
+}
+
+impl['a, 'b, 'left, 'right] ops.Add[&'b Number['right]] for &'a Number['left] {
+    type Output = Result[U64, NumericError]
+
+    fn add(self: Self, right: &'b Number['right]) -> Self.Output {
+        self.value.try_add(right.value)
+    }
+}
+
+impl['left, 'right] ops.Equal[Number['right]] for Number['left] {
+    fn equal['a, 'b](self: &'a Self, right: &'b Number['right]) -> Bool {
+        self.value == right.value
+    }
+}
+
+impl['counter] ops.Equal[U64] for Number['counter] {
+    fn equal['a, 'b](self: &'a Self, right: &'b U64) -> Bool { self.value == *right }
+}
+
+impl['counter] ops.PartialOrder[U64] for Number['counter] {
+    fn partial_compare['a, 'b](self: &'a Self, right: &'b U64) -> Option[ops.Ordering] {
+        if self.value < *right { return Some(ops.Ordering.Less) }
+        if self.value > *right { return Some(ops.Ordering.Greater) }
+        Some(ops.Ordering.Equal)
+    }
+}
+
+pub struct Band { low: U64, high: U64 }
+
+impl Band {
+    pub fn new(low: U64, high: U64) -> Option[Self] {
+        if low > high { return None }
+        Some(Self { low, high })
+    }
+}
+
+impl ops.Equal for Band {
+    fn equal['a, 'b](self: &'a Self, right: &'b Self) -> Bool {
+        self.low == right.low && self.high == right.high
+    }
+}
+
+impl ops.PartialOrder for Band {
+    fn partial_compare['a, 'b](self: &'a Self, right: &'b Self) -> Option[ops.Ordering] {
+        if self.low == right.low && self.high == right.high {
+            return Some(ops.Ordering.Equal)
+        }
+        if self.high < right.low { return Some(ops.Ordering.Less) }
+        if self.low > right.high { return Some(ops.Ordering.Greater) }
+        None
+    }
+}
