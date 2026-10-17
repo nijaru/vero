@@ -37,9 +37,10 @@ allocation, not a parse or link error. Other platforms are not qualified.
   whose index bound is checked by Postiats.
 - `source.hats` moves a linear `Buffer` containing the actual four-element
   `arrayptr(uchar, 4)` out of the pool and into a `Frame`. The returning selector releases
-  rejected frames before reading again. The selector/item helpers return frames on
-  success, parse failure, policy refusal and write failure. No payload clone hides
-  the resource lifetime. Final pool destruction returns the allocation for direct
+  rejected frames before reading again. The selector/item helpers hand the frame to
+  the caller on success and release it to the pool on parse failure, policy refusal,
+  or write failure. No payload clone hides the resource lifetime. Final pool
+  destruction returns the allocation for direct
   inspection and freeing.
 - `store.hats` works over unknown **`a:vt0p`**, not just copyable values. Refusal
   returns the actual argument. The drivers instantiate it for both owned rows and
@@ -56,8 +57,10 @@ allocation, not a parse or link error. Other platforms are not qualified.
   carries the live writer. Generic `complete` disposes the actual successful `a` on
   finish failure and returns that writer; body-error drivers discard without flush.
 
-All input allocations, metadata lists, row lists, scratch allocations and sink
-allocations are explicitly released on ordinary application paths. The small
+Input allocations, metadata lists, scratch allocations and sink allocations are
+explicitly released on ordinary application paths. The stored row list is not freed
+before process exit: `destroy_rows` exists but has no call site, so that remains a
+recorded process-exit leak rather than a cleanup demonstration. The small
 `ref(int)` disposal counters are process-lifetime observation allocations. Native
 allocation failure is not injected: the generic store's refusal is a policy limit,
 not an OOM result.

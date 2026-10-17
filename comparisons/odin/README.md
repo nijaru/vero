@@ -46,8 +46,10 @@ native polymorphic procedures and typed procedure callbacks, not copied payloads
 The callback dictionary's raw state pointer requires caller-enforced lifetime and
 correct adapter casts; it is not static borrowing.
 
-Generic store refusal returns the original `T`. The borrowed-refusal driver stores
-a pointer to the real live lease and compares pointer identity. `process.odin`
+Generic store refusal returns the supplied `T` by value. The borrowed-refusal driver
+stores a pointer to the real live lease and compares pointer identity, so that
+resource's identity is observable; a by-value struct or slice would share its
+allocation but not its header address. `process.odin`
 explicitly clones each selected row payload at the storage boundary. Accepted
 payloads belong to the row store; refused payloads belong to the caller. `defer`
 scopes lease return, row cleanup and observation snapshots. Backing arrays for the

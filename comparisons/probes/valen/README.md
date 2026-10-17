@@ -22,16 +22,18 @@ it accepts no records, query, recovery or pipeline commands.
 `model.vale` processes `(kind,value)` messages **(0,3), (1,10), (1,20)** through a
 named selector and accounting helper. Threshold 10 yields accepted **2**, sum **30**,
 checksum **32**, audit **4**; threshold 20 yields **1**, **20**, **21**, **2**.
-`Row` explicitly copies the two scalar payload fields for checksum processing and
-is then destroyed; there is no retained row collection or byte parser.
+`Row` explicitly copies the two scalar payload fields for checksum processing and is
+left at scope exit (Valen has no destructor); there is no retained row collection or
+byte parser.
 
 An owned `Frame` contains its owned `Pool` state and `Message`. `release` consumes
 the frame and returns the pool owner. The generic zero-capacity `refuse<T>` returns
 the actual unknown owned `T` inside `Refused<T>`; its frame instantiation is unpacked
-and returned through `release`, without reconstructing the frame. Both runs check
-four checkouts/four returns (the three messages plus this refusal control), and the
-refused message's observed value 7. These counters measure explicit protocol calls,
-not allocation counts or implicit destructor calls.
+and returned through `release`, without reconstructing the frame. The threshold-10
+run checks four checkouts/returns (the three messages plus this refusal control) and
+the refused message's observed value 7; the threshold-20 run checks its stats. These
+counters measure explicit protocol calls, not allocation counts or implicit
+destructor calls.
 
 `writer.vale` implements two pending scalar slots and a two-slot memory sink. Its
 source assertions exercise:

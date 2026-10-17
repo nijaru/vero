@@ -34,7 +34,8 @@ compiler revisions/platforms are unqualified.
   bounds. It borrows each projected message during accounting and checksum work.
 - `main.hylo` asserts threshold 10 gives two accepted messages, sum 30, checksum
   32 and four accounting calls; threshold 20 gives one, 20, 21 and two calls.
-  Both paths finish three checkouts/returns. Its nonzero statuses identify failed
+  Both paths check three returns; the first also checks three checkouts. Its nonzero
+  statuses identify failed
   observations; no JSON serializer or external application implements the kernel.
 
 The native programs pass in both modes. `controls/overlap.hylo` keeps the projection

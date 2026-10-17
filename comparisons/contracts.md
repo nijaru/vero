@@ -24,9 +24,9 @@ Two readings of the same implementations, split so the cells stay readable.
 | OCaml | GC | no | explicit release + GC |
 | Haskell | GC + `IORef` | no | `bracket`/`finally` |
 | Go | GC, all values copyable | no | GC + `defer` |
-| Odin | manual, no affinity | runtime lease checks | `defer` |
-| Zig | manual, no affinity | caller discipline | `defer`/`errdefer` |
-| ATS | linear | linear use-once | explicit destroy |
+| Odin | manual, no affinity | runtime asserts | `defer` |
+| Zig | manual, no affinity | ReleaseSafe assert checks | `defer`/`errdefer` |
+| ATS | linear | linear use-once | explicit destroy (stored rows not freed) |
 | Koka | RC + effect types | no | scoped `on-exit` |
 | Pony | capabilities, actor-local | caps; raw aliases not revoked | tracing GC |
 | Roc | persistent values | no (old snapshots stay valid) | no explicit release; runtime reclaims |
@@ -50,13 +50,13 @@ Two readings of the same implementations, split so the cells stay readable.
 | Zig | yes | yes | structural generics |
 | ATS | yes | yes | templates |
 | Koka | yes | yes | effect-polymorphic callbacks |
-| Pony | yes | yes | traits/behaviours |
+| Pony | yes | yes | closures; method call inside |
 | Roc | yes | yes | closures |
 | Gleam | yes | yes | function dictionaries |
 | Elixir | yes | yes | callbacks |
 | Bend 2 | yes (kind-generic) | yes (ownership transfer) | none (no traits) |
-| Hylo | frontend-only | kernel-level | projections |
-| Austral | yes | kernel only | none observed |
+| Hylo | frontend-only | kernel-level | trait `given` with `self` access |
+| Austral | per-universe; unified carrier rejected | kernel only | none observed |
 | Valen | yes | kernel only | none observed |
 
 ## Contracts the corpus supports
@@ -69,13 +69,17 @@ Two readings of the same implementations, split so the cells stay readable.
   without borrowing at all.
 - **Returning the actual refused owner.** All ports return the supplied value or
   handle from a bounded store, including GC languages and Bend's kind-generic
-  `Result`. Preserving refused identity is cheap and not affinity-dependent; the
+  `Result`. In by-value models the return is a copy of the same value or handle, so
+  identity is observable for pointer-shaped resources but exclusivity is not
+  implied. Preserving refused identity is cheap and not affinity-dependent; the
   difficulty is only in the *type* of the refusal, not its value.
 - **Progress separate from failure.** Go's `(n, err)`, Zig's tagged progress, Odin's
   progress record, Rust's error-prefix accumulation and Roc's threaded state all
   independently arrive at "never lose an accepted prefix; never count old pending
-  bytes as new acceptance". This is strong, repeated evidence for keeping progress in
-  ordinary library data rather than a language transaction effect.
+  bytes as new acceptance". The guarantee is at the writer layer: several ports drop
+  the count when wrapping a terminal pipeline error, which is safe only because that
+  error ends the operation. This is strong, repeated evidence for keeping progress
+  in ordinary library data rather than a language transaction effect.
 - **Extracted helpers and named callbacks.** Go method values, Swift method
   references, Haskell typeclasses + `IORef`, Mojo named traits, and Koka effects all
   process items through extracted helpers without copying payloads. The corpus
@@ -131,13 +135,49 @@ Two readings of the same implementations, split so the cells stay readable.
 | Go | `(n, err)` progress, method-value callbacks, `io.Writer` contract separation | any static lifetime guarantee |
 | Odin | `defer` + polymorphic procedures + progress records | stale raw aliases, generic Drop |
 | Zig | structural generics, tagged progress, allocator-failure discipline | abstract check-once lending proof |
-| ATS | real linear ownership through refusal, helpers and completion | borrowing, lexical destructor hooks |
+| ATS | real linear ownership through refusal, helpers and completion; documented row-list leak | borrowing, lexical destructor hooks |
 | Koka | effect-polymorphic callbacks and scoped cleanup without a new effect system | affine leases, view revocation |
 | Pony | capabilities and actor-local access as a different boundary | lending lifetimes, stale raw aliases |
 | Roc | explicit state threading with persistent snapshots through failure | exclusive mutation, deterministic release |
 | Gleam/Elixir | BEAM dataflow, explicit release, copying cost disclosure | static invalidation, native cleanup |
 | Bend 2 | affinity + reuse kinds *without any borrowing*; kind-generic refusal; explicit quantity/type instantiation | every view, lease and in-place recovery contract |
 | Hylo/Austral/Valen | scoped projection, linear destruction and refusal as kernels | whole-CLI composition, Vero qualification |
+
+## Source verification
+
+Every port's application source was re-read against this page rather than trusted from
+its README. The checks confirmed the matrix and narrowed four claims. Recorded
+corrections: ATS `destroy_rows` has no caller, so stored rows are not freed before
+process exit; Valen asserts four checkouts/returns only for the threshold-10 run;
+Hylo's second threshold path asserts returns but not checkouts; Pony's accounting
+callback is a closure containing a method call, not trait/behaviour dispatch. Austral
+exposes `Insertion[T: Type]` and `LinearInsertion[T: Linear]` separately because a
+unified generic carrier is a recorded compiler failure; Mojo's stored `Row` is
+`Copyable`, so "owned row" means an owned payload allocation, not an affine row.
+
+Source-level nuances the matrix compresses:
+
+- **Success disposal is a library capability, not a CLI behavior.** OCaml
+  (`pipeline.ml:89`), Go (`process.go:146`), Zig (`processing.zig:123`) and Koka
+  (`drivers.kk:38`) pass no-op success disposers on the production route; the focused
+  controls wire the real ones. The shared CLI's success is a resource-free `Report`,
+  so no 45-case path exercises held-resource destruction on completion failure.
+- **Lease rejection is assertion or abort, not a typed error.** Zig uses
+  `std.debug.assert` (`source.zig:36`, compiled out of ReleaseFast), Odin asserts,
+  Roc aborts with `crash`, Go panics, and Gleam/Elixir raise `MatchError`. All can be
+  bypassed by a retained raw slice; none is a static guarantee.
+- **Refusal identity is by value.** Odin returns `Refusal(T){item}` and `lease_get`
+  copies the value or slice header, so identity is observable only because the driver
+  passes a pointer resource. Haskell's refused value is another alias of the same
+  `IORef` lease, released by the surrounding `bracket`.
+- **Progress is preserved at the writer, not always at the application error.** Go,
+  C++, Swift and Mojo retain accepted bytes in the writer result but wrap terminal
+  pipeline errors without the count (`process.go:95`, `processing.hpp:92`,
+  `Processing.swift:45`). None of those errors resumes, so no case loses data; a
+  retry-after-write-error design would need the count in the application error.
+- **Hylo's refusal carrier is checked, not executed.** The generic `Refused<T>` is
+  accepted by the typed-AST route and fails native lowering, as its README states; it
+  is not evidence that the kernel returns a refused owner at runtime.
 
 ## Consequences
 

@@ -85,7 +85,9 @@ and external durability are not qualified.
 - `Bounded[T]` accepts movable, noncopyable resources and returns the actual
   refused `T`. The refusal driver checks the scratch allocation's identity,
   mutates the refused lease, destroys it, and checks the same allocation back out.
-  `Record.own()` explicitly copies selected payload bytes into an owned row.
+  `Record.own()` explicitly copies selected payload bytes into a row. The row type is
+  `Copyable`; the owned part is the payload allocation, while the noncopyable owner
+  is the lease.
   Frame iteration and selected-item return do not clone payloads.
 - Pool and memory-sink `.copy()` calls copy reference-counted **handles**, not
   bytes. Shared mutable protocol state is intentional and single-threaded. The
