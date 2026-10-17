@@ -15,8 +15,9 @@ problem, or unacceptable measured cost can still revise it explicitly.
 
 The current order is:
 
-1. Complete the test-only ownership model: uniform ready acquisition, borrowed-resource
-   publication from `Drop`, reservations/activation, and cleanup versus held results.
+1. Complete uniform ready acquisition in the test-only ownership model; its bounded
+   Pool/Lease borrowed-resource publication, reservations/activation, and cleanup
+   versus held results are already modeled.
 2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
    `T`, containers, and the Pool/Lease borrowing-resource witness.
 3. Land redesigned matching (consuming default, ranges, alternatives, guards), then
@@ -124,17 +125,19 @@ contracts.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 now exercises initialized owned fields, descriptor lineage, call reservations,
-conservative destruction, and held results. Its local/initialized-exchange transport
-still reflects the earlier baseline, not uniform acquisition or ordinary borrowed
-resource publication from Drop. Bounded slot scenarios distinguish
+conservative destruction, held results, and bounded borrowed-resource publication
+from a custom Drop hook. Its local/initialized-exchange transport still reflects the
+earlier baseline, not uniform acquisition across every source form. Bounded slot
+scenarios distinguish
 lending, shared descriptor copies, and initialized exchange, including inherited
 storage dependencies and shared-access clamps. It is not wired into source checking
 or native lowering.
 
 Before replacing access checking, complete its executable model for initialized
-places, access-relative readiness at every acquisition, loan liveness, reservation/
-activation, unknown destruction, borrowed-resource transfer, and returned dependencies.
-**This is the current milestone.** A small model should reject an escaping reservation,
+places, one access-relative readiness predicate at every acquisition, loan liveness,
+reservation/activation, unknown destruction, and returned dependencies. The bounded
+Pool/Lease borrowed-resource path is now covered; uniform acquisition across source
+forms is not. **This is the current milestone.** A small model should reject an escaping reservation,
 conflicting activation, and cleanup that invalidates a held result. Counterexamples can
 revise the core contract; passing a finite model is not a soundness proof or a native
 route. Do not make the model a second production evaluator.

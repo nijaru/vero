@@ -106,22 +106,27 @@ capability envelopes, and the calls/regions crossed by a checked control edge.
 Separate continuing states retain initialization/loan correlations. The model covers
 exact subtree repair, partial cleanup, shared descriptor copies, parent/child lineage,
 retained dependencies versus usable caller authority, frozen reservations, all-or-nothing
-activation, selective cancellation before cleanup, retained prepared owners, and held
-results against conservative generic/custom Drop. Slot scenarios distinguish a
-lent child's retained storage dependency, a copied shared descriptor's existing data
-dependencies, and initialized exchange returning the displaced descriptor. They also
-exercise nested lending/copying, shared-access clamps, disjoint data borrows through
-one frozen slot, and prospective nested-capability checks before call activation.
-Exchange still uses the earlier trusted transport contract; ordinary calls cannot
-use it to exercise a suspended nested descriptor. This is transitional evidence,
-not a model of the chosen uniform-acquisition contract.
+activation, selective cancellation before cleanup, retained prepared owners, held
+results against conservative generic/custom Drop, and bounded borrowed-resource
+publication from a custom Drop hook. The publication case transfers a ready descriptor
+from a lease field through an exclusive pool reference into an empty destination slot,
+preserves the backing loan, rejects an occupied/shared destination and non-Drop
+carriers, and leaves the loan live after the carrier is destroyed. Slot scenarios
+distinguish a lent child's retained storage dependency, a copied shared descriptor's
+existing data dependencies, and initialized exchange returning the displaced descriptor.
+They also exercise nested lending/copying, shared-access clamps, disjoint data borrows
+through one frozen slot, and prospective nested-capability checks before call activation.
+Exchange still uses the earlier trusted transport contract; ordinary calls cannot use
+it to exercise a suspended nested descriptor. This remains transitional evidence; it
+does not yet apply one readiness predicate to every source acquisition form or replace
+compiler checking.
 
 The model enumerates the bounded orderings of a shared read and activation, not
 arbitrary programs or a general loop fixed point. This evidence excludes
-source/type/origin/liveness inference, uniform ready acquisition, complete shared
-data readability, borrowing-resource publication, refinement invalidation by arbitrary
-mutable bodies, collections/variants, and the
-operational raw-memory/ABI model. Cleanup models the declared capability boundary and
+source/type/origin/liveness inference, uniform ready acquisition across all source
+forms, complete shared data readability, refinement invalidation by arbitrary mutable
+bodies, collections/variants, and the operational raw-memory/ABI model. Cleanup
+models the declared capability boundary and
 ordering, not execution of arbitrary hooks. Fixtures cannot establish a new source
 capability, qualify a design witness's native route, or prove language soundness.
 The production compiler is partially migrated; redesigned matching,
@@ -134,7 +139,7 @@ Historical platform checkpoints below are unchanged.
 | Contract or risk | Current evidence owner | Distinct protection |
 |---|---|---|
 | Syntax/formatting | src/lexer.rs, src/parser.rs; tests/checking.rs, tests/format.rs, tests/branching.rs, tests/compact_references.rs | Fail-closed positive Copy/must-use attributes in checking/formatting, per-ampersand compact reference spans versus logical-and precedence, unchanged temporary/access restrictions, multiline headers, tails/semicolons, else-if, patterns, comments, idempotence, CLI replacement |
-| Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships only; no production source or native qualification |
+| Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships and custom-Drop borrowed-resource publication only; no production source or native qualification |
 | Diagnostic context | src/source.rs; tests/checking.rs; tests/entry.rs | Source excerpts and related move/borrow origins, named fields; no structured/JSON output or fix-its |
 | Types/access/inference | tests/checking.rs, tests/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow, must-use independent of affinity; current checking implements the accepted shallow rule and the general unused-value warning |
 | Function/intrinsic preparation | tests/reservations.rs; tests/checking.rs; tests/records.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup, builtin mutable receivers, same-List Copy reads; initialized exchange uses the same lifecycle |
