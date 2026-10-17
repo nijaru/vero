@@ -152,7 +152,12 @@ needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it. Ordinary
 borrowed-resource destruction starts with the Pool/Lease design witness; if
 publishing a ready borrowed resource from Drop does not compose cheaply, revise that
-contract before widening the cleanup slice.
+contract before widening the cleanup slice. The non-generic field-publication form is
+qualified by `tests/exclusive_drop.rs`: a carrier moves its ready descriptor field
+into a target slot, the target retains the backing loan, and moving or mutating the
+backing owner while the target survives rejects. The full `Pool[T]`/`Lease['p,T]`
+witness still depends on parameterized impls; do not claim the generic gate from the
+non-generic case.
 
 Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
