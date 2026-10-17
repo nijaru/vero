@@ -219,3 +219,45 @@ fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
         );
     }
 }
+
+#[test]
+fn published_field_descriptors_keep_the_backing_owner_borrowed() {
+    let declarations = r#"
+struct Carrier['slot,'data] {
+    target:&'slot mut ByteView['data],
+    item:ByteView['data],
+}
+impl['slot,'data] Drop for Carrier['slot,'data]{
+    fn drop(self:&mut Carrier['slot,'data])->Unit{
+        *self.target=replace(&mut self.item,b"")
+    }
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{declarations}
+fn main()->Result[I64,IoError]{{
+    var data=bytes()
+    data.push(65)
+    var target:ByteView=b"S"
+    {{let carrier=Carrier{{target:&mut target,item:data.view()}}}}
+    print_view(target)?
+    Ok(0)
+}}
+"#
+        ),
+        "published-field-descriptor",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"A", b"");
+    for body in [
+        "var data=bytes();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:&mut target,item:data.view()}};let moved=move data;I64.from(target.len())",
+        "var data=bytes();data.push(65);var target:ByteView=b\"S\";{let carrier=Carrier{target:&mut target,item:data.view()}};data.push(66);I64.from(target.len())",
+    ] {
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, "B002", "{body}: {}", error.message);
+    }
+}

@@ -20,7 +20,9 @@ The current order is:
    publication, reservations/activation, and cleanup versus held results. It does not
    model source-level patterns/captures; the compiler slice must cover those.
 2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
-   `T`, containers, and the Pool/Lease borrowing-resource witness.
+   `T`, containers, and the Pool/Lease borrowing-resource witness. The non-generic
+   field-publication form is already qualified; the generic witness depends on
+   parameterized impls.
 3. Land redesigned matching (consuming default, ranges, alternatives, guards), then
    fixed operator traits and `#[equal]`, then ordinary abstraction and borrowing.
 
