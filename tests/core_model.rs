@@ -725,3 +725,32 @@ fn drop_publication_rejects_unusable_destinations_and_non_drop_carriers() {
     assert!(state.live(loan));
     assert!(!state.initialized(&free));
 }
+
+#[test]
+fn owned_entry_points_share_the_same_ready_acquisition_check() {
+    let mut state = State::new();
+    let hole = state.bind(Value::affine("hole"), false);
+    let extracted = state.acquire(&Place::root(hole)).unwrap();
+    assert_eq!(state.acquire(&Place::root(hole)), Err(Error::Uninitialized));
+    assert_eq!(state.var(&Place::root(hole)), Err(Error::Uninitialized));
+    assert_eq!(
+        state.hold_result(&Place::root(hole)),
+        Err(Error::Uninitialized)
+    );
+    assert_eq!(
+        state.wrap("aggregate", &[hole], Form::Record),
+        Err(Error::Uninitialized)
+    );
+    let call = state.begin_call();
+    assert_eq!(
+        state.prepare_owned(call, &Place::root(hole)),
+        Err(Error::Uninitialized)
+    );
+    let target = state.bind(Value::scalar("target"), true);
+    assert_eq!(
+        state.replace(&Place::root(target), hole),
+        Err(Error::Uninitialized)
+    );
+    assert!(state.initialized(&Place::root(target)));
+    state.destroy(extracted).unwrap();
+}

@@ -15,9 +15,10 @@ problem, or unacceptable measured cost can still revise it explicitly.
 
 The current order is:
 
-1. Complete uniform ready acquisition in the test-only ownership model; its bounded
-   Pool/Lease borrowed-resource publication, reservations/activation, and cleanup
-   versus held results are already modeled.
+1. The test-only ownership model now shares one readiness predicate across its owned
+   acquisition entry points and models bounded Pool/Lease borrowed-resource
+   publication, reservations/activation, and cleanup versus held results. It does not
+   model source-level patterns/captures; the compiler slice must cover those.
 2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
    `T`, containers, and the Pool/Lease borrowing-resource witness.
 3. Land redesigned matching (consuming default, ranges, alternatives, guards), then

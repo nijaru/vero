@@ -107,8 +107,9 @@ Separate continuing states retain initialization/loan correlations. The model co
 exact subtree repair, partial cleanup, shared descriptor copies, parent/child lineage,
 retained dependencies versus usable caller authority, frozen reservations, all-or-nothing
 activation, selective cancellation before cleanup, retained prepared owners, held
-results against conservative generic/custom Drop, and bounded borrowed-resource
-publication from a custom Drop hook. The publication case transfers a ready descriptor
+results against conservative generic/custom Drop, one readiness predicate across
+modeled owned acquisition entry points, and bounded borrowed-resource publication
+from a custom Drop hook. The publication case transfers a ready descriptor
 from a lease field through an exclusive pool reference into an empty destination slot,
 preserves the backing loan, rejects an occupied/shared destination and non-Drop
 carriers, and leaves the loan live after the carrier is destroyed. Slot scenarios
