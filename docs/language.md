@@ -44,6 +44,11 @@ and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and m
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
 
+Diagnostics include bounded source excerpts and causal move/loan notes. Loops report
+an unused source expression once, not once per checker replay. Location labels retain
+byte columns; caret padding expands tabs at four-column stops and uses Unicode scalar
+cell widths. This display policy does not change byte-based source spans.
+
 `vero fmt SOURCE` formats one parsed file with the ordinary lexer/parser. `--check`
 exits 1 on layout changes; `--write` stages and replaces only after successful parsing.
 The flags conflict. Formatting does not load imports, check types, or invoke native
@@ -160,8 +165,14 @@ replace/swap primitives within the supported family transport rules.
 Current recursive function cycles must preserve type instantiations. Finite type-
 changing cycles are conservatively rejected too. This is not the intended language
 rule; the redesign separates symbolic source validity from finite native instance
-closure. Parameterized nominal implementations, recursively parameterized data,
-ordinary traits/associated types, and closure/callable abstractions remain unsupported.
+closure. Native builds now discover calls, cleanup instances, and layouts from the
+checked root main only; unused declarations are still source-checked but are not
+native roots. Proven call/cleanup constructor growth and implementation resource
+limits have distinct native diagnostics. Finite cleanup permutations/resets are
+supported; they do not remove the source ordinary-call cycle restriction.
+Recursively parameterized data, ordinary traits/associated types, and
+closure/callable abstractions remain unsupported. Inherent implementations may bind
+type/origin parameters as described below.
 Borrow-free nominal trees may recurse through List when inline layout is finite;
 recursive borrowed schemas remain restricted.
 
@@ -281,10 +292,11 @@ complete remainder pattern can recover the desired owner.
 
 Methods live in impl blocks in the nominal type's defining module. Members cannot
 collide with fields/variants or each other. They are private unless pub. Associated
-functions have no self argument; dot methods declare self first. Origin-parameterized
-implementations and type/origin-parameterized members on supported targets are checked
-under their own declared binders/bounds; type-parameterized impl targets are not yet
-supported. Type and member applications retain their separate vectors.
+functions have no self argument; dot methods declare self first. Implementations
+and members may bind type/origin parameters; their bodies are checked once under
+their declared contracts, including closed generic owner instantiations. Inline
+implementation type-parameter bounds are not yet parsed. Type/implementation and
+member applications retain their separate vectors.
 
 Only dot receivers have implicit reference adjustment. Qualified calls such as
 `Counter.peek(&counter)` supply their receiver as an ordinary explicit argument.

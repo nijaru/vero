@@ -13,10 +13,20 @@ Native function instances come from checked templates in `src/ir/instances.rs`.
 Their machine identity uses the declaration and concrete physical type arguments;
 origins erase only after checking. Calls, entry, and Drop hooks use remapped
 instance IDs, while source identities and proof ownership stay with declarations.
-Concrete field/payload types determine layout and destruction. Instance generation
-does not rerun type/access checking or rederive acquisition, receiver
-adjustment, pattern acquisition, or reachability. The supported generic contracts
-and remaining restrictions are in the [language reference](language.md#generic-functions).
+Native discovery starts at the checked hosted entry, then follows checked calls,
+cleanup hooks, and the shared field/payload/pointee type closure. Uncalled functions,
+unused nominal declarations, and phantom call arguments are not independent roots.
+All source bodies are still checked. Hook type arguments follow the checked
+implementation-binder mapping rather than nominal argument order.
+
+Instance generation does not rerun type/access checking or rederive acquisition,
+receiver adjustment, pattern acquisition, or source reachability. A sufficient
+constructor-growth proof diagnoses unbounded selected call/cleanup expansion;
+separate instance, type-term, and cumulative-work budgets diagnose implementation
+limits when no such proof applies. Nominal substitution is preflighted before
+allocating expanded terms. These budgets are compiler limits, not source-language
+finiteness or termination rules. The supported generic contracts and remaining
+restrictions are in the [language reference](language.md#generic-functions).
 
 `src/backend.rs` owns tool invocation. It compiles the standalone Rust runtime
 in `src/runtime.rs`, links its LLVM IR with the program, optimizes the combined
@@ -66,9 +76,11 @@ checks. Records use naturally aligned fields; enums and results use an integer t
 largest variant. This is an internal target representation, not a portable
 language layout or a public interoperability ABI.
 
-Layout interning completes inline owners before following deferred List and
-reference pointees. Recursive owned trees therefore share finite layouts and
-destructor callbacks; no incomplete layout or per-element boxing is introduced.
+Layout interning traverses inline owners iteratively in child-first order before
+following deferred List and reference pointees. Deep nominal chains do not consume
+one host-stack frame per declaration. Shared graphs and recursive owned trees retain
+shared layouts and destructor callbacks; no incomplete layout or per-element boxing
+is introduced.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
 for owned results. Signless LLVM i64 carries collection lengths, offsets,

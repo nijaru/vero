@@ -1107,12 +1107,21 @@ does not unwind.
 Machine identity is a declaration ID plus its physical type arguments; origins
 erase from that key only after source obligations have been checked. Substitution
 updates checked signatures, locals, expressions, and call IDs while declaration
-proof tables retain their source owner. Nongeneric functions, entry, and Drop
-hooks remain emission roots. A checked-call SCC must transport bijective type
-coordinates whose composition around every cycle is identity; growth, concrete
-resets, dropped coordinates, and duplication reject without an expansion-depth
-budget. Unused declarations and preserved dead checked calls participate too.
-No instance performs source checking or operation selection.
+proof tables retain their source owner. The checked hosted entry is the sole native
+root; calls and cleanup hooks extend its instance graph. Layout and cleanup share
+one type closure, including nominal fields/payloads and indirect pointees, but not
+unused declarations or phantom call arguments. Drop vectors are recovered from the
+checked implementation target's binder mapping.
+
+The existing source checked-call SCC restriction still requires bijective type
+coordinates whose composition around every cycle is identity. It rejects growth,
+concrete resets, dropped coordinates, and duplication even in unused declarations
+and preserved dead checked calls; this remains an implementation limitation, not
+the intended generic language rule. Separately, native discovery proves a sufficient
+class of unbounded call/cleanup constructor growth over selected templates and uses
+distinct resource budgets for other expansion. Substituted nominal terms are charged
+before construction; layout follows a shared iterative child-first graph rather than
+recursive nominal descent. No instance performs source checking or operation selection.
 
 Native storage distinguishes owned slots from borrowed addresses. Initialization
 flags control cleanup, not transfer authority. Installing a prepared value
