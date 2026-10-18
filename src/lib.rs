@@ -90,12 +90,14 @@ impl Compilation {
         self.sources.len()
     }
 
-    pub fn warnings(&self) -> Vec<String> {
-        self.program
-            .warnings()
-            .iter()
-            .map(|warning| source::render(&self.sources, warning))
-            .collect()
+    /// Render warnings lazily, retaining only shared source indexes between items.
+    pub fn warnings(&self) -> impl ExactSizeIterator<Item = String> + '_ {
+        let mut renderer = None;
+        self.program.warnings().iter().map(move |warning| {
+            renderer
+                .get_or_insert_with(|| source::Renderer::new(&self.sources))
+                .render(warning)
+        })
     }
 }
 

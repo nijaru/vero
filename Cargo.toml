@@ -7,4 +7,5 @@ license = "Apache-2.0"
 description = "Experimental CPU-first systems language compiler"
 
 [dependencies]
+unicode-width = "0.2"
 usage = { package = "usage-rs", version = "6" }

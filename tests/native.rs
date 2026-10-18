@@ -1,3 +1,5 @@
+#[path = "support/compiler.rs"]
+mod compiler;
 #[path = "support/trap.rs"]
 mod trap;
 use std::fs;
@@ -31,7 +33,7 @@ impl Directory {
             .arg(&binary)
             .output()
             .unwrap();
-        expect(&output, 0, b"", b"");
+        compiler::expect_build(output);
         binary
     }
 }

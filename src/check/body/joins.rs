@@ -64,6 +64,13 @@ impl FunctionChecker<'_> {
         };
         for (id, state) in &mut self.states {
             *state = first.locals[id].clone();
+            // Only continuing, noninitialized alternatives can explain a move.
+            state.moved_at = paths.iter().find_map(|path| {
+                let state = &path.locals[id];
+                (!state.initialization.is_initialized())
+                    .then_some(state.moved_at)
+                    .flatten()
+            });
             if !state.may_own() {
                 state.borrowing = Borrowing::default();
             }

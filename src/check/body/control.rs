@@ -270,9 +270,12 @@ impl FunctionChecker<'_> {
         let mut header = entry.clone();
         let accesses = self.proofs.accesses.len();
         let outgoing = self.proofs.outgoing.len();
+        let warnings = self.warnings.len();
         // Inner replay must not leave provisional jumps in any enclosing loop.
         let enclosing = self.controls.clone();
         loop {
+            // Diagnostics describe source statements, not provisional replays.
+            self.warnings.truncate(warnings);
             self.proofs.accesses.truncate(accesses);
             self.proofs.outgoing.truncate(outgoing);
             self.controls = enclosing.clone();

@@ -67,6 +67,7 @@ impl Initialization {
 struct State {
     alive: bool,
     initialization: Initialization,
+    moved_at: Option<Span>,
     borrowing: Borrowing,
 }
 
@@ -115,7 +116,6 @@ pub(super) struct FunctionChecker<'a> {
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, cleanup::Temporary>,
     live: BTreeSet<usize>,
-    moved_at: BTreeMap<usize, Span>,
     loans: Loans,
     capabilities: capabilities::Frame,
     inference: Inference,
@@ -177,7 +177,6 @@ impl<'a> FunctionChecker<'a> {
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
             live: BTreeSet::new(),
-            moved_at: BTreeMap::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
             inference: Inference::with_numbers(numbers),
@@ -300,6 +299,7 @@ impl<'a> FunctionChecker<'a> {
             State {
                 alive: true,
                 initialization: Initialization::Initialized,
+                moved_at: None,
                 borrowing,
             },
         );
@@ -391,14 +391,14 @@ impl<'a> FunctionChecker<'a> {
             return Err(Diagnostic::new(
                 value.span,
                 "B001",
-                "cannot extract ownership from a partial place; initialize missing fields or move the whole record",
+                "owned field extraction is not yet supported; move the whole record instead",
             ));
         }
         self.conflict(place, true, value.span)?;
         let local = place.local().expect("whole owned place");
-        self.states.get_mut(&local).expect("binding").initialization =
-            Initialization::Uninitialized;
-        self.moved_at.insert(local, value.span);
+        let state = self.states.get_mut(&local).expect("binding");
+        state.initialization = Initialization::Uninitialized;
+        state.moved_at = Some(value.span);
         let mut value = self.acquisition(value, ExprKind::Move);
         self.retain_temporary(&mut value);
         Ok(value)
@@ -436,8 +436,8 @@ impl<'a> FunctionChecker<'a> {
                         "B001",
                         format!("{} was moved", self.locals[id].name),
                     );
-                    return Err(match self.moved_at.get(&id) {
-                        Some(moved) => diagnostic.related(*moved, "moved here"),
+                    return Err(match state.moved_at {
+                        Some(moved) => diagnostic.related(moved, "moved here"),
                         None => diagnostic,
                     });
                 }
@@ -618,7 +618,14 @@ impl<'a> FunctionChecker<'a> {
                     "live loan prevents conflicting storage access; end the conflicting loan before this use",
                 );
                 return Err(
-                    match value.loans.iter().find_map(|&loan| self.loans.origin(loan)) {
+                    match value.loans.iter().find_map(|&loan| {
+                        self.loans
+                            .places([loan])
+                            .iter()
+                            .any(|target| places.iter().any(|place| target.overlaps(place)))
+                            .then(|| self.loans.origin(loan))
+                            .flatten()
+                    }) {
                         Some(origin) => diagnostic.related(origin, "conflicting loan created here"),
                         None => diagnostic,
                     },
