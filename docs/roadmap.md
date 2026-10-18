@@ -19,11 +19,12 @@ The current order is:
    acquisition entry points and models bounded Pool/Lease borrowed-resource
    publication, reservations/activation, and cleanup versus held results. It does not
    model source-level patterns/captures; the compiler slice must cover those.
-2. Replace acquisition, calls, and cleanup as one compiler slice, including unknown
-   `T`, containers, and the Pool/Lease borrowing-resource witness. The non-generic
-   field-publication form is already qualified; parameterized inherent impls and
-   generic Drop are implemented. The generic enum/variant Pool/Lease form still
-   reaches the family-lineage boundary and does not yet complete the witness.
+2. Finish acquisition, calls, and cleanup as one compiler slice, including the
+   Pool/Lease borrowing-resource witness. Basic unknown-T discard, chooser, overwrite,
+   and supported record/sum/List disposal now work in the whole-value subset, with
+   real hidden Drop publication. Parameterized inherent impls and generic Drop are
+   implemented. Variant/element family output and publication still block the generic
+   Pool/Lease form; ordinary disposal does not complete that witness.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
    ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -112,7 +113,9 @@ witnesses extend its semantic pressure without becoming additional products.
 
 Compiler costs and authoring friction are checked alongside each semantic slice,
 not postponed until the feature list is complete. Keep the current semantic order:
-hidden descriptor effects and interface DATA before unknown generic destruction.
+hidden descriptor effects and interface DATA before broadening generic publication
+and lending. Basic unknown-T cleanup uses the existing caller-typed hidden-write
+bound; it does not require a private body summary or complete those wider contracts.
 The following implementation work can proceed without replacing that model or
 the Rust frontend/MLIR/LLVM route:
 
@@ -164,8 +167,8 @@ results, and bounded borrowed-resource publication. Conformance owns its exact s
 and exclusions; it does not check source patterns/captures or execute arbitrary hooks,
 and passing it is not a source/native qualification or a soundness proof.
 
-Proceed to the production acquisition/call/cleanup slice, including unknown T and
-Pool/Lease. Keep the small model as an independent oracle for concrete transition
+Finish the production acquisition/call/cleanup slice, including remaining generic
+family publication and Pool/Lease. Keep the small model as an independent oracle for concrete transition
 risks rather than expanding it into another source checker or production evaluator.
 Counterexamples can revise the core contract; source acquisition and complete
 hidden-destruction effects still require compiler qualification.
@@ -200,7 +203,7 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-the full hidden-effect boundary, unknown destruction, or redesigned matching.
+the full hidden-effect boundary, variant/element family publication, or redesigned matching.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -211,12 +214,14 @@ Result-to-Slot privilege. Machine by-address passing does not change source
 ownership. Do not restore nonowning parameter modes or recheck generic source during
 specialization.
 
-Complete interface-only DATA and hidden effects beyond the bounded finite caller
-reconstruction, then extend
-family/result envelopes beyond their finite whole-value closure. Qualify generic
-discard, chooser, replacement, and container error recovery
-with unknown non-Copy T. Carry readiness, real dependencies, and correlated affine
-permutations through replacement, joins, indirect calls, and complete field cleanup.
+Generic discard, chooser, replacement, and supported carrier disposal now execute
+with unknown non-Copy T. Checked family-leaf consumption shares outgoing provenance
+proofs; the caller's actual graphs account for hidden destruction writes. Preserve
+that boundary while completing interface-only DATA and hidden effects beyond bounded
+finite reconstruction, then extend family/result envelopes to variant/repeated output
+and publication. Qualify container error recovery and Pool/Lease without Copy/static
+workarounds. Carry readiness, real dependencies, and correlated affine permutations
+through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
 obsolete proof routes only after their valid responsibilities have migrated.

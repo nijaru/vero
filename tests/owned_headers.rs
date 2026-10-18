@@ -44,7 +44,6 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
             "fn bad['a](value:&'a mut I64,next:&'a mut I64)->Unit{value=next}\nfn main()->I64{0}",
             "B004",
         ),
-        ("fn bad[T](value:T)->Unit{}\nfn main()->I64{0}", "T010"),
     ] {
         let error = vero::check_source(&format!("{declarations}\n{source}"))
             .err()

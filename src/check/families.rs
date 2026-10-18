@@ -1,13 +1,17 @@
 //! Declaration-compatible whole-family suppliers. Physical types never identify
 //! formal type parameters or select one private body's source occurrence.
-use crate::ir::{CheckedProgram, Passing, Ty, incoming::Incoming, parameters::TypeRequirement};
+use super::authority::proof::{Fact, Proof};
+use crate::ir::{
+    CheckedProgram, Passing, Ty,
+    borrowing::{Exposure, Family},
+    incoming::Incoming,
+    parameters::TypeParameter,
+};
 use std::collections::BTreeSet;
 
 pub(super) fn suppliers(program: &CheckedProgram, function: usize, ty: &Ty) -> BTreeSet<Incoming> {
     let signature = &program.signatures[function];
-    let copy = signature
-        .type_requirements
-        .contains(&TypeRequirement::Copy(ty.clone()));
+    let copy = program.copyable(ty);
     signature
         .params
         .iter()
@@ -19,4 +23,38 @@ pub(super) fn suppliers(program: &CheckedProgram, function: usize, ty: &Ty) -> B
             (input.ty == *ty && (input.passing != Passing::Shared || copy)).then_some(input.source)
         })
         .collect()
+}
+
+// Whole-value transport preserves the opaque graph's capabilities. This proves
+// its provenance and exposure, not permission to project T or ignore real storage
+// loans. Concrete invocation envelopes and destruction storage are checked apart.
+pub(super) fn ownership(
+    program: &CheckedProgram,
+    function: usize,
+    expected: TypeParameter,
+    family: &Family,
+) -> Proof {
+    let ty = Ty::Parameter(expected);
+    if family.parameter != expected
+        || family.alternatives.is_empty()
+        || (family.exposure != Exposure::Full && !program.copyable(&ty))
+    {
+        return Proof::no();
+    }
+    let suppliers = suppliers(program, function, &ty);
+    if family
+        .alternatives
+        .iter()
+        .any(|alternative| !suppliers.contains(&alternative.source))
+    {
+        return Proof::no();
+    }
+    family
+        .alternatives
+        .iter()
+        .fold(Proof::yes(), |proof, alternative| {
+            alternative.calls.iter().fold(proof, |proof, call| {
+                proof.and(&Proof::fact(Fact::Family(call.clone())))
+            })
+        })
 }

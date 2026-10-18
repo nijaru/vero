@@ -417,7 +417,63 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
 }
 
 #[test]
-fn unknown_family_cleanup_diagnoses_before_owner_expiration() {
+fn family_ownership_keeps_exposure_parameter_and_call_requirements() {
+    use crate::check::{authority::proof::Proof, families};
+    use crate::ir::{
+        borrowing::{Exposure, Family, FamilyContract},
+        capabilities::Port,
+    };
+    with_checker(|checker, _| {
+        let parameter = TypeParameter {
+            owner: Owner::Function(2),
+            index: 0,
+        };
+        let family = Family::incoming(
+            parameter,
+            Incoming::new(0, vec![]),
+            Exposure::Full,
+            Position::Local(0, vec![]),
+        );
+        let permission =
+            |family: &Family| families::ownership(checker.program, 2, parameter, family);
+        assert_eq!(permission(&family), Proof::yes());
+        let mut readonly = family.clone();
+        readonly.exposure = Exposure::Readonly;
+        assert_eq!(permission(&readonly), Proof::no());
+        let mut wrong_parameter = family.clone();
+        wrong_parameter.parameter.owner = Owner::Function(1);
+        assert_eq!(permission(&wrong_parameter), Proof::no());
+        let mut missing = family.clone();
+        missing.alternatives.clear();
+        assert_eq!(permission(&missing), Proof::no());
+
+        let mut called = family;
+        called.called(FamilyContract {
+            function: 2,
+            port: Port::Result(vec![]),
+            exposure: Exposure::Full,
+        });
+        let proof = permission(&called);
+        let mut published = checker
+            .program
+            .functions
+            .iter()
+            .map(|function| crate::ir::capabilities::Capabilities {
+                families: function.capabilities.families.clone(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        assert!(proof.evaluate(&published));
+        published[2].families.clear();
+        assert!(
+            !proof.evaluate(&published),
+            "consumption cannot erase a callee obligation"
+        );
+    });
+}
+
+#[test]
+fn unestablished_family_cleanup_diagnoses_before_owner_expiration() {
     use crate::ir::{
         borrowing::{Exposure, Family},
         cleanup::Owner as CleanupOwner,
@@ -438,6 +494,8 @@ fn unknown_family_cleanup_diagnoses_before_owner_expiration() {
                 Position::Local(0, vec![]),
             ),
         );
+        // This checker is main, which has no incoming family supplier. Type
+        // metadata alone cannot establish an owned graph for its destruction.
         checker.locals[0].ty = ty.clone();
         checker.states.get_mut(&0).unwrap().borrowing = graph.clone();
         checker.cleanup_regions.register(CleanupOwner::Local(0));

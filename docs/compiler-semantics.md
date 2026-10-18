@@ -213,8 +213,8 @@ by stores and final shape invalidation. A reachable boundary role identifies con
 holder eligibility for the finite result minimum, not a fabricated DATA Port or
 callee output annotation. Aliased destinations combine suppliers; overwritten current
 roles lose refinements without retargeting old loaded values. Element/coarse destinations
-remain unsupported. This bounded reconstruction does not complete interface-only DATA,
-unknown cleanup, or the readiness argument for future projection/trait/callable effects.
+remain unsupported. This bounded reconstruction does not complete interface-only DATA
+or the readiness argument for future projection/trait/callable effects.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;
@@ -222,8 +222,8 @@ T and U never collapse because their closed types happen to match. Shared occurr
 supply owning results only under a declared Copy requirement, retaining readonly
 exposure. Each cleaned exit checks every provenance alternative and its callee
 dependencies against those suppliers. The bounded readiness argument relies on
-ready ordinary inputs and whole affine transport/exchange: unknown T projection,
-destruction, traits and callable operations remain outside this closure.
+ready ordinary inputs and whole affine transport/exchange with checked consumption.
+Unknown T projection, traits and callable operations remain outside this closure.
 
 Callers freeze supplier graphs before stores, conjoin DATA and retain all guards,
 then construct output roles through ordinary invocation. Result peers and
@@ -234,9 +234,21 @@ not one selected incoming identity. Publication grounds its dependencies across
 every exit; source order and recursive cycles cannot bootstrap a promise.
 Weak stores preserve family subtree evidence along with concrete descriptors.
 Variant/Element family output lineage remains unsupported.
-Unknown non-Copy destruction also rejects: cleanup can write caller-reachable
-slots, so a uses-only summary or an unchanged-permission assumption would be
-unsound. Whole transfer does not invoke that cleanup.
+Unknown non-Copy destruction is a checked leaf operation within that whole-value
+closure. `check/families.rs` shares the ownership proof with outgoing publication:
+require the expected rigid parameter, nonempty declaration-compatible alternatives,
+Full exposure, and every recorded call contract. Readonly exposure is accepted only
+with Copy evidence; it does not waive provenance or call contracts. Copy families
+have no custom destruction.
+
+Cleanup visits a family only when its current shape may contain it, after any
+enclosing hook, and checks its real storage loans/destination rights. Known siblings
+and post-hook fields still execute in order. The body cannot project opaque T into
+new typed stores; the enclosing invocation reconstructs all permitted hidden writes
+from actual inputs even for Unit results. This is not a uses-only or harmless-body
+summary. Owner expiration or installation retires the destroyed occurrence, not
+supplier history or loans now retained by surviving caller storage. Borrowed-resource
+publication therefore does not become a universal release or readiness reset.
 
 Inherent members register before function headers and bodies. Each implementation
 owns its origin template and bounds in the checked program; it does not borrow a
@@ -579,8 +591,8 @@ result capability routes usable together and against continuing caller slots on 
 cleaned exit, including routes below reference shells. Invocation grants the declared
 Slot→Result and Result→Result minimum to result-qualified views, never the inverse
 Result→Slot promise or a private Slot→Slot privilege. Source-less Shared/repeated
-DATA, opaque family promises, recursive borrowed schemas, and unknown destruction
-remain staged.
+DATA, opaque family promises beyond whole-value transport/cleanup, and recursive
+borrowed schemas remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete finite result/caller-slot schema at explicit

@@ -263,7 +263,9 @@ fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
     let read = format!("{LOG}\nfn ignore(local:&Log)->Unit{{*local;}}\nfn main()->I64{{0}}");
     assert_eq!(vero::check_source(&read).err().unwrap().code, "B001");
     let generic = "fn ignore[T](value:T)->Unit{value;}\nfn main()->I64{0}";
-    assert_eq!(vero::check_source(generic).err().unwrap().code, "T010");
+    let program = vero::check_source(generic).unwrap();
+    assert_eq!(program.warnings().len(), 1);
+    assert_eq!(program.warnings()[0].code, "W001");
 }
 
 const VIEW_GUARD: &str = r#"

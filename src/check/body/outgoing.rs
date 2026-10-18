@@ -61,8 +61,8 @@ impl FunctionChecker<'_> {
                 .borrow_leaves(&self.program.signatures[self.function].result)
             {
                 let port = Port::Result(path.clone());
-                if matches!(leaf, ir::borrowing::Leaf::Family(_)) {
-                    families.push((port, value.family(&path).cloned()));
+                if let ir::borrowing::Leaf::Family(parameter) = leaf {
+                    families.push((port, parameter, value.family(&path).cloned()));
                     continue;
                 }
                 let leaf = leaf.ty();
@@ -87,7 +87,7 @@ impl FunctionChecker<'_> {
         // parameter's current pointer. Taking or rebinding that pointer cannot
         // erase obligations in the storage supplied on entry.
         for (source, leaf) in self.program.writable_slots(self.function) {
-            if matches!(leaf, ir::Ty::Parameter(_)) {
+            if let ir::Ty::Parameter(parameter) = leaf {
                 let family = if let Some((address, path)) = source.storage() {
                     self.seed_incoming(&address);
                     self.incoming_contents[&address].family(&path).cloned()
@@ -107,7 +107,7 @@ impl FunctionChecker<'_> {
                         .family(&path)
                         .cloned()
                 };
-                families.push((Port::Slot(source), family));
+                families.push((Port::Slot(source), parameter, family));
                 continue;
             }
             let port = Port::Slot(source.clone());
@@ -203,40 +203,15 @@ impl FunctionChecker<'_> {
                 });
             }
         }
-        for (port, family) in families {
-            use crate::check::authority::{
-                Access, Requirement,
-                proof::{Fact, Proof},
-            };
-            let mut valid = Proof::no();
-            if let Some(family) = family {
-                let ty = crate::ir::Ty::Parameter(family.parameter);
-                let suppliers = crate::check::families::suppliers(self.program, self.function, &ty);
-                let copy = self.program.signatures[self.function]
-                    .type_requirements
-                    .contains(&crate::ir::parameters::TypeRequirement::Copy(ty));
-                // In the bounded whole-value subset, ready input graphs remain
-                // ready under affine relocation/exchange. Unknown projection,
-                // destruction and callable operations are not admitted here.
-                if !family.alternatives.is_empty()
-                    && (family.exposure == crate::ir::borrowing::Exposure::Full || copy)
-                    && family
-                        .alternatives
-                        .iter()
-                        .all(|alternative| suppliers.contains(&alternative.source))
-                {
-                    valid = family
-                        .alternatives
-                        .iter()
-                        .fold(Proof::yes(), |proof, alternative| {
-                            alternative.calls.iter().fold(proof, |proof, call| {
-                                proof.and(&Proof::fact(Fact::Family(call.clone())))
-                            })
-                        });
-                    outcome
-                        .families
-                        .insert((port, crate::ir::borrowing::Exposure::Full), valid.clone());
-                }
+        for (port, parameter, family) in families {
+            use crate::check::authority::{Access, Requirement, proof::Proof};
+            let valid = family.as_ref().map_or_else(Proof::no, |family| {
+                crate::check::families::ownership(self.program, self.function, parameter, family)
+            });
+            if valid != Proof::no() {
+                outcome
+                    .families
+                    .insert((port, ir::borrowing::Exposure::Full), valid.clone());
             }
             self.proofs.accesses.push(Access {
                 kind: Requirement::Family,

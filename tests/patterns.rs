@@ -191,10 +191,6 @@ fn discarded_views_may_use_expression_local_owners_but_named_views_may_not() {
     ] {
         rejects(&format!("{record}\nfn main()->I64{{{body}}}"), "B003");
     }
-    rejects(
-        "fn discard[T](value:T)->Unit{let _=value}\nfn main()->I64{discard(7);0}",
-        "T010",
-    );
 }
 
 #[test]

@@ -123,7 +123,15 @@ prelude name, but reserved primitive/builtin names cannot be declarations or imp
 fn identity[T](value: T) -> T { value }
 fn reference[T](value: &T) -> &T { value }
 fn copied[T: Copy](value: &T) -> T { *value }
+fn discard[T](value: T) -> Unit {}
+fn choose[T](first: Bool, left: T, right: T) -> T {
+    if first { left } else { right }
+}
+fn overwrite[T](target: &mut T, value: T) -> Unit { *target = value }
 fn main() -> I64 {
+    var data = choose(true, bytes(), bytes())
+    overwrite(&mut data, bytes())
+    discard(data)
     let n: U8 = identity(7)
     I64.from(copied(reference(&n)))
 }
@@ -149,18 +157,24 @@ access clamps, actual guards and DATA constrain those suppliers. Typed absence s
 reachability through historical targets; old loaded copies keep their original data.
 Unknown writes may populate an absent slot, but missing suppliers do not establish
 its DATA. Element/coarse hidden destinations reject T010. This bounded caller effect
-model does not complete interface-only DATA or unknown destruction. Finite
-whole-family outputs retain every declaration-compatible occurrence of the same formal type parameter.
+model does not complete interface-only DATA or general hidden descriptor effects.
+Finite whole-family outputs retain every declaration-compatible occurrence of the
+same formal type parameter.
 Changing-source branches are supported; T and U remain distinct even when their
 closed types coincide. Producer-checked result promises supply ready result peers
 and Slot-to-Result access, not inverse access to continuing slots. A private field
 layout does not narrow retention; discarding one result may leave the other dependent
 on either original supplier. Readonly Copy inputs retain their access clamp.
-**Dropping or overwriting unknown non-Copy T is not implemented.** Variant/
-element family output routes still reject T010.
-These are migration limitations, not a reason to require Copy/static/borrow-free
-inputs in the redesigned library. Generic whole replacement can use the checked
-replace/swap primitives within the supported family transport rules.
+Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-value
+subset without Copy/static/borrow-free bounds. This includes disposal inside supported
+record, sum-payload, and List carriers. Cleanup checks the current owned occurrence
+and real storage loans, preserves checked call dependencies, and still runs known
+hooks and remaining fields in order. A generic Unit-returning call may publish loans
+through its inputs; ending its argument owner does not release those surviving loans.
+Variant/element family **output and publication** routes still reject T010; pure
+owned disposal does not remove those limits or qualify the full Pool/Lease witness.
+Generic whole replacement can also use checked replace/swap within the supported
+family transport rules.
 
 Current recursive function cycles must preserve type instantiations. Finite type-
 changing cycles are conservatively rejected too. This is not the intended language
@@ -452,8 +466,8 @@ use or binding: an expression statement acquires its value and cleans it up at t
 full expression. Copy sources remain initialized; affine sources transfer and cannot
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
-Unknown owned generic cleanup still diagnoses as unsupported. Ordinary adapters such as
-map_err are future work.
+Whole-value generic cleanup follows the same disposal rules within the limits above.
+Ordinary adapters such as map_err are future work.
 
 ## Numbers and conversions
 
@@ -637,8 +651,9 @@ reference or a suspended embedded descriptor.
 Drop implementations may bind nominal type and origin parameters and must cover
 all nominal instantiations under exactly the nominal requirements, with an independent
 elided receiver origin. Conditional/specialized implementations are unsupported.
-Closed generic hooks are instantiated for the supported families; unknown owned
-family destruction and variant/element transport remain limited as described above.
+Closed generic hooks are instantiated for supported types and follow the same
+whole-value cleanup rules. Variant/element family transport limits above also apply
+to hook interfaces.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
@@ -692,7 +707,7 @@ proposal. The following are **not current compiler capabilities**:
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Unknown Drop/chooser/overwrite, branch/element families, bounded partial field transfer and exact repair |
+| Generic ownership | Variant/element family output and publication, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop of variant/element families still hits family-lineage limits. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named args/pipes |

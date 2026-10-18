@@ -51,14 +51,6 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         ),
         (
             "T010",
-            "fn discarded[T](value:T)->Unit{}\nfn main()->I64{0}",
-        ),
-        (
-            "T010",
-            "fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}\nfn main()->I64{0}",
-        ),
-        (
-            "T010",
             "fn growing[T](value:T)->Unit{growing[List[T]](list())}\nfn main()->I64{0}",
         ),
     ] {
@@ -66,6 +58,9 @@ fn declarations_freeze_access_and_check_unused_bodies() {
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}\n{error:?}");
+        if code == "T010" {
+            assert!(error.message.contains("recursive call"), "{error:?}");
+        }
     }
 }
 

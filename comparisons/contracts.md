@@ -205,9 +205,11 @@ Source-level nuances the matrix compresses:
    no language offers Vero's declared interface guarantee. Prefer qualifying that
    slice, or writing a narrower witness for it, before the broad READY migration.
 2. **Complete generic borrowed `Drop` publication.** The non-generic Vero field
-   transfer now has source/native coverage in tests/exclusive_drop.rs. Extend that
-   contract through unknown owned T and the actual Pool/Lease variant carrier,
-   preserving backing loans. Generic hook instantiation is not that qualification.
+   transfer has source/native coverage in tests/exclusive_drop.rs; unknown-T consumers
+   now execute real Drop publication with retained backing loans and historical-copy
+   checks in tests/generic_cleanup.rs. The actual Pool/Lease variant carrier remains
+   unqualified. Generic hook instantiation or pure variant disposal is not that
+   broader qualification.
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file
    handle whose close effects are visible) would support it; the current corpus cannot.
