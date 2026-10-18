@@ -146,7 +146,7 @@ fn closed_instances_are_shared_distinct_and_preserve_owned_parameters() {
     // Symbolic monomorphic recursion must resolve back to the same instance.
     set_calls(&mut program, 1, vec![call(1, vec![rigid(1, 0)])]);
     validate_recursion(&program).unwrap();
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     assert_eq!(
         instances.functions.len(),
         3,
@@ -174,6 +174,17 @@ fn closed_instances_are_shared_distinct_and_preserve_owned_parameters() {
 }
 
 #[test]
+fn finite_native_closures_can_exceed_an_implementation_budget() {
+    let program = program(&vec![0; INSTANCE_COUNT + 1]);
+    let error = match Instances::build(&program) {
+        Ok(_) => panic!("finite graph must exceed the instance budget"),
+        Err(error) => error,
+    };
+    assert!(error.contains("implementation resource budget"), "{error}");
+    assert!(!error.contains("unbounded"), "{error}");
+}
+
+#[test]
 fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
     let program = crate::check_source(
         "fn id[T](value:T)->T{value}\n\
@@ -184,7 +195,7 @@ fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
          fn main()->I64{forward(1)+copied(2)+interrupted(3)}",
     )
     .unwrap();
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     for (name, copy, prefix) in [
         ("forward", false, false),
         ("copied", true, false),
@@ -227,7 +238,7 @@ fn nongeneric_roots_remap_declarations_and_direct_calls() {
         2,
         vec![call(0, vec![i64_ty()]), call(1, vec![])],
     );
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     assert_eq!(instances.functions.len(), 3);
     assert_eq!(instances.root(1), 0);
     assert_eq!(instances.root(2), 1);
@@ -280,7 +291,7 @@ fn mutual_binder_reordering_is_valid_only_when_all_cycles_compose_to_identity() 
         vec![call(1, vec![rigid(2, 1), rigid(2, 0)])],
     );
     validate_recursion(&program).unwrap();
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     assert_eq!(instances.functions.len(), 3);
     assert_eq!(instances.functions[2].arguments, [Ty::Bool, i64_ty()]);
     assert_eq!(super::calls(&instances.functions[2].body)[0].0, 1);
@@ -331,7 +342,7 @@ fn origins_share_machine_instances_without_becoming_runtime_arguments() {
     };
     args[0].value.kind = ExprKind::Local(1);
     set_calls(&mut program, 0, vec![first, second]);
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     assert_eq!(instances.functions.len(), 2);
     assert_eq!(
         super::calls(&instances.functions[0].body)
@@ -411,7 +422,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
             payload: Some(Box::new(expression(i64_ty(), ExprKind::Int(0)))),
         },
     );
-    let instances = Instances::build(&program);
+    let instances = Instances::build(&program).unwrap();
     let instance = &instances.functions[1];
     assert!(matches!(instance.locals[1].ty, Ty::Reference { .. }));
     let Stmt::Expr(expr) = &instance.body.statements[0] else {

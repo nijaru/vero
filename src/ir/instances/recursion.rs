@@ -68,7 +68,7 @@ fn changing(span: Span) -> Diagnostic {
 }
 
 // Iterative Kosaraju: stack usage depends on the graph, not Rust recursion.
-fn components(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<Vec<usize>>) {
+pub(super) fn components(edges: &[Vec<usize>]) -> (Vec<usize>, Vec<Vec<usize>>) {
     let mut reverse = vec![Vec::new(); edges.len()];
     for (source, targets) in edges.iter().enumerate() {
         for &target in targets {

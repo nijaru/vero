@@ -9,7 +9,7 @@ pub(super) fn instance(
     program: &CheckedProgram,
     declaration: usize,
     arguments: Vec<Ty>,
-    builder: &mut Builder,
+    builder: &Builder,
 ) -> Instance {
     let template = &program.functions[declaration];
     let mut signature = program.signatures[declaration].clone();
@@ -18,7 +18,7 @@ pub(super) fn instance(
         arguments.len(),
         "checked type argument arity"
     );
-    let mut substitution = Substitute {
+    let substitution = Substitute {
         declaration,
         arguments: &arguments,
         builder,
@@ -58,7 +58,7 @@ pub(super) fn instance(
 struct Substitute<'a> {
     declaration: usize,
     arguments: &'a [Ty],
-    builder: &'a mut Builder,
+    builder: &'a Builder,
 }
 
 impl Substitute<'_> {
@@ -75,7 +75,7 @@ impl Substitute<'_> {
         concrete
     }
 
-    fn block(&mut self, block: &Block) -> Block {
+    fn block(&self, block: &Block) -> Block {
         Block {
             span: block.span,
             ty: self.ty(&block.ty),
@@ -88,7 +88,7 @@ impl Substitute<'_> {
         }
     }
 
-    fn statement(&mut self, statement: &Stmt) -> Stmt {
+    fn statement(&self, statement: &Stmt) -> Stmt {
         match statement {
             Stmt::Let { local, value } => Stmt::Let {
                 local: *local,
@@ -127,7 +127,7 @@ impl Substitute<'_> {
         }
     }
 
-    fn expr(&mut self, expression: &Expr) -> Expr {
+    fn expr(&self, expression: &Expr) -> Expr {
         let kind = match &expression.kind {
             ExprKind::Sequence { prefix, terminal } => ExprKind::Sequence {
                 prefix: prefix
@@ -168,7 +168,7 @@ impl Substitute<'_> {
             } => {
                 let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
                 let target = match target {
-                    Call::Function(id) => Call::Function(self.builder.intern(*id, types.clone())),
+                    Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
                     Call::Builtin(builtin) => Call::Builtin(*builtin),
                 };
                 ExprKind::Call {

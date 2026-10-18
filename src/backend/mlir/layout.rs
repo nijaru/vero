@@ -1,6 +1,6 @@
 //! Hosted 64-bit layouts and whole-program layout qualification.
 //! Child aliases are emitted before their users; shared graphs stay shared.
-use crate::ir::{Block, CheckedProgram, Expr, ExprKind, Stmt, Ty, instances::Instances};
+use crate::ir::{CheckedProgram, Ty, instances::Instances};
 use std::fmt::Write;
 
 pub(super) struct Layout {
@@ -21,152 +21,10 @@ pub(super) struct Types {
 impl Types {
     pub fn checked(program: &CheckedProgram, instances: &Instances) -> Result<Self, String> {
         let mut types = Self::default();
-        // Lowering also creates implicit Unit block values and entry I64 values.
-        types.intern(program, &Ty::Unit)?;
-        types.intern(program, &Ty::Integer(crate::ir::IntegerType::I64))?;
-        for id in 0..program.records.len() {
-            if !program.records[id].parameters.types.is_empty() {
-                continue;
-            }
-            types.intern(
-                program,
-                &Ty::Record(
-                    id,
-                    vec![
-                        crate::ir::parameters::Argument::Origin(crate::ir::origins::Origin::Static);
-                        program.records[id].parameters.origins.len()
-                    ],
-                ),
-            )?;
-        }
-        for id in 0..program.enums.len() {
-            if !program.enums[id].parameters.types.is_empty() {
-                continue;
-            }
-            types.intern(
-                program,
-                &Ty::Enum(
-                    id,
-                    vec![
-                        crate::ir::parameters::Argument::Origin(crate::ir::origins::Origin::Static);
-                        program.enums[id].parameters.origins.len()
-                    ],
-                ),
-            )?;
-        }
-        for function in &instances.functions {
-            for parameter in &function.signature.params {
-                types.intern(program, &parameter.ty)?;
-            }
-            types.intern(program, &function.signature.result)?;
-            for local in &function.locals {
-                types.intern(program, &local.ty)?;
-            }
-            types.block(program, &function.body)?;
+        for ty in &instances.types {
+            types.intern(program, ty)?;
         }
         Ok(types)
-    }
-
-    fn block(&mut self, program: &CheckedProgram, block: &Block) -> Result<(), String> {
-        self.intern(program, &block.ty)?;
-        for statement in &block.statements {
-            match statement {
-                Stmt::Let { value, .. }
-                | Stmt::Discard { value, .. }
-                | Stmt::Destructure { value, .. }
-                | Stmt::Return(value)
-                | Stmt::Expr(value) => self.expr(program, value)?,
-                Stmt::Assign { target, value } => {
-                    self.expr(program, target)?;
-                    self.expr(program, value)?;
-                }
-                Stmt::Break { value, .. } => {
-                    if let Some(value) = value {
-                        self.expr(program, value)?;
-                    }
-                }
-                Stmt::Continue { .. } => {}
-                Stmt::While {
-                    condition, body, ..
-                } => {
-                    self.expr(program, condition)?;
-                    self.block(program, body)?;
-                }
-            }
-        }
-        if let Some(tail) = &block.tail {
-            self.expr(program, tail)?;
-        }
-        Ok(())
-    }
-
-    fn expr(&mut self, program: &CheckedProgram, expr: &Expr) -> Result<(), String> {
-        self.intern(program, &expr.ty)?;
-        match &expr.kind {
-            ExprKind::NumericLiteral => unreachable!("unselected literal in checked program"),
-            ExprKind::Sequence {
-                prefix, terminal, ..
-            } => {
-                for operand in prefix {
-                    self.expr(program, &operand.value)?;
-                }
-                self.expr(program, terminal)?;
-            }
-            ExprKind::Coerce(value)
-            | ExprKind::Borrow(value)
-            | ExprKind::Deref(value)
-            | ExprKind::Copy(value)
-            | ExprKind::Move(value)
-            | ExprKind::Unary(_, value)
-            | ExprKind::Field(value, _)
-            | ExprKind::Try(value) => self.expr(program, value)?,
-            ExprKind::Binary(_, left, right) => {
-                self.expr(program, left)?;
-                self.expr(program, right)?;
-            }
-            ExprKind::Call { args, .. } => {
-                for arg in args {
-                    self.expr(program, &arg.value)?;
-                }
-            }
-            ExprKind::Record { fields, .. } => {
-                for (_, value) in fields {
-                    self.expr(program, value)?;
-                }
-            }
-            ExprKind::Construct { payload, .. } => {
-                if let Some(value) = payload {
-                    self.expr(program, value)?;
-                }
-            }
-            ExprKind::If {
-                condition,
-                then_block,
-                else_block,
-            } => {
-                self.expr(program, condition)?;
-                self.block(program, then_block)?;
-                if let Some(block) = else_block {
-                    self.block(program, block)?;
-                }
-            }
-            ExprKind::Match { value, arms, .. } => {
-                self.expr(program, value)?;
-                for arm in arms {
-                    self.block(program, &arm.body)?;
-                }
-            }
-            ExprKind::Block(block) | ExprKind::Loop { body: block } => {
-                self.block(program, block)?
-            }
-            ExprKind::Int(_)
-            | ExprKind::Float(_)
-            | ExprKind::Bool(_)
-            | ExprKind::Bytes(_)
-            | ExprKind::Unit
-            | ExprKind::Local(_) => {}
-        }
-        Ok(())
     }
 
     pub fn intern(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
@@ -408,7 +266,10 @@ mod tests {
     #[test]
     fn oversized_checked_graphs_diagnose_before_emission() {
         let program = graph(64);
-        let error = match Types::checked(&program, &Instances::build(&program)) {
+        // Unused declarations are no longer layout roots. Explicitly qualify
+        // this graph to retain the target-size overflow check.
+        let mut types = Types::default();
+        let error = match types.intern(&program, &Ty::Record(63, vec![])) {
             Ok(_) => panic!("unaddressable types must fail target qualification"),
             Err(error) => error,
         };

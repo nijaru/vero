@@ -1,5 +1,6 @@
 //! Concrete native instances of already checked function templates.
 //! No checking, operation selection, or source syntax participates here.
+mod growth;
 mod recursion;
 mod substitute;
 
@@ -20,78 +21,106 @@ pub(crate) struct Instance {
 pub(crate) struct Instances {
     pub functions: Vec<Instance>,
     roots: Vec<Option<usize>>,
-    hooks: BTreeMap<(usize, Vec<Ty>), usize>,
+    hooks: BTreeMap<(usize, Ty), usize>,
+    pub types: BTreeSet<Ty>,
 }
 
 impl Instances {
-    pub fn build(program: &CheckedProgram) -> Self {
+    pub fn build(program: &CheckedProgram) -> Result<Self, String> {
         let mut builder = Builder {
             ids: BTreeMap::new(),
             pending: Vec::new(),
         };
-        // Preserve existing emission of every nongeneric function, including
-        // unused functions and nominal Drop hooks, not just hosted main.
+        let mut growth = growth::Growth::new(program);
+        // Preserve existing ordinary nongeneric function roots. Hooks are
+        // selected only by the shared layout/cleanup type closure.
+        let destructors: BTreeSet<_> = program
+            .records
+            .iter()
+            .filter_map(|record| record.destructor)
+            .chain(
+                program
+                    .enums
+                    .iter()
+                    .filter_map(|enumeration| enumeration.destructor),
+            )
+            .collect();
         let roots = program
             .signatures
             .iter()
             .enumerate()
             .map(|(id, signature)| {
-                signature
-                    .parameters
-                    .types
-                    .is_empty()
+                (signature.parameters.types.is_empty() && !destructors.contains(&id))
                     .then(|| builder.intern(id, Vec::new()))
+                    .transpose()
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let mut functions = Vec::new();
         let mut hooks = BTreeMap::new();
-        loop {
-            while functions.len() < builder.pending.len() {
-                let (declaration, arguments) = builder.pending[functions.len()].clone();
-                functions.push(substitute::instance(
-                    program,
-                    declaration,
-                    arguments,
-                    &mut builder,
-                ));
-            }
-            // A generic Drop hook is not reached through an ordinary call
-            // expression; collect the closed nominal types used by the checked
-            // instances and instantiate their cleanup hooks explicitly.
-            let mut types = BTreeSet::new();
-            for instance in &functions {
-                collect_instance_types(program, instance, &mut types);
-            }
-            let pending_before = builder.pending.len();
-            for ty in types {
-                let Some(declaration) = program.destructor(&ty) else {
-                    continue;
-                };
-                let Some(arguments) = type_arguments(&ty) else {
-                    continue;
-                };
-                if arguments.is_empty() {
-                    continue;
+        let mut types = BTreeSet::from([Ty::Unit, Ty::Integer(super::IntegerType::I64)]);
+        while functions.len() < builder.pending.len() {
+            let (declaration, arguments) = builder.pending[functions.len()].clone();
+            let template = &program.functions[declaration];
+            let mut symbolic = BTreeSet::new();
+            collect_function_types(
+                program,
+                &program.signatures[declaration],
+                &template.locals,
+                &template.body,
+                &mut symbolic,
+            );
+            growth.select(program, declaration, &symbolic)?;
+            let origins = vec![
+                super::origins::Origin::Static;
+                program.signatures[declaration].parameters.origins.len()
+            ];
+            let substitution =
+                super::parameters::Substitution::function(declaration, &arguments, &origins);
+            // Preflight every substituted term before cloning it, including
+            // phantom call arguments. This is a budget, not a growth proof.
+            let close = |ty: &Ty| {
+                if substitution.node_count(ty, TYPE_NODES).is_none() {
+                    return Err(budget());
                 }
-                let id = builder.intern(declaration, arguments.clone());
-                hooks.insert(
-                    (declaration, arguments.iter().map(Ty::physical).collect()),
-                    id,
-                );
+                let ty = substitution.ty(ty);
+                check_term(&ty)?;
+                Ok(ty.physical())
+            };
+            let concrete = symbolic.iter().map(close).collect::<Result<_, _>>()?;
+            for (target, call_types, _) in calls(&template.body) {
+                let arguments = call_types.iter().map(close).collect::<Result<_, _>>()?;
+                builder.intern(target, arguments)?;
             }
-            if builder.pending.len() == pending_before {
-                break;
+            // Layout and cleanup share exactly this closure, including indirect
+            // pointees and payloads. Unused nominal declarations are not roots.
+            let concrete = expand_types(program, concrete)?;
+            for ty in &concrete {
+                if let Some(hook) = program.destructor(ty) {
+                    let id = builder.intern(hook, hook_arguments(program, hook, ty))?;
+                    hooks.insert((hook, ty.clone()), id);
+                }
             }
+            types.extend(concrete);
+            if types.len() > TYPE_COUNT {
+                return Err(budget());
+            }
+            functions.push(substitute::instance(
+                program,
+                declaration,
+                arguments,
+                &builder,
+            ));
         }
-        Self {
+        Ok(Self {
             functions,
             roots,
             hooks,
-        }
+            types,
+        })
     }
 
     pub fn root(&self, declaration: usize) -> usize {
-        let id = self.roots[declaration].expect("nongeneric entry or destructor");
+        let id = self.roots[declaration].expect("nongeneric entry");
         assert!(
             self.functions[id].arguments.is_empty(),
             "nongeneric root instance"
@@ -100,44 +129,66 @@ impl Instances {
     }
 
     pub fn destructor(&self, declaration: usize, ty: &Ty) -> usize {
-        let Some(arguments) = type_arguments(ty) else {
-            return self.root(declaration);
-        };
-        if arguments.is_empty() {
-            return self.root(declaration);
-        }
-        let key = (declaration, arguments.iter().map(Ty::physical).collect());
+        let key = (declaration, ty.physical());
         *self
             .hooks
             .get(&key)
-            .expect("instantiated generic Drop hook")
+            .expect("instantiated selected Drop hook")
     }
 }
 
-fn type_arguments(ty: &Ty) -> Option<Vec<Ty>> {
-    match ty {
-        Ty::Record(_, arguments) | Ty::Enum(_, arguments) => Some(
-            arguments
-                .iter()
-                .filter_map(|argument| match argument {
-                    super::parameters::Argument::Type(ty) => Some(ty.clone()),
-                    super::parameters::Argument::Origin(_) => None,
-                })
-                .collect(),
-        ),
-        _ => None,
+// Drop headers have already proved a kind-preserving bijection. Recover the
+// function binder order from that checked target, never from nominal slot order.
+// Every origin has already physically erased to Static, including the receiver;
+// permuting the origin vector therefore needs no machine-instance distinction.
+fn hook_arguments(program: &CheckedProgram, hook: usize, ty: &Ty) -> Vec<Ty> {
+    use super::{origins::Owner, parameters::Argument};
+    let target = program
+        .implementation_target(hook)
+        .expect("checked Drop target");
+    let (Ty::Record(_, parameters) | Ty::Enum(_, parameters)) = target else {
+        unreachable!("nominal Drop target")
+    };
+    let (Ty::Record(_, arguments) | Ty::Enum(_, arguments)) = ty else {
+        unreachable!("nominal dying type")
+    };
+    assert_eq!(
+        parameters.len(),
+        arguments.len(),
+        "checked Drop target arity"
+    );
+    let mut types = vec![None; program.signatures[hook].parameters.types.len()];
+    for (parameter, argument) in parameters.iter().zip(arguments) {
+        match (parameter, argument) {
+            (Argument::Type(Ty::Parameter(parameter)), Argument::Type(actual)) => {
+                assert_eq!(parameter.owner, Owner::Function(hook));
+                assert!(types[parameter.index].replace(actual.clone()).is_none());
+            }
+            (Argument::Origin(_), Argument::Origin(_)) => {}
+            _ => unreachable!("checked universal Drop argument kind"),
+        }
     }
+    types
+        .into_iter()
+        .map(|ty| ty.expect("complete checked Drop type vector"))
+        .collect()
 }
 
-fn collect_instance_types(program: &CheckedProgram, instance: &Instance, types: &mut BTreeSet<Ty>) {
-    for parameter in &instance.signature.params {
+fn collect_function_types(
+    program: &CheckedProgram,
+    signature: &Signature,
+    locals: &[Local],
+    body: &Block,
+    types: &mut BTreeSet<Ty>,
+) {
+    for parameter in &signature.params {
         collect_ty(program, &parameter.ty, types);
     }
-    collect_ty(program, &instance.signature.result, types);
-    for local in &instance.locals {
+    collect_ty(program, &signature.result, types);
+    for local in locals {
         collect_ty(program, &local.ty, types);
     }
-    collect_block_types(program, &instance.body, types);
+    collect_block_types(program, body, types);
 }
 
 fn collect_block_types(program: &CheckedProgram, block: &Block, types: &mut BTreeSet<Ty>) {
@@ -193,17 +244,9 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
             collect_expr_types(program, left, types);
             collect_expr_types(program, right, types);
         }
-        ExprKind::Call {
-            target,
-            types: call_types,
-            args,
-            ..
-        } => {
-            if let super::Call::Function(_) = target {
-                for ty in call_types {
-                    collect_ty(program, ty, types);
-                }
-            }
+        ExprKind::Call { args, .. } => {
+            // Phantom generic arguments identify callees, but do not themselves
+            // require a layout or select cleanup. Callee types supply real roots.
             for operand in args {
                 collect_expr_types(program, &operand.value, types);
             }
@@ -248,31 +291,70 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
     }
 }
 
-fn collect_ty(program: &CheckedProgram, ty: &Ty, types: &mut BTreeSet<Ty>) {
-    if ty.is_open() || !types.insert(ty.clone()) {
-        return;
+fn collect_ty(_program: &CheckedProgram, ty: &Ty, types: &mut BTreeSet<Ty>) {
+    types.insert(ty.physical());
+}
+
+const TYPE_NODES: usize = 4096;
+const TYPE_COUNT: usize = 16384;
+const INSTANCE_COUNT: usize = 4096;
+
+fn budget() -> String {
+    "native instance/layout discovery exceeds implementation resource budget".into()
+}
+
+fn check_term(ty: &Ty) -> Result<(), String> {
+    let mut pending = vec![(ty, 0)];
+    let mut nodes = 0;
+    while let Some((ty, depth)) = pending.pop() {
+        nodes += 1;
+        if nodes > TYPE_NODES || depth > 128 {
+            return Err(budget());
+        }
+        pending.extend(ty.terms().map(|ty| (ty, depth + 1)));
     }
-    match ty {
-        Ty::Record(id, _) => {
-            for field in 0..program.records[*id].fields.len() {
-                collect_ty(program, &program.field_type(ty, field), types);
+    Ok(())
+}
+
+fn expand_types(program: &CheckedProgram, roots: BTreeSet<Ty>) -> Result<BTreeSet<Ty>, String> {
+    let mut types = BTreeSet::new();
+    let mut pending: Vec<_> = roots.into_iter().collect();
+    while let Some(ty) = pending.pop() {
+        check_term(&ty)?;
+        if !types.insert(ty.clone()) {
+            continue;
+        }
+        if types.len() > TYPE_COUNT {
+            return Err(budget());
+        }
+        match &ty {
+            Ty::Record(id, _) => {
+                pending.extend(
+                    (0..program.records[*id].fields.len())
+                        .map(|field| program.field_type(&ty, field).physical()),
+                );
             }
-        }
-        Ty::Enum(id, _) => {
-            for variant in 0..program.enums[*id].variants.len() {
-                if let Some(payload) = program.variant_type(ty, variant) {
-                    collect_ty(program, &payload, types);
-                }
+            Ty::Enum(id, _) => {
+                pending.extend(
+                    (0..program.enums[*id].variants.len()).filter_map(|variant| {
+                        program.variant_type(&ty, variant).map(|ty| ty.physical())
+                    }),
+                );
             }
+            Ty::BuiltinEnum(kind) => {
+                pending.extend(
+                    kind.variants()
+                        .iter()
+                        .filter_map(|variant| variant.payload()),
+                );
+            }
+            Ty::List(_) | Ty::Reference { .. } | Ty::Result(_, _) => {
+                pending.extend(ty.terms().cloned());
+            }
+            _ => {}
         }
-        Ty::List(item) => collect_ty(program, item, types),
-        Ty::Reference { referent, .. } => collect_ty(program, referent, types),
-        Ty::Result(ok, error) => {
-            collect_ty(program, ok, types);
-            collect_ty(program, error, types);
-        }
-        _ => {}
     }
+    Ok(types)
 }
 
 struct Builder {
@@ -281,7 +363,10 @@ struct Builder {
 }
 
 impl Builder {
-    fn intern(&mut self, declaration: usize, arguments: Vec<Ty>) -> usize {
+    fn intern(&mut self, declaration: usize, arguments: Vec<Ty>) -> Result<usize, String> {
+        for ty in &arguments {
+            check_term(ty)?;
+        }
         assert!(
             arguments.iter().all(|ty| !ty.is_open()),
             "closed instance arguments"
@@ -290,12 +375,19 @@ impl Builder {
         // A different origin vector never creates another machine function.
         let key = (declaration, arguments.iter().map(Ty::physical).collect());
         if let Some(id) = self.ids.get(&key) {
-            return *id;
+            return Ok(*id);
+        }
+        if self.pending.len() >= INSTANCE_COUNT {
+            return Err(budget());
         }
         let id = self.pending.len();
         self.pending.push(key.clone());
         self.ids.insert(key, id);
-        id
+        Ok(id)
+    }
+
+    fn id(&self, declaration: usize, arguments: &[Ty]) -> usize {
+        self.ids[&(declaration, arguments.iter().map(Ty::physical).collect())]
     }
 }
 

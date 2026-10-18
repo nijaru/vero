@@ -29,7 +29,7 @@ pub(crate) fn emit(
     triple: &str,
     data_layout: &str,
 ) -> Result<String, String> {
-    let instances = Instances::build(program);
+    let instances = Instances::build(program)?;
     let mut module = Module {
         program,
         instances: &instances,
