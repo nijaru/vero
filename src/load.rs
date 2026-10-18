@@ -16,10 +16,7 @@ pub(crate) struct Graph {
 pub(crate) fn memory(text: &str) -> source::Result<Graph> {
     let syntax = parser::parse(text, 0)?;
     let mut loader = Loader::default();
-    loader.sources.push(source::Source {
-        path: "<main>".into(),
-        text: text.into(),
-    });
+    loader.sources.push(source::Source::new("<main>", text));
     loader.inputs.push(None);
     let imports = loader.standard_imports(&syntax)?;
     loader.inputs[0] = Some(check::Input {
@@ -95,12 +92,9 @@ impl Loader {
         })?;
         let id = self.sources.len();
         self.paths.insert(path.clone(), id);
-        self.sources.push(source::Source {
-            path: path.clone(),
-            text,
-        });
+        self.sources.push(source::Source::new(path.clone(), text));
         self.inputs.push(None);
-        let syntax = parser::parse(&self.sources[id].text, id)
+        let syntax = parser::parse(self.sources[id].text(), id)
             .map_err(|error| source::render(&self.sources, &error))?;
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
@@ -150,7 +144,7 @@ impl Loader {
         self.standard.insert(module, id);
         self.sources.push(module.source());
         self.inputs.push(None);
-        let syntax = parser::parse(&self.sources[id].text, id)?;
+        let syntax = parser::parse(self.sources[id].text(), id)?;
         let imports = self.standard_imports(&syntax)?;
         self.inputs[id] = Some(check::Input {
             name: module.name().into(),

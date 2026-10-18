@@ -25,14 +25,8 @@ impl Module {
 
     pub fn source(self) -> Source {
         match self {
-            Self::Alloc => Source {
-                path: "<std/alloc.vro>".into(),
-                text: include_str!("../std/alloc.vro").into(),
-            },
-            Self::Text => Source {
-                path: "<std/text.vro>".into(),
-                text: include_str!("../std/text.vro").into(),
-            },
+            Self::Alloc => Source::new("<std/alloc.vro>", include_str!("../std/alloc.vro")),
+            Self::Text => Source::new("<std/text.vro>", include_str!("../std/text.vro")),
         }
     }
 

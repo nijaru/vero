@@ -50,14 +50,14 @@ pub fn format_file(path: &Path, write: bool) -> Result<(String, bool), String> {
     } else {
         None
     };
-    let source = source::Source {
-        path: path.into(),
-        text: fs::read_to_string(input)
+    let source = source::Source::new(
+        path,
+        fs::read_to_string(input)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?,
-    };
-    let formatted = format_source(&source.text)
+    );
+    let formatted = format_source(source.text())
         .map_err(|error| source::render(std::slice::from_ref(&source), &error))?;
-    let changed = source.text != formatted;
+    let changed = source.text() != formatted;
     if write && changed {
         let target = target.expect("write resolved the target");
         let permissions = permissions.expect("write validated the file");
@@ -68,7 +68,7 @@ pub fn format_file(path: &Path, write: bool) -> Result<(String, bool), String> {
             .map_err(|error| format!("cannot stage {}: {error}", path.display()))?;
         let current = fs::read_to_string(&target)
             .map_err(|error| format!("cannot reread {}: {error}", path.display()))?;
-        if current != source.text {
+        if current != source.text() {
             return Err(format!(
                 "source changed during formatting: {}",
                 path.display()
@@ -92,12 +92,10 @@ impl Compilation {
 
     /// Render warnings lazily, retaining only shared source indexes between items.
     pub fn warnings(&self) -> impl ExactSizeIterator<Item = String> + '_ {
-        let mut renderer = None;
-        self.program.warnings().iter().map(move |warning| {
-            renderer
-                .get_or_insert_with(|| source::Renderer::new(&self.sources))
-                .render(warning)
-        })
+        self.program
+            .warnings()
+            .iter()
+            .map(|warning| source::render(&self.sources, warning))
     }
 }
 

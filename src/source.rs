@@ -1,4 +1,4 @@
-use std::{fmt::Write, path::PathBuf};
+use std::{fmt::Write, path::PathBuf, sync::OnceLock};
 use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,7 +54,28 @@ pub type Result<T> = std::result::Result<T, Diagnostic>;
 
 pub struct Source {
     pub path: PathBuf,
-    pub text: String,
+    text: String,
+    index: OnceLock<Index>,
+}
+
+impl Source {
+    pub fn new(path: impl Into<PathBuf>, text: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            text: text.into(),
+            index: OnceLock::new(),
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    // Ingested text is immutable, so diagnostics and native trap labels share
+    // one lazy index without rescanning source prefixes or unrelated modules.
+    fn index(&self) -> &Index {
+        self.index.get_or_init(|| Index::new(&self.text))
+    }
 }
 
 // Display columns use four-column tab stops and Unicode scalar cell widths
@@ -131,37 +152,19 @@ impl Index {
     }
 }
 
-/// Share sparse source/column indexes across a diagnostic stream. Each lookup
-/// scans at most 64 scalars, including on a single very long source line.
-pub(crate) struct Renderer<'a> {
+struct Renderer<'a> {
     sources: &'a [Source],
-    indexes: Vec<Index>,
 }
 
 impl<'a> Renderer<'a> {
-    pub(crate) fn new(sources: &'a [Source]) -> Self {
-        Self {
-            sources,
-            indexes: sources
-                .iter()
-                .map(|source| Index::new(&source.text))
-                .collect(),
-        }
+    fn new(sources: &'a [Source]) -> Self {
+        Self { sources }
     }
 
-    fn location(&self, span: Span) -> String {
-        let source = &self.sources[span.source];
-        let index = &self.indexes[span.source];
-        let (line, _) = index.position(&source.text, span.start);
-        // Source labels use byte columns; excerpt padding uses display cells.
-        let column = span.start - index.lines[line];
-        format!("{}:{}:{}", source.path.display(), line + 1, column + 1)
-    }
-
-    pub(crate) fn render(&self, diagnostic: &Diagnostic) -> String {
+    fn render(&self, diagnostic: &Diagnostic) -> String {
         let mut rendered = format!(
             "{}: {}: {}",
-            self.location(diagnostic.span),
+            location(self.sources, diagnostic.span),
             diagnostic.code,
             diagnostic.message
         );
@@ -170,7 +173,7 @@ impl<'a> Renderer<'a> {
             write!(
                 rendered,
                 "\n  --> {}: {}",
-                self.location(related.span),
+                location(self.sources, related.span),
                 related.message
             )
             .expect("write to String");
@@ -179,8 +182,9 @@ impl<'a> Renderer<'a> {
     }
 
     fn excerpt(&self, rendered: &mut String, span: Span) {
-        let text = &self.sources[span.source].text;
-        let index = &self.indexes[span.source];
+        let source = &self.sources[span.source];
+        let text = &source.text;
+        let index = source.index();
         let (line, caret_column) = index.position(text, span.start);
         let line_start = index.lines[line];
         let line_end = index.lines.get(line + 1).map_or(text.len(), |end| end - 1);
@@ -235,10 +239,10 @@ pub fn render(sources: &[Source], diagnostic: &Diagnostic) -> String {
 pub(crate) fn location(sources: &[Source], span: Span) -> String {
     // Parsed/checked spans always refer to one ingested source, at UTF-8 boundaries.
     let source = &sources[span.source];
-    let before = &source.text[..span.start];
-    let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
-    let col = before.rsplit('\n').next().expect("source line").len() + 1;
-    format!("{}:{line}:{col}", source.path.display())
+    let index = source.index();
+    let line = index.lines.partition_point(|&start| start <= span.start) - 1;
+    let column = span.start - index.lines[line];
+    format!("{}:{}:{}", source.path.display(), line + 1, column + 1)
 }
 
 #[cfg(test)]
@@ -247,10 +251,7 @@ mod tests {
 
     fn rendered(text: &str, start: usize, end: usize) -> String {
         render(
-            &[Source {
-                path: "test.vro".into(),
-                text: text.into(),
-            }],
+            &[Source::new("test.vro", text)],
             &Diagnostic::new(
                 Span {
                     source: 0,
@@ -322,10 +323,7 @@ mod tests {
         let text = "fn main()->I64{\n    let a=T{};let b=a;a;0\n}\n";
         let moved = text.find("T{}").unwrap();
         let used = text.rfind("a;0").unwrap();
-        let sources = vec![Source {
-            path: PathBuf::from("move.vro"),
-            text: text.to_string(),
-        }];
+        let sources = vec![Source::new("move.vro", text)];
         let diagnostic = Diagnostic::new(
             Span {
                 source: 0,
