@@ -94,16 +94,25 @@ the target's local names. pick publishes left/right while keep_second declares
 first/second. Written right then left prepares 2 then 1, but delivers left to position
 zero and right to position one. The actual second owner is returned; no clone or
 resource reconstruction occurs. Named arguments cannot overwrite positions already
-occupied by a positional prefix or piped input.
+occupied by a positional prefix. A pipe marker fills its written positional or named
+argument; it does not create another first argument.
 
-Pipes deliberately change preparation order: input first, callable/receiver second,
-then written arguments. The report case records 3/4/5 for those phases. Piping 6 into
-trace.mark supplies its tag, not its existing Trace receiver. A callable Relay field
-gets its own first argument. Qualified Report.new instead receives the explicit
-piped &Totals. All routes preserve the same owned report and existing retry policy;
-there is no placeholder, hidden bound receiver or extra temporary-owner region.
+Each pipe stage has one explicit `_` argument slot. Pipes deliberately change
+preparation order: input first, then ordinary callable/receiver and argument evaluation.
+The report case records 3/4/5 for those phases. `state |> trace.mark(tag: 6, value: _)`
+keeps Trace as receiver and puts state in the named value parameter, not tag. The
+callable Relay field and qualified Report.new similarly receive the input at their
+marked arguments. All routes preserve the same owned report and existing retry policy;
+the slot is not a topic variable, hidden bound receiver, or extra temporary-owner region.
 Trace is a fixture-local inline sixteen-byte log; its bounds checks still trap if
 overfilled. These cases use at most six entries, not unbounded logging or I/O.
+
+`pipe_argument_slots` passes an amount to a returned callable's second parameter,
+then uses ordinary map_err on its result. The nonpiped spelling produces the same
+sum 42. A temporary Trace receiver, named non-first slot, eager nested argument,
+and independent nested stage all use their explicitly selected calls. The last
+case records 1/2/3/4 for input, outer callable, outer earlier argument, and inner
+later argument. Splitting it into separate stages would change that order.
 
 A direct &mut place input may reserve before the RHS callable exists. Its selected
 place is protected while factory/argument code makes temporary shared scalar reads;
@@ -173,7 +182,8 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
 | `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
 | `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
-| `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and dot-call tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |
+| `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and value-slot mark with tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |
+| `pipe_argument_slots` | Computed callable receives amount in position one; piped/nonpiped sums 42; temporary receiver returns 42; nested stage returns 40, nested argument 2; eager nested trace 1,2,3,4 returns 7 | Explicit target/parameter, ordinary error mapping, no API reordering or forced stage split |
 | `owned_named_arguments` | Written second/first prepares 2,1; actual second Number 23 survives the call; both counters 1 after disposal | Generic affine argument ownership and protected return, not a swapped delivery or cloned owner |
 | `pipe_reserved_input` | Frozen dynamic selection precedes factory and scalar argument reads; sum 42 becomes 84; input-only second call's factory still precedes activation; trace 1,2,3,4,5 | Reservation before callable evaluation, activation after callable completion, closed owning predicate factory |
 | `abandoned_preparation` | Numeric error escapes; no commit; guard increments count to 1, sum stays 42, Number/guard each die once; abandoned consuming callable's environment/first Number also die once, both traces 1,2 | Cancel reservations before observing cleanup; preserve actual prepared owners and outgoing error; do not invoke abandoned calls |

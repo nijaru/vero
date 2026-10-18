@@ -1290,6 +1290,73 @@ must not justify unchecked accesses or implicit compiler laws; ordering/search r
 guarantees require an appropriate consistent comparison policy. Adapt an Ordering-
 returning comparator through Result[Ordering,Never], not a fabricated failure branch.
 
+## Pipe argument slots
+
+These are accepted-design obligations, not current compiler execution evidence.
+Ordinary calls and named steps use the same APIs; no library must reorder parameters
+or add adapters just to offer a piped spelling.
+
+```vero
+fn tag(tag: I64, value: I64) -> I64 { tag * 10 + value }
+fn increment(value: I64) -> I64 { value + 1 }
+fn slot_forms() -> Bool {
+    let positional = 7 |> tag(2, _)
+    let named = 7 |> tag(value: _, tag: 2)
+    let nested = 7 |> tag(2, increment(_))
+    let arithmetic = 7 |> increment(_) + 2
+    let choices = [10, 20]
+    let selected = 0 |> choices[increment(_)]
+    let nested_stage = 7 |> tag(tag: (2 |> increment(_)), value: _)
+    (positional == 27 && named == 27 && nested == 28 && arithmetic == 10
+        && selected == 20 && nested_stage == 37)
+}
+```
+
+Expected: true. The input is prepared once before any RHS evaluation. A slot fills
+its actual positional or public named parameter. It may select an eager nested
+call, including one in an index selector; the enclosing operation then uses that
+call's normal result. Nested stages bind only their own RHS markers. Parentheses
+around an argument or receiver cannot retarget the input.
+
+The complete numeric specimen's `pipe_argument_slots` additionally requires computed
+callables and receivers, a non-first parameter followed by ordinary map_err, and the
+same result through a nonpiped call. Its nested-call trace is 1/2/3/4: input, outer
+callable, outer earlier argument, inner later argument. Splitting that stage changes
+these effects and is not an automatic semantics-preserving repair.
+
+The following forms reject before any insertion guess or hidden closure construction:
+
+- `x |> f()` and `x |> f(_, _)`: missing or multiple input slots, even for Copy x.
+- `x |> _.method()`, `x |> f(&_)`, and `x |> _ + 1`: the marker is not a complete
+  ordinary call argument. Borrow explicitly on the LHS when needed.
+- `x |> f(flag && g(_))`, `x |> if flag { f(_) } else { other }`, and a marker in
+  a loop, block body, or function body: delivery is outside the admitted eager
+  expression positions. A single textual occurrence is not permission to defer,
+  repeat, or conditionally omit the selected invocation.
+- `f(_, value)` outside a stage: no implicit partial application. Existing pattern
+  wildcards and type/const inference holes are not pipe markers.
+
+Input-first evaluation is consequential. `owner |> save(inspect(&owner), _)` must
+reject if input preparation transfers owner before inspection; a last-parameter
+slot does not delay that transfer. A copied descriptor preserves its actual loans.
+For `&mut buf |> append(_, buf.len())`, allow a temporary shared read before the
+selected call activates, but reject a conflicting write or shared loan surviving
+activation. A stored or returned exclusive descriptor is active, not a new reservation.
+
+`input |> parse(_).map_err(Error.Parse)?` receives input at parse, explicitly maps
+the error, and propagates exactly the enclosing error type. The method chain does
+not search for a target or lift Result. `mapper |> read_record().map_err(_)` is also
+valid when its ordinary signatures match: a computed receiver is not a syntax error.
+A loan-bearing wrapper returned by a marked call keeps its public dependencies;
+subsequent RHS failure cannot retroactively cancel them.
+
+Failure before delivery destroys the already-acquired operand once in its existing
+region/order, after cancelling its abandoned reservation if any. Failure after
+delivery cannot restore the source or destroy that operand again. Ordinary cleanup
+still accounts for publication into continuing storage. Binding
+`make_owner().view() |> identity(_)` cannot extend the temporary backing owner's
+lifetime; naming or blocking intermediates requires a separate lifetime/order check.
+
 ## Numeric, layout, and authoring checks
 
 The [decimal aggregation/report program](specimens/numeric-report/README.md) combines
@@ -1334,9 +1401,11 @@ encoding, checked boundaries and actual input loans without implicit normalizati
 The [named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
 prepare named expressions in written order, then map their public interface labels
 to parameter positions independently of target-local names. Retain actual returned
-owners and use the same report/writer retry path. A pipe prepares its input before
-its callable/receiver, including for dot methods and callable fields; it neither
-replaces a written receiver nor creates hidden scope/lifetime extension.
+owners and use the same report/writer retry path. A pipe's explicit slot chooses
+its receiving argument before ordinary RHS evaluation, including for dot methods
+and callable fields; it neither replaces a written receiver nor creates hidden
+scope/lifetime extension. The [slot witnesses](#pipe-argument-slots) distinguish
+nested receiving calls, argument positions, and invalid marker scopes.
 
 A direct &mut pipe input reserves before factory evaluation. Temporary shared scalar
 reads can finish there; activation still waits for callable completion when there

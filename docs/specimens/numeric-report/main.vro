@@ -287,14 +287,41 @@ fn named_pipe_report() -> Bool {
     let state = pick(right: trace.mark(2, totals.Totals { count: 2, sum: 42 }),
         left: trace.mark(1, totals.Totals { count: 0, sum: 7 }))
     let state = (trace.mark(3, totals.Totals { count: 0, sum: 99 })
-        |> (trace.mark(4, pick))(right: trace.mark(5, state)))
-    let state = 6 |> trace.mark(value: state)
+        |> (trace.mark(4, pick))(_, right: trace.mark(5, state)))
+    let state = state |> trace.mark(tag: 6, value: _)
     let relay = calls.Relay { forward: pick }
-    let state = (totals.Totals { count: 0, sum: 99 } |> relay.forward(right: state))
+    let state = (totals.Totals { count: 0, sum: 99 } |> relay.forward(_, right: state))
     let order = document.equal(trace.view(), b"\x02\x01\x03\x04\x05\x06")
-    let report = &state |> output.Report.new()
+    let report = &state |> output.Report.new(_)
     let _ = state
     order && send_report(report)
+}
+
+enum PipeError { Numeric(NumericError) }
+
+fn pipe_argument_slots() -> Bool {
+    var piped = totals.Totals { count: 0, sum: 40 }
+    let result = (2
+        |> calls.choose(true)(&mut piped, _).map_err(PipeError.Numeric))
+    let piped_ok = match result { Ok(_) => { true }, Err(_) => { false } }
+
+    var ordinary = totals.Totals { count: 0, sum: 40 }
+    let ordinary_ok = match calls.choose(true)(&mut ordinary, 2).map_err(PipeError.Numeric) {
+        Ok(_) => { true }, Err(_) => { false }
+    }
+    let marked = 42 |> calls.Trace.new().mark(7, _)
+    let nested = (40 |> calls.keep_second(
+        first: (2 |> calls.keep_second(0, _)), second: _))
+    let nested_argument = 40 |> calls.keep_second(calls.keep_second(_, 1), 2)
+    let keep: fn(first: I64, second: I64) -> I64 = calls.keep_second
+    var trace = calls.Trace.new()
+    let eager = (trace.mark(1, 9)
+        |> (trace.mark(2, keep))(
+            first: trace.mark(3, 0),
+            second: calls.keep_second(_, trace.mark(4, 7))))
+    (piped_ok && ordinary_ok && piped.sum == 42 && ordinary.sum == 42
+        && marked == 42 && nested == 40 && nested_argument == 2 && eager == 7
+        && document.equal(trace.view(), b"\x01\x02\x03\x04"))
 }
 
 fn owned_named_arguments() -> Bool {
@@ -315,10 +342,10 @@ fn pipe_reserved_input() -> Bool {
     var items = [totals.Totals { count: 0, sum: 42 }]
     let result = (&mut items[trace.mark(1, 0)]
         |> (trace.mark(2, calls.choose(items[0].count == 0)))(
-            amount: trace.mark(3, items[0].sum)))
+            _, amount: trace.mark(3, items[0].sum)))
     let wrote = match result { Ok(_) => { true }, Err(_) => { false } }
     let observed = (&mut items[trace.mark(4, 0)]
-        |> (trace.mark(5, calls.expect_sum(items[0].sum)))())
+        |> (trace.mark(5, calls.expect_sum(items[0].sum)))(_))
     (wrote && observed && items[0].sum == 84
         && document.equal(trace.view(), b"\x01\x02\x03\x04\x05"))
 }
@@ -360,7 +387,8 @@ fn main() -> I64 {
         && fold_recovers_borrowing_state() && fold_returns_mutated_state()
         && wire_sizes() && format_limits() && buffered_resume()
         && operator_borrowed_report() && operator_owned_recovery()
-        && partial_operator_results() && named_pipe_report() && owned_named_arguments()
+        && partial_operator_results() && named_pipe_report() && pipe_argument_slots()
+        && owned_named_arguments()
         && pipe_reserved_input() && abandoned_preparation() && consumed_environment()) {
         0
     } else { 1 }

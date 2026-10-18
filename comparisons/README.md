@@ -303,10 +303,12 @@ Choose new language features only for a concrete improvement across those uses.
   allocator-failure or performance claim follows; external CLI sources are unchanged.
 - The [named/piped report extension](../docs/specimens/numeric-report/README.md#named-arguments-and-pipes)
   separates written argument order, positional delivery, caller temporary regions
-  and callee parameter/environment cleanup. Direct &mut pipe inputs reserve before
-  callable evaluation, but wait for that callable even with no remaining arguments.
-  Dot methods keep their written receiver; callable fields get an ordinary input.
-  Abandonment retains real owners/errors and cancels only abandoned reservations.
+  and callee parameter/environment cleanup. Explicit slots select arguments without
+  changing written receivers; they may choose eager nested calls. Direct &mut pipe
+  inputs reserve before RHS evaluation, then wait for their selected callable even
+  with no remaining arguments. Abandonment retains real owners/errors and cancels
+  only abandoned reservations. Slot selection and nested receiving calls remain
+  design obligations, not execution evidence.
 - A safe Rust 1.99.1/Edition 2024 **manual positional lowering** passed five focused
   call/resource checks plus eighteen reused checks at O0/O2, rustfmt and strict
   Clippy. This exercises actual non-Copy owners, error cleanup and the unchanged

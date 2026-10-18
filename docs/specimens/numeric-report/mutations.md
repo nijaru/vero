@@ -99,14 +99,23 @@ These are design expectations, not compiler results.
 - Map pick's labels using target-local first/second instead of public left/right.
   Its named arguments belong to the function-value interface. Keep written right/left
   evaluation while delivering in positional order; labels are not overload selectors.
-- Repeat a piped/positional slot by name, use a missing public label, or add a
+- Repeat a marked/positional slot by name, use a missing public label, or add a
   positional argument after a named one. Reject rather than inventing another mapping.
 - Evaluate the pipe's callable before its input. The 3/4/5 trace changes; ordinary
   calls and pipes deliberately have different preparation sequences.
+- Remove a slot and fall back to the first argument, infer a target from arity,
+  or allow two slots for a Copy input. Each stage requires one explicit argument
+  marker; it is not a topic variable or an implicit partial application.
 - Treat a dot RHS as replacing its written receiver with the input, or give a
-  callable field a method receiver. Trace.mark's tag and Relay.forward's first
-  ordinary parameter expose these wrong insertions with different types.
-- Activate as soon as the inserted argument completes. The input-only expect_sum
+  callable field a method receiver. Trace.mark's named value slot and Relay.forward's
+  marked first ordinary parameter expose these wrong deliveries.
+- Ban eager nested receiving calls and split the last pipe_argument_slots case into
+  two stages. Its input/outer-callable/outer-argument/inner-argument trace changes
+  from 1,2,3,4 to 1,4,2,3 despite returning 7. Do not call that a preserved refactor.
+- Put the selected call inside a conditional, short-circuit operand, or deferred
+  body. One textual slot does not guarantee eager, once-only delivery. Ordinary
+  unrelated RHS expressions may still use those constructs.
+- Activate as soon as input preparation completes. The input-only expect_sum
   pipe still has to evaluate its factory before activation. Protect the selected
   place throughout; a factory write/move/replacement is not allowed merely because
   the final call has not started. Returning a callback that retains a shared view
@@ -121,6 +130,10 @@ These are design expectations, not compiler results.
 - Pipe a temporary Digits.view() through identity and bind the returned view beyond
   that expression. The temporary owner still dies at its ordinary boundary. A
   hidden let, inserted block or hoisted owner is not automatically equivalent.
+- Keep the pipe input as a reservation after its selected call has invoked, or
+  defer its activation until an enclosing call. The delivered value and every
+  loan-bearing result wrapper now follow ordinary public contracts. A later RHS
+  failure cannot erase a loan still retained by a result or continuing slot.
 - On ? failure, skip prepared-owner cleanup, invoke commit anyway, or keep the
   cancelled reservation during OnDrop. These respectively leak/delay the actual
   Number, change sum, or reject the required guard effect. Preserve the protected

@@ -318,8 +318,9 @@ coercion.
 
 Ordinary calls evaluate the callable expression/receiver first, then arguments
 left-to-right in written order. Named arguments change positional mapping, not
-evaluation order. A pipe instead prepares its inserted first argument before the
-RHS callable/receiver, under the same direct-borrow eligibility below.
+evaluation order. A pipe instead prepares its explicitly marked argument before
+any RHS evaluation, under the same direct-borrow eligibility below. The marker
+selects its receiving call; that call need not be the last call in the stage.
 An exclusive receiver adjustment, or an argument whose outer expression is directly
 `&mut place` (ignoring parentheses), may prepare a reservation for this immediate
 call. This applies equally to direct and indirect calls and to replace/swap.
@@ -1953,45 +1954,116 @@ The selected interface must publish those labels; missing/duplicate/unknown labe
 diagnose. Evaluate expressions in written order, then deliver in parameter positions.
 Labels do not participate in overload selection. A function-value interface may
 publish its own labels; internal target parameter names do not reorder delivery.
-The positional prefix, including a piped input, already occupies its parameter
-positions; naming one again is a duplicate. Public label changes affect callers
-that use them. After invocation, parameter cleanup follows declaration/position
+The positional prefix already occupies its parameter positions; naming one again
+is a duplicate. A pipe's argument marker occupies its written positional or named
+slot under those same rules, not an additional implicit first position. Public label
+changes affect callers that use them. After invocation, parameter cleanup follows declaration/position
 order under section 8, not written argument order. Before invocation, abandoned
 prepared owners instead undergo their ordinary reverse-completion region cleanup.
 
-`x |> f(a, b)` inserts x as the first ordinary argument of the outermost RHS call.
-Evaluate x once before the callable expression and remaining arguments; a pipe is a specified
-sequence, not a textual let that extends lifetimes. Chains associate left. The RHS
-must be call-shaped, optionally followed by ? applied to the resulting call. This
-? neither propagates an argument nor introduces an intermediate cleanup region.
+Pipes are optional call composition, not a separate API or execution model. Ordinary
+calls, methods, and named steps remain first-class alternatives. Each `|>` stage
+requires exactly one explicit `_` argument-slot marker:
 
-For `x |> object.method(a)`, preserve the already-written receiver and insert x before
-the other ordinary arguments, not as object. Section 1 first decides whether that
-name denotes a method or callable field; a selected field gets x as its first ordinary
-argument. For a qualified `Type.method(...)`, its explicit receiver is an ordinary
-argument and may be supplied by the pipe. There is no implicit `.method(...)`
-receiver spelling, placeholder, error adapter, parallelism, or allocation.
-Consequently, `x |> parse().map_err(Error.Parse)?` inserts x into map_err, not
-parse. Write `(x |> parse()).map_err(Error.Parse)?`, or keep the pipeline linear
-with `x |> parse() |> Result.map_err(Error.Parse)?`. There is no search for an
-inner call, implicit Result lifting, or change to the exact-error rule for ?.
+```vero
+input |> parse(_).map_err(Error.Parse)?
+state |> trace.mark(6, _) |> summarize(_)
+data |> make_encoder(options).encode(_)
+config |> transform(data, _)
+input |> transform(value: _, options: config)
+```
 
-An outermost &mut place pipe input, ignoring parentheses, can reserve that immediate
-RHS call before callable evaluation. Protect its resolved place throughout that
-preparation; later temporary shared reads are allowed, conflicting mutations are
-not. Check/activate it with the other reservations before invocation. A block,
-conditional, stored descriptor or preceding call result does not become a reservation.
-In particular, a first call returning an exclusive descriptor has already activated
-its own reservation; the next pipe acquires an actual descriptor. Piping an existing
-&mut value transfers it unless an explicit reborrow is written. Abandonment cancels
-only abandoned reservations before crossed cleanup; it preserves actual owners,
-loans, outgoing errors and earlier effects.
+The RHS is an ordinary expression. The marker must be a complete ordinary
+positional or named argument of one eagerly evaluated call, ignoring parentheses
+around that argument. That call is the receiving call. It may be nested in another
+call's arguments or an index selector; `x |> f(g(_))` and
+`x |> table[index(_)]` are valid stage forms. An explicitly written method receiver
+remains the receiver; a callable field uses its ordinary call contract. A qualified
+`Type.method(...)` may mark its explicit receiver argument like any other argument.
 
-Format multiline chains with parentheses or line breaks that keep the call shape
-clear; this is a formatting preference, not a semantic rule. Intermediate owning
-and borrowed results obey ordinary full-expression and acquisition rules. The
+The marked call must be reached through eager expression positions: callable and
+receiver expressions, ordinary arguments, strict operator operands, literal
+initializers, member/index expressions, grouping, ?, and nested pipe inputs. Its path
+to the RHS root cannot cross a control-flow expression, short-circuit operator, block body, or
+function body. These restrictions concern the marked call, not unrelated RHS
+subexpressions. This is a structural stage boundary, not a proof obtained from
+constant conditions or a private body. Thus `x |> f(condition && g(_))` and
+`x |> f(fn() { g(_) })` reject; one textual marker is not permission for conditional,
+repeated, or deferred delivery. Ordinary calls or explicit named sequencing remain
+available when those control structures are needed.
+
+A stage may use the receiving call's result in ordinary enclosing expressions,
+including calls, projections, indexing, strict operators, or ?. Thus the first
+example passes input to parse, then adapts the error and propagates exactly the
+enclosing error type. Computed receivers and callable
+factories need no special grouping to select a target: the marker identifies it.
+There is no implicit-first fallback, unary-callable shorthand, arity/type-directed
+search, or special treatment of map_err. `x |> f()` is missing a marker;
+`x |> f(_, _)` has two. Both reject rather than guessing an insertion target or
+requiring Copy to duplicate the input.
+
+The marker is an argument slot, not a topic variable, receiver placeholder, or
+partial application. `x |> _.method()`, `x |> f(&_)`, and `x |> _ + 1` reject;
+write an explicit borrow as the input when a reference is required. It names no
+runtime binding to borrow or capture. The delivered value may be stored or returned under the call's ordinary contract. A nested pipe binds markers
+only in its own RHS; its input is evaluated in the enclosing expression context.
+Thus `x |> f(_, y |> g(_))` has one marker per stage, and
+`x |> wrap(g(_) |> h(_))` delivers x to g before that result becomes h's pipe input.
+A marker cannot capture an enclosing stage's input across a function boundary.
+Existing pattern wildcards and type/const inference holes keep their meanings. An ordinary `f(_, a)` outside a pipe does not
+construct a function.
+
+Evaluate and prepare the input once, as the selected argument, before any RHS
+callable/receiver or other argument expression. Then evaluate the RHS in ordinary
+order, supplying that prepared operand at the marker without reevaluation or a
+second acquisition. The input may therefore transfer a binding before another RHS
+expression reads it, even when its marked parameter is last. All other arguments
+evaluate in written order; delivery and callee cleanup follow parameter positions.
+Enclosing and subsequent operations use the receiving call's ordinary result.
+Before delivery an acquired value remains owned, in its existing cleanup region
+and acquisition order. If the selected call is abandoned, cleanup disposes of that
+value exactly once; a transferred source binding is not restored. A permitted direct
+borrow reservation remains only prepared, not a usable descriptor, and cancels as
+below. Once delivered, callee ownership applies and later failure cannot clean the
+input up a second time.
+Pipe chains associate left and introduce no cleanup region, implicit borrowing/reborrowing,
+cloning, heap allocation, Result lifting, or error conversion. This is a specified
+sequence, not a textual let that extends backing lifetimes.
+
+An outermost &mut place input, ignoring parentheses, can reserve for its selected
+receiving call before RHS evaluation. Protect its resolved place throughout that
+preparation; temporary shared reads are allowed, conflicting mutations are not.
+Activate it with that call's other reservations only after its callable/receiver
+and all arguments complete. The selected call may precede later calls in the same
+stage; once it invokes, the input is an actual descriptor, not a reservation carried
+to those calls. A block, conditional, stored descriptor, or preceding call result
+does not become a reservation. Piping an existing &mut value transfers it unless
+an explicit reborrow is written. If preparation exits before the selected call,
+cancel its reservation before crossed cleanup. A later RHS failure cannot cancel
+an already delivered descriptor or erase its surviving loans, including loans
+carried inside wrappers or published to continuing storage under public contracts.
+Preserve acquired owners, outgoing errors, earlier effects, and all nonabandoned
+reservations.
+
+The explicit slot costs one marker per stage but accommodates ordinary parameter
+orders without adapters or receiver-parenthesis rules. First-argument insertion
+as in [Elixir](https://hexdocs.pm/elixir/Kernel.html#%7C%3E/2) and
+[Gleam](https://tour.gleam.run/functions/pipelines/) is concise but privileges one
+argument position. [F#](https://learn.microsoft.com/en-us/dotnet/fsharp/language-reference/functions/#pipelines)
+pipes unary callables, relying on partial application for multiargument operations.
+[R](https://stat.ethz.ch/R-manual/R-devel/library/base/html/pipeOp.html) combines
+implicit insertion with restricted explicit slots, but its lazy syntax-rewrite
+semantics are not Vero's input-first acquisition. The
+[JavaScript topic proposal](https://github.com/tc39/proposal-pipeline-operator)
+permits general expressions; Vero instead marks a single eager call argument, without
+another variable/capture scope or an implicit insertion mode.
+
+Formatting preserves the marked target and ordinary postfix grouping. Intermediate
+owners and borrows obey the existing full-expression rules. The
 [named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
-exercise the two preparation orders, label remapping, resource cleanup and cancellation.
+exercise argument positions, computed targets, preparation order, resource cleanup,
+and cancellation; the [slot witnesses](design-witnesses.md#pipe-argument-slots)
+define the positive and negative stage forms.
 
 ## 12. Checked representation and validation
 

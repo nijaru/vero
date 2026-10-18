@@ -45,14 +45,15 @@ design](core-design.md) remains the eventual-meaning owner.
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
 | Base value/reference matching, constructors, bindings, wildcards | Additional convenience syntax without a complete-program witness |
-| Stable callable labels, named arguments, and first-argument pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
+| Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
 needs ordinary associated equality; reusable callbacks need fresh invocation borrows;
 resource completion needs consuming invocation; and returned anonymous predicates or
 adapters need opacity. The generic lender remains a qualification gate even though
-more advanced family facilities are staged. Pipes add a specified preparation order,
-not another ownership or error model; implement them after the shared call lifecycle
+more advanced family facilities are staged. Pipes select one eager call argument
+with an explicit marker and add a specified preparation order, not another ownership
+or error model; implement them after the shared call lifecycle
 is coherent, rather than weakening that lifecycle for pipeline syntax.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
@@ -335,8 +336,9 @@ operator traits, indexing, and library-based for loops in their dependency order
 `#[equal]` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.
-Complete named-argument and pipe elaboration only with their evaluation, acquisition,
-and cleanup rules. Keep new surface tied to the same checked representation.
+Complete named-argument and explicit-slot pipe elaboration only with their
+evaluation, acquisition, and cleanup rules, including nested receiving calls and
+abandonment before versus after delivery. Keep new surface tied to the same checked representation.
 
 ## 4. Qualify useful resources, costs, and authoring
 
