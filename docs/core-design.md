@@ -613,11 +613,15 @@ owner-plus-view structures and pinning are also outside this core.
 
 Records have named fields; enums have empty, positional, or named payloads.
 Tuples `(A, B)` are structural products; `(value,)` is a singleton tuple and
-`()` Unit. Tuple fields use numeric projections. Variant constructors and record
-constructors acquire their inputs using ordinary value rules. Named initializers
-evaluate in written order; records/tuple payloads destroy fields in declaration/
-position order. A record-valued variant remains useful without requiring a wrapper
-for every multi-value result.
+`()` Unit. Tuple fields use decimal positional selectors such as `pair.0`, checked
+against the tuple's statically known arity. A selector consists of decimal digits,
+not an expression, radix literal, or floating literal. Chained selectors associate
+left: `nested.0.1` means `(nested.0).1`; lexical float recognition must not merge
+those selectors. Ordinary `1.0` remains a floating literal.
+Variant constructors and record constructors acquire their inputs using ordinary
+value rules. Named initializers evaluate in written order; record/tuple fields are
+destroyed in declaration/position order. A record-valued variant remains useful
+without requiring a wrapper for every multi-value result.
 
 Aliases are transparent and preserve bounds, privacy, Copy and cleanup. Recursive
 alias expansion rejects; recursive data uses nominal identity. Recursive references,
@@ -687,10 +691,26 @@ displaced T instead; replace through an exclusive element reference returns it.
 
 Index syntax `container[index]` denotes a checked element place. Acquiring Copy
 T copies; use `&container[index]` or `&mut container[index]` for borrowing. It
-cannot implicitly move an affine element out, clone it, or create a hole. Index
-and receiver evaluate once. Initially indexing is for array/list/slice storage;
-no user-defined indexing protocol is silently introduced with different lifetimes.
-All such operations retain checked bounds and real loans.
+cannot implicitly move an affine element out, clone it, or create a hole. Evaluate
+the base first, then the index, once each. For a place base, resolve and retain its
+place identity under ordinary place/access rules; keep its containing storage
+stable while evaluating the index. This does not acquire or borrow the whole
+container's contents. After the index completes, require initialized storage and
+use that place's then-current contents for bounds checking and element-address
+formation. Do not retain an old List buffer pointer/length across index effects.
+The same rule reads a Slice/SliceMut descriptor from its place at this point, not
+an earlier snapshot. A non-place base instead produces an ordinary temporary owner
+in the existing full-expression region under section 8; indexing adds no cleanup
+boundary.
+
+For assignment, prepare the RHS first, then evaluate that indexed destination in
+base-before-index order. An exit skips all unstarted later steps without rolling
+back completed effects. Existing loans still constrain mutation and final access.
+Indexing itself creates no reservation; an enclosing direct `&mut place` call
+argument keeps its ordinary eligibility. Initially indexing is for array/list/slice
+storage; no user-defined indexing protocol is silently introduced with different
+lifetimes. The [indexed-place witness](design-witnesses.md#indexed-place-evaluation-and-tuple-selectors)
+distinguishes reads from assignment and checks state changes during index evaluation.
 
 Indexing an owned array/list borrows that owner's storage. Indexing through an owned
 Slice/SliceMut descriptor instead accesses its described external region: the result
@@ -1355,7 +1375,8 @@ Origin binders scope over the call contract/body; captured origins remain fixed.
 
 An omitted capture list always shared-borrows free runtime bindings, even for Copy
 values, in first lexical-use order. Capture the whole lexical binding, not inferred
-field paths; parameters, constants, and function items are not free runtime captures.
+field paths. The literal's own parameters/locals, constants, and function items are
+not free runtime captures; enclosing functions' parameters are eligible outer bindings.
 Read inference never selects ownership, snapshots, exclusivity, or writability
 because of the body, specialization, or escape requirements.
 

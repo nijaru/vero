@@ -472,6 +472,69 @@ into reads of partially overwritten destination storage. If RHS exits early, the
 target is not evaluated; completed RHS effects still occur. Replacement of an affine
 old value runs its destruction only after RHS preparation, before installation.
 
+## Indexed-place evaluation and tuple selectors
+
+```vero
+fn indexed_base['a](items: &'a mut Array[I64, 1], trace: &mut I64)
+    -> &'a mut Array[I64, 1] {
+    *trace = *trace * 10 + 1
+    items
+}
+fn marked_index(trace: &mut I64) -> Usize {
+    *trace = *trace * 10 + 2
+    0
+}
+fn append_index(items: &mut List[I64]) -> Usize {
+    items.push(8)
+    items.len() - 1
+}
+fn main() -> I64 {
+    var items = [7]
+    var trace = 0
+    let copied = (*indexed_base(&mut items, &mut trace))[marked_index(&mut trace)]
+    if copied != 7 || trace != 12 { return 1 }
+    (*indexed_base(&mut items, &mut trace))[marked_index(&mut trace)] = {
+        trace = 3
+        9
+    }
+    if items[0] != 9 || trace != 312 { return 2 }
+
+    var growing = List[I64].new()
+    growing.push(7)
+    let appended = growing[append_index(&mut growing)]
+    if appended != 8 || growing.len() != 2 { return 4 }
+
+    let other = [11]
+    var view = items.view()
+    let selected = &view[{ view = other.view(); 0 }]
+    view = items.view()
+    if *selected != 11 || view[0] != 9 { return 5 }
+
+    let nested = ((7, 8), 9)
+    if nested.0.1 == 8 { 0 } else { 3 }
+}
+```
+
+Expected: return 0. Reads evaluate the base before the index, exactly once each.
+Assignment prepares its RHS before either destination component, so its trace is
+312, not 123 or 321. If the RHS exits, neither destination component runs; if the
+base exits, the index does not run. Completed effects remain and ordinary loans
+still protect retained element references. Resolving the base does not consume the
+container.
+
+The List access uses the post-append length and allocation, including when push
+moves its backing allocation. Reading a cached length would reject the new final
+index; a stale pointer could access freed storage. The slice access likewise reads
+the descriptor installed by its index expression, not the earlier items view.
+Rebinding view afterward does not retarget selected or retain the descriptor slot;
+selected still borrows other. Moving the base without repair, invalidating its
+containing storage, or mutating backing storage through a conflicting live loan
+must still reject. No new reservation or implicit reference argument is involved.
+
+The tuple expression selects 8 without extra parentheses; its selectors are not
+one `0.1` floating literal, and ordinary floating literals remain unchanged.
+This is a design obligation, not current array/indexing/tuple compiler support.
+
 ## Pattern-local writability
 
 ```vero
