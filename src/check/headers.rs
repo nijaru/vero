@@ -131,6 +131,9 @@ pub(super) fn check(
             function.result.span,
         )?;
         parameters::validate_copy(program, &signature.type_requirements, function.span)?;
+        if inherited.is_some_and(|header| program.destructor(&header.ty) == Some(function_id)) {
+            super::drop::signature(program, function_id, function, &scope.type_arguments)?;
+        }
     }
     Ok(())
 }

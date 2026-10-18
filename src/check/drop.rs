@@ -5,6 +5,7 @@ use crate::{
         CheckedProgram, Ty,
         loans::Access,
         origins::{Bounds, Origin, Owner},
+        parameters::{Argument, Parameters, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -13,58 +14,52 @@ pub(super) fn bounds(
     program: &CheckedProgram,
     ty: &Ty,
     implementation: usize,
-    parameters: usize,
-    origin_parameters: usize,
+    parameters: &Parameters,
     declared: &Bounds,
+    scope: &super::parameters::Scope,
     span: Span,
 ) -> Result<Bounds> {
-    let (owner, arguments, nominal) = match ty {
-        Ty::Record(id, arguments) => (Owner::Record(*id), arguments, &program.records[*id].bounds),
-        Ty::Enum(id, arguments) => (Owner::Enum(*id), arguments, &program.enums[*id].bounds),
+    let arguments = match ty {
+        Ty::Record(_, arguments) | Ty::Enum(_, arguments) => arguments,
         _ => unreachable!("checked nominal implementation"),
     };
-    let indices = arguments
-        .iter()
-        .filter_map(|argument| match argument {
-            crate::ir::parameters::Argument::Origin(Origin::Parameter {
-                owner: Owner::Implementation(id),
-                index,
-            }) if *id == implementation => Some(*index),
-            _ => None,
-        })
+    let expected = parameters
+        .rigid_arguments(Owner::Implementation(implementation))
+        .into_iter()
         .collect::<std::collections::BTreeSet<_>>();
-    if arguments.len() != parameters || indices.len() != origin_parameters {
+    // Equality of the kind-tagged sets plus arity proves a bijection, not just
+    // origin coverage: concrete, nested, repeated and unused binders all reject.
+    if arguments.len() != parameters.order.len()
+        || arguments
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            != expected
+    {
         return Err(Diagnostic::new(
             span,
             "T001",
             "Drop must cover every nominal instantiation",
         ));
     }
-    let substitute = |origin| match origin {
-        Origin::Parameter {
-            owner: scope,
-            index,
-        } if scope == owner => {
-            let crate::ir::parameters::Argument::Origin(origin) = arguments[index] else {
-                unreachable!("origin-only Drop target");
-            };
-            origin
-        }
-        other => other,
-    };
-    let mut required = Bounds::default();
-    for (longer, shorter) in nominal.iter() {
-        required.require(substitute(longer), substitute(shorter));
+    let mut declared = declared.clone();
+    for (longer, shorter) in scope.requirements.iter() {
+        declared.require(longer, shorter);
     }
-    if declared
-        .iter()
-        .any(|(longer, shorter)| !required.outlives(longer, shorter))
-    {
-        return Err(Diagnostic::new(
-            span,
-            "T001",
-            "Drop cannot add bounds to its nominal type",
-        ));
+    requirements(
+        program,
+        ty,
+        &declared,
+        &scope.type_requirements,
+        &scope.type_arguments,
+        None,
+        span,
+    )?;
+    let mut required = Bounds::default();
+    // Application substitution uses Parameters' separate type/origin indices,
+    // rather than indexing the mixed written vector by an origin's index.
+    for (longer, shorter) in program.application_bounds(ty) {
+        required.require(longer, shorter);
     }
     if program.contains_borrow(ty) && !supported_dependencies(program, ty) {
         return Err(Diagnostic::new(
@@ -74,6 +69,131 @@ pub(super) fn bounds(
         ));
     }
     Ok(required)
+}
+
+// Prove against the nominal declaration's namespace, never the Drop signature's
+// inferred assumptions. This also checks erased alias requirements. The target's
+// bijection makes the inverse renaming total for every implementation binder.
+fn requirements(
+    program: &CheckedProgram,
+    target: &Ty,
+    bounds: &Bounds,
+    typed: &[TypeRequirement],
+    retained: &[Ty],
+    receiver: Option<Origin>,
+    span: Span,
+) -> Result<()> {
+    let (owner, arguments) = match target {
+        Ty::Record(id, arguments) => (Owner::Record(*id), arguments),
+        Ty::Enum(id, arguments) => (Owner::Enum(*id), arguments),
+        _ => unreachable!("nominal Drop target"),
+    };
+    let rigid = program.parameters(owner).rigid_arguments(owner);
+    let origin = |origin| {
+        arguments
+            .iter()
+            .zip(&rigid)
+            .find_map(|(actual, nominal)| match (actual, nominal) {
+                (Argument::Origin(actual), Argument::Origin(nominal)) if *actual == origin => {
+                    Some(*nominal)
+                }
+                _ => None,
+            })
+            .unwrap_or(origin)
+    };
+    let ty = |ty: &Ty| {
+        ty.substitute_parameters(&origin, &|parameter| {
+            arguments
+                .iter()
+                .zip(&rigid)
+                .find_map(|(actual, nominal)| match (actual, nominal) {
+                    (Argument::Type(Ty::Parameter(actual)), Argument::Type(nominal))
+                        if *actual == parameter =>
+                    {
+                        Some(nominal.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or(Ty::Parameter(parameter))
+        })
+    };
+    let nominal = ty(target);
+    let mut allowed_bounds = Bounds::default();
+    super::well_formed::requirements(program, &nominal, &mut allowed_bounds);
+    let mut allowed_types = program.type_requirements(&nominal);
+    if let Some(receiver) = receiver {
+        // Whole typed access requires Self to remain valid for the hook's fresh
+        // borrow. This is intrinsic to &mut Self, not an extra nominal bound.
+        allowed_types.push(TypeRequirement::Outlives {
+            ty: nominal.clone(),
+            origin: receiver,
+        });
+        super::well_formed::requirements(
+            program,
+            &Ty::Reference {
+                origin: receiver,
+                access: Access::Exclusive,
+                referent: Box::new(nominal),
+            },
+            &mut allowed_bounds,
+        );
+    }
+    let allowed_types = super::parameters::expand_requirements(program, &allowed_types);
+    // Expansion can expose reference-origin edges as well as unknown T facts.
+    for required in &allowed_types {
+        if let TypeRequirement::Outlives { ty, origin } = required {
+            for nested in super::types::embedded_origins(ty) {
+                allowed_bounds.require(nested, *origin);
+            }
+        }
+    }
+    let mut bounds = bounds.clone();
+    for ty in retained {
+        super::well_formed::requirements(program, ty, &mut bounds);
+    }
+    if bounds
+        .iter()
+        .any(|(longer, shorter)| !allowed_bounds.outlives(origin(longer), origin(shorter)))
+    {
+        return Err(Diagnostic::new(
+            span,
+            "T001",
+            "Drop cannot add bounds to its nominal type",
+        ));
+    }
+    // Alias templates can be expanded before nominal requirement closure.
+    // Revisit retained erased terms' checked declarations, not source bodies.
+    let mut typed = typed.to_vec();
+    for ty in retained {
+        typed.extend(program.type_requirements(ty));
+    }
+    let typed = typed
+        .iter()
+        .map(|required| match required {
+            TypeRequirement::Copy(value) => TypeRequirement::Copy(ty(value)),
+            TypeRequirement::Outlives {
+                ty: value,
+                origin: shorter,
+            } => TypeRequirement::Outlives {
+                ty: ty(value),
+                origin: origin(*shorter),
+            },
+        })
+        .collect::<Vec<_>>();
+    let mut typed = super::parameters::expand_requirements(program, &typed);
+    // Copy expansion proves aggregates through their stored children. Check the
+    // enclosing Copy promise here, then prove every expanded leaf independently;
+    // nominal parameter_copyable alone does not expand structural Copy bounds.
+    typed.retain(|required| match required {
+        TypeRequirement::Copy(_) if allowed_types.contains(required) => false,
+        TypeRequirement::Copy(ty)
+            if matches!(ty, Ty::Record(..) | Ty::Enum(..) | Ty::Result(..)) =>
+        {
+            super::parameters::known_copy(program, ty) == Some(false)
+        }
+        _ => true,
+    });
+    super::parameters::prove_requirements(program, &typed, &allowed_types, &allowed_bounds, span)
 }
 
 // Shared dependency summaries may conservatively cover possible payloads and
@@ -112,6 +232,7 @@ pub(super) fn signature(
     program: &CheckedProgram,
     function: usize,
     syntax: &ast::Function,
+    retained: &[Ty],
 ) -> Result<()> {
     let signature = &program.signatures[function];
     let target = program
@@ -142,5 +263,16 @@ pub(super) fn signature(
             "Drop requires drop(self: &mut Type) -> Unit without additional origins or bounds",
         ));
     }
-    Ok(())
+    let Ty::Reference { origin, .. } = signature.params[0].ty else {
+        unreachable!("checked Drop receiver");
+    };
+    requirements(
+        program,
+        &target,
+        &signature.bounds,
+        &signature.type_requirements,
+        retained,
+        Some(origin),
+        syntax.span,
+    )
 }

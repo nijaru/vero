@@ -135,9 +135,9 @@ impl<'a> Names<'a> {
                         program,
                         &ty,
                         implementation,
-                        implementation_parameters.order.len(),
-                        origins.labels.len(),
+                        &implementation_parameters,
                         &bounds,
+                        &origins,
                         *span,
                     )?;
                     if program.destructor(&ty).is_some() {
@@ -234,13 +234,6 @@ impl<'a> Names<'a> {
     ) -> Result<()> {
         for members in self.methods.values() {
             for member in members.values() {
-                if member.destructor {
-                    super::drop::signature(
-                        program,
-                        member.function,
-                        functions[member.function].syntax,
-                    )?;
-                }
                 if !member.receiver {
                     continue;
                 }
