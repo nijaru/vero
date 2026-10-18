@@ -5,7 +5,7 @@ use crate::{
         CheckedProgram, Ty,
         loans::Access,
         origins::{Bounds, Origin, Owner},
-        parameters::{Argument, Parameters, TypeRequirement},
+        parameters::{Argument, Parameters, Substitution, TypeRequirement},
     },
     source::{Diagnostic, Result, Span},
 };
@@ -46,7 +46,7 @@ pub(super) fn bounds(
     for (longer, shorter) in scope.requirements.iter() {
         declared.require(longer, shorter);
     }
-    requirements(
+    let required = requirements(
         program,
         ty,
         &declared,
@@ -55,12 +55,6 @@ pub(super) fn bounds(
         None,
         span,
     )?;
-    let mut required = Bounds::default();
-    // Application substitution uses Parameters' separate type/origin indices,
-    // rather than indexing the mixed written vector by an origin's index.
-    for (longer, shorter) in program.application_bounds(ty) {
-        required.require(longer, shorter);
-    }
     if program.contains_borrow(ty) && !supported_dependencies(program, ty) {
         return Err(Diagnostic::new(
             span,
@@ -74,6 +68,8 @@ pub(super) fn bounds(
 // Prove against the nominal declaration's namespace, never the Drop signature's
 // inferred assumptions. This also checks erased alias requirements. The target's
 // bijection makes the inverse renaming total for every implementation binder.
+// Return the nominal origin closure in the target namespace for header checking;
+// alias obligations are proved against it, never added to it.
 fn requirements(
     program: &CheckedProgram,
     target: &Ty,
@@ -82,7 +78,7 @@ fn requirements(
     retained: &[Ty],
     receiver: Option<Origin>,
     span: Span,
-) -> Result<()> {
+) -> Result<Bounds> {
     let (owner, arguments) = match target {
         Ty::Record(id, arguments) => (Owner::Record(*id), arguments),
         Ty::Enum(id, arguments) => (Owner::Enum(*id), arguments),
@@ -193,7 +189,14 @@ fn requirements(
         }
         _ => true,
     });
-    super::parameters::prove_requirements(program, &typed, &allowed_types, &allowed_bounds, span)
+    super::parameters::prove_requirements(program, &typed, &allowed_types, &allowed_bounds, span)?;
+    // Substitution addresses separate type/origin indices, not mixed written slots.
+    let substitution = Substitution::new(owner, program.parameters(owner), arguments);
+    let mut required = Bounds::default();
+    for (longer, shorter) in allowed_bounds.iter() {
+        required.require(substitution.origin(longer), substitution.origin(shorter));
+    }
+    Ok(required)
 }
 
 // Shared dependency summaries may conservatively cover possible payloads and
@@ -275,4 +278,5 @@ pub(super) fn signature(
         Some(origin),
         syntax.span,
     )
+    .map(|_| ())
 }

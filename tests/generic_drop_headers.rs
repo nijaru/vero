@@ -104,6 +104,41 @@ fn main()->I64{0}
 }
 
 #[test]
+fn structural_nominal_bounds_survive_mixed_and_permuted_drop_headers() {
+    check_source(
+        r#"
+struct W[T,'a]{view:ByteView['a]}
+struct G[T,'a,'b] where W[T,'a]:'b {value:T}
+impl[T,'a,'b] Drop for G[T,'a,'b]{fn drop(self:&mut G[T,'a,'b])->Unit{}}
+enum H['a,T,'b] where W[T,'a]:'b {Value(T),Empty}
+type Same[U,'x,'y]=H['x,U,'y] where 'x:'y
+impl['y,U,'x] Drop for Same[U,'x,'y]{
+    fn drop(self:&mut Same[U,'x,'y])->Unit{}
+}
+fn main()->I64{0}
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn structural_nominal_bounds_do_not_admit_alias_strengthening() {
+    for (requirement, message) in [("'y:'x", "Drop cannot add bounds"), ("U:'y", "requirement")] {
+        for (target, receiver) in [
+            ("Strong[U,'x,'y]", "G[U,'x,'y]"),
+            ("G[U,'x,'y]", "Strong[U,'x,'y]"),
+        ] {
+            rejects(
+                &format!(
+                    "struct W[T,'a]{{view:ByteView['a]}}\nstruct G[T,'a,'b] where W[T,'a]:'b {{value:T}}\ntype Strong[U,'x,'y]=G[U,'x,'y] where {requirement}\nimpl['y,U,'x] Drop for {target}{{fn drop(self:&mut {receiver})->Unit{{}}}}\nfn main()->I64{{0}}"
+                ),
+                message,
+            );
+        }
+    }
+}
+
+#[test]
 fn permuted_alias_bounds_must_be_implied_not_strengthened() {
     check_source(
         r#"
