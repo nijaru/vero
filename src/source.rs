@@ -151,7 +151,10 @@ impl<'a> Renderer<'a> {
 
     fn location(&self, span: Span) -> String {
         let source = &self.sources[span.source];
-        let (line, column) = self.indexes[span.source].position(&source.text, span.start);
+        let index = &self.indexes[span.source];
+        let (line, _) = index.position(&source.text, span.start);
+        // Source labels use byte columns; excerpt padding uses display cells.
+        let column = span.start - index.lines[line];
         format!("{}:{}:{}", source.path.display(), line + 1, column + 1)
     }
 
@@ -234,7 +237,7 @@ pub(crate) fn location(sources: &[Source], span: Span) -> String {
     let source = &sources[span.source];
     let before = &source.text[..span.start];
     let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
-    let col = column(before.rsplit('\n').next().expect("source line"), 0) + 1;
+    let col = before.rsplit('\n').next().expect("source line").len() + 1;
     format!("{}:{line}:{col}", source.path.display())
 }
 
@@ -269,7 +272,7 @@ mod tests {
         );
         assert_eq!(
             rendered(text, text.find('界').unwrap(), text.rfind('\t').unwrap()),
-            "test.vro:1:5: test: message\n    |\n  1 |     界e\u{301} x\n    |     ^^^"
+            "test.vro:1:2: test: message\n    |\n  1 |     界e\u{301} x\n    |     ^^^"
         );
     }
 

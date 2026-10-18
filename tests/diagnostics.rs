@@ -114,7 +114,7 @@ fn cli_run_preserves_warning_and_runtime_error_stderr() {
 }
 
 #[test]
-fn native_trap_locations_use_the_same_display_columns_as_diagnostics() {
+fn native_trap_locations_preserve_byte_columns() {
     let directory = Directory::new();
     let binary = directory.build(
         "fn main()->I64{\tlet _=b\"界\";var zero=0;1/zero}",
@@ -125,7 +125,7 @@ fn native_trap_locations_use_the_same_display_columns_as_diagnostics() {
         "1/zero",
         "integer arithmetic overflow or zero divisor",
     );
-    assert!(expected.ends_with(":1:40\n"), "{expected}");
+    assert!(expected.ends_with(":1:41\n"), "{expected}");
     expect(
         &Command::new(binary).output().unwrap(),
         70,
