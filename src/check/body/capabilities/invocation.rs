@@ -1,0 +1,329 @@
+//! Invocation freezes suppliers before replacing any current descriptor.
+use super::{BoundaryRole, Frame, Outgoing, Supply};
+use crate::{
+    check::authority::proof::Proof,
+    ir::{capabilities::Position, loans::Access},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+impl Frame {
+    fn transported_permission(&self, left: &Outgoing, right: &Outgoing) -> Proof {
+        let mut proof = left.transport.and(&right.transport);
+        if let (
+            Some(BoundaryRole::WholeFamily {
+                port: a,
+                parameter: x,
+                suppliers: first,
+            }),
+            Some(BoundaryRole::WholeFamily {
+                port: b,
+                parameter: y,
+                suppliers: second,
+            }),
+        ) = (&left.role, &right.role)
+            && a != b
+            && x == y
+            && a.finite()
+            && b.finite()
+        {
+            // Checked affine acquisition cannot put one opaque incoming whole
+            // value in two coexisting destinations. Copy permits duplication
+            // only without an exercisable exclusive owned descriptor frontier.
+            // Keep supplier identities: overlapping groups must still check
+            // physical diagonals reached through DISTINCT incoming occurrences.
+            for (a, held) in first {
+                for (b, exercised) in second {
+                    if a != b {
+                        for p in held {
+                            for q in exercised {
+                                proof = proof.and(&self.permission(p, q));
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            for held in &left.sources {
+                for exercised in &right.sources {
+                    proof = proof.and(&self.permission(held, exercised));
+                }
+            }
+        }
+        proof
+    }
+
+    pub fn invoke(&mut self, outgoing: Vec<Outgoing>) {
+        // Uncertain formal destinations can share a candidate address. One
+        // current position retains all their effects, never the last formal's
+        // candidates. Distinct formal ports cannot certify that merged value.
+        let mut positions = BTreeMap::<Position, Outgoing>::new();
+        for mut output in outgoing {
+            output.value.derived = output.value.derived.and(output.value.supply.when_present());
+            match positions.entry(output.position.clone()) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(output);
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    let current = entry.get_mut();
+                    assert_eq!(
+                        current.value.access, output.value.access,
+                        "destination descriptor class"
+                    );
+                    current.value.derived = current.value.derived.and(&output.value.derived);
+                    if output.value.supply.possible {
+                        current.value.places.extend(output.value.places);
+                    }
+                    current.value.loans.extend(output.value.loans);
+                    current.value.guards.extend(output.value.guards);
+                    current.value.supply =
+                        Supply::alternatives([&current.value.supply, &output.value.supply]);
+                    let fresh = current
+                        .sources
+                        .difference(&current.preserved)
+                        .chain(output.sources.difference(&output.preserved))
+                        .cloned()
+                        .collect::<BTreeSet<_>>();
+                    current.preserved.extend(output.preserved);
+                    current.preserved.retain(|source| !fresh.contains(source));
+                    current.transport = current.transport.and(&output.transport);
+                    current.sources.extend(output.sources);
+                    if current.role != output.role {
+                        current.role = None;
+                    }
+                }
+            }
+        }
+        let outgoing = positions.into_values().collect::<Vec<_>>();
+        // Compute relationships from before-call values. Whole transport keeps
+        // existing peer facts; only the owning result's declared usability gives
+        // fresh sibling permission. Private bodies supply no caller authority.
+        let fresh = outgoing
+            .iter()
+            .map(|output| output.position.clone())
+            .collect::<BTreeSet<_>>();
+        self.invalidate_storage_refinements(&fresh);
+        let mut pairs = BTreeMap::new();
+        for output in &outgoing {
+            for (old, value) in &self.values {
+                if fresh.contains(old) {
+                    continue;
+                }
+                let supplied_sources = output.sources.iter().collect::<Vec<_>>();
+                let mut forward = if supplied_sources.is_empty() {
+                    Proof::no()
+                } else {
+                    Proof::yes()
+                };
+                let mut reverse = forward.clone();
+                for source in supplied_sources {
+                    forward = forward.and(&self.permission(old, source));
+                    reverse = reverse.and(&self.permission(source, old));
+                    if !output.preserved.contains(source) {
+                        // A fresh child needs peers; an unchanged old owner
+                        // keeps its original one-way permission while retained.
+                        reverse = reverse.and(&self.permission(old, source));
+                    }
+                }
+                forward = forward.and(&output.transport);
+                reverse = reverse.and(&output.transport);
+                if Self::disjoint(value, &output.value) {
+                    forward = Proof::yes();
+                    reverse = Proof::yes();
+                }
+                if output.value.access == Access::Shared {
+                    forward = Proof::yes();
+                }
+                if value.access == Access::Shared {
+                    reverse = Proof::yes();
+                }
+                pairs.insert((old.clone(), output.position.clone()), forward);
+                pairs.insert((output.position.clone(), old.clone()), reverse);
+            }
+        }
+        for left in &outgoing {
+            for right in &outgoing {
+                if left.position == right.position {
+                    continue;
+                }
+                let mut permission = if Self::disjoint(&left.value, &right.value)
+                    || right.value.access == Access::Shared
+                {
+                    Proof::yes()
+                } else if !left.sources.is_empty()
+                    && !right.sources.is_empty()
+                    && left.sources.is_subset(&left.preserved)
+                    && right.sources.is_subset(&right.preserved)
+                {
+                    self.transported_permission(left, right)
+                } else {
+                    Proof::no()
+                };
+                if matches!((&left.role, &right.role),
+                    (Some(held), Some(exercised))
+                    if held.finite() && exercised.finite() && exercised.result())
+                {
+                    permission = Proof::yes();
+                }
+                pairs.insert((left.position.clone(), right.position.clone()), permission);
+            }
+        }
+        let ready = outgoing
+            .iter()
+            .filter(|output| {
+                output.value.access == Access::Exclusive
+                    && matches!(&output.role, Some(role) if role.finite() && role.result())
+            })
+            .map(|output| output.position.clone())
+            .collect::<BTreeSet<_>>();
+        self.storage
+            .retain(|(held, target)| !fresh.contains(held) && !fresh.contains(target));
+        // The producer checked storage availability too, independently of Q.
+        // A returned child may still guard old storage; never grant the inverse.
+        for held in self.values.keys().chain(fresh.iter()) {
+            for target in &ready {
+                self.storage.insert((held.clone(), target.clone()));
+            }
+        }
+        self.permissions
+            .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
+        self.permissions.extend(pairs);
+        for output in outgoing {
+            self.readonly.remove(&output.position);
+            self.values.insert(output.position, output.value);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{
+        Place, PlaceRoot, incoming::Incoming, origins::Owner, parameters::TypeParameter,
+    };
+
+    fn position(n: usize) -> Position {
+        Position::Local(n, vec![])
+    }
+    fn source(n: usize) -> Incoming {
+        Incoming::new(n, vec![]).contents(&[])
+    }
+    fn parameter(n: usize) -> TypeParameter {
+        TypeParameter {
+            owner: Owner::Function(0),
+            index: n,
+        }
+    }
+    fn frame() -> Frame {
+        let mut frame = Frame::default();
+        for n in 0..2 {
+            frame.seed(
+                position(n),
+                super::super::Value {
+                    supply: Supply::real(),
+                    access: Access::Exclusive,
+                    derived: Proof::yes(),
+                    // Overlapping abstract targets can still have checked peer Q.
+                    places: [Place {
+                        root: PlaceRoot::Local(9),
+                        fields: vec![],
+                    }]
+                    .into(),
+                    loans: BTreeSet::new(),
+                    guards: BTreeSet::new(),
+                },
+            );
+        }
+        frame
+            .permissions
+            .insert((position(0), position(1)), Proof::yes());
+        frame
+            .permissions
+            .insert((position(1), position(0)), Proof::yes());
+        frame
+    }
+    fn output(
+        frame: &Frame,
+        destination: usize,
+        port: usize,
+        color: usize,
+        suppliers: BTreeMap<Incoming, BTreeSet<Position>>,
+    ) -> Outgoing {
+        let sources = suppliers
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        Outgoing {
+            position: position(destination),
+            role: Some(BoundaryRole::WholeFamily {
+                port: super::super::Port::Slot(source(port)),
+                parameter: parameter(color),
+                suppliers,
+            }),
+            value: frame.supplied_value(&sources),
+            preserved: sources.clone(),
+            sources,
+            transport: Proof::yes(),
+        }
+    }
+
+    #[test]
+    fn correlation_uses_distinct_supplier_identities_not_physical_diagonal_elision() {
+        for (same_port, different_color, overlapping_groups, expected) in [
+            (false, false, false, Proof::yes()),
+            (true, false, false, Proof::no()),
+            (false, true, false, Proof::no()),
+            (false, false, true, Proof::no()),
+        ] {
+            let mut frame = frame();
+            let groups: BTreeMap<_, _> = [
+                (source(0), [position(0)].into()),
+                (
+                    source(1),
+                    [position(usize::from(!overlapping_groups))].into(),
+                ),
+            ]
+            .into();
+            let left = output(&frame, 10, 0, 0, groups.clone());
+            let right = output(
+                &frame,
+                11,
+                usize::from(!same_port),
+                usize::from(different_color),
+                groups,
+            );
+            frame.invoke(vec![left, right]);
+            assert_eq!(frame.permission(&position(10), &position(11)), expected);
+            assert_eq!(frame.permission(&position(11), &position(10)), expected);
+        }
+    }
+
+    #[test]
+    fn aliased_destinations_do_not_keep_distinct_whole_port_permissions() {
+        let mut frame = frame();
+        let groups: BTreeMap<_, _> = [
+            (source(0), [position(0)].into()),
+            (source(1), [position(1)].into()),
+        ]
+        .into();
+        let first = output(&frame, 10, 0, 0, groups.clone());
+        let alias = output(&frame, 10, 1, 0, groups.clone());
+        let other = output(&frame, 11, 2, 0, groups);
+        frame.invoke(vec![first, alias, other]);
+        assert_eq!(frame.permission(&position(10), &position(11)), Proof::no());
+        assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
+    }
+
+    #[test]
+    fn internal_whole_graph_ancestry_is_preserved_without_a_peer_reset() {
+        let mut frame = frame();
+        frame
+            .permissions
+            .insert((position(1), position(0)), Proof::no());
+        let left = output(&frame, 10, 0, 0, [(source(0), [position(0)].into())].into());
+        let right = output(&frame, 11, 0, 0, [(source(0), [position(1)].into())].into());
+        frame.invoke(vec![left, right]);
+        assert_eq!(frame.permission(&position(10), &position(11)), Proof::yes());
+        assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
+    }
+}

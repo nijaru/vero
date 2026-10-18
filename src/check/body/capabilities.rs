@@ -1,3 +1,4 @@
+mod invocation;
 mod referents;
 mod supply;
 pub(super) use referents::Referent;
@@ -49,6 +50,11 @@ pub(super) struct Frame {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum BoundaryRole {
     Declared(Port),
+    WholeFamily {
+        port: Port,
+        parameter: crate::ir::parameters::TypeParameter,
+        suppliers: BTreeMap<crate::ir::incoming::Incoming, BTreeSet<Position>>,
+    },
     // Continuing storage reached through an opaque incoming family. This is
     // holder eligibility for the same public result minimum, not a DATA port.
     Reachable(crate::ir::incoming::Incoming),
@@ -63,12 +69,19 @@ impl From<Port> for BoundaryRole {
 impl BoundaryRole {
     fn finite(&self) -> bool {
         match self {
-            Self::Declared(port) => port.finite(),
+            Self::Declared(port) | Self::WholeFamily { port, .. } => port.finite(),
             Self::Reachable(source) => Port::Slot(source.clone()).finite(),
         }
     }
     fn result(&self) -> bool {
-        matches!(self, Self::Declared(Port::Result(_)))
+        matches!(
+            self,
+            Self::Declared(Port::Result(_))
+                | Self::WholeFamily {
+                    port: Port::Result(_),
+                    ..
+                }
+        )
     }
 }
 
@@ -626,153 +639,6 @@ impl Frame {
         self.storage.extend(storage);
         if self_storage {
             self.storage.insert((position.clone(), position));
-        }
-    }
-
-    pub fn invoke(&mut self, outgoing: Vec<Outgoing>) {
-        // Uncertain formal destinations can share a candidate address. One
-        // current position retains all their effects, never the last formal's
-        // candidates. Distinct formal ports cannot certify that merged value.
-        let mut positions = BTreeMap::<Position, Outgoing>::new();
-        for mut output in outgoing {
-            output.value.derived = output.value.derived.and(output.value.supply.when_present());
-            match positions.entry(output.position.clone()) {
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(output);
-                }
-                std::collections::btree_map::Entry::Occupied(mut entry) => {
-                    let current = entry.get_mut();
-                    assert_eq!(
-                        current.value.access, output.value.access,
-                        "destination descriptor class"
-                    );
-                    current.value.derived = current.value.derived.and(&output.value.derived);
-                    if output.value.supply.possible {
-                        current.value.places.extend(output.value.places);
-                    }
-                    current.value.loans.extend(output.value.loans);
-                    current.value.guards.extend(output.value.guards);
-                    current.value.supply =
-                        Supply::alternatives([&current.value.supply, &output.value.supply]);
-                    let fresh = current
-                        .sources
-                        .difference(&current.preserved)
-                        .chain(output.sources.difference(&output.preserved))
-                        .cloned()
-                        .collect::<BTreeSet<_>>();
-                    current.preserved.extend(output.preserved);
-                    current.preserved.retain(|source| !fresh.contains(source));
-                    current.transport = current.transport.and(&output.transport);
-                    current.sources.extend(output.sources);
-                    if current.role != output.role {
-                        current.role = None;
-                    }
-                }
-            }
-        }
-        let outgoing = positions.into_values().collect::<Vec<_>>();
-        // Compute relationships from before-call values. Whole transport keeps
-        // existing peer facts; only the owning result's declared usability gives
-        // fresh sibling permission. Private bodies supply no caller authority.
-        let fresh = outgoing
-            .iter()
-            .map(|output| output.position.clone())
-            .collect::<BTreeSet<_>>();
-        self.invalidate_storage_refinements(&fresh);
-        let mut pairs = BTreeMap::new();
-        for output in &outgoing {
-            for (old, value) in &self.values {
-                if fresh.contains(old) {
-                    continue;
-                }
-                let supplied_sources = output.sources.iter().collect::<Vec<_>>();
-                let mut forward = if supplied_sources.is_empty() {
-                    Proof::no()
-                } else {
-                    Proof::yes()
-                };
-                let mut reverse = forward.clone();
-                for source in supplied_sources {
-                    forward = forward.and(&self.permission(old, source));
-                    reverse = reverse.and(&self.permission(source, old));
-                    if !output.preserved.contains(source) {
-                        // A fresh child needs peers; an unchanged old owner
-                        // keeps its original one-way permission while retained.
-                        reverse = reverse.and(&self.permission(old, source));
-                    }
-                }
-                forward = forward.and(&output.transport);
-                reverse = reverse.and(&output.transport);
-                if Self::disjoint(value, &output.value) {
-                    forward = Proof::yes();
-                    reverse = Proof::yes();
-                }
-                if output.value.access == Access::Shared {
-                    forward = Proof::yes();
-                }
-                if value.access == Access::Shared {
-                    reverse = Proof::yes();
-                }
-                pairs.insert((old.clone(), output.position.clone()), forward);
-                pairs.insert((output.position.clone(), old.clone()), reverse);
-            }
-        }
-        for left in &outgoing {
-            for right in &outgoing {
-                if left.position == right.position {
-                    continue;
-                }
-                let mut permission = if Self::disjoint(&left.value, &right.value)
-                    || right.value.access == Access::Shared
-                {
-                    Proof::yes()
-                } else if !left.sources.is_empty()
-                    && !right.sources.is_empty()
-                    && left.sources.is_subset(&left.preserved)
-                    && right.sources.is_subset(&right.preserved)
-                {
-                    left.sources
-                        .iter()
-                        .fold(left.transport.and(&right.transport), |proof, held| {
-                            right.sources.iter().fold(proof, |proof, exercised| {
-                                proof.and(&self.permission(held, exercised))
-                            })
-                        })
-                } else {
-                    Proof::no()
-                };
-                if matches!((&left.role, &right.role),
-                    (Some(held), Some(exercised))
-                    if held.finite() && exercised.finite() && exercised.result())
-                {
-                    permission = Proof::yes();
-                }
-                pairs.insert((left.position.clone(), right.position.clone()), permission);
-            }
-        }
-        let ready = outgoing
-            .iter()
-            .filter(|output| {
-                output.value.access == Access::Exclusive
-                    && matches!(&output.role, Some(role) if role.finite() && role.result())
-            })
-            .map(|output| output.position.clone())
-            .collect::<BTreeSet<_>>();
-        self.storage
-            .retain(|(held, target)| !fresh.contains(held) && !fresh.contains(target));
-        // The producer checked storage availability too, independently of Q.
-        // A returned child may still guard old storage; never grant the inverse.
-        for held in self.values.keys().chain(fresh.iter()) {
-            for target in &ready {
-                self.storage.insert((held.clone(), target.clone()));
-            }
-        }
-        self.permissions
-            .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
-        self.permissions.extend(pairs);
-        for output in outgoing {
-            self.readonly.remove(&output.position);
-            self.values.insert(output.position, output.value);
         }
     }
 

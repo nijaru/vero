@@ -119,6 +119,9 @@ pub(super) struct Input {
     pub storage: Option<InputStorage>,
     pub supply: Supply,
     pub inactive: bool,
+    // An absent enclosing reference has no destination. In contrast, an absent
+    // payload inside a reachable slot can still be populated by this call.
+    pub address_absent: bool,
     pub derived: crate::check::authority::proof::Proof,
 }
 
@@ -185,6 +188,7 @@ impl FunctionChecker<'_> {
                     .as_ref()
                     .expect("checked referent contents")
             });
+            let address_absent = state.absent;
             let borrowing = &state.borrowing;
             let actual = self
                 .inference
@@ -219,6 +223,7 @@ impl FunctionChecker<'_> {
                     family_graph: Some(graph),
                     supply,
                     inactive,
+                    address_absent,
                     derived: crate::check::authority::proof::Proof::no(),
                 });
                 continue;
@@ -308,6 +313,7 @@ impl FunctionChecker<'_> {
                 storage,
                 supply,
                 inactive: absent,
+                address_absent,
                 derived,
             });
         }

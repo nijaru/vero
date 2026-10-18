@@ -33,6 +33,7 @@ impl FunctionChecker<'_> {
     pub(super) fn bind_pattern(
         &mut self,
         pattern: ResolvedPattern,
+        source_ty: &ir::Ty,
         borrowing: &Borrowing,
         place: Option<&Place>,
     ) -> Result<Vec<ir::PatternBinding>> {
@@ -43,6 +44,7 @@ impl FunctionChecker<'_> {
                 .copied()
                 .map(Component::Field)
                 .collect();
+            let source = self.program.component_type(source_ty, &components);
             let borrowing = if binding.passing.borrowed() {
                 let mut place = place.expect("borrowed pattern storage").clone();
                 place.fields.extend(components.iter().cloned());
@@ -64,6 +66,17 @@ impl FunctionChecker<'_> {
                 borrowing
             };
             let ty = self.typing.local(binding.local).clone();
+            if binding.passing.borrowed() {
+                let ir::Ty::Reference {
+                    origin, referent, ..
+                } = &ty
+                else {
+                    unreachable!("borrowed pattern binding")
+                };
+                self.inference.witness_type(self.program, referent, *origin);
+            } else {
+                self.relate_reference_validity(&source, &ty);
+            }
             if ty.borrow().is_some() {
                 self.retain_origin_evidence(&ty, &borrowing, true);
                 self.require_type(&ty, binding.span)?;
@@ -106,7 +119,7 @@ impl FunctionChecker<'_> {
         if !continuing {
             return Ok(ir::Stmt::Expr(value));
         }
-        let bindings = self.bind_pattern(facts.pattern, &value.borrowing, None)?;
+        let bindings = self.bind_pattern(facts.pattern, &value.ty, &value.borrowing, None)?;
         self.consume_temporary(&value);
         for binding in bindings.iter().filter(|binding| !binding.discard) {
             if self

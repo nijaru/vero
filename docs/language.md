@@ -162,7 +162,9 @@ Finite whole-family outputs retain every declaration-compatible occurrence of th
 same formal type parameter.
 Changing-source branches are supported; T and U remain distinct even when their
 closed types coincide. Producer-checked result promises supply ready result peers
-and Slot-to-Result access, not inverse access to continuing slots. A private field
+and Slot-to-Result access, not general inverse access to continuing slots. Within
+the opaque whole-value subset, affine source correlation also preserves peers
+through distinct whole-T outputs/slots; it does not apply to a returned borrow of T. A private field
 layout does not narrow retention; discarding one result may leave the other dependent
 on either original supplier. Readonly Copy inputs retain their access clamp.
 Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-value
@@ -171,10 +173,14 @@ record, sum-payload, and List carriers. Cleanup checks the current owned occurre
 and real storage loans, preserves checked call dependencies, and still runs known
 hooks and remaining fields in order. A generic Unit-returning call may publish loans
 through its inputs; ending its argument owner does not release those surviving loans.
-Variant/element family **output and publication** routes still reject T010; pure
-owned disposal does not remove those limits or qualify the full Pool/Lease witness.
-Generic whole replacement can also use checked replace/swap within the supported
-family transport rules.
+Supplier-backed finite variant family output and publication are supported,
+including conditional absence, error propagation, and aliased alternative destinations.
+A current-syntax Result-based Pool/Lease implementation has native coverage for
+checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
+resource without releasing its backing loan. This does not execute the design-only
+Option specimen or implement redesigned matching. Repeated/element output routes
+and outputs without a declaration-compatible supplier still reject T010.
+Generic whole replacement can also use checked replace/swap within these limits.
 
 Current recursive function cycles must preserve type instantiations. Finite type-
 changing cycles are conservatively rejected too. This is not the intended language
@@ -403,8 +409,8 @@ slot. Storage guards are checked separately from access permissions. Finite cond
 joins preserve whether a guard-holder and target can coexist, including a returned
 parent versus a child stored only on the opposite branch. A new borrowed-slot load
 adds its guard unconditionally; it cannot reuse that earlier absence guarantee.
-General collection exclusive elements, recursive borrowed schemas, and generic
-variant/element family routes remain restricted. Current implementation rationale is in
+General collection exclusive elements, recursive borrowed schemas, repeated family
+routes, and source-less family outputs remain restricted. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include
@@ -450,7 +456,11 @@ Current matching differs materially from the redesigned value/reference model:
 
 Use `match mut *reference` to select a referent rather than guessing descriptor-slot
 intent. Consuming reference descriptors or affine borrowed storage rejects. Current
-plain reference matching does not yet support scalar payload lending. Nested record
+plain reference matching does not yet support scalar payload lending. Generic bodies
+freeze their Copy-or-lend choice before specialization: an unbounded T payload can
+be lent even when a particular instance substitutes a Copy scalar. Newly borrowed
+patterns retain type-validity evidence; transferred reference patterns use the same
+checked validity-region relation as ordinary reference coercion. Nested record
 patterns inherit the chosen mode; custom Drop prevents consuming decomposition.
 Discarded components and consuming catchalls use immediate disposal as described above.
 
@@ -652,8 +662,8 @@ Drop implementations may bind nominal type and origin parameters and must cover
 all nominal instantiations under exactly the nominal requirements, with an independent
 elided receiver origin. Conditional/specialized implementations are unsupported.
 Closed generic hooks are instantiated for supported types and follow the same
-whole-value cleanup rules. Variant/element family transport limits above also apply
-to hook interfaces.
+whole-value cleanup rules, including supplier-backed finite variant publication.
+Repeated/element and source-less family transport limits above also apply to hook interfaces.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
@@ -670,7 +680,7 @@ one. Generated field cleanup does not dereference plain descriptors. Finite shar
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. General exclusive element/recursive borrowed
-schemas and generic Drop of variant/element families remain limited as described above. Current detailed
+schemas and repeated/source-less family transport remain limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
@@ -703,13 +713,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; generic `Pool[T]`/`Lease` still reaches the variant/element family-lineage limit |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA and repeated/source-less family outputs remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Variant/element family output and publication, bounded partial field transfer and exact repair |
+| Generic ownership | Repeated/element and source-less family output/publication, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop of variant/element families still hits family-lineage limits. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication; repeated and source-less family outputs remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments and explicit argument-slot pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

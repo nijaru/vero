@@ -121,7 +121,7 @@ impl FunctionChecker<'_> {
         let mut family_writes = vec![];
         let mut family_result = Borrowing::default();
         for input in &inputs {
-            if input.writable && input.family_graph.is_some() {
+            if input.writable && !input.address_absent && input.family_graph.is_some() {
                 let storage = input.storage.as_ref().ok_or_else(|| {
                     Diagnostic::new(
                         span,
@@ -130,7 +130,8 @@ impl FunctionChecker<'_> {
                     )
                 })?;
                 let targets = self.physical(&storage.destination);
-                if targets.len() != 1
+                if !self.loans.exact_address(&storage.destination)
+                    || targets.len() != 1
                     || targets.iter().any(|target| {
                         target
                             .fields
@@ -153,16 +154,14 @@ impl FunctionChecker<'_> {
                     span,
                     &mut family_outgoing,
                 )?;
-                family_writes.push((
-                    storage.destination.clone(),
-                    storage.component.clone(),
-                    graph,
-                ));
+                let mut target = targets.into_iter().next().expect("one family destination");
+                target.fields.extend_from_slice(&storage.component);
+                family_writes.push((target, graph, false));
             }
         }
         let mut stored = vec![];
         for input in &inputs {
-            if !input.writable || input.family_graph.is_some() {
+            if !input.writable || input.address_absent || input.family_graph.is_some() {
                 continue;
             }
             let Some(storage) = &input.storage else {
@@ -373,12 +372,9 @@ impl FunctionChecker<'_> {
                 let mut borrowing = crate::ir::borrowing::Borrowing::default();
                 borrowing.insert(vec![], [root]);
                 borrowing.locate(&[], [position]);
-                writes.push((
-                    target,
-                    store.path.clone(),
-                    borrowing,
-                    store.access == Access::Shared,
-                ));
+                let mut destination = target;
+                destination.fields.extend_from_slice(&store.path);
+                writes.push((destination, borrowing, store.access == Access::Shared));
             }
         }
         let mut result = family_result;
@@ -443,14 +439,23 @@ impl FunctionChecker<'_> {
             result.locate(&path, [position]);
         }
         outgoing.extend(reachable.outgoing);
+        let mut stores = family_writes;
+        stores.extend(writes);
+        stores.extend(reachable.writes);
+        // These are alternatives of one invocation, not ordered assignments.
+        // Family outputs have distinct virtual positions even when their
+        // captured physical destinations alias. Include ordinary/hidden writes
+        // and ancestor/descendant overlaps, not just identical family ports.
+        for index in 0..stores.len() {
+            for previous in 0..index {
+                if stores[index].0.overlaps(&stores[previous].0) {
+                    stores[index].2 = true;
+                    stores[previous].2 = true;
+                }
+            }
+        }
         self.capabilities.invoke(outgoing);
-        for (target, path, graph) in family_writes {
-            self.store_contents(&target, &path, &graph, false, span)?;
-        }
-        for (target, path, borrowing, weak) in writes {
-            self.store_contents(&target, &path, &borrowing, weak, span)?;
-        }
-        for (target, graph, weak) in reachable.writes {
+        for (target, graph, weak) in stores {
             self.store_contents(&target, &[], &graph, weak, span)?;
         }
         // Freeze addresses before stores; widen shape afterwards so transported
@@ -478,6 +483,9 @@ impl FunctionChecker<'_> {
             borrowing::{Exposure, FamilyContract},
             capabilities::Position,
         };
+        let Ty::Parameter(parameter) = ty else {
+            unreachable!("whole-family formal type")
+        };
         let suppliers = crate::check::families::suppliers(self.program, function, ty);
         let candidates = inputs
             .iter()
@@ -493,14 +501,12 @@ impl FunctionChecker<'_> {
             ));
         }
         if !port.finite()
-            || matches!(&port, crate::ir::capabilities::Port::Result(path) if path.iter().any(|part| matches!(part, crate::ir::borrowing::Component::Variant(_))))
             || candidates.iter().any(|input| {
                 input.source.route.iter().any(|step| {
                     matches!(
                         step,
                         crate::ir::incoming::Step::Component(
                             crate::ir::borrowing::Component::Element
-                                | crate::ir::borrowing::Component::Variant(_)
                         )
                     )
                 })
@@ -509,7 +515,7 @@ impl FunctionChecker<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "variant or repeated family call lineage is not yet supported",
+                "repeated family call lineage is not yet supported",
             ));
         }
         // Capture every declaration-compatible graph before any output or slot
@@ -525,7 +531,7 @@ impl FunctionChecker<'_> {
             span,
         });
         let mut captured: Option<Borrowing> = None;
-        for input in candidates {
+        for input in &candidates {
             let mut graph = input
                 .family_graph
                 .as_ref()
@@ -554,13 +560,32 @@ impl FunctionChecker<'_> {
             .map(|(path, _)| path.to_vec())
             .collect::<Vec<_>>()
         {
-            let sources = graph.positions_at(&path).cloned().collect();
+            let suppliers = candidates
+                .iter()
+                .map(|input| {
+                    (
+                        input.source.clone(),
+                        input
+                            .family_graph
+                            .as_ref()
+                            .expect("family supplier")
+                            .positions_at(&path)
+                            .cloned()
+                            .collect::<BTreeSet<_>>(),
+                    )
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let sources = suppliers.values().flatten().cloned().collect();
             let position = Position::FamilyOutput(span, port.clone(), path.clone());
             // DATA/guards/retention conjoin suppliers. Ready result peers come
             // from the public invocation minimum, not copied private source Q.
             outgoing.push(super::capabilities::Outgoing {
                 position: position.clone(),
-                role: Some(port.clone().into()),
+                role: Some(super::capabilities::BoundaryRole::WholeFamily {
+                    port: port.clone(),
+                    parameter: *parameter,
+                    suppliers,
+                }),
                 value: self.capabilities.supplied_value(&sources),
                 preserved: sources.clone(),
                 sources,

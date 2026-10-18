@@ -62,7 +62,12 @@ impl FunctionChecker<'_> {
             {
                 let port = Port::Result(path.clone());
                 if let ir::borrowing::Leaf::Family(parameter) = leaf {
-                    families.push((port, parameter, value.family(&path).cloned()));
+                    families.push((
+                        port,
+                        parameter,
+                        value.family(&path).cloned(),
+                        !value.presence.may_contain(&path),
+                    ));
                     continue;
                 }
                 let leaf = leaf.ty();
@@ -87,52 +92,9 @@ impl FunctionChecker<'_> {
         // parameter's current pointer. Taking or rebinding that pointer cannot
         // erase obligations in the storage supplied on entry.
         for (source, leaf) in self.program.writable_slots(self.function) {
-            if let ir::Ty::Parameter(parameter) = leaf {
-                let family = if let Some((address, path)) = source.storage() {
-                    self.seed_incoming(&address);
-                    self.incoming_contents[&address].family(&path).cloned()
-                } else {
-                    let path = source
-                        .route
-                        .iter()
-                        .map(|step| {
-                            let ir::incoming::Step::Component(component) = step else {
-                                unreachable!("family slot")
-                            };
-                            component.clone()
-                        })
-                        .collect::<Vec<_>>();
-                    self.states[&source.parameter]
-                        .borrowing
-                        .family(&path)
-                        .cloned()
-                };
-                families.push((Port::Slot(source), parameter, family));
-                continue;
-            }
-            let port = Port::Slot(source.clone());
-            if self.requires_shared_data(&port, &leaf) {
-                shared_minima.insert(port);
-            }
-            if leaf.borrow().expect("declared caller descriptor").1 == ir::loans::Access::Exclusive
-            {
-                exclusive.insert(Port::Slot(source.clone()));
-            }
-            let positions = if let Some((address, path)) = source.storage() {
+            let (contents, path) = if let Some((address, path)) = source.storage() {
                 self.seed_incoming(&address);
-                if self.incoming_contents[&address]
-                    .presence
-                    .contains_always(&path)
-                {
-                    present.insert(Port::Slot(source.clone()));
-                }
-                if !self.incoming_contents[&address].presence.may_contain(&path) {
-                    absent.insert(Port::Slot(source.clone()));
-                }
-                self.incoming_contents[&address]
-                    .positions_at(&path)
-                    .cloned()
-                    .collect()
+                (&self.incoming_contents[&address], path)
             } else {
                 let state = &self.states[&source.parameter];
                 assert!(
@@ -149,15 +111,29 @@ impl FunctionChecker<'_> {
                         component.clone()
                     })
                     .collect::<Vec<_>>();
-                if state.borrowing.presence.contains_always(&path) {
-                    present.insert(Port::Slot(source.clone()));
-                }
-                if !state.borrowing.presence.may_contain(&path) {
-                    absent.insert(Port::Slot(source.clone()));
-                }
-                state.borrowing.positions_at(&path).cloned().collect()
+                (&state.borrowing, path)
             };
-            frame.insert(Port::Slot(source), positions);
+            let port = Port::Slot(source);
+            let missing = !contents.presence.may_contain(&path);
+            if let ir::Ty::Parameter(parameter) = leaf {
+                families.push((port, parameter, contents.family(&path).cloned(), missing));
+                continue;
+            }
+            let positions = contents.positions_at(&path).cloned().collect();
+            if contents.presence.contains_always(&path) {
+                present.insert(port.clone());
+            }
+            if missing {
+                absent.insert(port.clone());
+            }
+            if self.requires_shared_data(&port, &leaf) {
+                shared_minima.insert(port.clone());
+            }
+            if leaf.borrow().expect("declared caller descriptor").1 == ir::loans::Access::Exclusive
+            {
+                exclusive.insert(port.clone());
+            }
+            frame.insert(port, positions);
         }
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
         // Finite exclusive ports promise conditional DATA and qualified
@@ -203,11 +179,22 @@ impl FunctionChecker<'_> {
                 });
             }
         }
-        for (port, parameter, family) in families {
+        for (port, parameter, family, missing) in families {
             use crate::check::authority::{Access, Requirement, proof::Proof};
-            let valid = family.as_ref().map_or_else(Proof::no, |family| {
-                crate::check::families::ownership(self.program, self.function, parameter, family)
-            });
+            // Lineage is conditional on this occurrence existing. Only current
+            // typed shape, never missing metadata, can discharge an absent port.
+            let valid = if missing {
+                Proof::yes()
+            } else {
+                family.as_ref().map_or_else(Proof::no, |family| {
+                    crate::check::families::ownership(
+                        self.program,
+                        self.function,
+                        parameter,
+                        family,
+                    )
+                })
+            };
             if valid != Proof::no() {
                 outcome
                     .families
@@ -234,16 +221,8 @@ impl FunctionChecker<'_> {
         self.consume_temporary(value);
         let mut error = Borrowing::default();
         let projected = value.borrowing.project(Component::Variant(1));
-        error
-            .presence
-            .embed(Component::Variant(1), &projected.presence);
+        error.embed(Component::Variant(1), &projected);
         error.presence.select(&[], 1);
-        for (path, roots) in projected.components() {
-            let mut result_path = vec![Component::Variant(1)];
-            result_path.extend_from_slice(path);
-            error.insert(result_path.clone(), roots.iter().copied());
-            error.locate(&result_path, projected.positions_at(path).cloned());
-        }
         let result = self.cleanup_edge(0, span, &error, &Default::default(), (0, 0));
         self.restore(previous);
         result.map(|_| ())

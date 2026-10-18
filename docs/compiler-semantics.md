@@ -211,9 +211,13 @@ invented DATA.
 One Frame invocation applies ordinary, family and reachable roles together, followed
 by stores and final shape invalidation. A reachable boundary role identifies continuing
 holder eligibility for the finite result minimum, not a fabricated DATA Port or
-callee output annotation. Aliased destinations combine suppliers; overwritten current
-roles lose refinements without retargeting old loaded values. Element/coarse destinations
-remain unsupported. This bounded reconstruction does not complete interface-only DATA
+callee output annotation. All physical write destinations and component paths are
+captured before invocation. Overlapping family, ordinary, and reachable writes
+are applied weakly, retaining every alternative and old value rather than letting
+the last modeled write erase a supplier. This includes ancestor/descendant overlaps:
+virtual family output positions alone do not identify physical aliases. Overwritten
+current roles lose refinements without retargeting old loaded values. Element/coarse
+family and hidden destinations remain unsupported. This bounded reconstruction does not complete interface-only DATA
 or the readiness argument for future projection/trait/callable effects.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
@@ -228,12 +232,27 @@ Unknown T projection, traits and callable operations remain outside this closure
 Callers freeze supplier graphs before stores, conjoin DATA and retain all guards,
 then construct output roles through ordinary invocation. Result peers and
 Slot-to-Result minima come from the checked public promise; raw supplier Q copying
-cannot establish them. Continuing slots do not gain inverse permission or an
-independent readiness promise. `Fact::Family` now certifies a port/exposure contract,
-not one selected incoming identity. Publication grounds its dependencies across
-every exit; source order and recursive cycles cannot bootstrap a promise.
-Weak stores preserve family subtree evidence along with concrete descriptors.
-Variant/Element family output lineage remains unsupported.
+cannot establish them. Ordinary continuing slots gain no blanket inverse permission
+or readiness promise. Whole-family roles retain supplier groups keyed by formal
+Incoming identity. For distinct finite whole-T ports of the same rigid callee
+parameter, checked affine acquisition forbids reusing one incoming whole occurrence
+in coexisting destinations; Copy duplication exposes no exercisable exclusive
+owned frontier. `body/capabilities/invocation.rs` therefore preserves Q over distinct
+supplier groups, excluding same-group pairs only across those whole ports. It keeps
+physical diagonals contributed by distinct groups, internal same-port ancestry,
+other type-parameter colors, guards, and ordinary borrowed-result rules unchanged.
+This is the bounded whole-operation correlation, not independent slot havoc or a
+claim about future projections/traits/callables.
+
+`Fact::Family` certifies conditional whole lineage for a port/exposure, not one
+selected incoming identity or physical presence. Publication checks the current
+result or original caller destination on every exit. Verified typed absence discharges
+that occurrence; missing metadata does not. Error propagation embeds the entire
+selected graph, including families and prior call dependencies. Source order and
+recursive cycles cannot bootstrap a promise. Caller inputs distinguish an absent
+enclosing address from an empty payload in reachable storage: the latter may be
+populated. Supplier-backed finite variants are supported; repeated/Element outputs
+and source-less family factories remain outside this representation.
 Unknown non-Copy destruction is a checked leaf operation within that whole-value
 closure. `check/families.rs` shares the ownership proof with outgoing publication:
 require the expected rigid parameter, nonempty declaration-compatible alternatives,
@@ -775,7 +794,10 @@ get inferred outer origins like ordinary local bindings. Variant patterns use
 the same projections relative to the selected payload: read leaves choose
 Copy/shared access, move leaves take, and mutable leaves borrow exclusively.
 Borrowed leaves address original scrutinee storage, not intermediate descriptor
-slots. Consuming patterns reject custom Drop at every destructured record node;
+slots, and record the same checked referent-type validity witness as explicit
+borrowing. Transferred descriptors relate their original projected source type to
+the opened binding using ordinary reference-coercion validity rules; copying or
+moving a descriptor does not manufacture a new borrow witness. Consuming patterns reject custom Drop at every destructured record node;
 an undestructured named leaf may own a type with Drop. Lowering relocates every
 consuming leaf before disabling aggregate cleanup. Each leaf explicitly records
 whether it is named or discarded. Discarded leaves expire in recursive declaration-

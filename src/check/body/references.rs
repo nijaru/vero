@@ -290,6 +290,28 @@ impl FunctionChecker<'_> {
             })
     }
 
+    pub(super) fn relate_reference_validity(&mut self, source: &Ty, expected: &Ty) {
+        if let Ty::Reference {
+            origin: supplied,
+            referent,
+            ..
+        } = source
+            && referent.has_parameters()
+            && let Some((required, _)) = expected.borrow()
+            && !self.inference.type_outlives(
+                self.program,
+                referent,
+                required,
+                &self.program.signatures[self.function],
+            )
+        {
+            // Relate the source's checked opaque-type validity region only
+            // when that witness is needed. Concrete descriptor contents may
+            // have stronger lifetimes than their old standalone type spelling.
+            self.inference.require(*supplied, required);
+        }
+    }
+
     pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
             self.require_type(&value.ty, value.span)?;
@@ -307,25 +329,7 @@ impl FunctionChecker<'_> {
             ));
         }
         self.expect(&value, expected)?;
-        if let Ty::Reference {
-            origin: supplied,
-            referent,
-            ..
-        } = &value.ty
-            && referent.has_parameters()
-            && let Some((required, _)) = expected.borrow()
-            && !self.inference.type_outlives(
-                self.program,
-                referent,
-                required,
-                &self.program.signatures[self.function],
-            )
-        {
-            // Relate the source's checked opaque-type validity region only
-            // when that witness is needed. Concrete descriptor contents may
-            // have stronger lifetimes than their old standalone type spelling.
-            self.inference.require(*supplied, required);
-        }
+        self.relate_reference_validity(&value.ty, expected);
         // Retain the destination's raw variables before later constraints can
         // resolve them. This does not equate a standalone source descriptor.
         self.retain_origin_evidence(expected, &value.borrowing, true);

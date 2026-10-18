@@ -101,7 +101,7 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern, consuming)?;
-            let bindings = if let (Some(tag), Some(_)) = (tag, &payload) {
+            let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
                     place.fields.push(tag.component());
@@ -112,11 +112,11 @@ impl FunctionChecker<'_> {
                 let borrowing = self
                     .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
                     .project(tag.component());
-                self.bind_pattern(pattern, &borrowing, payload_place.as_ref())?
+                self.bind_pattern(pattern, payload, &borrowing, payload_place.as_ref())?
             } else if tag.is_none() {
                 // Only consuming catchalls bind: the whole owner, not an
                 // arbitrarily selected or copied payload.
-                self.bind_pattern(pattern, &value.borrowing, None)?
+                self.bind_pattern(pattern, &value.ty, &value.borrowing, None)?
             } else {
                 Vec::new()
             };

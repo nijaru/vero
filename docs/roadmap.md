@@ -23,8 +23,11 @@ The current order is:
    Pool/Lease borrowing-resource witness. Basic unknown-T discard, chooser, overwrite,
    and supported record/sum/List disposal now work in the whole-value subset, with
    real hidden Drop publication. Parameterized inherent impls and generic Drop are
-   implemented. Variant/element family output and publication still block the generic
-   Pool/Lease form; ordinary disposal does not complete that witness.
+   implemented. Supplier-backed finite variant publication and a current-syntax
+   Result-based Pool/Lease round trip now have source/native coverage, including
+   borrowed resources and getters. Repeated/element outputs, source-less family
+   factories, and the wider interface-only DATA boundary remain unfinished; the
+   design-only Option specimen and redesigned matching are not thereby delivered.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
    ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -168,8 +171,8 @@ results, and bounded borrowed-resource publication. Conformance owns its exact s
 and exclusions; it does not check source patterns/captures or execute arbitrary hooks,
 and passing it is not a source/native qualification or a soundness proof.
 
-Finish the production acquisition/call/cleanup slice, including remaining generic
-family publication and Pool/Lease. Keep the small model as an independent oracle for concrete transition
+Finish the production acquisition/call/cleanup slice beyond its bounded finite
+family and Result-based Pool/Lease coverage. Keep the small model as an independent oracle for concrete transition
 risks rather than expanding it into another source checker or production evaluator.
 Counterexamples can revise the core contract; source acquisition and complete
 hidden-destruction effects still require compiler qualification.
@@ -184,9 +187,11 @@ publishing a ready borrowed resource from Drop does not compose cheaply, revise 
 contract before widening the cleanup slice. The non-generic field-publication form is
 qualified by `tests/exclusive_drop.rs`: a carrier moves its ready descriptor field
 into a target slot, the target retains the backing loan, and moving or mutating the
-backing owner while the target survives rejects. The full `Pool[T]`/`Lease['p,T]`
-witness now has generic Drop, but its enum/variant carrier still reaches the
-family-lineage boundary; do not claim the generic gate until that case is qualified.
+backing owner while the target survives rejects. `tests/family_variants.rs` now
+qualifies a Result-based `Pool[T]`/`Lease['p,T]` through checkout, shared/exclusive
+getters, detachment, borrowed-resource return, and final destruction. It also checks
+backing-loan and getter-storage negatives. That current-syntax route does not execute
+the Option design specimen or qualify repeated/source-less family effects.
 
 Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
@@ -204,7 +209,7 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-the full hidden-effect boundary, variant/element family publication, or redesigned matching.
+the full hidden-effect boundary, repeated/source-less family publication, or redesigned matching.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -219,9 +224,10 @@ Generic discard, chooser, replacement, and supported carrier disposal now execut
 with unknown non-Copy T. Checked family-leaf consumption shares outgoing provenance
 proofs; the caller's actual graphs account for hidden destruction writes. Preserve
 that boundary while completing interface-only DATA and hidden effects beyond bounded
-finite reconstruction, then extend family/result envelopes to variant/repeated output
-and publication. Qualify container error recovery and Pool/Lease without Copy/static
-workarounds. Carry readiness, real dependencies, and correlated affine permutations
+finite reconstruction. Finite variant outputs, error propagation, aliased publication,
+and the Result-based Pool/Lease route now work without Copy/static workarounds.
+Extend family/result envelopes to repeated outputs and source-less factories, and
+qualify broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
@@ -307,8 +313,8 @@ a source/native change.
 
 Parameterized inherent implementations and generic Drop are implemented, including
 mixed type/origin binders, inherited method parameters, closed instantiations of
-generic owners, and per-instantiation cleanup hooks. Generic Drop of variant/element
-families still reaches the family-lineage boundary. Parameterized implementation
+generic owners, and per-instantiation cleanup hooks. Generic Drop supports finite
+variant family publication; repeated and source-less family outputs remain restricted. Parameterized implementation
 bounds, coherent traits, ordinary associated types, and origin-indexed families
 remain. Implement those with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds
