@@ -190,15 +190,20 @@ fn partial_extraction_keeps_sibling_destructor_obligations() {
         .borrow("parent", Place::root(n), Permission::Exclusive, None)
         .unwrap();
     let loan = state.descriptor(parent);
+    let guard = state
+        .wrap("sibling guard", &[parent], Form::DropRecord)
+        .unwrap();
+    let empty = state.bind(Value::record("empty", vec![]), false);
+    let pair = state.wrap("pair", &[empty, guard], Form::Record).unwrap();
+    let pair = state.var(&Place::root(pair)).unwrap();
     let child = state
         .borrow("view", Place::root(n), Permission::Shared, Some(loan))
         .unwrap();
     let view = state.wrap("owned view", &[child], Form::Record).unwrap();
     state.destroy(child).unwrap();
-    let guard = state
-        .wrap("sibling guard", &[parent], Form::DropRecord)
-        .unwrap();
-    let pair = state.wrap("pair", &[view, guard], Form::Record).unwrap();
+    // A narrow installation is legal while the sibling guard is suspended;
+    // acquiring that guard or the whole pair would not be.
+    state.replace(&Place::root(pair).field(0), view).unwrap();
     let result = state.hold_result(&Place::root(pair).field(0)).unwrap();
     assert_eq!(state.unwind_to(1, &[]), Err(Error::Conflict));
     assert!(!state.events.contains(&Event::Hook("sibling guard")));
@@ -476,14 +481,17 @@ fn prepared_operands_retain_dependencies_not_caller_authority() {
     let loan = state.descriptor(parent);
     let call = state.begin_call();
     state.reserve(call, Place::root(n), Some(loan)).unwrap();
-    state.prepare_owned(call, &Place::root(parent)).unwrap();
-    // Activation authority for the owning input must not erase the conflicting
-    // reservation in that same call: parent and child cannot both be usable.
-    assert_eq!(state.activate(call), Err(Error::Conflict));
+    // The pending child reservation suspends its parent even before activation;
+    // call preparation cannot transport that parent as another owned operand.
+    assert_eq!(
+        state.prepare_owned(call, &Place::root(parent)),
+        Err(Error::Conflict)
+    );
+    assert!(state.initialized(&Place::root(parent)));
 }
 
 #[test]
-fn local_descriptor_transport_does_not_launder_suspended_generic_inputs() {
+fn suspended_carriers_reject_acquisition_but_plain_cleanup_preserves_children() {
     for form in [Form::Record, Form::DropRecord, Form::Opaque] {
         let mut state = State::new();
         let n = state.bind(Value::scalar("n"), true);
@@ -491,6 +499,7 @@ fn local_descriptor_transport_does_not_launder_suspended_generic_inputs() {
             .borrow("parent", Place::root(n), Permission::Exclusive, None)
             .unwrap();
         let parent_loan = state.descriptor(parent);
+        let value = state.wrap("unknown owned value", &[parent], form).unwrap();
         let child = state
             .borrow(
                 "child",
@@ -499,12 +508,7 @@ fn local_descriptor_transport_does_not_launder_suspended_generic_inputs() {
                 Some(parent_loan),
             )
             .unwrap();
-        let relocated = state.acquire(&Place::root(parent)).unwrap();
-        assert_eq!(state.descriptor(relocated), parent_loan);
-        assert_eq!(state.owning_input(relocated), Err(Error::Conflict));
-        let value = state
-            .wrap("unknown owned value", &[relocated], form)
-            .unwrap();
+        assert_eq!(state.acquire(&Place::root(value)), Err(Error::Conflict));
         assert_eq!(state.owning_input(value), Err(Error::Conflict));
         if matches!(form, Form::Record) {
             state.destroy(value).unwrap(); // Plain descriptor cleanup never dereferences.
@@ -728,29 +732,65 @@ fn drop_publication_rejects_unusable_destinations_and_non_drop_carriers() {
 
 #[test]
 fn owned_entry_points_share_the_same_ready_acquisition_check() {
-    let mut state = State::new();
-    let hole = state.bind(Value::affine("hole"), false);
-    let extracted = state.acquire(&Place::root(hole)).unwrap();
-    assert_eq!(state.acquire(&Place::root(hole)), Err(Error::Uninitialized));
-    assert_eq!(state.var(&Place::root(hole)), Err(Error::Uninitialized));
-    assert_eq!(
-        state.hold_result(&Place::root(hole)),
-        Err(Error::Uninitialized)
-    );
-    assert_eq!(
-        state.wrap("aggregate", &[hole], Form::Record),
-        Err(Error::Uninitialized)
-    );
-    let call = state.begin_call();
-    assert_eq!(
-        state.prepare_owned(call, &Place::root(hole)),
-        Err(Error::Uninitialized)
-    );
-    let target = state.bind(Value::scalar("target"), true);
-    assert_eq!(
-        state.replace(&Place::root(target), hole),
-        Err(Error::Uninitialized)
-    );
-    assert!(state.initialized(&Place::root(target)));
-    state.destroy(extracted).unwrap();
+    type Entry = fn(&mut State, state::Root, state::Root) -> Result<(), Error>;
+    let entries: [(&str, Entry); 6] = [
+        ("binding", |s, value, _| {
+            s.acquire(&Place::root(value)).map(|_| ())
+        }),
+        ("writable binding", |s, value, _| {
+            s.var(&Place::root(value)).map(|_| ())
+        }),
+        ("result", |s, value, _| {
+            s.hold_result(&Place::root(value)).map(|_| ())
+        }),
+        ("aggregate", |s, value, _| {
+            s.wrap("aggregate", &[value], Form::Record).map(|_| ())
+        }),
+        ("call", |s, value, _| {
+            let call = s.begin_call();
+            s.prepare_owned(call, &Place::root(value))
+        }),
+        ("replacement", |s, value, target| {
+            s.replace(&Place::root(target), value)
+        }),
+    ];
+    let mut missing = State::new();
+    let hole = missing.bind(Value::affine("hole"), false);
+    missing.acquire(&Place::root(hole)).unwrap();
+
+    let mut suspended = State::new();
+    let data = suspended.bind(Value::scalar("data"), true);
+    let parent = suspended
+        .borrow("parent", Place::root(data), Permission::Exclusive, None)
+        .unwrap();
+    suspended
+        .borrow(
+            "child",
+            Place::root(data),
+            Permission::Shared,
+            Some(suspended.descriptor(parent)),
+        )
+        .unwrap();
+
+    for (state, value, expected) in [
+        (missing, hole, Error::Uninitialized),
+        (suspended, parent, Error::Conflict),
+    ] {
+        for (name, entry) in entries {
+            let mut path = state.clone();
+            let target = path.bind(Value::affine("target"), true);
+            assert_eq!(entry(&mut path, value, target), Err(expected), "{name}");
+            assert_eq!(
+                path.initialized(&Place::root(value)),
+                expected != Error::Uninitialized,
+                "{name} acquired its rejected operand"
+            );
+            assert!(path.initialized(&Place::root(target)), "{name}");
+            assert_eq!(
+                destroyed(&path, "target"),
+                0,
+                "{name} destroyed its target before validating the input"
+            );
+        }
+    }
 }

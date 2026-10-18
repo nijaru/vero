@@ -112,15 +112,19 @@ modeled owned acquisition entry points, and bounded borrowed-resource publicatio
 from a custom Drop hook. The publication case transfers a ready descriptor
 from a lease field through an exclusive pool reference into an empty destination slot,
 preserves the backing loan, rejects an occupied/shared destination and non-Drop
-carriers, and leaves the loan live after the carrier is destroyed. Slot scenarios
+carriers, and leaves the loan live after the carrier is destroyed. Its empty slot
+and moved source are abstract states, not a proof of typed Option replacement or
+post-hook field initialization. Slot scenarios
 distinguish a lent child's retained storage dependency, a copied shared descriptor's
 existing data dependencies, and initialized exchange returning the displaced descriptor.
 They also exercise nested lending/copying, shared-access clamps, disjoint data borrows
 through one frozen slot, and prospective nested-capability checks before call activation.
-Exchange still uses the earlier trusted transport contract; ordinary calls cannot use
-it to exercise a suspended nested descriptor. This remains transitional evidence; it
-does not yet apply one readiness predicate to every source acquisition form or replace
-compiler checking.
+Modeled owned acquisition rejects both missing storage and suspended capabilities
+before transfer. Initialized exchange checks incoming and displaced readiness through
+the real slot route; it cannot transport a suspended parent. Direct overwrite remains
+distinct because plain descriptor cleanup does not dereference its referent. This
+remains bounded evidence, not application of that predicate to every source acquisition
+form or a replacement for compiler checking.
 
 The model enumerates the bounded orderings of a shared read and activation, not
 arbitrary programs or a general loop fixed point. This evidence excludes

@@ -314,13 +314,18 @@ impl State {
         if slot.root == rhs {
             return Err(Error::Conflict);
         }
-        self.slot_descriptor(outer, slot)?;
+        let displaced = self.slot_descriptor(outer, slot)?;
         self.writable(slot, Some(outer))?;
         self.access(slot, Some(outer), true, Access::Local, None)?;
+        let route = HolderAccess {
+            place: slot.clone(),
+            parent: Some(outer),
+            through: None,
+        };
+        // Both the displaced descriptor and the incoming value are acquired
+        // ready. Check the narrow slot through its real exclusive access route.
+        self.usable_capability(displaced, Some(&route), Access::Local, &mut BTreeSet::new())?;
         self.check_acquisition(&Place::root(rhs))?;
-        self.owning_input(rhs)?;
-        // Trusted initialized replace transports the displaced whole value;
-        // unlike ordinary invocation, it never exercises/destroys its contents.
         let incoming = self.acquired_value(&Place::root(rhs))?;
         let displaced = self.node(slot)?.clone();
         *self.node_mut(slot) = incoming;

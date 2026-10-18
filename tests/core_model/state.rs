@@ -244,7 +244,7 @@ impl State {
                 ancestor = ancestor.field(field);
             }
         }
-        Ok(())
+        self.usable_value(value, Access::Local)
     }
 
     fn acquired_value(&mut self, place: &Place) -> Result<Value> {

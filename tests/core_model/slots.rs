@@ -139,22 +139,7 @@ fn nested_exclusive_inputs_preserve_the_complete_access_route() {
         let first = state
             .borrow("first", Place::root(data), Permission::Exclusive, None)
             .unwrap();
-        let first_loan = state.descriptor(first);
         let first_slot = state.var(&Place::root(first)).unwrap();
-        let child = if suspended {
-            Some(
-                state
-                    .borrow(
-                        "independent child",
-                        Place::root(data),
-                        Permission::Shared,
-                        Some(first_loan),
-                    )
-                    .unwrap(),
-            )
-        } else {
-            None
-        };
         let second = state
             .borrow(
                 "second",
@@ -172,12 +157,35 @@ fn nested_exclusive_inputs_preserve_the_complete_access_route() {
                 None,
             )
             .unwrap();
-        if let Some(child) = child {
+        if suspended {
+            let intermediate = state
+                .lend_from_slot(
+                    "intermediate",
+                    state.descriptor(outer),
+                    Place::root(second_slot),
+                    Place::root(first_slot),
+                    Permission::Exclusive,
+                )
+                .unwrap();
+            let child = state
+                .lend_from_slot(
+                    "nested child",
+                    state.descriptor(intermediate),
+                    Place::root(first_slot),
+                    Place::root(data),
+                    Permission::Shared,
+                )
+                .unwrap();
+            state.destroy(intermediate).unwrap();
             assert_eq!(state.owning_input(outer), Err(Error::Conflict));
             let call = state.begin_call();
-            state.prepare_owned(call, &Place::root(outer)).unwrap();
-            assert_eq!(state.activate(call), Err(Error::Conflict));
+            assert_eq!(
+                state.prepare_owned(call, &Place::root(outer)),
+                Err(Error::Conflict)
+            );
+            assert!(state.initialized(&Place::root(outer)));
             state.destroy(child).unwrap();
+            state.prepare_owned(call, &Place::root(outer)).unwrap();
             let input = state.activate(call).unwrap()[0];
             assert!(state.owning_input(input).is_ok());
         } else {
@@ -281,12 +289,27 @@ fn initialized_exchange_returns_the_old_descriptor_without_laundering_suspension
     let rhs = state
         .borrow("new", Place::root(new_data), Permission::Exclusive, None)
         .unwrap();
+    assert_eq!(
+        state.exchange_slot(state.descriptor(outer), &Place::root(slot), rhs),
+        Err(Error::Conflict)
+    );
+    assert_eq!(state.descriptor(slot), inner_loan);
+    assert!(state.initialized(&Place::root(rhs)));
+    state.destroy(independent).unwrap();
     let old = state
         .exchange_slot(state.descriptor(outer), &Place::root(slot), rhs)
         .unwrap();
     assert_eq!(state.descriptor(old), inner_loan);
+    let child = state
+        .borrow(
+            "displaced child",
+            Place::root(old_data),
+            Permission::Shared,
+            Some(inner_loan),
+        )
+        .unwrap();
     assert_eq!(
-        state.target(state.descriptor(independent)),
+        state.target(state.descriptor(child)),
         &Place::root(old_data)
     );
     assert_eq!(state.target(state.descriptor(slot)), &Place::root(new_data));
@@ -296,7 +319,7 @@ fn initialized_exchange_returns_the_old_descriptor_without_laundering_suspension
     state.destroy(slot).unwrap();
     assert!(state.read(&Place::root(new_data), None).is_ok());
     assert_eq!(state.destroy(old_data), Err(Error::Conflict));
-    state.destroy(independent).unwrap();
+    state.destroy(child).unwrap();
     state.destroy(old_data).unwrap();
 }
 
