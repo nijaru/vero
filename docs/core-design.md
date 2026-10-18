@@ -769,17 +769,22 @@ bitwise operator. Bindings and for loops require irrefutable patterns;
 match/if-let/while-let admit refutable patterns.
 
 An alternative pattern matches when any alternative matches. Every alternative
-binds exactly the same names in the same order, with the same types, binding
-permissions, and owned-or-borrowed acquisition kind; a name present in one
-alternative and absent from another, or bound in a different order, diagnoses. Only
-the selected alternative runs its acquisition and residual-discard plan, so siblings
-discarded by different alternatives may differ. Alternatives are tried left to right
-and the first matching alternative acquires the bindings; a nonmatching alternative
-acquires, moves, and destroys nothing. Alternatives nest inside tuples, records, and
-variant payloads, with `|` binding looser than those forms; an alternative used as a
-record-field or positional payload pattern is parenthesized, as in
-`Record { field: (A | B) }`. Overlapping alternatives are allowed and the first
-match wins; they are not duplicate match arms and are not diagnosed.
+binds exactly the same names with the same per-name types, binding permissions,
+and owned-or-borrowed acquisition kind. A missing name or changed per-name contract
+diagnoses; written binding order may differ. Only the selected alternative runs its
+acquisition and residual-discard plan. Named locals initialize in that alternative's
+written order and clean up in reverse order, so both binding cleanup order and
+siblings discarded by different alternatives may differ. Check every alternative's
+cleanup against retained results; a shared arm body does not erase these paths.
+Alternatives form ordered complete candidates. Without a guard, the first matching
+candidate acquires its bindings; a nonmatching candidate acquires, moves, and destroys
+nothing. Alternatives nest inside tuples, records, and variant payloads, with | binding
+looser than those forms; an alternative used as a record-field or positional payload
+pattern is parenthesized, as in `Record { field: (A | B) }`. Nested choices in an
+earlier written subpattern vary more slowly: `(A | B, C | D)` considers AC, AD, BC,
+then BD. This specifies selection order, not mandatory textual/code expansion.
+Overlapping alternatives are allowed, not duplicate-arm diagnostics; guards below
+participate in selecting the first successful candidate.
 
 An inclusive range pattern `low..=high` matches an integer scrutinee in the closed
 interval, using the scrutinee's fixed-width or size type. Both bounds are fixed
@@ -826,25 +831,34 @@ requires deliberate caller/test migration.
 Arms are braced, exhaustive, and do not fall through. Test candidate patterns
 without provisional binding transfers or destruction; only a completely selected
 pattern acquires its bindings and disposes of ignored components. A failed attempt
-must leave the acquired scrutinee available for later candidates. A final wildcard
+leaves the scrutinee initialized for later candidates; guard effects and retained
+loans still constrain its usability. A final wildcard
 or whole binding covers remaining cases; duplicates and later arms diagnose. Exhaustive
 named arms retain diagnostics when a variant is added. Impossible arms still
 undergo source checking but contribute no continuing type/state.
 
-An arm may carry a guard: `pattern if condition => body`. The Bool condition is
+An arm may carry a guard: `pattern if condition => { body }`. The Bool condition is
 evaluated after the pattern matches but before its bindings are acquired or ignored
 components are destroyed. In the guard every pattern binding is a shared place, not
 an owned value: reading a Copy binding, borrowing it, and receiver-borrowing methods
 are allowed; moving, consuming, replacing, or mutating it diagnoses. An exclusive
-payload binding under `match &mut` is read-only in the guard. A failed guard tries
-the next arm with the scrutinee still whole and no pattern bindings acquired; guard
-temporaries clean at the guard expression, and any side effects or outer-owner moves
-remain. A successful guard completes selection, then acquires the bindings and runs
-the body. Guarded arms do not contribute to exhaustiveness, so an unguarded arm or
-wildcard must cover every remaining case; a guarded arm is not a duplicate of the
+payload binding under `match &mut` is read-only in the guard. Freeze the Bool result,
+then finish guard-expression cleanup. A false guard continues to the next candidate
+in the same arm; after all candidates fail, continue to the next arm. The scrutinee
+remains whole and no pattern bindings are acquired, but side effects, outer-owner
+moves, and surviving loans from the guard or its cleanup remain. They constrain
+later attempts, binding acquisitions, and discards. A true guard completes selection;
+acquire that candidate's bindings and run its residual disposal and body under those
+dependencies. Cleanup cannot turn a true guard into another selection attempt.
+
+An overlapping candidate may therefore evaluate the same guard again. Do not merge
+those evaluations merely because candidate shapes or binding values coincide; a
+repeated outer-owner move must satisfy ordinary initialization rules. Failed attempts
+clean only their guard temporaries, not pattern owners. Guarded arms do not contribute
+to exhaustiveness, so an unguarded arm or wildcard must cover every remaining case; a guarded arm is not a duplicate of the
 same unguarded pattern, and the unguarded arm remains reachable. Guards belong to
 `match` arms only, not `let`, `for`, `if let`, or `while let`. An or-pattern guard
-sees the selected alternative's common bindings.
+uses each attempted candidate's common binding names.
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
 Unit, so a continuing then branch must be Unit. Integer matches require every value
@@ -1218,13 +1232,17 @@ declaration order; empty variants equal themselves. Comparison short-circuits at
 first unequal field or payload. The implementation compares shared operands and
 copies, moves, or destroys no field. It targets the standard `Equal` identity used
 by `==`, so no import is required. The generated implementation is checked like the
-equivalent manual implementation: each generic parameter used by a field or payload
-type requires `Equal`, a concrete field type must have a usable implementation, and
-the generated implementation itself is available for recursive comparisons. A
-concrete field with no visible `Equal` implementation diagnoses at the marker; a
-generic field does not add a bound to the declaration. A manual `Equal` implementation
-that overlaps the generated one conflicts and diagnoses. The standard library supplies ordinary
-`Equal` implementations for primitives, tuples, references, Option/Result, and its
+equivalent manual implementation. Its conditional requirements follow the actual
+field/payload comparisons and their coherent implementations, not mere occurrence
+of a generic parameter. A field of type T needs T: Equal; a field of type S.Key
+needs equality for S.Key, not for S; an unconditionally comparable Wrapper[T] does
+not impose T: Equal. Requirements constrain the generated implementation, not the
+nominal declaration. Generated implementation declarations are available for
+recursive field comparisons under their checked requirements; arbitrary recursive
+trait goals do not prove themselves. A concrete field with no usable Equal
+implementation diagnoses at the marker. A manual `Equal` implementation that
+overlaps the generated one conflicts and diagnoses. The standard library supplies
+ordinary `Equal` implementations for primitives, tuples, references, Option/Result, and its
 containers under their element requirements; `#[equal]` does not synthesize them for
 library types. `#[equal]` does not derive `PartialOrder`, ordering, hashing,
 formatting, or a heterogeneous `Equal[Rhs]`.
@@ -1920,8 +1938,8 @@ that use them. After invocation, parameter cleanup follows declaration/position
 order under section 8, not written argument order. Before invocation, abandoned
 prepared owners instead undergo their ordinary reverse-completion region cleanup.
 
-`x |> f(a, b)` inserts x as the first ordinary argument of the RHS call. Evaluate
-x once before the callable expression and remaining arguments; a pipe is a specified
+`x |> f(a, b)` inserts x as the first ordinary argument of the outermost RHS call.
+Evaluate x once before the callable expression and remaining arguments; a pipe is a specified
 sequence, not a textual let that extends lifetimes. Chains associate left. The RHS
 must be call-shaped, optionally followed by ? applied to the resulting call. This
 ? neither propagates an argument nor introduces an intermediate cleanup region.
@@ -1932,6 +1950,10 @@ name denotes a method or callable field; a selected field gets x as its first or
 argument. For a qualified `Type.method(...)`, its explicit receiver is an ordinary
 argument and may be supplied by the pipe. There is no implicit `.method(...)`
 receiver spelling, placeholder, error adapter, parallelism, or allocation.
+Consequently, `x |> parse().map_err(Error.Parse)?` inserts x into map_err, not
+parse. Write `(x |> parse()).map_err(Error.Parse)?`, or keep the pipeline linear
+with `x |> parse() |> Result.map_err(Error.Parse)?`. There is no search for an
+inner call, implicit Result lifting, or change to the exact-error rule for ?.
 
 An outermost &mut place pipe input, ignoring parentheses, can reserve that immediate
 RHS call before callable evaluation. Protect its resolved place throughout that

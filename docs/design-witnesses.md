@@ -98,6 +98,8 @@ nominal declaration rejects. Unknown or misspelled bracket attributes diagnose.
 ## Structural equality marker
 
 ```vero
+import std.ops
+
 #[equal]
 struct Point { x: I64, y: I64 }
 
@@ -118,7 +120,7 @@ struct Node {
 
 struct Opaque { value: I64 }
 
-fn same_pair[T: std.ops.Equal](a: Pair[T], b: Pair[T]) -> Bool {
+fn same_pair[T: ops.Equal](a: Pair[T], b: Pair[T]) -> Bool {
     a == b
 }
 
@@ -144,13 +146,33 @@ Comparison borrows both operands, so `a`, `b`, and `c` remain usable.
 rely on that requirement. `Node` accepts because a recursive field uses the
 implementation being generated, not an extra self-referential bound; equality
 compares `value` and then recursively compares `next`. `same_pair` names the trait
-through `std.ops`; the marker itself needs no import.
-`same_pair(Opaque { value: 1 }, Opaque { value: 1 })` rejects when `Opaque` has no
-`Equal`, and `#[equal] struct Holder { inner: Opaque }`
-rejects at the marker for a concrete field with no visible `Equal`. A manual
-`impl std.ops.Equal for Point` conflicts with the generated implementation. `#[equal]`
-adds no `PartialOrder`, formatting, hashing, or heterogeneous `Equal[Rhs]`
-implementation.
+through the ops import; the marker itself needs no import.
+`same_pair(Pair { left: Opaque { value: 1 }, right: Opaque { value: 2 } },
+Pair { left: Opaque { value: 1 }, right: Opaque { value: 2 } })` rejects because
+Opaque lacks Equal, not because the arguments have the wrong outer type.
+`#[equal] struct Holder { inner: Opaque }` rejects at the marker for a concrete
+field with no visible Equal. A manual `impl ops.Equal for Point` conflicts with
+the generated implementation. `#[equal]` adds no PartialOrder, formatting, hashing,
+or heterogeneous Equal[Rhs] implementation.
+
+Requirements follow actual field types rather than syntactic parameter occurrence:
+
+```vero
+trait Source { type Key: ops.Equal }
+
+#[equal]
+struct Keyed[S: Source] { key: S.Key }
+
+fn same_keyed[S: Source](left: &Keyed[S], right: &Keyed[S]) -> Bool {
+    left == right
+}
+```
+
+Expected: accept without S: Equal. Source already supplies equality for S.Key;
+equality of S itself would establish nothing about an unconstrained associated key.
+Likewise an unconditionally comparable Wrapper[T] field must not introduce T: Equal
+merely because T appears in that field's type. Pair[T], whose fields are actually T,
+still requires T: Equal on its generated implementation, not on the Pair declaration.
 
 ## Must-use boundary
 
@@ -501,25 +523,25 @@ enum Token {
 
 fn width(token: Token) -> I64 {
     match token {
-        Token.Digit(0..=9) | Token.Letter(65..=90) => 1
-        Token.Digit(_) | Token.Letter(_) => 2
-        Token.Symbol(_) => 3
-        Token.End => 4
+        Token.Digit(0..=9) | Token.Letter(65..=90) => { 1 }
+        Token.Digit(_) | Token.Letter(_) => { 2 }
+        Token.Symbol(_) => { 3 }
+        Token.End => { 4 }
     }
 }
 
 fn nibble(value: U8) -> U8 {
     match value {
-        0..=9 => value
-        10..=15 => 10
-        0..=255 => 16
+        0..=9 => { value }
+        10..=15 => { 10 }
+        0..=255 => { 16 }
     }
 }
 
 fn first_bytes(left: Option[Bytes], right: Option[Bytes]) -> Option[Bytes] {
     match (left, right) {
-        (Some(value), _) | (_, Some(value)) => Some(value)
-        (Option.None, Option.None) => Option.None
+        (Some(value), _) | (_, Some(value)) => { Some(value) }
+        (Option.None, Option.None) => { Option.None }
     }
 }
 
@@ -534,6 +556,17 @@ fn side_value(side: Side) -> I64 {
     let Side.Left(value) | Side.Right(value) = side
     value
 }
+
+struct Peer { id: U64 }
+enum Event { Received(Bytes, Peer), Sent(Peer, Bytes) }
+
+fn has_message(event: Event) -> Bool {
+    match event {
+        Event.Received(message, peer) | Event.Sent(peer, message) => {
+            peer.id != 0 && message.len() > 0
+        }
+    }
+}
 ```
 
 Expected: accept. `width` selects by inclusive range; `Token.Digit(_) |
@@ -546,11 +579,15 @@ pattern irrefutable. `side_value` accepts because the alternatives jointly cover
 acquisition and residual discard: with both
 present the left owner is returned and the right is destroyed; with one present
 that owner is returned; with neither, `None` is returned. No payload is copied to
-make the alternatives agree.
+make the alternatives agree. `has_message` also accepts: message and peer have the
+same per-name contracts despite their different positions. Received initializes
+message then peer and cleans peer before message; Sent uses the opposite order.
+If those types carry cleanup effects, every selected order must remain compatible
+with any held result. A common body does not impose the first alternative's order
+on the others.
 
 Rejections: `(Some(value), _) | (_, Some(other))` binds different names;
-`(Some(left), right) | (right, Some(left))` binds the same names in a different
-order; `Some(var value) | Some(value)` changes a binding permission; alternatives
+`Some(var value) | Some(value)` changes a binding permission; alternatives
 whose `value` types differ; `0.0..=9.0` (no floating ranges); `0..=` (no open
 ranges); a U8 match covering only `0..=9` (missing values); and `0..=256` on U8
 (literal out of range). `5..=3` is an allowed empty range and contributes no
@@ -570,19 +607,26 @@ enum Shape { Circle(I64), Square(I64), Point }
 
 fn classify(token: Token) -> I64 {
     match token {
-        Token.Number(value) if value > 0 => 1
-        Token.Number(_) => 2
-        Token.Word(word) if word.len() > 0 => 3
-        Token.Word(_) => 4
-        Token.End => 5
+        Token.Number(value) if value > 0 => { 1 }
+        Token.Number(_) => { 2 }
+        Token.Word(word) if word.len() > 0 => { 3 }
+        Token.Word(_) => { 4 }
+        Token.End => { 5 }
     }
 }
 
 fn first_radius(shape: Shape) -> I64 {
     match shape {
-        Shape.Circle(radius) | Shape.Square(radius) if radius > 0 => radius
-        Shape.Circle(_) | Shape.Square(_) => 0
-        Shape.Point => 6
+        Shape.Circle(radius) | Shape.Square(radius) if radius > 0 => { radius }
+        Shape.Circle(_) | Shape.Square(_) => { 0 }
+        Shape.Point => { 6 }
+    }
+}
+
+fn first_nonempty(left: Option[Bytes], right: Option[Bytes]) -> Option[Bytes] {
+    match (left, right) {
+        (Some(value), _) | (_, Some(value)) if value.len() > 0 => { Some(value) }
+        _ => { None }
     }
 }
 ```
@@ -590,21 +634,39 @@ fn first_radius(shape: Shape) -> I64 {
 Expected: accept. A guard sees its bindings as shared places: `value` is read as
 Copy data, `word` is receiver-borrowed for `len`, and the selected arm's body then
 acquires the binding. `Number(0)` fails the first guard and the next arm still sees
-the whole scrutinee. The or-pattern guard applies to either selected alternative and
-sees their common `radius` binding. Guarded arms do not cover their patterns: the
+the whole scrutinee. The or-pattern guard uses each matching candidate's radius
+binding. Guarded arms do not cover their patterns: the
 unguarded `Number(_)`, `Word(_)`, and `Circle(_) | Square(_)` arms are required for
 exhaustiveness. The unguarded arms are not duplicate diagnostics; a guarded arm is
 not a duplicate of the same unguarded pattern.
 
-Rejections: a guard that moves a binding (`if consume(value)`), consumes it through
-a call, or mutates it (`if word.push(65)`); a `&mut` scrutinee guard that writes
-through an exclusive binding; and a match whose only `Number` arm is guarded
-(non-exhaustive). Guards on `let`, `for`, `if let`, or `while let` are not part of
-the surface.
+With empty left Bytes and nonempty right Bytes, first_nonempty returns the actual
+right owner. The first candidate's false guard neither acquires nor discards the
+left payload; the second candidate gets its own guard attempt. With both nonempty,
+the left owner wins. Splitting the alternatives into adjacent arms with the same
+guard/body preserves these ordered attempts and cleanup regions.
 
-A failed guard's side effects remain, and its temporaries clean before the next arm;
+Overlapping candidates may repeat an effectful guard: P | P with a guard returning
+false then true performs two calls, with the first guard's temporary cleanup before
+the second attempt. Nested alternatives use the core's complete-candidate order;
+they need not expand into duplicated source or machine code. A guard that consumes
+an outer affine owner cannot consume it again on a false-guard retry; reject that
+path rather than cloning or restoring the owner.
+
+Rejections: a Word guard that transfers its affine Bytes binding to an owning
+`consume(word)` call or mutates it (`if word.push(65)`); a `&mut` scrutinee guard
+that writes through an exclusive binding; and a match whose only Number arm is
+guarded (non-exhaustive). Passing the Copy Number binding by value is allowed,
+not a consuming rejection. Guards on let, for, if-let, or while-let are not part
+of the surface.
+
+A failed guard's side effects remain, and its temporaries clean before the next
+candidate or arm;
 the scrutinee and its components are not acquired or destroyed until an arm is
-selected. A guard failure is not a rollback.
+selected. A guard failure is not a rollback. If a guard or its temporary cleanup
+publishes a borrow of word into continuing storage, keep that loan on either guard
+outcome. A later consuming binding or discard while that loan is still needed must
+reject; the scrutinee being whole is not proof that its capabilities are usable.
 
 ## Reference matching and stored descriptors
 

@@ -431,15 +431,16 @@ Discarded components and consuming catchalls use immediate disposal as described
 Result has explicit Ok/Err construction. `?` acquires a Result, extracts success, or
 returns exactly the enclosing error type. No implicit success lifting, From conversion,
 error union, or boxed error is implemented. Affine Results cannot be taken from a read
-borrow. Result/marked aggregates require handling, binding, return, propagation, or
-explicit discard; a semicolon is not acknowledgement. Affinity alone does not require
-use or binding: an unmarked expression statement acquires its value and cleans it up
-at the full expression. Copy sources remain initialized; affine sources transfer and
-cannot be reused. Borrowed affine storage still cannot transfer. Markers propagate
-through owned fields/payloads, List elements, and transparent aliases, not references;
-marking a Copy type changes neither copying nor cleanup. An abstract T carries no
-visible marker; concrete expression types retain their actual obligations. Unknown
-owned generic cleanup still diagnoses as unsupported. Ordinary adapters such as
+borrow. Result and other directly marked nominal values, including transparent
+aliases, require handling, binding, return, propagation, or explicit discard; a
+semicolon is not acknowledgement. The marker does not propagate through fields,
+payloads, List elements, references, or substitution of an abstract T. Unused unmarked
+non-Unit values receive the separate general warning. Affinity alone does not require
+use or binding: an expression statement acquires its value and cleans it up at the
+full expression. Copy sources remain initialized; affine sources transfer and cannot
+be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
+neither copying nor cleanup; directly marked generic nominals retain their marker.
+Unknown owned generic cleanup still diagnoses as unsupported. Ordinary adapters such as
 map_err are future work.
 
 ## Numbers and conversions
@@ -621,9 +622,11 @@ storage, not ownership of Type. It cannot be directly called, extract the refere
 leave holes, or return an error; initialized replacement is allowed. Cleanup has
 storage authority even for an immutable owner, never permission through a shared
 reference or a suspended embedded descriptor.
-Origin-only Drop must cover all nominal origins under exactly its nominal bounds,
-with an independent elided receiver origin;
-conditional/specialized and type-parameterized Drop implementations are unsupported.
+Drop implementations may bind nominal type and origin parameters and must cover
+all nominal instantiations under exactly the nominal requirements, with an independent
+elided receiver origin. Conditional/specialized implementations are unsupported.
+Closed generic hooks are instantiated for the supported families; unknown owned
+family destruction and variant/element transport remain limited as described above.
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending

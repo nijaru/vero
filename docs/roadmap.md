@@ -34,15 +34,25 @@ The first complete delivery is the ownership/data/abstraction core, not the full
 eventual surface. Staging here is delivery order, not deletion: [core
 design](core-design.md) remains the eventual-meaning owner.
 
-| Admit to the first delivery | Stage until a named witness or authoring need justifies it |
+| Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
-| Ownership, explicit references, loans, cleanup, Drop publication | Ranges, alternatives, and guards beyond base matching |
-| `#[copy]`, `#[must_use]`, unused-value warning | Full callable invocation modes, explicit `Env` receivers, contextual/higher-ranked callable contracts, general opacity |
-| Generic functions/data/inherent implementations | Origin-indexed families, associated equalities, general projection, operator traits, `#[equal]` |
-| Basic traits, associated types, Iterator/IntoIterator | Pipes |
-| Base value/reference matching, constructors, bindings, wildcards | Declared generic defaults and broad origin elision |
-| Function pointers and a minimal explicit-capture closure subset | Advanced/named-argument variants beyond stable callable labels |
-| Named arguments once callable labels are stable | Additional convenience syntax without a complete-program witness |
+| Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Ranges, alternatives, and guards beyond base matching |
+| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits and `#[equal]` |
+| Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
+| Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator | Quantified associated-family equalities and more general projection |
+| Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
+| Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
+| Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
+| Base value/reference matching, constructors, bindings, wildcards | Additional convenience syntax without a complete-program witness |
+| Stable callable labels, named arguments, and first-argument pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
+
+These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
+needs ordinary associated equality; reusable callbacks need fresh invocation borrows;
+resource completion needs consuming invocation; and returned anonymous predicates or
+adapters need opacity. The generic lender remains a qualification gate even though
+more advanced family facilities are staged. Pipes add a specified preparation order,
+not another ownership or error model; implement them after the shared call lifecycle
+is coherent, rather than weakening that lifecycle for pipeline syntax.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
@@ -148,23 +158,17 @@ contracts.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
-now exercises initialized owned fields, descriptor lineage, call reservations,
-conservative destruction, held results, and bounded borrowed-resource publication
-from a custom Drop hook. Its local/initialized-exchange transport still reflects the
-earlier baseline, not uniform acquisition across every source form. Bounded slot
-scenarios distinguish
-lending, shared descriptor copies, and initialized exchange, including inherited
-storage dependencies and shared-access clamps. It is not wired into source checking
-or native lowering.
+checks one readiness predicate across modeled owned acquisitions and ready
+initialized exchange, plus loan lineage, reservations, conservative cleanup, held
+results, and bounded borrowed-resource publication. Conformance owns its exact scope
+and exclusions; it does not check source patterns/captures or execute arbitrary hooks,
+and passing it is not a source/native qualification or a soundness proof.
 
-Before replacing access checking, complete its executable model for initialized
-places, one access-relative readiness predicate at every acquisition, loan liveness,
-reservation/activation, unknown destruction, and returned dependencies. The bounded
-Pool/Lease borrowed-resource path is now covered; uniform acquisition across source
-forms is not. **This is the current milestone.** A small model should reject an escaping reservation,
-conflicting activation, and cleanup that invalidates a held result. Counterexamples can
-revise the core contract; passing a finite model is not a soundness proof or a native
-route. Do not make the model a second production evaluator.
+Proceed to the production acquisition/call/cleanup slice, including unknown T and
+Pool/Lease. Keep the small model as an independent oracle for concrete transition
+risks rather than expanding it into another source checker or production evaluator.
+Counterexamples can revise the core contract; source acquisition and complete
+hidden-destruction effects still require compiler qualification.
 
 Resolve representation and algorithm details against those contracts, not by
 implementing ambiguous source forms and treating the output as their meaning.
@@ -231,11 +235,11 @@ interface review.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
-checks against remaining cleanup. Default consuming match is a breaking change. The
-same matching slice includes inclusive integer ranges, alternative patterns, and
-borrowed-binding pattern guards: they share acquisition, exhaustiveness, and
-cleanup rules, so they land together. Shallow must-use and the general unused-value
-warning are implemented.
+checks against remaining cleanup. Default consuming match is a breaking change.
+Land base value/reference matching first, then inclusive integer ranges and
+alternatives, then borrowed-binding guards. These slices share acquisition,
+exhaustiveness, and cleanup rules, but need not land in one commit. Shallow must-use
+and the general unused-value warning are implemented.
 
 ### Uniform acquisition and ordinary borrowed-part delivery
 

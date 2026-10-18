@@ -104,24 +104,28 @@ annotation was compiled.
 
 ## Contracts the corpus cannot falsify
 
-- **Uniform READY acquisition.** No external language checks that a generic caller's
-  transfer plan survives specialization, and no external source can contradict the
-  "Copy when proved, otherwise transfer" rule. Rust makes acquisition implicit for
-  `Copy` types; Bend requires `+` binders per field. The corpus records the
-  alternatives but cannot test the rule's boundary cases.
-- **Borrowed-resource destruction.** Only Rust's `Drop` runs user code while releasing
-  storage, and its useful witnesses need interior mutability, which Vero excludes.
-  The manual lowerings observed hook ordering through Rust `Cell`s; Vero source would
-  need a `&mut` field or a `&mut` capture inside a hook to witness the same thing.
-  So the accepted "hook may publish a ready resource into continuing storage" contract
-  is currently specified more precisely than it is witnessed.
+- **Uniform READY acquisition.** The ports do not exercise Vero's single readiness
+  rule across all acquisition forms. Rust's check-once generic bodies provide
+  precedent for preserving symbolic transfer under specialization, not qualification
+  of Vero's complete acquisition boundary. Bend's explicit reuse binders offer a
+  different authoring trade-off.
+- **Borrowed-resource destruction.** The ports and manual lowerings do not qualify
+  Vero's transferred-loan contract. Rust Cell-based ordering controls are not the
+  same evidence as publishing a ready resource through an exclusive reference.
+  Vero's [current conformance](../docs/conformance.md#bounded-ownership-model)
+  separates bounded model publication and non-generic compiler field publication
+  from the still-unqualified generic Pool/Lease path. Neither external execution
+  nor generic hook instantiation completes that path.
 - **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
   accept. There is no external support for the rule, only the internal witness.
-- **Descriptor-slot versus whole displacement.** No external language distinguishes
-  "lending through a stored descriptor for the slot" from "exporting its data origin".
-  Rust's lifetimes approximate it, but the corpus never isolates the distinction.
-- **Must-use propagation.** Rust's `#[must_use]` covers unused results, not Vero's
-  propagation through owned aggregates and its explicit acknowledgement forms.
+- **Descriptor-slot versus whole displacement.** The corpus does not isolate lending
+  through a stored descriptor for its storage loan versus exporting a displaced
+  descriptor's data origin. External lifetime mechanisms are not qualification of
+  Vero's distinction.
+- **Must-use and unused-value warnings.** The corpus does not establish the authoring
+  quality of Vero's direct-marker/general-warning split. The accepted rule no longer
+  propagates must-use through aggregate fields; acknowledgement proves neither
+  resource completion nor successful cleanup.
 - **Declared defaults and `_` inference.** Rust and Haskell infer; Bend infers nothing
   and pays with annotations on almost every literal and every generic call. Nothing
   external models "infer absent lists locally, but a written partial list keeps
@@ -200,9 +204,10 @@ Source-level nuances the matrix compresses:
    corpus contains a real static conflict (stable Rust rejects; Polonius accepts) and
    no language offers Vero's declared interface guarantee. Prefer qualifying that
    slice, or writing a narrower witness for it, before the broad READY migration.
-2. **Give borrowed `Drop` a source-writable witness.** Without interior mutation, the
-   accepted hook contract should be exercised by a hook that transfers a ready
-   resource through a `&mut` field. Today's ordering evidence is Rust-only.
+2. **Complete generic borrowed `Drop` publication.** The non-generic Vero field
+   transfer now has source/native coverage in tests/exclusive_drop.rs. Extend that
+   contract through unknown owned T and the actual Pool/Lease variant carrier,
+   preserving backing loans. Generic hook instantiation is not that qualification.
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file
    handle whose close effects are visible) would support it; the current corpus cannot.
