@@ -3,6 +3,9 @@
 mod growth;
 mod recursion;
 mod substitute;
+mod types;
+
+use types::{Discovery, expand_types};
 
 pub(crate) use recursion::validate_recursion;
 
@@ -20,7 +23,6 @@ pub(crate) struct Instance {
 
 pub(crate) struct Instances {
     pub functions: Vec<Instance>,
-    roots: Vec<Option<usize>>,
     hooks: BTreeMap<(usize, Ty), usize>,
     pub types: BTreeSet<Ty>,
 }
@@ -32,32 +34,18 @@ impl Instances {
             pending: Vec::new(),
         };
         let mut growth = growth::Growth::new(program);
-        // Preserve existing ordinary nongeneric function roots. Hooks are
-        // selected only by the shared layout/cleanup type closure.
-        let destructors: BTreeSet<_> = program
-            .records
-            .iter()
-            .filter_map(|record| record.destructor)
-            .chain(
-                program
-                    .enums
-                    .iter()
-                    .filter_map(|enumeration| enumeration.destructor),
-            )
-            .collect();
-        let roots = program
-            .signatures
-            .iter()
-            .enumerate()
-            .map(|(id, signature)| {
-                (signature.parameters.types.is_empty() && !destructors.contains(&id))
-                    .then(|| builder.intern(id, Vec::new()))
-                    .transpose()
-            })
-            .collect::<Result<_, _>>()?;
+        // Native output is executable-only. Uncalled ordinary declarations,
+        // like unused hooks and generic templates, are not compilation roots.
+        let entry = program.entry.as_ref().expect("checked hosted entry");
+        builder.intern(entry.function, Vec::new())?;
         let mut functions = Vec::new();
         let mut hooks = BTreeMap::new();
-        let mut types = BTreeSet::from([Ty::Unit, Ty::Integer(super::IntegerType::I64)]);
+        let mut types = Discovery::default();
+        types.expand(
+            program,
+            BTreeSet::from([Ty::Unit, Ty::Integer(super::IntegerType::I64)]),
+            |_| Ok(()),
+        )?;
         while functions.len() < builder.pending.len() {
             let (declaration, arguments) = builder.pending[functions.len()].clone();
             let template = &program.functions[declaration];
@@ -93,17 +81,13 @@ impl Instances {
             }
             // Layout and cleanup share exactly this closure, including indirect
             // pointees and payloads. Unused nominal declarations are not roots.
-            let concrete = expand_types(program, concrete)?;
-            for ty in &concrete {
+            types.expand(program, concrete, |ty| {
                 if let Some(hook) = program.destructor(ty) {
                     let id = builder.intern(hook, hook_arguments(program, hook, ty))?;
                     hooks.insert((hook, ty.clone()), id);
                 }
-            }
-            types.extend(concrete);
-            if types.len() > TYPE_COUNT {
-                return Err(budget());
-            }
+                Ok(())
+            })?;
             functions.push(substitute::instance(
                 program,
                 declaration,
@@ -113,19 +97,18 @@ impl Instances {
         }
         Ok(Self {
             functions,
-            roots,
             hooks,
-            types,
+            types: types.types,
         })
     }
 
     pub fn root(&self, declaration: usize) -> usize {
-        let id = self.roots[declaration].expect("nongeneric entry");
-        assert!(
-            self.functions[id].arguments.is_empty(),
-            "nongeneric root instance"
+        assert_eq!(
+            self.functions[0].declaration, declaration,
+            "hosted entry root"
         );
-        id
+        assert!(self.functions[0].arguments.is_empty(), "nongeneric entry");
+        0
     }
 
     pub fn destructor(&self, declaration: usize, ty: &Ty) -> usize {
@@ -303,7 +286,7 @@ fn budget() -> String {
     "native instance/layout discovery exceeds implementation resource budget".into()
 }
 
-fn check_term(ty: &Ty) -> Result<(), String> {
+fn check_term(ty: &Ty) -> Result<usize, String> {
     let mut pending = vec![(ty, 0)];
     let mut nodes = 0;
     while let Some((ty, depth)) = pending.pop() {
@@ -311,50 +294,15 @@ fn check_term(ty: &Ty) -> Result<(), String> {
         if nodes > TYPE_NODES || depth > 128 {
             return Err(budget());
         }
-        pending.extend(ty.terms().map(|ty| (ty, depth + 1)));
-    }
-    Ok(())
-}
-
-fn expand_types(program: &CheckedProgram, roots: BTreeSet<Ty>) -> Result<BTreeSet<Ty>, String> {
-    let mut types = BTreeSet::new();
-    let mut pending: Vec<_> = roots.into_iter().collect();
-    while let Some(ty) = pending.pop() {
-        check_term(&ty)?;
-        if !types.insert(ty.clone()) {
-            continue;
-        }
-        if types.len() > TYPE_COUNT {
-            return Err(budget());
-        }
-        match &ty {
-            Ty::Record(id, _) => {
-                pending.extend(
-                    (0..program.records[*id].fields.len())
-                        .map(|field| program.field_type(&ty, field).physical()),
-                );
+        for child in ty.terms() {
+            // Bound even the borrowed work queue before extending it.
+            if nodes + pending.len() >= TYPE_NODES {
+                return Err(budget());
             }
-            Ty::Enum(id, _) => {
-                pending.extend(
-                    (0..program.enums[*id].variants.len()).filter_map(|variant| {
-                        program.variant_type(&ty, variant).map(|ty| ty.physical())
-                    }),
-                );
-            }
-            Ty::BuiltinEnum(kind) => {
-                pending.extend(
-                    kind.variants()
-                        .iter()
-                        .filter_map(|variant| variant.payload()),
-                );
-            }
-            Ty::List(_) | Ty::Reference { .. } | Ty::Result(_, _) => {
-                pending.extend(ty.terms().cloned());
-            }
-            _ => {}
+            pending.push((child, depth + 1));
         }
     }
-    Ok(types)
+    Ok(nodes)
 }
 
 struct Builder {

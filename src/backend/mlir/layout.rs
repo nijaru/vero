@@ -1,7 +1,7 @@
 //! Hosted 64-bit layouts and whole-program layout qualification.
 //! Child aliases are emitted before their users; shared graphs stay shared.
 use crate::ir::{CheckedProgram, Ty, instances::Instances};
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
 
 pub(super) struct Layout {
     pub ty: Ty,
@@ -15,6 +15,7 @@ pub(super) struct Layout {
 #[derive(Default)]
 pub(super) struct Types {
     pub entries: Vec<Layout>,
+    ids: BTreeMap<Ty, usize>,
     indirect: Vec<Ty>,
 }
 
@@ -38,19 +39,55 @@ impl Types {
     }
 
     fn inline(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
-        let physical = ty.physical();
-        let ty = &physical;
-        if let Some(id) = self.entries.iter().position(|entry| entry.ty == *ty) {
-            return Ok(id);
+        let root = ty.physical();
+        let mut pending = vec![(root.clone(), None)];
+        while let Some((ty, children)) = pending.pop() {
+            if self.ids.contains_key(&ty) {
+                continue;
+            }
+            if let Some(children) = children {
+                self.finish(program, ty, children)?;
+                continue;
+            }
+            // Inline layout is an acyclic checked graph, not a bounded-depth
+            // type term. Traverse it child-first without using the host stack.
+            let children: Vec<_> = match &ty {
+                Ty::Record(id, _) => (0..program.records[*id].fields.len())
+                    .map(|field| program.field_type(&ty, field).physical())
+                    .collect(),
+                Ty::Enum(id, _) => (0..program.enums[*id].variants.len())
+                    .filter_map(|variant| program.variant_type(&ty, variant))
+                    .map(|ty| ty.physical())
+                    .collect(),
+                Ty::BuiltinEnum(kind) => kind
+                    .variants()
+                    .iter()
+                    .filter_map(|variant| variant.payload())
+                    .collect(),
+                Ty::Result(ok, error) => vec![*ok.clone(), *error.clone()],
+                _ => Vec::new(),
+            };
+            pending.push((ty, Some(children.clone())));
+            pending.extend(children.into_iter().rev().map(|child| (child, None)));
         }
+        Ok(self.ids[&root])
+    }
+
+    fn finish(
+        &mut self,
+        program: &CheckedProgram,
+        ty: Ty,
+        children: Vec<Ty>,
+    ) -> Result<(), String> {
+        let children: Vec<_> = children.iter().map(|ty| self.ids[ty]).collect();
         let limit = || {
             format!(
                 "type {} exceeds hosted 64-bit layout limits",
-                program.type_name(ty)
+                program.type_name(&ty)
             )
         };
         let mut offsets = Vec::new();
-        let (llvm, size, align, body) = match ty {
+        let (llvm, size, align, body) = match &ty {
             Ty::Unit | Ty::Never => ("!llvm.struct<()>".into(), 0, 1, None),
             Ty::Bool => ("i1".into(), 1, 1, None),
             Ty::Integer(kind) => {
@@ -61,14 +98,9 @@ impl Types {
                 let size = u64::from(kind.width() / 8);
                 (format!("f{}", kind.width()), size, size, None)
             }
-            Ty::BuiltinEnum(kind) => {
-                let payloads = kind
-                    .variants()
-                    .iter()
-                    .filter_map(|variant| variant.payload());
+            Ty::BuiltinEnum(_) => {
                 let mut size = 0;
-                for payload in payloads {
-                    let id = self.inline(program, &payload)?;
+                for id in children {
                     size = size.max(self.entries[id].size);
                 }
                 if size == 0 {
@@ -98,13 +130,11 @@ impl Types {
             Ty::ByteView(_) | Ty::TextView(_) => {
                 ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
             }
-            Ty::Record(id, _) => {
+            Ty::Record(_, _) => {
                 let mut size = 0;
                 let mut align = 1;
                 let mut fields = Vec::new();
-                for field in 0..program.records[*id].fields.len() {
-                    let field = program.field_type(ty, field);
-                    let id = self.inline(program, &field)?;
+                for id in children {
                     let layout = &self.entries[id];
                     size = round_up(size, layout.align).ok_or_else(limit)?;
                     offsets.push(size);
@@ -119,12 +149,10 @@ impl Types {
                     Some(fields.join(", ")),
                 )
             }
-            Ty::Result(ok, error) => {
-                let ok = self.inline(program, ok)?;
-                let error = self.inline(program, error)?;
-                let words = self.entries[ok]
+            Ty::Result(_, _) => {
+                let words = self.entries[children[0]]
                     .size
-                    .max(self.entries[error].size)
+                    .max(self.entries[children[1]].size)
                     .div_ceil(8);
                 (
                     String::new(),
@@ -133,13 +161,10 @@ impl Types {
                     Some(format!("i64, !llvm.array<{words} x i64>")),
                 )
             }
-            Ty::Enum(id, _) => {
+            Ty::Enum(_, _) => {
                 let mut size = 0;
-                for variant in 0..program.enums[*id].variants.len() {
-                    if let Some(payload) = program.variant_type(ty, variant) {
-                        let id = self.inline(program, &payload)?;
-                        size = size.max(self.entries[id].size);
-                    }
+                for id in children {
+                    size = size.max(self.entries[id].size);
                 }
                 let words = size.div_ceil(8);
                 (
@@ -165,15 +190,16 @@ impl Types {
         } else {
             (llvm, None)
         };
+        self.ids.insert(ty.clone(), id);
         self.entries.push(Layout {
-            ty: ty.clone(),
+            ty,
             llvm,
             size,
             align,
             offsets,
             definition,
         });
-        Ok(id)
+        Ok(())
     }
 
     pub fn aliases(&self) -> String {

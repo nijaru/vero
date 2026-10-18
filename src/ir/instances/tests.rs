@@ -47,7 +47,10 @@ fn program(arities: &[usize]) -> CheckedProgram {
         enums: vec![],
         signatures: vec![],
         functions: vec![],
-        entry: None,
+        entry: Some(crate::ir::Entry {
+            function: arities.iter().position(|&arity| arity == 0).unwrap(),
+            output: crate::ir::EntryOutput::Success(crate::ir::EntrySuccess::Unit),
+        }),
         warnings: vec![],
     };
     for (id, &arity) in arities.iter().enumerate() {
@@ -175,7 +178,11 @@ fn closed_instances_are_shared_distinct_and_preserve_owned_parameters() {
 
 #[test]
 fn finite_native_closures_can_exceed_an_implementation_budget() {
-    let program = program(&vec![0; INSTANCE_COUNT + 1]);
+    let mut program = program(&vec![0; INSTANCE_COUNT + 1]);
+    // A chain reachable from the actual entry, not unused declarations.
+    for id in 0..INSTANCE_COUNT {
+        set_calls(&mut program, id, vec![call(id + 1, vec![])]);
+    }
     let error = match Instances::build(&program) {
         Ok(_) => panic!("finite graph must exceed the instance budget"),
         Err(error) => error,
@@ -231,8 +238,9 @@ fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
 }
 
 #[test]
-fn nongeneric_roots_remap_declarations_and_direct_calls() {
-    let mut program = program(&[1, 0, 0, 1]);
+fn only_the_entry_roots_reachable_declarations_and_direct_calls() {
+    let mut program = program(&[1, 0, 0, 0]);
+    program.entry.as_mut().unwrap().function = 2;
     set_calls(
         &mut program,
         2,
@@ -240,16 +248,15 @@ fn nongeneric_roots_remap_declarations_and_direct_calls() {
     );
     let instances = Instances::build(&program).unwrap();
     assert_eq!(instances.functions.len(), 3);
-    assert_eq!(instances.root(1), 0);
-    assert_eq!(instances.root(2), 1);
-    assert_eq!(instances.functions[0].declaration, 1);
-    assert_eq!(instances.functions[1].declaration, 2);
+    assert_eq!(instances.root(2), 0);
+    assert_eq!(instances.functions[0].declaration, 2);
+    assert_eq!(instances.functions[1].declaration, 1);
     assert_eq!(instances.functions[2].declaration, 0);
-    let targets: std::collections::BTreeSet<_> = super::calls(&instances.functions[1].body)
+    let targets: std::collections::BTreeSet<_> = super::calls(&instances.functions[0].body)
         .iter()
         .map(|call| call.0)
         .collect();
-    assert_eq!(targets, [0, 2].into_iter().collect());
+    assert_eq!(targets, [1, 2].into_iter().collect());
 }
 
 #[test]
