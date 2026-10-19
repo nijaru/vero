@@ -270,8 +270,9 @@ The old proposal to unify nonowning reads is superseded, not pending work to imp
 
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
-expression move is optional in these current owning positions. Later use cannot change
-an invalid transfer into a clone or borrow. A whole writable owner can be reinitialized
+expression `move` is accepted in these owning positions as a current migration
+convenience; the accepted surface has no general move expression. Later use cannot
+change an invalid transfer into a clone or borrow. A whole writable owner can be reinitialized
 after movement. Partial owned-field extraction/repair is not yet supported: assigning
 a field requires an initialized parent after the RHS has evaluated.
 

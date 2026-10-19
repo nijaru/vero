@@ -324,6 +324,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Unmarked affine `x: T` reads | Choose `x: &T`, a borrowed view by value, or genuine owned T from intent |
 | `mut x: T` | `x: &mut T`; use explicit dereference when replacing the referent |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
+| General `move value` expression | Ordinary value position; acquisition is implicit. Current examples still spell it, so removal waits for their migration |
 | Automatic free-function reference adjustment | Explicit borrow/reborrow, not merely deletion of mode tokens |
 | Default read match | `match &value` or `match &mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
