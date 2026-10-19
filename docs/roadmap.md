@@ -43,7 +43,8 @@ The dependency order is:
    Element/coarse hidden descriptor effects, ungrounded
    source-less cycles, and the wider interface-only DATA boundary remain unfinished.
    The design-only Option specimen is not thereby delivered. Base consuming/reference
-   matching is implemented; its ranges/alternatives and guard slices remain.
+   matching and root Bool literal arms are implemented; integer literal/range,
+   alternative, and guard slices remain.
 3. Land the remaining matching slices: inclusive integer ranges and alternatives,
    then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -63,7 +64,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
-| Base value/reference matching, constructors, bindings, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, Bool literals, constructors, bindings, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator

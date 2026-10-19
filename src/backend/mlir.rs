@@ -13,8 +13,8 @@ mod views;
 
 use crate::ast::{Binary, Unary};
 use crate::ir::{
-    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, OperandStorage, PreparedOperand, Stmt,
-    Tag, Ty,
+    Block, Builtin, Call, CheckedProgram, Expr, ExprKind, MatchTest, OperandStorage,
+    PreparedOperand, Stmt, Tag, Ty,
     cleanup::Contents as DestructionContents,
     instances::{Instance, Instances},
 };
@@ -971,10 +971,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         storage: Storage::Borrowed,
                     };
                 }
-                let tag = arms
+                let tested = arms
                     .iter()
-                    .any(|arm| arm.reachable && arm.tag.is_some())
-                    .then(|| self.load_raw(&inspected.ptr, "i64"));
+                    .any(|arm| arm.reachable && arm.test != MatchTest::Catchall)
+                    .then(|| {
+                        if inspected.ty == Ty::Bool {
+                            self.load(&inspected)
+                        } else {
+                            self.load_raw(&inspected.ptr, "i64")
+                        }
+                    });
                 let output = if expr.ty != Ty::Never {
                     Some(self.slot(&expr.ty, true))
                 } else {
@@ -985,27 +991,37 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
-                    if let Some(pattern) = arm.tag {
-                        let number = self.constant(tag_number(pattern) as i64);
-                        let test = self.cmp("eq", tag.as_ref().expect("constructor tag"), &number);
-                        self.cond(&test, &selected, &next);
-                    } else {
-                        self.br(&selected);
+                    match arm.test {
+                        MatchTest::Variant(pattern) => {
+                            let number = self.constant(tag_number(pattern) as i64);
+                            let test =
+                                self.cmp("eq", tested.as_ref().expect("constructor tag"), &number);
+                            self.cond(&test, &selected, &next);
+                        }
+                        MatchTest::Bool(value) => {
+                            let test = tested.as_ref().expect("Bool match value");
+                            if value {
+                                self.cond(test, &selected, &next);
+                            } else {
+                                self.cond(test, &next, &selected);
+                            }
+                        }
+                        MatchTest::Catchall => self.br(&selected),
                     }
                     self.mark(&selected);
                     self.push_region();
                     for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
                         self.regions.register(self.locals[binding.local].clone());
                     }
-                    if let Some(pattern) = arm.tag {
+                    if let MatchTest::Variant(pattern) = arm.test {
                         if let Some(ty) = self.module.payload(&inspected.ty, pattern) {
                             let payload = self.payload(&inspected, &ty);
                             self.install_pattern(&payload, &arm.bindings);
                         }
-                    } else {
+                    } else if arm.test == MatchTest::Catchall {
                         self.install_pattern(&scrutinee, &arm.bindings);
                     }
-                    if *consuming || arm.tag.is_none() {
+                    if *consuming || arm.test == MatchTest::Catchall {
                         // Relocate every leaf before releasing the aggregate and
                         // destroying discarded components in declaration order.
                         self.initialized(&scrutinee, false);

@@ -397,7 +397,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
             consuming: false,
             arms: vec![
                 Arm {
-                    tag: Some(Tag::Ok),
+                    test: crate::ir::MatchTest::Variant(Tag::Ok),
                     reachable: true,
                     bindings: vec![PatternBinding {
                         fields: vec![],
@@ -409,7 +409,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                     body: body(vec![]),
                 },
                 Arm {
-                    tag: Some(Tag::Err),
+                    test: crate::ir::MatchTest::Variant(Tag::Err),
                     reachable: false,
                     bindings: vec![],
                     body: body(vec![]),

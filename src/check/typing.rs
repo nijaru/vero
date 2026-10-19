@@ -7,6 +7,7 @@
 mod calls;
 mod components;
 mod constraints;
+mod matching;
 mod operators;
 mod patterns;
 mod values;
@@ -21,7 +22,7 @@ use super::{
 };
 use crate::{
     ast,
-    ir::{Builtin, CheckedProgram, Tag, Ty, TypeVariable, loans::Access, origins::Origin},
+    ir::{Builtin, CheckedProgram, MatchTest, Ty, TypeVariable, loans::Access, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeMap;
@@ -76,7 +77,7 @@ pub(super) struct Typing {
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
-    match_tags: BTreeMap<Span, Vec<Tag>>,
+    match_cases: BTreeMap<Span, Vec<MatchTest>>,
     patterns: BTreeMap<Span, ResolvedPattern>,
     destructures: BTreeMap<Span, Destructure>,
     operands: BTreeMap<Span, (Option<Ty>, Option<Ty>)>,
@@ -183,8 +184,8 @@ impl Typing {
     pub fn constructor(&self, span: Span) -> &Constructor {
         &self.constructors[&span]
     }
-    pub fn match_tags(&self, span: Span) -> &[Tag] {
-        &self.match_tags[&span]
+    pub fn match_cases(&self, span: Span) -> &[MatchTest] {
+        &self.match_cases[&span]
     }
     pub fn pattern(&self, span: Span) -> &ResolvedPattern {
         &self.patterns[&span]

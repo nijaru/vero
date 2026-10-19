@@ -216,7 +216,7 @@ impl Substitute<'_> {
                 arms: arms
                     .iter()
                     .map(|arm| Arm {
-                        tag: arm.tag,
+                        test: arm.test,
                         reachable: arm.reachable,
                         bindings: arm.bindings.clone(),
                         body: self.block(&arm.body),

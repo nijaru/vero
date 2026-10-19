@@ -146,6 +146,115 @@ fn main()->Result[I64,IoError]{{
 }
 
 #[test]
+fn native_bool_patterns_use_scalar_tests_and_preserve_reference_heads() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn by_value(value:Bool)->I64{match value{true=>{11},false=>{13}}}
+fn by_shared(value:&Bool)->I64{match value{false=>{19},true=>{17}}}
+fn by_exclusive(value:&mut Bool)->I64{
+    match value{true=>{23},whole=>{*whole=true;29}}
+}
+fn nested(value:&&Bool)->I64{match value{true=>{31},false=>{37}}}
+fn input(count:&mut I64)->Bool{*count=*count+1;false}
+fn choose[T](flag:Bool,left:T,right:T)->T{match flag{true=>{left},false=>{right}}}
+fn unreachable_tail(value:Bool)->I64{
+    match value{true=>{41},false=>{43},whole=>{bytes()}}
+}
+struct Trace{n:I64}
+impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+fn main()->Result[I64,IoError]{
+    print_i64(by_value(true))?
+    print_i64(by_value(false))?
+    var flag=false
+    print_i64(by_shared(&flag))?
+    print_i64(by_exclusive(&mut flag))?
+    print_i64(by_exclusive(&mut flag))?
+    print_i64(nested(&&flag))?
+    flag=false
+    {
+        var descriptor=&mut flag
+        let layers=match &mut descriptor{true=>{loop{}},whole=>{whole}}
+        **layers=true
+    }
+    print_i64(by_value(flag))?
+    var count=0
+    print_i64(match input(&mut count){true=>{1},false=>{2}})?
+    print_i64(count)?
+    print_i64(unreachable_tail(true))?
+    {
+        let winner=choose(false,Trace{n:47},Trace{n:53})
+        print_i64(winner.n)?
+    }
+    Ok(0)
+}
+"#,
+        "matching-bool",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"11\n13\n19\n29\n23\n31\n11\n2\n1\n41\n47\n53\n53\n",
+        b"",
+    );
+    check_source(
+        "fn later()->I64{var values=list();let n=match values.at(0){true=>{1},false=>{0}};values.push(true);n}\nfn main()->I64{0}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn bool_patterns_require_complete_typed_coverage_and_ordinary_borrowing() {
+    for (source, code) in [
+        (
+            "fn f(value:Bool)->I64{match value{true=>{1}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "fn f(value:Bool)->I64{match value{true=>{1},true=>{2},false=>{0}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "fn f(value:Bool)->I64{match value{whole=>{1},true=>{2}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "fn f(value:I64)->I64{match value{true=>{1},false=>{0}}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f[T](value:T)->I64{match value{true=>{1},false=>{0}}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "enum E{A}\nfn f(value:Bool)->I64{match value{E.A=>{1},false=>{0}}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "fn f(value:Bool)->I64{match value{true=>{1},false=>{2},whole=>{missing}}}\nfn main()->I64{0}",
+            "N002",
+        ),
+        (
+            "fn f()->&Bool{let value=false;match &value{true=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "fn main()->I64{var value=false;var p=&mut value;match p{true=>{()},false=>{()}};*p= true;0}",
+            "B001",
+        ),
+        (
+            "fn main()->I64{var value=false;var p=&mut value;match &p{true=>{0},whole=>{**whole=true;0}}}",
+            "B004",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+#[test]
 fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
     for (source, code) in [
         (

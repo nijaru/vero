@@ -1009,9 +1009,15 @@ impl PatternBinding {
         discarded
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MatchTest {
+    Variant(Tag),
+    Bool(bool),
+    Catchall,
+}
+
 pub(crate) struct Arm {
-    // None is the declaration-checked final catchall, with no payload projection.
-    pub tag: Option<Tag>,
+    pub test: MatchTest,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
     pub body: Block,

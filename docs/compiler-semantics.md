@@ -1211,8 +1211,9 @@ Copy acquisition leaves its source and backing aggregate initialized.
 
 Match arms carry frozen payload acquisition kinds: Copy, shared reference,
 exclusive reference, or ownership transfer. The checked inspection expression
-records the reference dereferences introduced for constructor tests, rooted in
-one acquired scrutinee. Lowering evaluates that root once, then projects its
+records the reference dereferences introduced for literal or constructor tests,
+rooted in one acquired scrutinee. Arm tests distinguish variant tags, Bool values,
+and catchalls; Bool lowering loads its scalar value rather than an enum tag. Lowering evaluates that root once, then projects its
 inspection address; constructor payloads use that address, while a whole-binding
 catchall acquires the original value with all reference layers intact. Failed
 tests transfer and destroy nothing. Borrowed payloads address variant storage,

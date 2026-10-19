@@ -496,13 +496,16 @@ validity-region relation. Nested records inherit the adjusted access. Custom Dro
 prevents consuming decomposition. Discarded components and consuming catchalls use
 immediate disposal as described above.
 
-Current arm syntax is a constructor path, `_`, or a whole binding name; a whole
-binding acquires the scrutinee without dereferencing it and must be the final arm.
+Current arm syntax is a constructor path, a Bool literal `true`/`false`, `_`, or
+a whole binding name. Bool matches require both literals or a final catchall;
+duplicate literal arms diagnose. A whole binding acquires the scrutinee without
+dereferencing it and must be the final arm.
 It may follow constructor arms: their tests inspect the same acquired value, but
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
-those layers. Inclusive ranges, alternatives, guards, and nested literal patterns
-are not implemented. A wildcard-only match
+those layers. Bool tests likewise inspect through references without changing a
+catchall's descriptor type. Integer literals/ranges, alternatives, guards, and
+nested literal patterns are not implemented. A wildcard-only match
 discards or borrows the scrutinee without dereferencing it. Record patterns still require
 owned record edges; decomposing a record through a reference field is not yet
 supported in `let` or inside a match payload.

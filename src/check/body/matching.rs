@@ -1,7 +1,7 @@
 use super::{FunctionChecker, unify};
 use crate::{
     ast,
-    ir::{self, Expr, ExprKind, Ty, loans::Access},
+    ir::{self, Expr, ExprKind, MatchTest, Ty, loans::Access},
     source::{Diagnostic, Result, Span},
 };
 
@@ -15,9 +15,12 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let mut value = self.expr(syntax, None)?;
-        let structural = arms
-            .iter()
-            .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
+        let structural = arms.iter().any(|arm| {
+            matches!(
+                arm.pattern.kind,
+                ast::PatternKind::Constructor { .. } | ast::PatternKind::Bool(_)
+            )
+        });
         let reference = matches!(value.ty, Ty::Reference { .. });
         let mut borrow = None;
         if !reference && self.program.destructor(&value.ty).is_some() && structural {
@@ -46,7 +49,7 @@ impl FunctionChecker<'_> {
                 dereferences += 1;
             }
         }
-        let tags = self.typing.match_tags(span).to_vec();
+        let cases = self.typing.match_cases(span).to_vec();
         let consuming = !reference;
         if consuming {
             self.consume_temporary(&value);
@@ -84,22 +87,31 @@ impl FunctionChecker<'_> {
         let mut seen = Vec::new();
         for arm in arms {
             self.restore(before.clone());
-            let (tag, payload) = match arm.pattern.kind {
+            let (test, payload) = match arm.pattern.kind {
                 ast::PatternKind::Constructor { .. } => {
                     let (tag, owner, payload) = self.constructor(arm.pattern.span)?;
                     if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
                         return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
                     }
-                    seen.push(tag);
-                    (Some(tag), payload)
+                    (MatchTest::Variant(tag), payload)
                 }
-                ast::PatternKind::Wildcard | ast::PatternKind::Binding(_) => (None, None),
+                ast::PatternKind::Bool(value) => (MatchTest::Bool(value), None),
+                ast::PatternKind::Wildcard | ast::PatternKind::Binding(_) => {
+                    (MatchTest::Catchall, None)
+                }
             };
             let reachable = self.program.inhabited(&value.ty)
-                && tag.map_or_else(
-                    || !structural || tags.iter().any(|tag| !seen.contains(tag)),
-                    |tag| tags.contains(&tag),
-                );
+                && if test == MatchTest::Catchall {
+                    !structural || cases.iter().any(|case| !seen.contains(case))
+                } else {
+                    cases.contains(&test)
+                };
+            seen.push(test);
+            let tag = if let MatchTest::Variant(tag) = test {
+                Some(tag)
+            } else {
+                None
+            };
             let isolated = (!reachable).then(|| self.hypothetical());
             if let (Some(place), Some(tag)) = (&place, tag) {
                 self.select_variant(place, tag.component());
@@ -120,7 +132,7 @@ impl FunctionChecker<'_> {
                     .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
                     .project(tag.component());
                 self.bind_pattern(pattern, payload, &borrowing, payload_place.as_ref())?
-            } else if tag.is_none() {
+            } else if test == MatchTest::Catchall {
                 // A catchall binds the acquired value, not the inspection
                 // projection used to test earlier constructors.
                 self.bind_pattern(pattern, &scrutinee_ty, &scrutinee_borrowing, None)?
@@ -194,7 +206,7 @@ impl FunctionChecker<'_> {
             }
             self.depth -= 1;
             checked_arms.push(ir::Arm {
-                tag,
+                test,
                 reachable,
                 bindings,
                 body,

@@ -421,4 +421,5 @@ pub enum PatternKind {
     },
     Wildcard,
     Binding(String),
+    Bool(bool),
 }

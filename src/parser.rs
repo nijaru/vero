@@ -1158,60 +1158,11 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut arms = Vec::new();
         while !self.at(&Kind::RBrace) {
-            let path = self.value_path()?;
-            let mut span = path.span;
-            let wildcard = matches!(&path.kind, ExprKind::Name(name) if name == "_");
-            if !wildcard
-                && path
-                    .path()
-                    .expect("parsed value path")
-                    .names
-                    .iter()
-                    .any(|part| part == "_")
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "parse",
-                    "'_' is a whole catchall, not a constructor path",
-                ));
-            }
-            let parenthesized = !wildcard && self.eat(&Kind::LParen).is_some();
-            let payload = if parenthesized {
-                self.newlines();
-                let binding = if self.at(&Kind::RParen) {
-                    None
-                } else {
-                    let pattern = self.binding_pattern()?;
-                    self.newlines();
-                    Some(pattern)
-                };
-                span =
-                    span.join(self.expect(&Kind::RParen, "')' after the single payload pattern")?);
-                binding
-            } else {
-                None
-            };
+            let pattern = self.match_pattern()?;
             self.expect(&Kind::FatArrow, "'=>' after pattern")?;
             self.newlines();
             let body = self.block()?;
-            let binding = !wildcard
-                && !parenthesized
-                && payload.is_none()
-                && matches!(path.kind, ExprKind::Name(_))
-                && path.path().is_some_and(|path| path.names.len() == 1);
-            arms.push(Arm {
-                pattern: Pattern {
-                    kind: if wildcard {
-                        PatternKind::Wildcard
-                    } else if binding {
-                        PatternKind::Binding(path.path().expect("binding path").names[0].clone())
-                    } else {
-                        PatternKind::Constructor { path, payload }
-                    },
-                    span,
-                },
-                body,
-            });
+            arms.push(Arm { pattern, body });
             self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}' after match arms")?;
@@ -1221,6 +1172,63 @@ impl<'a> Parser<'a> {
                 value: Box::new(value),
                 arms,
             },
+        })
+    }
+
+    fn match_pattern(&mut self) -> Result<Pattern> {
+        if matches!(self.peek().kind, Kind::True | Kind::False) {
+            let token = self.bump();
+            return Ok(Pattern {
+                kind: PatternKind::Bool(token.kind == Kind::True),
+                span: token.span,
+            });
+        }
+        let path = self.value_path()?;
+        let mut span = path.span;
+        let wildcard = matches!(&path.kind, ExprKind::Name(name) if name == "_");
+        if !wildcard
+            && path
+                .path()
+                .expect("parsed value path")
+                .names
+                .iter()
+                .any(|part| part == "_")
+        {
+            return Err(Diagnostic::new(
+                span,
+                "parse",
+                "'_' is a whole catchall, not a constructor path",
+            ));
+        }
+        let parenthesized = !wildcard && self.eat(&Kind::LParen).is_some();
+        let payload = if parenthesized {
+            self.newlines();
+            let binding = if self.at(&Kind::RParen) {
+                None
+            } else {
+                let pattern = self.binding_pattern()?;
+                self.newlines();
+                Some(pattern)
+            };
+            span = span.join(self.expect(&Kind::RParen, "')' after the single payload pattern")?);
+            binding
+        } else {
+            None
+        };
+        let binding = !wildcard
+            && !parenthesized
+            && payload.is_none()
+            && matches!(path.kind, ExprKind::Name(_))
+            && path.path().is_some_and(|path| path.names.len() == 1);
+        Ok(Pattern {
+            kind: if wildcard {
+                PatternKind::Wildcard
+            } else if binding {
+                PatternKind::Binding(path.path().expect("binding path").names[0].clone())
+            } else {
+                PatternKind::Constructor { path, payload }
+            },
+            span,
         })
     }
 
