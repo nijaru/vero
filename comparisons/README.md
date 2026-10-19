@@ -159,10 +159,12 @@ pages, not here.
   none turns collection into a generic finalizer. Immutable storage (Gleam, Elixir,
   Roc) returns replacements instead of recovering an owner in place; Swift COW
   permits escaping slices and can move mutation cost later.
-- **Refused-owner return is cheap and model-independent.** Every port returns the
-  actual supplied value or handle, including GC languages and Bend's kind-generic
-  result. In by-value models that return is a copy, so identity is observable for
-  pointer-shaped resources but exclusivity is not implied.
+- **Refused-owner return is cheap and model-independent.** Every CLI port and the
+  executed Bend/Granule/Linear Haskell kernels return the actual supplied value or
+  handle, including GC languages and Bend's kind-generic result. Hylo's generic
+  carrier is checked but not executed. In by-value models that return is a copy, so
+  identity is observable for pointer-shaped resources but exclusivity is not
+  implied.
 - **Helper extraction and callbacks do not require copying.** Go method values,
   Swift method references, Haskell typeclasses, Mojo traits and Koka effects all
   process items through extracted helpers. A scoped consumer is a legitimate library

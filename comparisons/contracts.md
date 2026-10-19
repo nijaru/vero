@@ -120,8 +120,9 @@ annotation was compiled.
   boundary. Grounded finite vacant outputs are qualified separately; source-less
   recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
-- **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
-  accept. There is no external support for the rule, only the internal witness.
+- **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero accepts.
+  There is no external support for the rule, only internal evidence (tests and the
+  witness).
 - **Descriptor-slot versus whole displacement.** The corpus does not isolate lending
   through a stored descriptor for its storage loan versus exporting a displaced
   descriptor's data origin. External lifetime mechanisms are not qualification of
