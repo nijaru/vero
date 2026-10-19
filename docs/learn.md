@@ -115,9 +115,11 @@ not itself destroy a named owner or guard. `let _ = value` explicitly disposes o
 acquired value immediately; a named `_guard` stays lexical. Traps have a separate
 no-unwind policy. Dropping a reference never destroys its referent.
 
-See [cleanup](language.md#cleanup-and-execution-limits). Current unknown non-Copy
-T destruction is unfinished; the generic resource model in core-design is not yet
-fully executable.
+See [cleanup](language.md#cleanup-and-execution-limits). Whole-value unknown
+non-Copy T can be discarded, chosen, and replaced; finite variant publication and
+bounded collection transport work within the limits in the language reference.
+Interface-only DATA, concrete exclusive member multiplicity, and redesigned
+matching remain unfinished.
 
 ## Continue with a real program
 

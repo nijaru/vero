@@ -246,22 +246,18 @@ Result-to-Slot privilege. Machine by-address passing does not change source
 ownership. Do not restore nonowning parameter modes or recheck generic source during
 specialization.
 
-Generic discard, chooser, replacement, and supported carrier disposal now execute
-with unknown non-Copy T. Checked family-leaf consumption shares outgoing provenance
-proofs; the caller's actual graphs account for hidden destruction writes. Preserve
-that boundary while completing interface-only DATA and hidden effects beyond bounded
-finite reconstruction. Finite variant outputs, error propagation, aliased publication,
-and the Result-based Pool/Lease route now work without Copy/static workarounds.
-Supplier-less finite empty/error outputs now carry checked vacancy without invented
-DATA or private constructor knowledge. Grounded publication still restricts recursive
-source-less cycles; mutable shape invalidation can forget vacancy. Whole-family
-List[T] forwarding, including Result/error wrappers, now preserves opaque and Shared
-member graphs without Copy/static restrictions. This ordinary helper prerequisite
-adds no per-member exclusive authority. Mutable forwarding, insertion, and whole-list
-exchange now weakly publish complete graphs to every possible exact destination,
-retaining old members and all compatible suppliers. Next qualify concrete Exclusive
-member identity/envelopes, Element/coarse hidden descriptor effects, and broader
-container error recovery. Carry readiness, real dependencies, and correlated affine permutations
+Unknown non-Copy T can be discarded, chosen, replaced, and disposed through
+supported carriers. Checked family-leaf consumption shares outgoing provenance
+proofs; caller actual graphs account for hidden destruction writes. Finite variant
+outputs, error propagation, aliased publication, the Result-based Pool/Lease route,
+supplier-less empty/error vacancy, and whole-family List[T] forwarding (including
+weak mutable member transport) are implemented without Copy/static workarounds.
+Grounded publication still restricts recursive source-less cycles; mutable shape
+invalidation can forget vacancy, and per-member authorization is not granted.
+Preserve that boundary while completing interface-only DATA and hidden effects beyond
+bounded finite reconstruction. Next qualify concrete Exclusive member
+identity/envelopes, Element/coarse hidden descriptor effects, and broader container
+error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove

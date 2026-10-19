@@ -60,10 +60,12 @@ and the design owns intended meaning. None is a second capability inventory.
 | How do I run the CPU workload? | [Records example](../examples/README.md) | Current runnable source, output/error behavior |
 
 Owning source headers and explicit ordinary reference arguments are implemented;
-retired default-read/mut/take parameter modes reject. Remaining matching, generic
-cleanup, and abstraction gaps are described in the language reference. Internal
-checker authority machinery is not another source-level protocol or a compatibility
-commitment. Core-design examples may use still-unimplemented facilities;
+retired default-read/mut/take parameter modes reject. Whole-value generic cleanup,
+finite variant publication, and bounded whole-family collection transport are
+implemented within the limits described in the language reference. Redesigned
+matching, captures, traits/callables, pipes, and remaining abstraction gaps are not.
+Internal checker authority machinery is not another source-level protocol or a
+compatibility commitment. Core-design examples may use still-unimplemented facilities;
 README/records and walkthrough examples target the current compiler.
 
 A migration slice updates source checking, complete native lowering, diagnostics,

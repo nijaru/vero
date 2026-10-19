@@ -117,7 +117,7 @@ annotation was compiled.
   owns the bounded source/native qualification, including the current-syntax
   Result-based generic Pool/Lease path. That does not execute the Option design
   specimen or establish the wider interface-only DATA and repeated publication
-  boundary. Grounded finite vacant outputs are now qualified separately; source-less
+  boundary. Grounded finite vacant outputs are qualified separately; source-less
   recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
 - **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
@@ -209,7 +209,7 @@ Source-level nuances the matrix compresses:
    no language offers Vero's declared interface guarantee. Prefer qualifying that
    slice, or writing a narrower witness for it, before the broad READY migration.
 2. **Extend bounded generic borrowed `Drop` publication.** The current-syntax
-   Result-based Pool/Lease and unknown-T cleanup now have source/native coverage;
+   Result-based Pool/Lease and unknown-T cleanup have source/native coverage;
    [conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns the
    exact routes and limits. Repeated publication, ungrounded source-less cycles and
    the wider interface-only DATA boundary remain. Generic hook instantiation or pure variant
