@@ -390,9 +390,10 @@ Move Bytes/ByteView onto generic containers/slices and make resident sizes Usize
 Preserve byte/text distinctions, explicit conversions, empty no-allocation behavior,
 zero-sized element obligations, and allocation-refusal ownership. Prefer inline
 container metadata; measure allocation counts rather than claiming it zero-cost.
-Bytes.try_extend_from_slice now provides the standard bulk Copy append in ordinary
-source; the generic List/Slice form follows alias migration. Fallible growth covers
-payload plus metadata and packages failure without allocation.
+Bytes.try_extend_from_slice and Bytes.try_push now provide standard bulk append and
+fallible insertion in ordinary source; the generic List/Slice forms follow alias
+migration. Fallible growth covers payload plus metadata and packages failure without
+allocation.
 
 Implement explicit writers and buffered/scoped completion APIs. Qualify nested
 acceptance accounting, repeated flush after an inner flush failure, success-value

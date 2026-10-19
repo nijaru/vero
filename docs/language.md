@@ -625,6 +625,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
 | try_reserve(additional) | Mutable Bytes only -> Result[Unit,alloc.AllocationError] |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[Unit,alloc.AllocationError] |
+| try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
 Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
 Slice/SliceMut and mutable List element access are not delivered. List/Bytes empty
@@ -644,12 +645,22 @@ order; refusal inserts no prefix and preserves the old owner, length, contents, 
 capacity. An empty source allocates nothing, and covered pushes allocate no further.
 The source descriptor by value may be reused afterward; a destination-backed source
 view conflicts with the mutable receiver at activation, so self-copy rejects rather
-than snapshotting. This is the current Bytes specialization of the design's
-`List[T]` bulk-copy contract, written as ordinary std.alloc source over try_reserve and
-push; it grants no private-body or builtin effect privilege. Other infallible byte
-operations, List growth, and Text growth remain fatal on allocation
-failure. Generic try_push/rejected-item recovery and fallible List/Text growth are not
-yet implemented; the intended API cannot require Copy to conceal missing family support.
+than snapshotting.
+
+Bytes.try_push reserves one insertion before mutating. Success appends the byte;
+refusal preserves owner, length, contents, and capacity and returns the actual
+uninserted byte in an ordinary public-field PushError record
+`{ item: U8, error: AllocationError }`. Packaging the error allocates and destroys
+nothing, and PushError has no Drop. Refusal inherits try_reserve's tested
+allocator/OOM contract, but native fault injection into a Vero program is not
+available, so Vero-level refusal is not runtime-injected.
+
+Both methods are the current Bytes specialization of the design's `List[T]` contracts,
+written as ordinary std.alloc source over try_reserve and push; they grant no
+private-body or builtin effect privilege. Other infallible byte operations, List
+growth, and Text growth remain fatal on allocation failure. Generic `List`/`Slice`
+try_push/try_extend_from_slice and rejected-item recovery are not yet implemented; the
+intended API cannot require Copy to conceal missing family support.
 
 ### Owning text
 

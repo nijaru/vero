@@ -190,3 +190,35 @@ fn main()->I64{
         assert!(error.code.starts_with(code), "{source}\n{error:?}");
     }
 }
+
+#[test]
+fn bytes_try_push_inserts_after_reservation_and_uses_a_record_error() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+import std.alloc
+fn main()->I64{
+    var buffer=bytes()
+    match buffer.try_push(65){
+        Ok(unit)=>{},
+        Err(error)=>{return 1}
+    }
+    match buffer.try_push(66){
+        Ok(unit)=>{},
+        Err(error)=>{return 2}
+    }
+    match print_view(buffer.view()){Ok(unit)=>{},Err(error)=>{return 3}}
+    match print_u64(buffer.len()){Ok(unit)=>{},Err(error)=>{return 4}}
+    let failure=alloc.PushError{item:7,error:alloc.AllocationError.OutOfMemory}
+    let _=print_i64(I64.from(failure.item))
+    0
+}
+"#,
+        "bytes-try-push",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"AB2\n7\n", b"");
+    let error = vero::check_source("fn main()->I64{let b=bytes();let _=b.try_push(65);0}")
+        .err()
+        .expect("fallible insertion still needs a writable receiver");
+    assert!(error.code.starts_with('B'), "{error:?}");
+}

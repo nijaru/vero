@@ -3,6 +3,11 @@ pub enum AllocationError {
     OutOfMemory,
     CapacityOverflow
 }
+
+pub struct PushError[T] {
+    pub item: T,
+    pub error: AllocationError
+}
 impl Bytes {
     pub fn try_reserve(self: &mut Bytes, additional: U64) -> Result[Unit, AllocationError] {
         # The private runtime primitive returns exactly 0 (success), 1
@@ -29,6 +34,17 @@ impl Bytes {
             self.push(source.at(index))
             index = index + 1
         }
+        Ok(())
+    }
+
+    pub fn try_push(self: &mut Bytes, value: U8) -> Result[Unit, PushError[U8]] {
+        match self.try_reserve(1) {
+            Ok(unit) => {},
+            Err(error) => {
+                return Err(PushError { item: value, error: error })
+            }
+        }
+        self.push(value)
         Ok(())
     }
 }
